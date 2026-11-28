@@ -8,7 +8,7 @@ permalink: /AERONAUTICS/
 # Aeronautics addon
 
 The optional Compukters: Aeronautics 1.2 addon targets Minecraft 1.21.1, Create 6.0.10
-and Aeronautics/Simulated 1.3.2. Enable `"aeronautics"` in the Guest project and bind/name
+and Aeronautics/Simulated 1.3.3. Enable `"aeronautics"` in the Guest project and bind/name
 native blocks through the configurator. The base mod does not require this addon.
 
 `aeronautics.servo.Servo` controls finite physical swivel-bearing movement. It requires

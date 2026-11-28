@@ -92,7 +92,7 @@ dependencies {
     runtimeOnly(baseMod)
     add(gameTest.implementationConfigurationName, baseMod)
     addonMods.values.forEach { runtimeOnly(it) }
-    physicsMods("maven.modrinth:create-aeronautics:44pLdPGg")
+    physicsMods("maven.modrinth:create-aeronautics:demX2roU")
     physicsMods("maven.modrinth:create-propulsion-simulated:H13U56dc")
     physicsMods("maven.modrinth:create-cosmonatics:HuCMavv8")
     modRuntimeOnly(files(physicsMods))
