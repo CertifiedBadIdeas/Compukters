@@ -16,7 +16,7 @@ class ExperimentalJniFleet private constructor(
     private val bridge: JniBridge,
     @Volatile private var handle: Long,
     override val executionMode: FleetExecutionMode,
-) : ExperimentalFleetCommandTransport {
+) : ExperimentalFleetClockTransport {
     override val coordinatedTurns: Boolean get() = executionMode == FleetExecutionMode.COORDINATED_TURNS
     private val output = ByteArray(1_048_576)
     private val eventInput = ByteBuffer.wrap(output)
@@ -66,6 +66,18 @@ class ExperimentalJniFleet private constructor(
         success("restore", JniExperimentalFleet.restoreSession(active(), machine, session))
         sessionBridges.remove(machine)
         return ExperimentalRestoredSession(originalBridge, session[0])
+    }
+
+    @Synchronized
+    override fun exchangeClock(
+        packet: ExperimentalFleetClockPacket,
+        length: Int,
+    ): Boolean {
+        require(length in 24..packet.storage.capacity())
+        val status = JniExperimentalFleet.clockV1(active(), packet.storage, length)
+        if (status == 7) return false
+        success("fleet clock v1", status)
+        return true
     }
 
     @Synchronized
@@ -455,6 +467,7 @@ class ExperimentalJniFleet private constructor(
             bridge: JniBridge,
             config: ExperimentalFleetConfig,
         ): ExperimentalJniFleet {
+            check(JniExperimentalFleet.clockVersion() == ExperimentalFleetClockPacket.VERSION) { "fleet clock v1 required" }
             check(JniExperimentalFleet.commandBatchVersion() == ExperimentalFleetCommandBatch.VERSION) {
                 "unsupported native fleet command batch version"
             }

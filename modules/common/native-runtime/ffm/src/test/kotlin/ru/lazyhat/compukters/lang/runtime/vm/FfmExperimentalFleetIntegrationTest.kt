@@ -25,7 +25,12 @@ import kotlin.test.assertTrue
 
 class FfmExperimentalFleetIntegrationTest {
     @Test
-    fun `autonomous frame resumes inspection and host reply without another grant`() {
+    fun `autonomous frame resumes inspection and host reply without another grant`() = resumeHostReply(false)
+
+    @Test
+    fun `fleet clock resumes inspection and host reply through the native transport`() = resumeHostReply(true)
+
+    private fun resumeHostReply(clock: Boolean) {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.host.fixture"))).readBytes()
         val capability = CapabilityIdentity("app", "entry", 1, 2)
@@ -58,7 +63,16 @@ class FfmExperimentalFleetIntegrationTest {
         }
         try {
             assertEquals(FleetExecutionMode.AUTONOMOUS_FRAMES, fleet.executionMode)
-            fleet.grantFrame(machine, 1, 256, 1_000_000_000L, deadline)
+            if (clock) {
+                val packet = ExperimentalFleetClockPacket(1)
+                packet.beginRoster()
+                packet.member(machine, demand = true, receipt = true, gated = true)
+                val transport = fleet as ExperimentalFleetClockTransport
+                assertTrue(packet.publish(transport, 1, 256, 1024, 1_000_000_000L, deadline - System.nanoTime()))
+                packet.release(transport, machine, 1)
+            } else {
+                fleet.grantFrame(machine, 1, 256, 1_000_000_000L, deadline)
+            }
             val inspection = nextEvent() as ExperimentalFleetEvent.Inspection
             // Waiting reports are observations; consuming them does not revoke credit.
             val waiting = nextEvent() as ExperimentalFleetEvent.Quiescent

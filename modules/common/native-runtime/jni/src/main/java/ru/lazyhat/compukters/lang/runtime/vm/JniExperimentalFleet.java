@@ -13,6 +13,8 @@ final class JniExperimentalFleet {
     static native int create(byte[] artifact, byte[] schemas, int count, int[] config,
         byte[] namespace, byte[] name, byte[] overBudgetDetail,
         int major, int minor, int operation, long[] handle);
+    static native int clockVersion();
+    static native int clockV1(long handle, java.nio.ByteBuffer packet, int length);
     static native int commandBatchVersion();
     static native int commandsV1(long handle, java.nio.ByteBuffer buffer, int length);
     static native int grantFrame(long handle, long machine, long tick, int retirements, long executionNanos, long authorizationNanos);

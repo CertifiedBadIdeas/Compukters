@@ -12,6 +12,9 @@ import ru.lazyhat.compukters.core.device.runtime.program.ProgramWorldResult
 
 /** Owner-thread subscription for one carrier lifecycle, independent of frame admission. */
 internal interface ProgramRuntimeActorObserver {
+    /** Explicit frame callers need a receipt even when the computer only executed arithmetic. */
+    val requiresFrameReceipt: Boolean get() = true
+
     fun addonAction(action: ProgramAddonAction)
 
     fun worldRequest(request: ProgramWorldRequest): ProgramWorldResult? = null

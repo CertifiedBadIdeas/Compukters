@@ -24,7 +24,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   settings. Standalone analysis and formatting accept Windows source paths consistently.
 
 - Server operators can set `vm.instructions_per_computer_per_tick` to cap each computer’s Guest instructions per game tick.
-  The default is 131072. The shared fleet budget still limits aggregate execution.
+  The default is 131072. Rust shares each game tick’s budget among eligible computers. In-world
+  computers doing pure computation can advance without an individual grant and reply on every tick.
 
 - Guest execution uses the Rust worker pool on both supported Minecraft versions. The JVM execution scheduler
   and `vm.backend` selection are removed; world actions and persistence keep their existing owner boundaries.

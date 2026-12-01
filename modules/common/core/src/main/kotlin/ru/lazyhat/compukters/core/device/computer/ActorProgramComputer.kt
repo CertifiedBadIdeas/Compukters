@@ -312,6 +312,8 @@ class ActorProgramComputer internal constructor(
             observerLifecycle = version
             runtimeObserver =
                 object : ProgramRuntimeActorObserver {
+                    override val requiresFrameReceipt = false
+
                     override fun addonAction(action: ProgramAddonAction) {
                         checkOwner()
                         acceptAddonAction(action, version)

@@ -32,6 +32,17 @@ computer at 131072 retired Guest instructions per game tick by default. Busy fle
 under the shared capacity budget. Unused instructions expire at tick rollover.
 Increasing queue limits trades bounded memory for burst tolerance.
 
+Minecraft supplies the computers whose blocks actually ticked. At the end of the game tick
+the server publishes one fleet clock with an aggregate capacity and an instruction ceiling per
+computer. An unchanged eligible roster uses only the clock header. Rust rotates the remainder of
+the shared allocation in stable computer-ID order. A skipped block gets no new credit. Chunk
+unload retains the existing checkpoint barrier and restoration process. Credits expire on rollover.
+
+The server orders buffered input and host replies before execution with a per-machine gate when
+necessary. A blocked machine does not prevent other machines from taking their slices. In-world
+observers receive state transitions and host events. Callers explicitly awaiting a frame also
+receive its retirement observation. Fleet-wide usage is available without a round trip per machine.
+
 ## Scheduler observations
 
 The service reports registered actors, pending requests, pump work, capacity, throttling, retirement,
@@ -62,10 +73,9 @@ close. This barrier does not depend on server result pumping and may complete on
 
 ## Rust actor scheduler
 
-`NativeProgramRuntimeService` is the only production execution service. It collects submitted frames and uses
-one per-computer allocator and capacity governor; Rust owns the worker pool, Guest execution, timers and
-all remaining frame credit. Pending admission retains at most one frame per registered computer and ends
-as soon as the bounded outbox accepts it. Observations do not reserve or authorize execution.
+`NativeProgramRuntimeService` is the only production execution service. It collects ticking carriers and uses the
+capacity governor to set a fleet budget. Rust allocates instruction credit, runs the workers and owns
+Guest execution and timers. Pending admission retains at most one frame per registered computer. Observations do not reserve or authorize execution.
 The server registry depends only on `ProgramRuntimeLifecycle` for frame admission, bounded event delivery,
 calibration and close; the computer carrier uses the machine request/frame contract.
 
@@ -78,9 +88,9 @@ The Cargo feature and low-level transport symbols retain their existing `experim
 explicit autonomous frame grants and progress reports; legacy grants retain their low-level meaning.
 
 `NativeFleetActorRuntimeService` admits frames for hosts already started or restored and transferred to
-an autonomous native fleet. The capacity owner grants instruction, request and advance quotas once per
-computer/tick. Rust consumes those quotas across slices and host interactions; duplicate or stale grants
-cannot refill them. New ticks replace unused credit without accumulation.
+an autonomous native fleet. The worker installs its computer's share of the fleet clock together with request
+and advance limits. Rust consumes these quotas across slices and host interactions. Duplicate or stale
+ticks cannot refill them. New ticks replace unused credit without accumulation.
 
 Execution time is a monotonic duration accumulated around native advances, shared by all machines assigned
 to one worker in that tick. Host, queue and input waits do not spend it. GC and response materialization

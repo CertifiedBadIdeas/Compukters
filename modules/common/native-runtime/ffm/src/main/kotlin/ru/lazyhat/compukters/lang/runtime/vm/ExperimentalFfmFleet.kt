@@ -23,7 +23,7 @@ class ExperimentalFfmFleet private constructor(
     private var handle: Long,
     private val calls: Calls,
     override val executionMode: FleetExecutionMode,
-) : ExperimentalFleetCommandTransport {
+) : ExperimentalFleetClockTransport {
     override val coordinatedTurns: Boolean get() = executionMode == FleetExecutionMode.COORDINATED_TURNS
     private val output = arena.allocate(1_048_576)
     private val eventInput = output.asByteBuffer()
@@ -79,6 +79,18 @@ class ExperimentalFfmFleet private constructor(
         success("recover", calls.recover.invokeExact(active(), machine, result) as Int)
         owned.remove(machine)
         return ExperimentalRestoredSession(bridge, result.get(ValueLayout.JAVA_LONG, 0))
+    }
+
+    @Synchronized
+    override fun exchangeClock(
+        packet: ExperimentalFleetClockPacket,
+        length: Int,
+    ): Boolean {
+        require(length in 24..packet.storage.capacity())
+        val status = calls.clock.invokeExact(active(), MemorySegment.ofBuffer(packet.storage.clear()), length.toLong()) as Int
+        if (status == 7) return false
+        success("fleet clock v1", status)
+        return true
     }
 
     @Synchronized
@@ -567,6 +579,7 @@ class ExperimentalFfmFleet private constructor(
 
     private class Calls(
         val commands: MethodHandle,
+        val clock: MethodHandle,
         val attach: MethodHandle,
         val attachTimers: MethodHandle,
         val recover: MethodHandle,
@@ -645,6 +658,7 @@ class ExperimentalFfmFleet private constructor(
                 val calls =
                     Calls(
                         call("commands_v1", l, p, l, p, l),
+                        call("clock_v1", l, p, l),
                         call("attach", l, l, p),
                         call("attach_timers", l, l, l, p, l, p),
                         call("recover", l, l, p),
