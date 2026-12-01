@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- The Create addon lets Guest programs publish a line of text from their computer to a Create Display Link
+  with `create.display.DisplayLink.setText`. The player selects the target and row in Create.
+
 - The in-game IDE filters open completion suggestions as you type or backspace, keeps the selected overload
   across background updates, and accepts a matching suggestion immediately with Enter or Tab. Abbreviations
   prefer the start of the name and the initials of its words, so `npe` prioritizes `NullPointerException`.

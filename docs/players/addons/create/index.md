@@ -27,11 +27,39 @@ files. Its Kotlin types link to the [Compukters Core API reference]({{ '/guest-a
 | [Logistics]({{ '/CREATE-LOGISTICS/' | relative_url }}) | Stock Ticker | Find stock by item ID, inspect exact variants and counts, and request packaging to an address. |
 | [Tanks]({{ '/CREATE-TANKS/' | relative_url }}) | Ordinary Create fluid tanks and compatible subclasses | Read native fluid, amount, capacity and multiblock size through any segment. |
 | [Boilers]({{ '/CREATE-BOILERS/' | relative_url }}) | Active steam boiler through any Fluid Tank segment | Read incoming water supply, water and heat gauge levels, effective boiler level, and passive heating. |
+| Display output | Display Link attached to the computer | Publish a line of Guest text to the selected target. |
 
 <figure class="showcase">
   <img src="{{ '/assets/images/boiler_showcase.png' | relative_url }}" alt="A Compukters text display showing live water, heat, and level readings beside a Create steam boiler">
   <figcaption>The boiler readings on this screen come from the Create addon; the <a href="{{ '/DISPLAY/' | relative_url }}">Text Display</a> belongs to the base mod.</figcaption>
 </figure>
+
+## Show shaft speed and stress on a Create Display Board
+
+Power the board with a kinetic drive. Select it as the target of a Display Link, then place the link on the
+computer. In the link settings select **Computer text** and the destination row. Bind a Speedometer and
+Stressometer to the computer and name them `drive_speed` and `drive_stress`. Enable `create` in the project.
+
+```kotlin
+import compukter.concurrent.Tasks
+import create.display.DisplayLink
+import create.kinetics.Speedometer
+import create.kinetics.Stressometer
+
+fun main() {
+    val shaft = Speedometer.named("drive_speed")
+    val load = Stressometer.named("drive_stress")
+    while (true) {
+        DisplayLink.setText("${shaft.speed()} RPM  ${load.stress()} SU")
+        Tasks.sleepTicks(20)
+    }
+}
+```
+
+All links using this source on the same computer read its last published line. The line survives program exit
+and world reload. Use `DisplayLink.setText("")` to clear it. A line accepts up to 256 characters and excludes
+line breaks and control characters. Each link refreshes every 20 game ticks while enabled. Create controls
+the available board width and the destination row.
 
 ## Enable the addon in a project
 
