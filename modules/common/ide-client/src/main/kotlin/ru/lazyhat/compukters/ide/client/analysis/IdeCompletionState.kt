@@ -50,6 +50,7 @@ data class IdeCompletionState private constructor(
     private val initialEntries: List<IdeCompletionEntry>,
     private val candidates: List<IdeCompletionEntry>,
     private val hiddenSelection: IdeCompletionEntry?,
+    private val manualSelection: Boolean,
     val selectedIndex: Int,
     val firstVisibleIndex: Int,
 ) {
@@ -76,22 +77,29 @@ data class IdeCompletionState private constructor(
         if (!prefix.codePoints().allMatch { it != '$'.code && Character.isJavaIdentifierPart(it) }) return null
         val matcher = CompletionNameMatcher(prefix)
         val matches =
-            candidates.mapNotNull { entry ->
-                val item = entry.proposal
-                // Import insertions before the identifier keep their coordinates. Any other edit awaits fresh analysis.
-                if (item.additionalEdits.any { it.range.endUtf16 > replacement.startUtf16 }) return@mapNotNull null
-                val name = item.label.takeWhile { it != '(' && !it.isWhitespace() }
-                val shortName = name.substringAfterLast('.').trim('`')
-                val shortRanges = if (item.kind == CompletionKind.EnumEntry) matcher.matchingRanges(shortName) else null
-                val ranges =
-                    if (shortRanges != null) {
-                        val offset = name.lastIndexOf(shortName)
-                        shortRanges.map { EditorRange(it.startUtf16 + offset, it.endUtf16 + offset) }
-                    } else {
-                        matcher.matchingRanges(name) ?: return@mapNotNull null
-                    }
-                entry.copy(proposal = item.withNameMatches(ranges))
-            }
+            candidates
+                .mapNotNull { entry ->
+                    val item = entry.proposal
+                    // Import insertions before the identifier keep their coordinates. Any other edit awaits fresh analysis.
+                    if (item.additionalEdits.any { it.range.endUtf16 > replacement.startUtf16 }) return@mapNotNull null
+                    val name = item.label.takeWhile { it != '(' && !it.isWhitespace() }
+                    val shortName = name.substringAfterLast('.').trim('`')
+                    val fullMatch = matcher.scoredMatch(name)
+                    val shortMatch = if (item.kind == CompletionKind.EnumEntry) matcher.scoredMatch(shortName) else null
+                    val match = if (shortMatch != null && shortMatch.quality >= (fullMatch?.quality ?: 0)) shortMatch else fullMatch
+                    if (match == null) return@mapNotNull null
+                    val offset = if (match === shortMatch) name.lastIndexOf(shortName) else 0
+                    val ranges =
+                        if (offset ==
+                            0
+                        ) {
+                            match.ranges
+                        } else {
+                            match.ranges.map { EditorRange(it.startUtf16 + offset, it.endUtf16 + offset) }
+                        }
+                    match.quality to entry.copy(proposal = item.withNameMatches(ranges))
+                }.sortedByDescending { it.first }
+                .map { it.second }
         val updated = copy(documentRevision = change.newRevision, replacement = EditorRange(replacement.startUtf16, caret))
         val preferred = hiddenSelection ?: selectedEntry
         if (matches.isEmpty()) {
@@ -107,15 +115,13 @@ data class IdeCompletionState private constructor(
 
     /** Keep the initial pool for Backspace and the latest bounded semantic result for further typing. */
     fun refreshed(previous: IdeCompletionState): IdeCompletionState {
-        val remaining = entries.associateByTo(linkedMapOf()) { it.proposal.withNameMatches(emptyList()) }
-        val ordered =
-            buildList {
-                for (entry in previous.entries) remaining.remove(entry.proposal.withNameMatches(emptyList()))?.let(::add)
-                addAll(remaining.values)
-            }
-        val pool = (previous.initialEntries + ordered).distinctBy { it.proposal.withNameMatches(emptyList()) }
-        return copy(initialEntries = previous.initialEntries, candidates = pool, firstVisibleIndex = previous.firstVisibleIndex)
-            .withEntries(ordered, previous.hiddenSelection ?: previous.selectedEntry)
+        val pool = (entries + previous.initialEntries).distinctBy { it.proposal.withNameMatches(emptyList()) }
+        return copy(
+            initialEntries = previous.initialEntries,
+            candidates = pool,
+            manualSelection = previous.manualSelection,
+            firstVisibleIndex = previous.firstVisibleIndex,
+        ).withEntries(entries, previous.hiddenSelection ?: previous.selectedEntry)
     }
 
     private fun withEntries(
@@ -124,14 +130,19 @@ data class IdeCompletionState private constructor(
     ): IdeCompletionState {
         val wanted = preferred.proposal
         val selected =
-            next
-                .indexOfFirst {
-                    val item = it.proposal
-                    item.label == wanted.label && item.kind == wanted.kind && item.detail == wanted.detail &&
-                        item.symbol == wanted.symbol && item.origin == wanted.origin && item.insertText == wanted.insertText
-                }.coerceAtLeast(0)
+            if (manualSelection) {
+                next
+                    .indexOfFirst {
+                        val item = it.proposal
+                        item.label == wanted.label && item.kind == wanted.kind && item.detail == wanted.detail &&
+                            item.symbol == wanted.symbol && item.origin == wanted.origin && item.insertText == wanted.insertText
+                    }
+            } else {
+                -1
+            }
         return copy(
             entries = next,
+            manualSelection = selected >= 0,
             hiddenSelection = null,
             firstVisibleIndex =
                 firstVisibleIndex.coerceAtMost(
@@ -140,19 +151,19 @@ data class IdeCompletionState private constructor(
                             IDE_COMPLETION_VISIBLE_ROWS
                     ).coerceAtLeast(0),
                 ),
-        ).withSelection(selected.toLong())
+        ).withSelection(selected.coerceAtLeast(0).toLong())
     }
 
     fun withIdentity(identity: AnalysisSnapshotIdentity): IdeCompletionState = copy(identity = identity)
 
-    fun move(delta: Int): IdeCompletionState = withSelection(selectedIndex.toLong() + delta)
+    fun move(delta: Int): IdeCompletionState = copy(manualSelection = true).withSelection(selectedIndex.toLong() + delta)
 
     fun movePage(
         pages: Int,
         pageSize: Int,
     ): IdeCompletionState {
         require(pageSize > 0) { "completion page size must be positive" }
-        return withSelection(selectedIndex.toLong() + pages.toLong() * pageSize)
+        return copy(manualSelection = true).withSelection(selectedIndex.toLong() + pages.toLong() * pageSize)
     }
 
     fun select(
@@ -205,6 +216,7 @@ data class IdeCompletionState private constructor(
                 pool,
                 pool,
                 null,
+                selectedIndex != 0,
                 selectedIndex,
                 (selectedIndex - IDE_COMPLETION_VISIBLE_ROWS + 1).coerceAtLeast(0),
             )

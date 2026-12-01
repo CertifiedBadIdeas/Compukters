@@ -14,7 +14,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 ## 0.7.0 — In development
 
 - The in-game IDE filters open completion suggestions as you type or backspace, keeps the selected overload
-  across background updates, and accepts a matching suggestion immediately with Enter or Tab.
+  across background updates, and accepts a matching suggestion immediately with Enter or Tab. Abbreviations
+  prefer the start of the name and the initials of its words, so `npe` prioritizes `NullPointerException`.
 
 - Guest Kotlin supports generic data classes with generated component accessors, copies and value methods.
 

@@ -24,6 +24,15 @@ import kotlin.test.assertTrue
 
 class GlobalCompletionIndexTest {
     @Test
+    fun `bounded lookup retains the initial letter match for npe`() {
+        val declarations = "class ContextFunctionTypeParams\nclass NullPointerException\nclass OverloadResolutionByLambdaReturnType"
+        K2QueryFixture.source("api.kt" to declarations).use { fixture ->
+            val index = fixture.snapshot.projectCompletionIndex
+            assertEquals(listOf("NullPointerException"), index.lookup("npe", 1).map { it.shortName })
+        }
+    }
+
+    @Test
     fun `bounded lookup ranks direct prefixes before case insensitive and camel matches`() {
         K2QueryFixture.source("api.kt" to "class AlphaBeta\nclass AbacusBear\nclass abDirect").use { fixture ->
             val index = fixture.snapshot.projectCompletionIndex

@@ -26,6 +26,16 @@ import kotlin.test.assertTrue
 
 class CompletionNameMatcherTest {
     @Test
+    fun `initial letters outrank interior fragments and highlighting follows the best path`() {
+        val matcher = CompletionNameMatcher("npe")
+        val ordered = listOf("NullPointerException", "NullPointerType", "NullType", "ContextFunctionTypeParams")
+        val scores = ordered.map(matcher::quality)
+        assertTrue(scores.zipWithNext().all { (left, right) -> left > right }, scores.toString())
+        assertEquals(listOf(EditorRange(0, 1), EditorRange(4, 5), EditorRange(11, 12)), matcher.ranges("NullPointerException"))
+        assertEquals(listOf(EditorRange(0, 1), EditorRange(4, 5), EditorRange(11, 12)), matcher.ranges("NopePointerException"))
+    }
+
+    @Test
     fun `matched ranges follow the same deterministic contiguous unicode match`() {
         assertEquals(listOf(EditorRange(0, 1), EditorRange(5, 6)), CompletionNameMatcher("tf").ranges("takeIf"))
         assertEquals(listOf(EditorRange(1, 4)), CompletionNameMatcher("ake").ranges("takeIf"))

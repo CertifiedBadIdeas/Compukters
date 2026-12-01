@@ -245,7 +245,8 @@ Completion uses inferred receivers, applicable extensions, visibility, distinct 
 labels, deterministic ranking, and bounded result counts. Identifier matching supports case-insensitive
 contiguous CamelCase word fragments for scoped declarations, members, libraries and autoimports, without typo
 correction or arbitrary skipped letters inside words. Exact names and direct prefixes rank before CamelCase
-matches. Global lookup retains its prefix fast path and supplements it through a character index with bounded
+matches. Among fragment matches, starting at the first character takes precedence, then matching more word initials.
+The open popup uses the same score and keeps a manually selected overload when it still matches. Global lookup retains its prefix fast path and supplements it through a character index with bounded
 best-match selection. Identifier name fragments matching the query are highlighted using worker-supplied
 Unicode-safe ranges, including trimmed fragments and autoimports; parameter and return-type columns are not
 matched. Function labels use braces for a single non-null, non-vararg lambda argument, displaying its name and

@@ -32,7 +32,9 @@ class CompletionNameMatcher(
     fun ranges(name: String): List<EditorRange> = matchingRanges(name).orEmpty()
 
     /** Null denotes no match; an empty prefix matches without highlighting any characters. */
-    fun matchingRanges(name: String): List<EditorRange>? = match(name, true)?.ranges
+    fun matchingRanges(name: String): List<EditorRange>? = scoredMatch(name)?.ranges
+
+    fun scoredMatch(name: String): Match? = match(name, true)
 
     private fun match(
         name: String,
@@ -49,15 +51,15 @@ class CompletionNameMatcher(
                     emptyList()
                 },
             )
-        if (name == pattern) return prefix(4)
-        if (name.startsWith(pattern)) return prefix(3)
+        if (name == pattern) return prefix(Int.MAX_VALUE)
+        if (name.startsWith(pattern)) return prefix(Int.MAX_VALUE - 1)
         val points = name.codePoints().toArray()
         if (folded.isEmpty() || folded.size > points.size) return null
-        if (folded.indices.all { folded[it] == Character.toLowerCase(points[it]) }) return prefix(2)
+        if (folded.indices.all { folded[it] == Character.toLowerCase(points[it]) }) return prefix(Int.MAX_VALUE - 2)
 
-        var reachable = BooleanArray(folded.size + 1)
-        var next = BooleanArray(folded.size + 1)
-        val run = BooleanArray(folded.size + 1)
+        var best = IntArray(folded.size + 1)
+        var next = IntArray(folded.size + 1)
+        val run = IntArray(folded.size + 1)
         var paths = if (capture) arrayOfNulls<Node>(folded.size + 1) else null
         var nextPaths = if (capture) arrayOfNulls<Node>(folded.size + 1) else null
         val runParents = if (capture) arrayOfNulls<Node>(folded.size + 1) else null
@@ -70,62 +72,71 @@ class CompletionNameMatcher(
             } else {
                 null
             }
-        reachable[0] = true
+        // Zero means unreachable. Matching the first character outweighs all later word initials combined.
+        best[0] = 1
         var start = 0
         while (start < points.size) {
             var end = start + 1
             while (end < points.size && !wordStart(points, end)) end++
-            reachable.copyInto(next)
+            best.copyInto(next)
             paths?.copyInto(requireNotNull(nextPaths))
-            run.fill(false)
+            run.fill(0)
             for (cursor in start until end) {
                 val current = Character.toLowerCase(points[cursor])
                 // Only earlier words may start a new fragment; this word's matches must stay consecutive.
-                for (offset in folded.lastIndex downTo 0) {
-                    val continuing = run[offset]
-                    run[offset + 1] = (reachable[offset] || run[offset]) && folded[offset] == current
-                    if (run[offset + 1]) {
+                val boundaryBonus = if (cursor == start) 1 else 0
+                val initialBonus = if (cursor == 0) folded.size + 1 else 0
+                for (offset in minOf(folded.lastIndex, cursor) downTo 0) {
+                    if (folded[offset] != current) {
+                        run[offset + 1] = 0
+                        continue
+                    }
+                    val restart = if (best[offset] > 0) best[offset] + boundaryBonus + initialBonus else 0
+                    val continuing = run[offset] > 0 && run[offset] >= restart
+                    val score = if (continuing) run[offset] else restart
+                    run[offset + 1] = score
+                    if (score == 0) continue
+                    if (capture) {
+                        requireNotNull(runStarts)[offset + 1] = if (continuing) runStarts[offset] else cursor
+                        requireNotNull(runParents)[offset + 1] = if (continuing) runParents[offset] else requireNotNull(paths)[offset]
+                    }
+                    if (score > next[offset + 1]) {
+                        next[offset + 1] = score
                         if (capture) {
-                            requireNotNull(runStarts)[offset + 1] = if (continuing) runStarts[offset] else cursor
-                            requireNotNull(runParents)[offset + 1] = if (continuing) runParents[offset] else requireNotNull(paths)[offset]
-                            if (!next[offset + 1]) {
-                                requireNotNull(nextPaths)[offset + 1] =
-                                    Node(
-                                        EditorRange(requireNotNull(offsets)[runStarts[offset + 1]], offsets[cursor + 1]),
-                                        runParents[offset + 1],
-                                    )
-                            }
-                        }
-                        next[offset + 1] = true
-                    }
-                }
-                if (run[folded.size]) {
-                    val ranges = generateSequence(nextPaths?.get(folded.size)) { it.previous }.map { it.range }.toList().asReversed()
-                    // Adjacent fragments from neighboring words are one visual run.
-                    val merged = mutableListOf<EditorRange>()
-                    for (range in ranges) {
-                        val last = merged.lastOrNull()
-                        if (last?.endUtf16 == range.startUtf16) {
-                            merged[merged.lastIndex] = EditorRange(last.startUtf16, range.endUtf16)
-                        } else {
-                            merged += range
+                            requireNotNull(nextPaths)[offset + 1] =
+                                Node(
+                                    EditorRange(requireNotNull(offsets)[requireNotNull(runStarts)[offset + 1]], offsets[cursor + 1]),
+                                    requireNotNull(runParents)[offset + 1],
+                                )
                         }
                     }
-                    return Match(1, merged)
                 }
             }
-            val previous = reachable
-            reachable = next
+            val previous = best
+            best = next
             next = previous
             val previousPaths = paths
             paths = nextPaths
             nextPaths = previousPaths
             start = end
         }
-        return null
+        val quality = best[folded.size]
+        if (quality == 0) return null
+        if (!capture) return Match(quality, emptyList())
+        val ranges = generateSequence(paths?.get(folded.size)) { it.previous }.map { it.range }.toList().asReversed()
+        val merged = mutableListOf<EditorRange>()
+        for (range in ranges) {
+            val last = merged.lastOrNull()
+            if (last?.endUtf16 == range.startUtf16) {
+                merged[merged.lastIndex] = EditorRange(last.startUtf16, range.endUtf16)
+            } else {
+                merged += range
+            }
+        }
+        return Match(quality, merged)
     }
 
-    private data class Match(
+    data class Match(
         val quality: Int,
         val ranges: List<EditorRange>,
     )

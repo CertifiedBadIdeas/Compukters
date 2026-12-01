@@ -25,12 +25,31 @@ import ru.lazyhat.compukters.ide.analysis.AnalysisSnapshotIdentity
 import ru.lazyhat.compukters.ide.analysis.CompletionItem
 import ru.lazyhat.compukters.ide.analysis.CompletionKind
 import ru.lazyhat.compukters.ide.analysis.SourceSnapshotId
+import ru.lazyhat.compukters.ide.editor.EditorChange
+import ru.lazyhat.compukters.ide.editor.EditorChangeOrigin
 import ru.lazyhat.compukters.ide.editor.EditorRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class IdeCompletionStateTest {
+    @Test
+    fun `typing npe promotes word initials and keeps only explicit selections pinned`() {
+        val names = listOf("ContextFunctionTypeParams", "NullPointerException", "OverloadResolutionByLambdaReturnType")
+        val popup = state(names.map(::item))
+        val edit = EditorChange(4, 5, EditorRange(2, 2), 1, 0..0, 0..0, EditorChangeOrigin.User)
+        val filtered = requireNotNull(popup.filterEdit(edit, "npe", 3))
+        assertEquals(
+            names[1],
+            filtered.entries
+                .first()
+                .proposal.label,
+        )
+        assertEquals(names[1], filtered.selectedEntry.proposal.label)
+        val manual = requireNotNull(popup.move(2).filterEdit(edit, "npe", 3))
+        assertEquals(names[2], manual.selectedEntry.proposal.label)
+    }
+
     @Test
     fun `selection and page movement are clamped and immutable`() {
         val mutable = (0 until 8).mapTo(mutableListOf()) { item("item$it") }
