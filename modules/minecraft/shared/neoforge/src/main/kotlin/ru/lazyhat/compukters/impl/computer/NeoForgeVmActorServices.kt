@@ -183,7 +183,8 @@ internal object NeoForgeVmActorServices {
                 openServerVmRuntime(
                     CompuktersServerConfig.schedulerConfig(),
                     VmCapacityGovernor(CompuktersServerConfig.capacityGovernorConfig()),
-                    ready,
+                    perComputerEntitlement = CompuktersServerConfig.instructionsPerComputerPerTick(),
+                    ready = ready,
                 )
             },
             calibrator = { _ ->
@@ -228,5 +229,7 @@ internal object NeoForgeVmActorServices {
 internal fun openServerVmRuntime(
     config: VmActorSchedulerConfig,
     governor: VmCapacityGovernor = VmCapacityGovernor(),
+    perComputerEntitlement: Int = NativeProgramRuntimeService.DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK,
     ready: () -> Unit = {},
-): ProgramRuntimeService = NativeProgramRuntimeService(config, capacityGovernor = governor, onResultsReady = ready)
+): ProgramRuntimeService =
+    NativeProgramRuntimeService(config, perComputerEntitlement = perComputerEntitlement, capacityGovernor = governor, onResultsReady = ready)

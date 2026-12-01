@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
 /** Server-owner adapter. Rust alone schedules Guest work; collection reserves one shared tick budget. */
 class NativeProgramRuntimeService(
     private val config: VmActorSchedulerConfig = VmActorSchedulerConfig(),
-    private val perComputerEntitlement: Int = 131_072,
+    private val perComputerEntitlement: Int = DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK,
     private val safeInstructionCapacity: Long? = null,
     private val capacityGovernor: VmCapacityGovernor = VmCapacityGovernor(),
     onResultsReady: () -> Unit = {},
@@ -473,6 +473,10 @@ class NativeProgramRuntimeService(
             return Long.MAX_VALUE
         }
         return value + delta
+    }
+
+    companion object {
+        const val DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK = 131_072
     }
 
     private class Registration(

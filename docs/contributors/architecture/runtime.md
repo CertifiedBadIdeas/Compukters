@@ -27,6 +27,9 @@ the old actor address even when its persisted `ComputerId` is retained. Epochs a
 The server config exposes `vm.workers`, `vm.maximum_actors`, `vm.mailbox_capacity`, and
 `vm.result_capacity_per_worker`; defaults are half of the available processors clamped to 2..8, 4096 actors, 64
 commands and a result/transport capacity contribution of 256 entries per worker. Operators may explicitly configure up to 64 workers.
+The server reads `vm.instructions_per_computer_per_tick` when it opens its VM service. It caps each
+computer at 131072 retired Guest instructions per game tick by default. Busy fleets may grant less
+under the shared capacity budget. Unused instructions expire at tick rollover.
 Increasing queue limits trades bounded memory for burst tolerance.
 
 ## Scheduler observations
