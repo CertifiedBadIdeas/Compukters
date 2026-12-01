@@ -232,4 +232,9 @@ internal fun openServerVmRuntime(
     perComputerEntitlement: Int = NativeProgramRuntimeService.DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK,
     ready: () -> Unit = {},
 ): ProgramRuntimeService =
-    NativeProgramRuntimeService(config, perComputerEntitlement = perComputerEntitlement, capacityGovernor = governor, onResultsReady = ready)
+    NativeProgramRuntimeService(
+        config,
+        perComputerEntitlement = perComputerEntitlement,
+        capacityGovernor = governor,
+        onResultsReady = ready,
+    )

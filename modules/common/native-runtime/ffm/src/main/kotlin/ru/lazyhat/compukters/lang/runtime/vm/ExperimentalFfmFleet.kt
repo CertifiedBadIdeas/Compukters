@@ -621,7 +621,8 @@ class ExperimentalFfmFleet private constructor(
             advancesPerTick: Int,
             inspection: ExperimentalRequestInspection? = null,
             coordinatedTurns: Boolean = false,
-            executionMode: FleetExecutionMode = if (coordinatedTurns) FleetExecutionMode.COORDINATED_TURNS else FleetExecutionMode.INDEPENDENT,
+            executionMode: FleetExecutionMode =
+                if (coordinatedTurns) FleetExecutionMode.COORDINATED_TURNS else FleetExecutionMode.INDEPENDENT,
         ): ExperimentalFfmFleet {
             require(!coordinatedTurns || executionMode == FleetExecutionMode.COORDINATED_TURNS)
             require(bridge is FfmBridge) { "fleet requires an FFM bridge" }
