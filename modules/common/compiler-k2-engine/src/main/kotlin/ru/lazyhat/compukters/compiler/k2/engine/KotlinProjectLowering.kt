@@ -60,12 +60,14 @@ import org.jetbrains.kotlin.ir.expressions.IrReturnableBlock
 import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.expressions.IrSetField
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
+import org.jetbrains.kotlin.ir.expressions.IrSpreadElement
 import org.jetbrains.kotlin.ir.expressions.IrStringConcatenation
 import org.jetbrains.kotlin.ir.expressions.IrThrow
 import org.jetbrains.kotlin.ir.expressions.IrTry
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.expressions.IrVararg
+import org.jetbrains.kotlin.ir.expressions.IrVarargElement
 import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.expressions.IrWhileLoop
 import org.jetbrains.kotlin.ir.expressions.impl.IrVarargImpl
@@ -6286,12 +6288,8 @@ private class FunctionCompiler(
                 val array =
                     valueType(expectedType ?: expression.type, expression) as? ValueType.Ref
                         ?: throw UnsupportedKotlinIr(expression, "vararg requires an array type")
-                val elements =
-                    expression.elements.map {
-                        it as? IrExpression ?: throw UnsupportedKotlinIr(expression, "spread arguments are outside the project subset")
-                    }
                 val elementType = guestTypes.arrayElement(resolvedType(expectedType ?: expression.type))
-                compileArrayElements(expression, array, elements) { compileGuestArrayElement(it, elementType) }
+                compileArrayElements(expression, array, expression.elements, elementType) { compileGuestArrayElement(it, elementType) }
             }
 
             is IrCall -> {
@@ -8187,18 +8185,10 @@ private class FunctionCompiler(
                         ?.asString() == "kotlin.collections.ArrayList" &&
                         it.key.arguments == listOf(elementType)
                 }?.value ?: throw UnsupportedKotlinIr(call, "ArrayList implementation is unavailable for this element type")
-        val elements =
-            if (!nonemptyFactory) {
-                emptyList()
-            } else {
-                directVarargElements(
-                    call,
-                    "listOf requires direct vararg elements",
-                    "spread listOf arguments are outside the project subset",
-                )
-            }
-        val capacity = allocate(ValueType.I32)
-        emit(Instruction.Const(capacity, requireNotNull(constantIds[Constant.I32(elements.size)])))
+        val vararg = if (nonemptyFactory) factoryVararg(call) else null
+        val elements = vararg?.elements.orEmpty()
+        val packed = compileFactorySpread(vararg)
+        val capacity = packed?.length ?: emitI32Constant(elements.size, call)
         val ownerType = target.ownerType
         prepareAllocationBlock()
         val list = allocate(ValueType.Ref(nullable = false, type = ownerType))
@@ -8214,9 +8204,14 @@ private class FunctionCompiler(
                                 .count { it.kind == IrParameterKind.Regular } == 1
                     }?.value ?: throw UnsupportedKotlinIr(call, "ArrayList.add implementation is unavailable")
             val added = allocate(ValueType.Bool)
-            elements.forEach { element ->
-                val value = compileExpression(element, elementType)
+
+            fun append(value: RegisterId) {
                 emit(Instruction.Call(Destination.Register(added), FunctionRef.Local(add), listOf(list, value)))
+            }
+            if (packed != null) {
+                forEachPackedElement(call, packed, elementType, ::append)
+            } else {
+                elements.forEach { append(compileExpression(it as IrExpression, elementType)) }
             }
         }
         return list
@@ -8237,12 +8232,8 @@ private class FunctionCompiler(
                     it.key.declaration.fqNameWhenAvailable
                         ?.asString() == ownerName && it.key.arguments == types
                 }?.value ?: throw UnsupportedKotlinIr(call, "hash collection implementation is unavailable for these types")
-        val elements =
-            directVarargElements(
-                call,
-                "hash collection factories require direct vararg elements",
-                "spread hash collection factory arguments are outside the project subset",
-            )
+        val vararg = factoryVararg(call)
+        val elements = vararg?.elements.orEmpty()
         val map = ownerName == "kotlin.collections.HashMap"
         val insertName = if (map) "put" else "add"
         val insert =
@@ -8266,17 +8257,19 @@ private class FunctionCompiler(
         if (map && elements.isNotEmpty() && pairFields.size != 2) {
             throw UnsupportedKotlinIr(call, "Pair fields are unavailable for these types")
         }
-        val elementType = (call.arguments.filterNotNull().singleOrNull() as? IrVararg)?.varargElementType?.let(::resolvedType)
-        // Kotlin evaluates the complete vararg before entering the factory and invoking user hashing.
-        val values = elements.map { compileExpression(it, elementType) }
-        val capacity = emitI32Constant(elements.size, call)
+        val elementType = vararg?.varargElementType?.let(::resolvedType)
+        // Evaluate the complete argument before any user hashing or equality calls.
+        val packed = compileFactorySpread(vararg)
+        val values = if (packed == null) elements.map { compileExpression(it as IrExpression, elementType) } else emptyList()
+        val capacity = packed?.length ?: emitI32Constant(elements.size, call)
         prepareAllocationBlock()
         val collection = allocate(ValueType.Ref(false, target.ownerType))
         emit(Instruction.NewObject(collection, target.ownerType))
         emit(Instruction.Call(Destination.Unit, FunctionRef.Local(target.functionId), listOf(collection, capacity)))
         val resultType = target.instance.substitute(insert.key.first.owner.returnType)
         val inserted = allocate(valueType(resultType, call))
-        values.forEach { value ->
+
+        fun insertValue(value: RegisterId) {
             val arguments =
                 if (map) {
                     pairFields.map { (_, field) ->
@@ -8288,6 +8281,11 @@ private class FunctionCompiler(
                     listOf(value)
                 }
             emit(Instruction.Call(Destination.Register(inserted), FunctionRef.Local(insert.value), listOf(collection) + arguments))
+        }
+        if (packed != null) {
+            forEachPackedElement(call, packed, requireNotNull(elementType), ::insertValue)
+        } else {
+            values.forEach(::insertValue)
         }
         return collection
     }
@@ -8321,11 +8319,7 @@ private class FunctionCompiler(
                 }
 
                 "kotlin.arrayOf" -> {
-                    directVarargElements(
-                        call,
-                        "arrayOf requires a direct vararg",
-                        "spread arrayOf arguments are outside the project subset",
-                    )
+                    factoryVararg(call)?.elements.orEmpty()
                 }
 
                 else -> {
@@ -8333,7 +8327,7 @@ private class FunctionCompiler(
                 }
             }
         val elementType = guestTypes.arrayElement(resolvedCallType)
-        return compileArrayElements(call, arrayType as ValueType.Ref, elements) { compileGuestArrayElement(it, elementType) }
+        return compileArrayElements(call, arrayType as ValueType.Ref, elements, elementType) { compileGuestArrayElement(it, elementType) }
     }
 
     @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -8343,39 +8337,136 @@ private class FunctionCompiler(
     ): RegisterId? {
         val primitive = GuestPrimitive.array(resolvedType(call.type)) ?: return null
         if (target.fqNameWhenAvailable?.asString() != primitive.arrayFactory) return null
-        val elements =
-            directVarargElements(
-                call,
-                "primitive array factory requires a direct vararg",
-                "spread primitive array arguments are outside the project subset",
-            )
-        return compileArrayElements(call, valueType(call.type, call) as ValueType.Ref, elements, ::compileExpression)
+        return compileArrayElements(
+            call,
+            valueType(call.type, call) as ValueType.Ref,
+            factoryVararg(call)?.elements.orEmpty(),
+            null,
+            ::compileExpression,
+        )
     }
 
-    private fun directVarargElements(
-        call: IrCall,
-        invalidVararg: String,
-        spreadArgument: String,
-    ): List<IrExpression> {
+    private fun factoryVararg(call: IrCall): IrVararg? {
         val arguments = call.arguments.filterNotNull()
-        if (arguments.isEmpty()) return emptyList()
-        val vararg = arguments.singleOrNull() as? IrVararg ?: throw UnsupportedKotlinIr(call, invalidVararg)
-        return vararg.elements.map { it as? IrExpression ?: throw UnsupportedKotlinIr(call, spreadArgument) }
+        if (arguments.isEmpty()) return null
+        return arguments.singleOrNull() as? IrVararg ?: throw UnsupportedKotlinIr(call, "factory requires a vararg argument")
+    }
+
+    private data class PackedArray(
+        val array: RegisterId,
+        val length: RegisterId,
+    )
+
+    private fun compileFactorySpread(vararg: IrVararg?): PackedArray? {
+        if (vararg == null || vararg.elements.none { it is IrSpreadElement }) return null
+        val array = compileExpression(vararg)
+        return PackedArray(array, allocate(ValueType.I32).also { emit(Instruction.ArrayLength(it, array)) })
+    }
+
+    private fun forEachPackedElement(
+        call: IrElement,
+        packed: PackedArray,
+        elementType: IrType,
+        consume: (RegisterId) -> Unit,
+    ) {
+        val index = emitI32Constant(0, call)
+        val one = emitI32Constant(1, call)
+        val condition = createBlock(loopHeader = true)
+        val body = createBlock()
+        val exit = createBlock()
+        jumpTo(condition)
+        currentBlock = condition
+        val more = allocate(ValueType.Bool)
+        emit(Instruction.Less(OrderedScalarValueType.I32, more, index, packed.length))
+        emit(Instruction.Branch(more, blockId(body), blockId(exit)))
+        currentBlock = body
+        consume(compileGuestArrayLoad(packed.array, index, elementType, call))
+        emit(Instruction.Add(index, index, one))
+        jumpTo(condition)
+        currentBlock = exit
+    }
+
+    private sealed interface VarargPart {
+        data class Single(
+            val value: RegisterId,
+        ) : VarargPart
+
+        data class Spread(
+            val array: RegisterId,
+            val length: RegisterId,
+            val elementType: IrType?,
+        ) : VarargPart
+    }
+
+    private fun newArray(
+        type: ValueType.Ref,
+        length: RegisterId,
+    ): RegisterId {
+        prepareAllocationBlock()
+        return allocate(type).also { emit(Instruction.NewArray(it, type.type, length)) }
     }
 
     private fun compileArrayElements(
         call: IrElement,
         arrayType: ValueType.Ref,
-        elements: List<IrExpression>,
+        elements: List<IrVarargElement>,
+        elementType: IrType?,
         compileElement: (IrExpression) -> RegisterId,
     ): RegisterId {
-        val values = elements.map(compileElement)
-        val length = emitI32Constant(values.size, call)
-        prepareAllocationBlock()
-        val array = allocate(arrayType)
-        emit(Instruction.NewArray(array, arrayType.type, length))
-        values.forEachIndexed { index, value ->
-            emit(Instruction.ArrayStore(array, emitI32Constant(index, call), value))
+        if (elements.none { it is IrSpreadElement }) {
+            val values = elements.map { compileElement(it as IrExpression) }
+            val array = newArray(arrayType, emitI32Constant(values.size, call))
+            values.forEachIndexed { index, value ->
+                emit(Instruction.ArrayStore(array, emitI32Constant(index, call), value))
+            }
+            return array
+        }
+
+        val zero = emitI32Constant(0, call)
+        val one = emitI32Constant(1, call)
+        val length = emitI32Constant(elements.count { it !is IrSpreadElement }, call)
+        val parts =
+            elements.mapIndexed { index, part ->
+                if (part is IrSpreadElement) {
+                    val expression = part.expression
+                    val source = compileExpression(expression)
+                    val size = allocate(ValueType.I32).also { emit(Instruction.ArrayLength(it, source)) }
+                    // A later argument may mutate the source array or reassign its local.
+                    val snapshot =
+                        if (index == elements.lastIndex) {
+                            source
+                        } else {
+                            newArray(registerValueType(source) as ValueType.Ref, size).also {
+                                emit(Instruction.ArrayCopy(source, it, zero, zero, size))
+                            }
+                        }
+                    emit(Instruction.Add(length, length, size))
+                    VarargPart.Spread(snapshot, size, guestTypes.arrayElement(resolvedType(expression.type)))
+                } else {
+                    val value = compileElement(part as IrExpression)
+                    VarargPart.Single(allocate(registerValueType(value)).also { emit(Instruction.Move(it, value)) })
+                }
+            }
+        val array = newArray(arrayType, length)
+        val offset = emitI32Constant(0, call)
+        for (part in parts) {
+            when (part) {
+                is VarargPart.Single -> {
+                    emit(Instruction.ArrayStore(array, offset, part.value))
+                    emit(Instruction.Add(offset, offset, one))
+                }
+
+                is VarargPart.Spread -> {
+                    compileTypedArrayCopy(
+                        call,
+                        part.elementType,
+                        elementType,
+                        Instruction.ArrayCopy(part.array, array, zero, offset, part.length),
+                        part.length,
+                    )
+                    emit(Instruction.Add(offset, offset, part.length))
+                }
+            }
         }
         return array
     }
@@ -9259,31 +9350,20 @@ private class FunctionCompiler(
         val source = arguments[0]
         val zero = emitI32Constant(0, call)
         val sourceElement = guestTypes.arrayElement(receiverType)
-        val sourcePrimitive = sourceElement?.takeUnless { it.isNullable() }?.let(GuestPrimitive::scalar)
         val destinationElement = guestTypes.arrayElement(resolvedType(call.type))
-        val boxesElements =
-            sourcePrimitive != null && destinationElement != null &&
-                (destinationElement.isNullable() || GuestPrimitive.scalar(destinationElement) == null)
         if (fqName == "kotlin.collections.copyInto") {
             val destination = arguments[1]
             val destinationStart = arguments[2]
             val sourceStart = arguments[3]
             val end = arguments[4]
             val length = allocate(ValueType.I32).also { emit(Instruction.Subtract(it, end, sourceStart)) }
-            if (boxesElements) {
-                compileBoxingArrayCopy(
-                    call,
-                    source,
-                    destination,
-                    sourceStart,
-                    destinationStart,
-                    end,
-                    requireNotNull(sourcePrimitive),
-                    requireNotNull(destinationElement),
-                )
-            } else {
-                emit(Instruction.ArrayCopy(source, destination, sourceStart, destinationStart, length))
-            }
+            compileTypedArrayCopy(
+                call,
+                sourceElement,
+                destinationElement,
+                Instruction.ArrayCopy(source, destination, sourceStart, destinationStart, length),
+                end,
+            )
             return destination
         }
         val sourceSize = allocate(ValueType.I32).also { emit(Instruction.ArrayLength(it, source)) }
@@ -9304,25 +9384,44 @@ private class FunctionCompiler(
         emit(Instruction.Move(length, sourceSize))
         jumpTo(copy)
         currentBlock = copy
-        if (boxesElements) {
-            compileBoxingArrayCopy(
-                call,
-                source,
-                destination,
-                zero,
-                zero,
-                length,
-                requireNotNull(sourcePrimitive),
-                requireNotNull(destinationElement),
-            )
-        } else {
-            emit(Instruction.ArrayCopy(source, destination, zero, zero, length))
-        }
+        compileTypedArrayCopy(
+            call,
+            sourceElement,
+            destinationElement,
+            Instruction.ArrayCopy(source, destination, zero, zero, length),
+            length,
+        )
         return destination
     }
 
+    private fun compileTypedArrayCopy(
+        call: IrElement,
+        sourceElement: IrType?,
+        destinationElement: IrType?,
+        copy: Instruction.ArrayCopy,
+        sourceEnd: RegisterId,
+    ) {
+        val primitive = sourceElement?.takeUnless { it.isNullable() }?.let(GuestPrimitive::scalar)
+        if (primitive != null && destinationElement != null &&
+            (destinationElement.isNullable() || GuestPrimitive.scalar(destinationElement) == null)
+        ) {
+            compileBoxingArrayCopy(
+                call,
+                copy.source,
+                copy.destination,
+                copy.sourceStart,
+                copy.destinationStart,
+                sourceEnd,
+                primitive,
+                destinationElement,
+            )
+        } else {
+            emit(copy)
+        }
+    }
+
     private fun compileBoxingArrayCopy(
-        call: IrCall,
+        call: IrElement,
         source: RegisterId,
         destination: RegisterId,
         sourceStart: RegisterId,

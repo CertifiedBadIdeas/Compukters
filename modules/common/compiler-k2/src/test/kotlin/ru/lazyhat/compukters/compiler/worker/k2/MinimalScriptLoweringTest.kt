@@ -5865,26 +5865,6 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
-    fun `hash collection spread factories report a target diagnostic`() =
-        withAdapter { adapter ->
-            for (source in listOf(
-                "val values = arrayOf(1 to 2); mapOf(*values)",
-                "val values = arrayOf(1 to 2); mutableMapOf(*values)",
-                "val values = arrayOf(\"a\"); setOf(*values)",
-                "val values = arrayOf(\"a\"); mutableSetOf(*values)",
-            )) {
-                val result = adapter.compile(request("import kotlin.collections.*\nfun main() { $source }"))
-                assertNull(result.artifact)
-                assertTrue(
-                    result.diagnostics.any {
-                        it.code == "UNSUPPORTED_IR" && it.message.contains("spread hash collection factory")
-                    },
-                    result.diagnostics.toString(),
-                )
-            }
-        }
-
-    @Test
     fun `hash collections support all twelve primitive families`() =
         withAdapter { adapter ->
             val cases =
@@ -7134,16 +7114,13 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
-    fun `spread list factory arguments report diagnostics`() =
+    fun `spread arguments preserve order copies and typed elements`() =
         withAdapter { adapter ->
-            val unsupported =
-                listOf(
-                    "import kotlin.collections.listOf\nfun main() { val array = arrayOf(\"a\"); listOf(*array) }",
-                )
-            unsupported.forEach { source ->
-                val result = adapter.compile(request(source))
-                assertNull(result.artifact, source)
-                assertTrue(result.diagnostics.any { it.severity.name == "ERROR" && it.path != null }, result.diagnostics.toString())
+            val source = repositoryFile("modules/common/compiler-k2/src/test/resources/kotlin/vararg-spread/main.kt").readText()
+            val result = adapter.compile(request(source))
+            val bytes = assertNotNull(result.artifact, result.diagnostics.toString()).toByteArray()
+            System.getProperty("compukter.vm.varargSpreadArtifact")?.let { output ->
+                Path.of(output).also { it.parent.createDirectories() }.writeBytes(bytes)
             }
         }
 
@@ -7947,12 +7924,11 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
-    fun `guest arrays reject stored iterators spread and nested storage`() =
+    fun `guest arrays reject stored iterators and nested storage`() =
         withAdapter { adapter ->
             listOf(
                 "fun main() { val iterator = arrayOf(1).iterator(); check(iterator.hasNext()) }",
                 "fun main() { val iterator = arrayOf(\"a\").iterator(); check(iterator.hasNext()) }",
-                "fun main() { arrayOf(*arrayOf(1)) }",
                 "fun main() { Array(2) { arrayOf(it) } }",
             ).forEach { source ->
                 val result = adapter.compile(request(source))

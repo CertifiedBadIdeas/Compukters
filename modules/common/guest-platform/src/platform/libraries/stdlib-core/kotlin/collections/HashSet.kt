@@ -126,7 +126,7 @@ public fun <T> emptySet(): Set<T> = HashSet<T>(0)
  * Uses [HashSet] storage. Equal elements coalesce, retaining the first stored element. Arguments are
  * evaluated once in source order before population performs hashing or equality. Iteration order is
  * unspecified. Read-only access does not make the underlying set immutable.
- * Guest Kotlin supports direct vararg arguments; spread arguments remain unavailable.
+ * Guest calls can mix individual elements and spread arrays.
  *
  * @param T element type.
  * @param elements values to insert in argument order.
@@ -141,7 +141,7 @@ public external fun <T> setOf(vararg elements: T): Set<T>
  *
  * Equal elements coalesce, retaining the first stored element. Arguments are evaluated once in source
  * order before population performs hashing or equality. Iteration order is unspecified.
- * Guest Kotlin supports direct vararg arguments; spread arguments remain unavailable.
+ * Guest calls can mix individual elements and spread arrays.
  *
  * @param T element type.
  * @param elements values to insert in argument order.

@@ -140,7 +140,7 @@ value equality. Non-null lists also widen to `List<Any?>`.
 
 **Evidence:** `testKotlinNullableCollectionsVmConformance`, test `nullable Int and collection elements
 preserve values and nulls`. Extension functions are Guest `kotlin.collections` declarations and require
-imports. Spread arguments and collection APIs not listed here remain unavailable. The lazy sequence subset is described below. Hash maps and
+imports. List factories accept [spread arguments](../kotlin/functions.md#named-and-vararg-arguments). The lazy sequence subset is described below. Hash maps and
 sets have the separate supported subset below.
 Generic list implementations are distributed as source bodies in the hybrid `stdlib:core` module, alongside
 ordinary precompiled library implementations.
@@ -149,8 +149,8 @@ ordinary precompiled library implementations.
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
 tests `read only lists retain typed Int String and guest references`, `list index outside bounds compiles to
 trapped array access`, `list iterator resumes across quota slices`, `list Int covariance to Any preserves the
-list and boxes reads`, and `unsupported list element and spread forms report diagnostics`; VM tasks
-`testKotlinListVmConformance`, `testKotlinListAnyVmConformance`, `testKotlinListAnyQuotaVmConformance`,
+list and boxes reads`, and `spread arguments preserve order copies and typed elements`; VM tasks
+`testKotlinVarargSpreadVmConformance`, `testKotlinListVmConformance`, `testKotlinListAnyVmConformance`, `testKotlinListAnyQuotaVmConformance`,
 `testKotlinListBoundsVmConformance`, and `testKotlinListQuotaVmConformance`.
 
 **Related work:** [#656](https://github.com/CertifiedBadIdeas/Compukters/issues/656),
@@ -297,10 +297,10 @@ views. Read-only views are aliases rather than immutable snapshots. Map views do
 mutation operations.
 
 `mapOf<K, V>(vararg pairs: Pair<K, V>)`, `mutableMapOf`, `setOf<T>(vararg elements: T)` and `mutableSetOf`
-accept direct arguments, including empty forms with explicit types. They create fresh hash collections;
+accept direct and spread arguments, including empty forms with explicit types. They create fresh hash collections;
 read-only results remain aliases of mutable objects. Every argument runs once in source order before any
 hashing/equality callbacks from population. The last equal map key wins; equal set elements coalesce.
-Spread arguments remain unsupported and produce a target diagnostic.
+`testKotlinVarargSpreadVmConformance` executes mixed and repeated-key factory calls.
 
 `Pair<A, B>(first, second)` and infix `first to second` preserve concrete component types, including nullable
 primitives, Guest references and nominal value classes. Pairs support `first`, `second`, destructuring,
@@ -335,7 +335,7 @@ removal requires one preceding `next` and preserves that iterator's traversal. I
 `IllegalStateException`; exhaustion throws `NoSuchElementException`. Negative capacities or capacities above
 1,073,741,824 throw `IllegalArgumentException`; actual allocation remains subject to the much smaller VM heap.
 
-The current subset does not implement spread factories, bulk operations, mutable key/value/entry views, linked/sorted collections,
+The current subset does not implement bulk operations, mutable key/value/entry views, linked/sorted collections,
 or collection type-argument widening. Retain exact key/value/element types in read-only views; for example,
 `HashSet<Int>` to `Set<Int>` works, while `Set<Int>` to `Set<Any>` and `Map<String, Int>` to `Map<String, Any>`
 produce a target diagnostic. Mutable contracts remain invariant.

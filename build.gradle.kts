@@ -830,6 +830,15 @@ registerKotlinVmConformance(
     conformanceScenario = "tasks",
 )
 registerKotlinVmConformance(
+    taskName = "testKotlinVarargSpreadVmConformance",
+    taskDescription = "Executes Guest vararg spreads and factory calls.",
+    artifactTask = ":compiler-k2:generateVarargSpreadConformanceArtifact",
+    artifact = project(":compiler-k2").layout.buildDirectory.file("generated/conformance/vararg-spread.cpkt"),
+    cargoTargetDirectory = ".toolchain/build/cargo/compiler-k2-vararg-spread-conformance",
+    artifactEnvironmentVariable = "COMPUKTER_KOTLIN_VARARG_SPREAD_ARTIFACT",
+    conformanceScenario = "vararg-spread",
+)
+registerKotlinVmConformance(
     taskName = "testKotlinAsyncVmConformance",
     taskDescription = "Executes typed cooperative async results and retained failures.",
     artifactTask = ":compiler-k2:generateAsyncConformanceArtifact",

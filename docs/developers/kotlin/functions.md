@@ -197,10 +197,15 @@ paired with `testKotlinNamedCallsVmConformance`.
 Ordinary K2 argument binding works when the resulting direct call stays in the admitted signature subset.
 Direct vararg arguments, including an empty vararg, are packed into the same typed arrays used by ordinary
 Guest array operations. Generic library calls such as `awaitAll(first, second)` retain concrete element
-types and evaluate supplied elements once in source order. Spread arrays remain rejected.
+types. Ordinary calls and array, list, set and map factories accept spread arrays.
+Arguments evaluate once from left to right. Each spread contributes the elements present when it is evaluated,
+including zero elements for an empty array. The callee receives a fresh array. Reference elements retain their
+identity, and dense scalar elements are boxed when widened to reference storage.
 
 **Evidence:** `MinimalScriptLoweringTest`, test `async results preserve typed values captures and repeated
 task failures`, and `testKotlinAsyncVmConformance` cover library, generic project and primitive/empty calls.
+The test `spread arguments preserve order copies and typed elements` runs on the VM through
+`testKotlinVarargSpreadVmConformance`.
 
 **Related work:** not scheduled
 

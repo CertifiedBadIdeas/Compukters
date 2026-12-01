@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Guest Kotlin accepts array spreads in variadic calls, including array, list, set and map factories.
+
 - IDE Build resolves project dependencies, asks before replacing an existing lock, and continues compiling
   after confirmation. The separate Resolve Dependencies toolbar button is removed. Computer filesystem
   folders collapse and reopen without reloading their contents; Git commits guide first-time users to author

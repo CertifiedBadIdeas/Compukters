@@ -242,6 +242,9 @@ fn main() {
             std::env::var("COMPUKTER_KOTLIN_GENERIC_LOCAL_FUNCTIONS_ARTIFACT")
                 .expect("generic local functions artifact path must be set"),
         ),
+        "vararg-spread" => execute_primitive_program(
+            std::env::var("COMPUKTER_KOTLIN_VARARG_SPREAD_ARTIFACT").expect("vararg spread artifact must be set"),
+        ),
         "local-functions" => execute_primitive_program(
             std::env::var("COMPUKTER_KOTLIN_LOCAL_FUNCTIONS_ARTIFACT")
                 .expect("local functions artifact path must be set"),

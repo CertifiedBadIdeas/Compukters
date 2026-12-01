@@ -11,7 +11,7 @@ package kotlin.collections
  *
  * The result uses [ArrayList] storage exposed through [List]. Read-only access does not make the
  * underlying object immutable. Elements are retained as values or references, not cloned.
- * Guest Kotlin supports direct vararg arguments; spread arguments remain unavailable.
+ * Guest calls can mix individual elements and spread arrays.
  *
  * @param T element type.
  * @param elements elements to place in the list.

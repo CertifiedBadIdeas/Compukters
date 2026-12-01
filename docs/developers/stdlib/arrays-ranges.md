@@ -65,7 +65,7 @@ Direct iteration snapshots the array reference once, observes subsequent element
 boxes, including generic specializations; negative sizes throw catchable `NegativeArraySizeException`.
 
 **Evidence:** `testKotlinMutableListVmConformance`. `copyOfRange` is available only for `Array<String>`.
-Non-null primitive elements use dense specialized storage, described below. Spread arguments, stored
+Non-null primitive elements use dense specialized storage, described below. Array factories accept [spread arguments](../kotlin/functions.md#named-and-vararg-arguments). Stored
 iterators, nested-array element storage, and higher-order operations remain unavailable.
 
 **Evidence:**
@@ -73,7 +73,7 @@ iterators, nested-array element storage, and higher-order operations remain unav
 tests `string arrays can be constructed read and written` and `string arrays support copyOfRange and supported
 default arguments`, plus `nullable Int and collection elements preserve values and nulls`
 (`testKotlinNullableCollectionsVmConformance`), `reference arrays preserve Guest class elements and aliases`
-and `guest arrays reject stored iterators spread and nested storage`, paired with
+and `guest arrays reject stored iterators and nested storage`, paired with
 `testKotlinReferenceArrayVmConformance` and
 [`gc_tests.rs`](https://github.com/CertifiedBadIdeas/Compukter-VM/blob/main/src/execution/gc_tests.rs), test
 `collector_scans_reference_arrays`.
@@ -109,7 +109,7 @@ boxes. General array covariance remains outside the admitted subset.
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
 executed by `testKotlinReferenceArrayVmConformance` under small execution budgets and allocation pressure.
 The `primitive generic arrays specialize dense storage and reference boundary copies for vm execution`
-case covers all twelve primitive constructor results; `guest arrays reject stored iterators spread and nested
+case covers all twelve primitive constructor results; `guest arrays reject stored iterators and nested
 storage` protects the remaining unsupported forms. IDE test `array initializer constructors resolve with source and metadata
 inputs` checks both source-attached and metadata-only sessions.
 
@@ -152,8 +152,7 @@ initializers, their `*ArrayOf` factories, `size`, indexed reads and writes, dire
 overlapping `copyInto`, including its receiver-size default. Initializers receive ascending indexes exactly
 once, and are never invoked for a negative size. New slots use the primitive zero value. Byte and short
 families use compact one- and two-byte storage; unsigned families preserve their nominal identity and full
-magnitude. Bounds and negative sizes raise managed exceptions. Stored iterators, `indices`, and spread factory
-arguments remain outside the admitted subset.
+magnitude. Bounds and negative sizes raise managed exceptions. Primitive array factories accept spread arguments. Stored iterators and `indices` remain outside the admitted subset.
 
 **Evidence:** `all primitive operators preserve narrow signed unsigned and nominal semantics` in
 `GuestInlineIntegrationTest`, executed by `testKotlinPrimitivesVmConformance`; `specialized IntArray lowers

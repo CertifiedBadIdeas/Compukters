@@ -745,6 +745,22 @@ val generateTasksConformanceArtifact = tasks.register<Test>("generateTasksConfor
     systemProperty("compukter.vm.tasksArtifact", tasksConformanceArtifact.get().asFile.absolutePath)
 }
 
+tasks.register<Test>("generateVarargSpreadConformanceArtifact") {
+    description = "Compiles Guest vararg spreads for pinned VM conformance."
+    group = "verification"
+    dependsOn(tasks.jar)
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("*spread arguments preserve order copies and typed elements*")
+    inputs.file(workerJar)
+    inputs.file("src/test/resources/kotlin/vararg-spread/main.kt")
+    val output = layout.buildDirectory.file("generated/conformance/vararg-spread.cpkt")
+    outputs.file(output)
+    systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
+    systemProperty("compukter.vm.varargSpreadArtifact", output.get().asFile.absolutePath)
+}
+
 val generateAsyncConformanceArtifact = tasks.register<Test>("generateAsyncConformanceArtifact") {
     description = "Compiles typed cooperative async results for pinned VM conformance."
     group = "verification"

@@ -812,8 +812,7 @@ public class ULongArray {
  * Creates a new array containing [elements] in argument order.
  *
  * With no arguments, returns a new empty array. Elements are copied as values;
- * referenced objects are not cloned. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * referenced objects are not cloned. Guest calls can mix individual elements and spread arrays.
  *
  * @param T the element type.
  * @param elements the elements to include in order.
@@ -824,8 +823,7 @@ public external fun <T> arrayOf(vararg elements: T): Array<T>
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -835,8 +833,7 @@ public external fun booleanArrayOf(vararg elements: Boolean): BooleanArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -846,8 +843,7 @@ public external fun byteArrayOf(vararg elements: Byte): ByteArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -857,8 +853,7 @@ public external fun charArrayOf(vararg elements: Char): CharArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -868,8 +863,7 @@ public external fun shortArrayOf(vararg elements: Short): ShortArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -879,8 +873,7 @@ public external fun intArrayOf(vararg elements: Int): IntArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -890,8 +883,7 @@ public external fun longArrayOf(vararg elements: Long): LongArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -901,8 +893,7 @@ public external fun floatArrayOf(vararg elements: Float): FloatArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -912,8 +903,7 @@ public external fun doubleArrayOf(vararg elements: Double): DoubleArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -923,8 +913,7 @@ public external fun ubyteArrayOf(vararg elements: UByte): UByteArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -934,8 +923,7 @@ public external fun ushortArrayOf(vararg elements: UShort): UShortArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.
@@ -945,8 +933,7 @@ public external fun uintArrayOf(vararg elements: UInt): UIntArray
 /**
  * Creates a new array containing [elements] in argument order.
  *
- * With no arguments, returns a new empty array. Guest calls accept explicit arguments;
- * spreading another array into this factory is not supported.
+ * With no arguments, returns a new empty array. Guest calls can mix individual elements and spread arrays.
  *
  * @param elements the elements to include in order.
  * @return a new mutable array containing the supplied elements.

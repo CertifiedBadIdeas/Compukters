@@ -144,7 +144,7 @@ see the [array library](../stdlib/arrays-ranges.md) for storage boundaries.
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
 tests `reference array loops preserve specialized elements source
 identity and cleanup for vm execution` (deterministic artifact) and
-`guest arrays reject stored iterators spread and nested storage`. `testKotlinReferenceArrayVmConformance`
+`guest arrays reject stored iterators and nested storage`. `testKotlinReferenceArrayVmConformance`
 requires this loop artifact and executes
 its assertions at budgets 64 and 512 with a 256 KiB heap, including allocation pressure and retained references.
 `DiagnosticQueryTest`, test `reference array loops resolve nullable generic and value class elements with

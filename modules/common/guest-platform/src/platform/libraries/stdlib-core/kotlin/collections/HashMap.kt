@@ -525,7 +525,7 @@ public fun <K, V> emptyMap(): Map<K, V> = HashMap<K, V>(0)
  * Uses [HashMap] storage. Later pairs with equal keys replace earlier values while retaining the first
  * stored key. Arguments are evaluated once in source order before population performs hashing or equality.
  * Iteration order is unspecified. Read-only access does not make the underlying map immutable.
- * Guest Kotlin supports direct vararg arguments; spread arguments remain unavailable.
+ * Guest calls can mix individual elements and spread arrays.
  *
  * @param K key type.
  * @param V value type.
@@ -541,7 +541,7 @@ public external fun <K, V> mapOf(vararg pairs: Pair<K, V>): Map<K, V>
  *
  * Later pairs with equal keys replace earlier values while retaining the first stored key. Arguments
  * are evaluated once in source order before population performs hashing or equality. Iteration order
- * is unspecified. Guest Kotlin supports direct vararg arguments; spread arguments remain unavailable.
+ * is unspecified. Guest calls can mix individual elements and spread arrays.
  *
  * @param K key type.
  * @param V value type.
