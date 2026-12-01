@@ -27,12 +27,25 @@ files. Its Kotlin types link to the [Compukters Core API reference]({{ '/guest-a
 | [Logistics]({{ '/CREATE-LOGISTICS/' | relative_url }}) | Stock Ticker | Find stock by item ID, inspect exact variants and counts, and request packaging to an address. |
 | [Tanks]({{ '/CREATE-TANKS/' | relative_url }}) | Ordinary Create fluid tanks and compatible subclasses | Read native fluid, amount, capacity and multiblock size through any segment. |
 | [Boilers]({{ '/CREATE-BOILERS/' | relative_url }}) | Active steam boiler through any Fluid Tank segment | Read incoming water supply, water and heat gauge levels, effective boiler level, and passive heating. |
+| Railways | Train Station | Read track connection, station name, and the name and UUID of a present or approaching train. |
 | Display output | Display Link attached to the computer | Publish a line of Guest text to the selected target. |
 
 <figure class="showcase">
   <img src="{{ '/assets/images/boiler_showcase.png' | relative_url }}" alt="A Compukters text display showing live water, heat, and level readings beside a Create steam boiler">
   <figcaption>The boiler readings on this screen come from the Create addon; the <a href="{{ '/DISPLAY/' | relative_url }}">Text Display</a> belongs to the base mod.</figcaption>
 </figure>
+
+## Control loading for one train
+
+Bind the Train Station as `platform` and a programmable clutch driving the loading belt as `loader`.
+`create.trains.TrainStation.named("platform").state()` reads one native observation. It reports
+`stationName`, `trackConnected`, `gameTick`, `approaching`, `present`, `trainId` and `trainName`.
+An unlinked station or clear platform returns empty train fields. Compare the UUID only while
+`present` is true to enable the belt. The name can change and different trains can share it.
+
+The Create addon's `examples/station-loading` Guest project displays the platform state via
+Display Link and prints train UUIDs in the terminal. Run it without arguments to identify the cargo
+train, then restart it with that UUID as its argument to enable loading.
 
 ## Show shaft speed and stress on a Create Display Board
 

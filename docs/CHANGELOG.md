@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Create Train Stations report station and train identity and distinguish approaching and present trains.
+  The station-loading example drives a loading belt for one cargo train UUID.
+
 - The Create addon lets Guest programs publish a line of text from their computer to a Create Display Link
   with `create.display.DisplayLink.setText`. The player selects the target and row in Create.
 
