@@ -19,6 +19,7 @@ import ru.lazyhat.compukters.core.device.runtime.program.prepareCommandRequest
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockPacket
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentFailure
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentResult
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
@@ -264,19 +265,68 @@ internal class NativeFleetActorRuntimeService(
         }
         val actor = actors[endpoint] ?: return VmActorSubmission.STALE_ENDPOINT
         if (worldTick <= actor.lastFrameTick) return VmActorSubmission.PERMIT_PENDING
-        var commandCount = 1
+        val grant = NativeFleetOutbox.Command.FrameGrant(worldTick, retirements, executionNanos, authorizedUntilNanos)
+        return bindFrame(actor, worldTick, effects, observer, grant)
+    }
+
+    fun clockMachine(endpoint: VmActorEndpoint): Long? = actors[endpoint]?.machine
+
+    fun markClockPublished(
+        machine: Long,
+        tick: Long,
+    ) {
+        machines[machine]?.let { it.lastFrameTick = maxOf(it.lastFrameTick, tick) }
+    }
+
+    fun hasClockInputs(machine: Long): Boolean = dispatcher.outbox.hasCommands(machine)
+
+    fun enqueueClockReady(
+        machine: Long,
+        tick: Long,
+        packet: ExperimentalFleetClockPacket,
+    ): Boolean = dispatcher.outbox.offer(machine, NativeFleetOutbox.Command.ClockReady(tick, packet))
+
+    fun prepareClockFrame(
+        endpoint: VmActorEndpoint,
+        worldTick: Long,
+        effects: List<ProgramRuntimeActorEffect>,
+        observer: ProgramRuntimeActorObserver,
+    ): VmActorSubmission {
+        checkOwner()
+        if (closed || endpoint in closing) return VmActorSubmission.CLOSED
+        val actor = actors[endpoint] ?: return VmActorSubmission.STALE_ENDPOINT
+        if (worldTick <= actor.lastFrameTick) return VmActorSubmission.PERMIT_PENDING
+        return bindFrame(actor, worldTick, effects, observer, null)
+    }
+
+    fun expireUnpublishedFrame(
+        endpoint: VmActorEndpoint,
+        tick: Long,
+    ) {
+        val actor = actors[endpoint] ?: return
+        val port = actor.observer ?: return
+        port.observer.updated(ProgramRuntimeActorObservation(tick, 0, actor.host.state, actor.generation))
+    }
+
+    private fun bindFrame(
+        actor: Actor,
+        worldTick: Long,
+        effects: List<ProgramRuntimeActorEffect>,
+        observer: ProgramRuntimeActorObserver,
+        grant: NativeFleetOutbox.Command.FrameGrant?,
+    ): VmActorSubmission {
+        var commandCount = if (grant == null) 0 else 1
         for (effect in effects) {
             val count = if (effect is ProgramRuntimeActorEffect.CompleteAddons) effect.completions.size else 1
             if (count > maximumRequestsPerActor - commandCount) return VmActorSubmission.MAILBOX_FULL
             commandCount += count
         }
-        val grant = NativeFleetOutbox.Command.FrameGrant(worldTick, retirements, executionNanos, authorizedUntilNanos)
         val accepted =
             if (effects.isEmpty()) {
-                dispatcher.outbox.offer(actor.machine, grant)
+                grant == null || dispatcher.outbox.offer(actor.machine, grant)
             } else {
                 val commands = ArrayList<NativeFleetOutbox.Command>(commandCount)
-                effects.forEach { effect ->
+                for (effect in effects) {
                     when (effect) {
                         is ProgramRuntimeActorEffect.RedstoneInput -> {
                             commands +=
@@ -290,11 +340,11 @@ internal class NativeFleetActorRuntimeService(
                         }
 
                         else -> {
-                            error("unsupported native effect")
+                            error("unsupported native frame effect")
                         }
                     }
                 }
-                commands += grant
+                if (grant != null) commands += grant
                 dispatcher.outbox.offer(actor.machine, commands)
             }
         if (!accepted) return VmActorSubmission.MAILBOX_FULL

@@ -16,11 +16,11 @@ import ru.lazyhat.compukters.core.device.runtime.program.ProgramWorldResult
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandTransport
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockPacket
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockTransport
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
-import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import java.util.ArrayDeque
@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
 /** Server-owner adapter. Rust alone schedules Guest work; collection reserves one shared tick budget. */
 class NativeProgramRuntimeService(
     private val config: VmActorSchedulerConfig = VmActorSchedulerConfig(),
-    private val perComputerEntitlement: Int = 131_072,
+    private val perComputerEntitlement: Int = DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK,
     private val safeInstructionCapacity: Long? = null,
     private val capacityGovernor: VmCapacityGovernor = VmCapacityGovernor(),
     onResultsReady: () -> Unit = {},
@@ -45,22 +45,26 @@ class NativeProgramRuntimeService(
     private val maximumCommandAttempts = Math.multiplyExact(config.resultCapacityPerWorker, config.workerCount)
     private val owner = Thread.currentThread()
     private val registered = mutableMapOf<VmActorEndpoint, Registration>()
-    private val frames = mutableMapOf<VmActorEndpoint, Frame>()
+    private val memberBuffer = ArrayList<Frame>()
+    private var frameCount = 0
     private val waiting = ArrayDeque<Frame>()
-    private val retries = ArrayDeque<Frame>()
+    private val clockPacket = ExperimentalFleetClockPacket(config.maximumActors)
+    private val gates = ArrayDeque<Frame>()
+    private var publication: MutableList<Frame>? = null
+    private var deadline = 0L
+    private var previousTimeExhaustions = 0L
     private var collecting: MutableList<Frame>? = null
     private var latestTick = -1L
     private var closed = false
     private var closing: CompletableFuture<Void>? = null
 
     // Observational accounting only. Native frame credit remains the sole execution authority.
-    private val accounting = mutableMapOf<VmActorEndpoint, Usage>()
-    private var allocation = PerComputerCapacityAllocation(emptyList(), 0, 0)
+    private var requested = 0L
+    private var reserved = 0L
+    private var runnable = 0
+    private var throttled = 0
     private var waitingComputers = 0
     private var previousDemand = false
-    private var lateTurn = false
-    private var retiredTotal = 0L
-    private var unusedTotal = 0L
     private var worldTotal = 0L
     private var rejectedInputs = 0L
     private var saturated = false
@@ -87,7 +91,7 @@ class NativeProgramRuntimeService(
         fleet = VmRuntime.openExperimentalFleet(fleetConfig)
         runtime =
             try {
-                require(fleet is ExperimentalFleetCommandTransport) { "native fleet command batching is required" }
+                require(fleet is ExperimentalFleetClockTransport) { "native fleet clock v1 is required" }
                 NativeFleetActorRuntimeService(
                     fleet,
                     config.maximumActors,
@@ -98,7 +102,6 @@ class NativeProgramRuntimeService(
                     ::externalEvent,
                     nanoTime,
                     onActorClosing = ::actorClosing,
-                    onFrameProgress = ::observeProgress,
                 )
             } catch (failure: Throwable) {
                 fleet.close()
@@ -139,11 +142,30 @@ class NativeProgramRuntimeService(
                 require(worldTick >= 0)
                 require(effects.all { it is ProgramRuntimeActorEffect.RedstoneInput || it is ProgramRuntimeActorEffect.CompleteAddons })
                 if (closed) return VmActorSubmission.CLOSED
+                if (!observer.requiresFrameReceipt && collecting != null && worldTick != latestTick) return VmActorSubmission.PERMIT_PENDING
                 val registration = registered[endpoint] ?: return VmActorSubmission.STALE_ENDPOINT
-                if (endpoint in frames || worldTick <= registration.lastSubmittedTick) return VmActorSubmission.PERMIT_PENDING
+                if (registration.pending || worldTick <= registration.lastSubmittedTick ||
+                    (registration.receiptTick != null && registration.observerSource !== observer)
+                ) {
+                    return VmActorSubmission.PERMIT_PENDING
+                }
+                val bound = observer(endpoint, observer)
+                val result = runtime.prepareClockFrame(endpoint, worldTick, effects, bound)
+                if (result != VmActorSubmission.ACCEPTED) return result
                 registration.lastSubmittedTick = worldTick
-                val frame = Frame(endpoint, effects.toList(), observer(endpoint, observer))
-                frames[endpoint] = frame
+                val machine = checkNotNull(runtime.clockMachine(endpoint))
+                val previous = registration.frame
+                val frame =
+                    if (previous != null && previous.machine == machine && previous.observer === bound) {
+                        previous
+                    } else {
+                        Frame(endpoint, machine, bound, registration).also { registration.frame = it }
+                    }
+                frame.hasEffects = effects.isNotEmpty()
+                frame.tick = worldTick
+                if (bound.requiresFrameReceipt) registration.receiptTick = worldTick
+                registration.pending = true
+                frameCount++
                 val collecting = collecting
                 if (collecting == null) waiting.addLast(frame) else collecting.add(frame)
                 return VmActorSubmission.ACCEPTED
@@ -215,83 +237,100 @@ class NativeProgramRuntimeService(
         checkOwner()
         require(worldTick >= 0 && worldTick > latestTick)
         check(collecting == null) { "previous capacity frame has not been flushed" }
+        // The rejected publication never installed credit. Expire it before
+        // opening the next game tick; older membership cannot authorize a paused block.
+        publication?.let { pending ->
+            publication = null
+            for (frame in pending.toList()) {
+                if (finishFrame(frame) && frame.observer.requiresFrameReceipt) {
+                    runtime.expireUnpublishedFrame(frame.endpoint, latestTick)
+                }
+            }
+        }
         latestTick = worldTick
-        collecting = ArrayList<Frame>(waiting.size).also { while (waiting.isNotEmpty()) it.add(waiting.removeFirst()) }
+        memberBuffer.clear()
+        while (waiting.isNotEmpty()) {
+            val frame = waiting.removeFirst()
+            if (frame.observer.requiresFrameReceipt || frame.tick == worldTick) memberBuffer.add(frame) else finishFrame(frame)
+        }
+        collecting = memberBuffer
     }
 
     override fun flushCapacityFrame() {
         checkOwner()
         val frame = collecting ?: return
         collecting = null
-        allocation =
-            PerComputerCapacityAllocator.allocate(
-                frame
-                    .filter {
-                        registered[it.endpoint]?.let { registration ->
-                            registration.state == ProgramRuntimeState.Running ||
-                                registration.needsFrame
-                        } ==
-                            true ||
-                            it.effects.isNotEmpty()
-                    }.map { it.endpoint },
-                perComputerEntitlement,
-                currentSafeCapacity(),
-                latestTick,
-            )
-        waitingComputers = frame.size - allocation.grants.size
-        previousDemand = allocation.grants.isNotEmpty()
-        val grants = allocation.grants.associateBy { it.endpoint }
-        val deadline = nanoTime() + 50_000_000L
-        for (frame in frame) {
-            frame.tick = latestTick
-            frame.allowance = grants[frame.endpoint]?.retiredInstructionLimit?.toInt() ?: 0
-            frame.deadline = deadline
-            retries.addLast(frame)
+        deadline = nanoTime() + 50_000_000L
+        frame.sort()
+        publication = frame
+        publishFrame()
+    }
+
+    private fun publishFrame() {
+        val members = publication ?: return
+        clockPacket.beginRoster()
+        var demand = 0
+        var previousRunnable: Frame? = null
+        for (frame in members) {
+            val registration = frame.registration
+            val runnable = registration.state == ProgramRuntimeState.Running || registration.needsFrame || frame.hasEffects
+            if (runnable) {
+                require(previousRunnable?.endpoint?.computerId != frame.endpoint.computerId) { "duplicate computer in fleet tick" }
+                previousRunnable = frame
+                demand++
+            }
+            frame.gated = runtime.hasClockInputs(frame.machine)
+            clockPacket.member(frame.machine, runnable, frame.observer.requiresFrameReceipt, frame.gated)
         }
-        retryFrames(frame.size, Long.MAX_VALUE)
+        val capacity = currentSafeCapacity()
+        val accepted =
+            clockPacket.publish(
+                fleet as ExperimentalFleetClockTransport,
+                latestTick,
+                perComputerEntitlement,
+                capacity,
+                if (safeInstructionCapacity == null) capacityGovernor.hostTimeBudgetNanos else Long.MAX_VALUE,
+                (deadline - System.nanoTime()).coerceAtLeast(0),
+            )
+        if (!accepted) return
+        publication = null
+        runnable = demand
+        waitingComputers = members.size - demand
+        requested = demand.toLong() * perComputerEntitlement
+        reserved = minOf(requested, capacity)
+        throttled = minOf(demand.toLong(), requested - reserved).toInt()
+        previousDemand = demand != 0
+        for (frame in members) {
+            if (frame.tick != latestTick) runtime.markClockPublished(frame.machine, latestTick)
+            if (frame.gated) {
+                frame.tick = latestTick
+                gates.addLast(frame)
+            } else {
+                finishFrame(frame)
+            }
+        }
+        releaseGates(gates.size)
+    }
+
+    /** Only machines with older world effects need an ordered mailbox marker. */
+    private fun releaseGates(maximum: Int) {
+        repeat(minOf(maximum, gates.size)) {
+            val frame = gates.removeFirst()
+            if (runtime.enqueueClockReady(frame.machine, frame.tick, clockPacket)) {
+                finishFrame(frame)
+            } else {
+                gates.addLast(frame)
+            }
+        }
     }
 
     override fun observePreviousCapacityFrame() {
         checkOwner()
-        capacityGovernor.observeTick(previousDemand, lateTurn)
+        clockPacket.readUsage(fleet as ExperimentalFleetClockTransport)
+        val exhausted = clockPacket.timeExhaustions
+        capacityGovernor.observeTick(previousDemand, exhausted > previousTimeExhaustions)
+        previousTimeExhaustions = exhausted
         previousDemand = false
-        lateTurn = false
-    }
-
-    private fun retryFrames(
-        maximumAttempts: Int,
-        deadline: Long,
-    ) {
-        repeat(minOf(maximumAttempts, retries.size)) {
-            if (deadline != Long.MAX_VALUE && nanoTime() - deadline >= 0) return
-            val frame = retries.removeFirst()
-            if (frames[frame.endpoint] !== frame) return@repeat
-            when (
-                val admission =
-                    runtime.submitFrame(
-                        frame.endpoint,
-                        frame.tick,
-                        frame.allowance,
-                        if (safeInstructionCapacity != null) Long.MAX_VALUE else capacityGovernor.hostTimeBudgetNanos,
-                        frame.deadline,
-                        frame.effects,
-                        frame.observer,
-                    )
-            ) {
-                VmActorSubmission.ACCEPTED -> {
-                    frames.remove(frame.endpoint)
-                }
-
-                VmActorSubmission.MAILBOX_FULL, VmActorSubmission.PERMIT_PENDING -> {
-                    retries.addLast(frame)
-                }
-
-                else -> {
-                    frames.remove(frame.endpoint)
-                    frame.observer.failed(ProgramRuntimeActorRequestException(admission))
-                }
-            }
-        }
     }
 
     private fun observer(
@@ -303,6 +342,7 @@ class NativeProgramRuntimeService(
             registration.observerSource = source
             registration.observer =
                 object : ProgramRuntimeActorObserver {
+                    override val requiresFrameReceipt = source.requiresFrameReceipt
                     private var failed = false
 
                     override fun addonAction(action: ProgramAddonAction) {
@@ -319,6 +359,7 @@ class NativeProgramRuntimeService(
 
                     override fun updated(observation: ProgramRuntimeActorObservation) {
                         if (failed) return
+                        if (registration.receiptTick?.let { observation.worldTick >= it } == true) registration.receiptTick = null
                         registration.state = observation.state
                         registration.needsFrame = observation.needsFrame
                         source.updated(observation)
@@ -341,40 +382,31 @@ class NativeProgramRuntimeService(
         }
     }
 
-    private fun observeProgress(
-        endpoint: VmActorEndpoint,
-        event: ExperimentalFleetEvent.Quiescent,
-    ) {
-        val progress = requireNotNull(event.frame)
-        val previous = accounting[endpoint]
-        if (previous != null && event.tick < previous.tick) return
-        if (previous != null && event.tick == previous.tick) {
-            check(event.retired >= previous.retired) { "native retirement count moved backwards" }
-            retiredTotal = add(retiredTotal, event.retired - previous.retired)
-            previous.retired = event.retired
-        } else {
-            previous?.let { unusedTotal = add(unusedTotal, it.granted - it.retired) }
-            retiredTotal = add(retiredTotal, event.retired)
-            accounting[endpoint] = Usage(event.tick, Math.addExact(event.retired, progress.instructionsLeft.toLong()), event.retired)
-        }
-        // Host and queue waiting never count as a compute overrun.
-        if (progress.reason == FleetWaitReason.EXECUTION_TIME ||
-            progress.executionNanos > capacityGovernor.hostTimeBudgetNanos
-        ) {
-            lateTurn = true
-        }
+    private fun finishFrame(frame: Frame): Boolean {
+        if (!frame.registration.pending || frame.registration.frame !== frame) return false
+        frame.registration.pending = false
+        frameCount--
+        return true
     }
 
     private fun actorClosing(endpoint: VmActorEndpoint) {
+        clockPacket.invalidateRoster()
         val failure = CancellationException("native actor fenced")
-        frames.remove(endpoint)?.let { frame ->
+        registered[endpoint]?.frame?.takeIf(::finishFrame)?.let { frame ->
             collecting?.remove(frame)
             waiting.remove(frame)
-            retries.remove(frame)
+            publication?.remove(frame)
+            gates.remove(frame)
             frame.observer.failed(failure)
         }
-        accounting.remove(endpoint)?.let { unusedTotal = add(unusedTotal, it.granted - it.retired) }
-        if (!runtime.contains(endpoint)) registered.remove(endpoint) else registered[endpoint]?.state = ProgramRuntimeState.Idle
+        if (!runtime.contains(endpoint)) {
+            registered.remove(endpoint)
+        } else {
+            registered[endpoint]?.apply {
+                receiptTick = null
+                state = ProgramRuntimeState.Idle
+            }
+        }
     }
 
     private fun externalEvent(
@@ -394,7 +426,10 @@ class NativeProgramRuntimeService(
         checkOwner()
         require(maximumEvents >= 0)
         val started = nanoTime()
-        retryFrames(maximumEvents, deadlineNanos)
+        if (deadlineNanos == Long.MAX_VALUE || nanoTime() < deadlineNanos) {
+            releaseGates(maximumCommandAttempts)
+            publishFrame()
+        }
         val events = runtime.pump(maximumEvents, maximumCommandAttempts, deadlineNanos)
         lastPumpEvents = events
         lastPumpNanos = (nanoTime() - started).coerceAtLeast(0)
@@ -419,8 +454,9 @@ class NativeProgramRuntimeService(
 
     override fun runtimeMetrics(): ProgramRuntimeActorMetrics {
         checkOwner()
+        if (!closed) clockPacket.readUsage(fleet as ExperimentalFleetClockTransport)
         return ProgramRuntimeActorMetrics(
-            pendingRequests = runtime.pendingRequestCount + frames.size,
+            pendingRequests = runtime.pendingRequestCount + frameCount,
             deferredWorldRequests = null,
             totalDeferredWorldRequests = worldTotal,
             hostContinuationSamples = runtime.hostContinuationSamples,
@@ -434,14 +470,14 @@ class NativeProgramRuntimeService(
             currentInstructionCapacity = currentSafeCapacity(),
             measuredCapacityWorkers = capacityGovernor.measuredWorkers,
             capacityFallbackReason = capacityFallbackReason(),
-            runnableComputersLastFrame = allocation.grants.size,
+            runnableComputersLastFrame = runnable,
             waitingComputersLastFrame = waitingComputers,
-            throttledComputersLastFrame = allocation.grants.count { it.retiredInstructionLimit < perComputerEntitlement },
-            requestedInstructionsLastFrame = allocation.requestedInstructions,
-            reservedInstructionsLastFrame = allocation.reservedInstructions,
-            missedInstructionsLastFrame = allocation.missedInstructions,
-            retiredInstructionsTotal = retiredTotal,
-            unusedReservationsTotal = unusedTotal,
+            throttledComputersLastFrame = throttled,
+            requestedInstructionsLastFrame = requested,
+            reservedInstructionsLastFrame = reserved,
+            missedInstructionsLastFrame = requested - reserved,
+            retiredInstructionsTotal = clockPacket.retired,
+            unusedReservationsTotal = clockPacket.unused,
             countersSaturated = saturated,
             nativeActors = registered.size,
             nativeMaximumActors = config.maximumActors,
@@ -475,30 +511,39 @@ class NativeProgramRuntimeService(
         return value + delta
     }
 
+    companion object {
+        const val DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK = 131_072
+    }
+
     private class Registration(
         val lease: ProgramRuntimeActorLease,
         var state: ProgramRuntimeState = ProgramRuntimeState.Idle,
         var lastSubmittedTick: Long = -1,
     ) {
+        var frame: Frame? = null
+        var pending = false
+        var receiptTick: Long? = null
         var observerSource: ProgramRuntimeActorObserver? = null
         var observer: ProgramRuntimeActorObserver? = null
         var needsFrame = false
         var worldObservedTick = -1L
     }
 
-    private class Usage(
-        val tick: Long,
-        val granted: Long,
-        var retired: Long = 0,
-    )
-
     private class Frame(
         val endpoint: VmActorEndpoint,
-        val effects: List<ProgramRuntimeActorEffect>,
+        val machine: Long,
         val observer: ProgramRuntimeActorObserver,
-    ) {
+        val registration: Registration,
+    ) : Comparable<Frame> {
+        override fun compareTo(other: Frame): Int {
+            val left = endpoint.computerId
+            val right = other.endpoint.computerId
+            val high = java.lang.Long.compareUnsigned(left.highBits, right.highBits)
+            return if (high == 0) java.lang.Long.compareUnsigned(left.lowBits, right.lowBits) else high
+        }
+
+        var hasEffects = false
         var tick = -1L
-        var allowance = 0
-        var deadline = Long.MAX_VALUE
+        var gated = false
     }
 }

@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.impl.config
 
 import net.neoforged.neoforge.common.ModConfigSpec
+import ru.lazyhat.compukters.core.device.runtime.actor.NativeProgramRuntimeService
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSchedulerConfig
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernorConfig
 
@@ -47,6 +48,15 @@ object CompuktersServerConfig {
         builder
             .comment("Per-worker contribution to the bounded fleet result and transport capacity")
             .defineInRange("vm.result_capacity_per_worker", 256, 1, 4_096)
+    private val instructionsPerComputerPerTick =
+        builder
+            .comment("Maximum Guest instructions a single computer may retire per server tick")
+            .defineInRange(
+                "vm.instructions_per_computer_per_tick",
+                NativeProgramRuntimeService.DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK,
+                1,
+                Int.MAX_VALUE,
+            )
     private val hostSharePercent =
         builder
             .comment("Maximum calibrated share of one server tick granted to Guest VM instructions, in percent")
@@ -63,6 +73,8 @@ object CompuktersServerConfig {
     val SPEC: ModConfigSpec = builder.build()
 
     fun maximumActors(): Int = maximumActors.get()
+
+    fun instructionsPerComputerPerTick(): Int = instructionsPerComputerPerTick.get()
 
     fun capacityGovernorConfig(): VmCapacityGovernorConfig = VmCapacityGovernorConfig(hostSharePercent = hostSharePercent.get())
 

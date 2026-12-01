@@ -11,6 +11,28 @@ permalink: /ARCHITECTURE/abi/
 
 This reference groups versioned representation boundaries by the version that introduced them. Those versions are minimum feature requirements, not a claim that older Runtime distributions implement today’s platform. The source owners below define the active contract. Before changing a wire format, inspect each producer, consumer and verifier. Runtime release pins in `build-scripts/src/main/kotlin/RuntimeBundleSupport.kt` describe published bundles separately from the local VM checkout.
 
+## Native fleet tick clock
+
+The source-matched fleet extension `compukter_experimental_fleet_clock_v1(handle, packet, length)`
+and JNI `clockV1` borrow one writable, little-endian packet synchronously. FFM resolves the export and
+JNI checks `clockVersion() == 1` before worker creation. Session C ABI 29 and persisted checkpoint
+formats remain compatible. Server fleet use requires a native library with the clock extension.
+
+A 40-byte header contains u64 world tick, aggregate instruction capacity, per-worker execution
+nanoseconds and remaining authorization nanoseconds, followed by u32 per-computer cap and i32
+member count. A nonnegative count replaces the ordered roster using that many 16-byte entries
+(u64 machine and u64 flags). Flag bits 0, 1 and 2 request credit, a per-tick observation and an
+ordered input gate respectively. Count -1 reuses the last accepted roster. An empty replacement
+revokes eligibility. The maximum is 4096 unique native machine identities. JVM numeric inputs
+fit their signed positive or nonnegative ranges. Repeated and stale ticks reject without refilling.
+A busy return leaves the previously accepted roster and quotas intact.
+
+A 32-byte packet containing u64 machine, u64 tick and 16 zero bytes queues a gate release after
+the computer's earlier accepted effects. A 24-byte packet reads cumulative retired instructions,
+unused credits from settled frames and worker-time exhaustion count as three u64s. Successful tick
+publication also returns these counters in the first 24 bytes. Counters returned to Kotlin fit i64.
+Explicit single-machine grants and fleet-clock publication have exclusive authority within a fleet.
+
 ## Autonomous native frame grants (C ABI 29)
 
 Fleet configuration word 7 selects independent execution (0), coordinated turns (1), or autonomous

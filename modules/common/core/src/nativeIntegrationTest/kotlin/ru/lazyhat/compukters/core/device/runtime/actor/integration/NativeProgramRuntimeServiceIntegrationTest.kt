@@ -129,6 +129,19 @@ class NativeProgramRuntimeServiceIntegrationTest {
     }
 
     @Test
+    fun `a computer cannot bank instruction credit across skipped ticks`() {
+        install()
+        NativeProgramRuntimeService(config(), perComputerEntitlement = 1, safeInstructionCapacity = 512).use { service ->
+            val endpoint = endpoint(14)
+            start(service, endpoint, "timer")
+            assertEquals(1L, frame(service, endpoint, 1).retiredInstructions)
+            assertEquals(1L, frame(service, endpoint, 101).retiredInstructions)
+            assertTrue(service.frame(endpoint, 101).isCompletedExceptionally)
+            assertEquals(2L, service.runtimeMetrics().retiredInstructionsTotal)
+        }
+    }
+
+    @Test
     fun `native capacity is shared with rotating single instruction grants`() {
         install()
         NativeProgramRuntimeService(config(), perComputerEntitlement = 10, safeInstructionCapacity = 2).use { service ->

@@ -8,6 +8,8 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramHostCheckpoint
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockPacket
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockTransport
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandBatch
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandTransport
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
@@ -96,6 +98,16 @@ internal class NativeFleetOutbox(
             ) = fleet.confirmRedstoneOutput(machine, packed)
         }
 
+        data class ClockReady(
+            val tick: Long,
+            val packet: ExperimentalFleetClockPacket,
+        ) : Command {
+            override fun send(
+                fleet: ExperimentalFleet,
+                machine: Long,
+            ) = packet.release(fleet as ExperimentalFleetClockTransport, machine, tick)
+        }
+
         data class FrameGrant(
             val tick: Long,
             val retirements: Int,
@@ -156,14 +168,14 @@ internal class NativeFleetOutbox(
         }
 
         fun cancelGrants(budget: Budget) {
-            while (head is Command.FrameGrant) {
+            while (head is Command.FrameGrant || head is Command.ClockReady) {
                 val command = removeFirst()
                 budget.release(1, command.retainedBytes)
             }
             val iterator = tail?.iterator() ?: return
             while (iterator.hasNext()) {
                 val command = iterator.next()
-                if (command is Command.FrameGrant) {
+                if (command is Command.FrameGrant || command is Command.ClockReady) {
                     iterator.remove()
                     bytes -= command.retainedBytes
                     budget.release(1, command.retainedBytes)
@@ -193,6 +205,9 @@ internal class NativeFleetOutbox(
     private val closing = mutableMapOf<Long, Command.Lifecycle>()
     private val awaitingLifecycle = ArrayDeque<Long>()
     private val budget = Budget(maximumCommands, byteLimits.totalBytes)
+
+    fun hasCommands(machine: Long): Boolean = machine in queues
+
     internal val retainedBytes: Long get() = budget.bytes
     internal val hasPendingCommands: Boolean get() = ready.isNotEmpty()
 
