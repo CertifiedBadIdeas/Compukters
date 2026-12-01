@@ -142,6 +142,7 @@ import ru.lazyhat.compukters.compiler.artifact.model.ModuleKind
 import ru.lazyhat.compukters.compiler.artifact.model.NominalType
 import ru.lazyhat.compukters.compiler.artifact.model.OrderedScalarValueType
 import ru.lazyhat.compukters.compiler.artifact.model.RegisterId
+import ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind
 import ru.lazyhat.compukters.compiler.artifact.model.ScalarValueType
 import ru.lazyhat.compukters.compiler.artifact.model.SemanticFeature
 import ru.lazyhat.compukters.compiler.artifact.model.StringId
@@ -1284,82 +1285,16 @@ private fun scalarHashForm(type: ValueType): HashValueType =
 private fun IrSimpleFunction.isGeneratedDataValueMethod(): Boolean =
     origin == IrDeclarationOrigin.GENERATED_DATA_CLASS_MEMBER && name.asString() in setOf("hashCode", "equals")
 
-private const val ANY_RUNTIME_TYPE = 5u
-private const val INT_BOX_RUNTIME_TYPE = 6u
-private const val INT_BOX_VALUE_IMPORT = 39u
-private const val THROWABLE_MESSAGE_IMPORT = 40u
-private const val THROWABLE_CAUSE_IMPORT = 41u
-private const val INT_ARRAY_RUNTIME_TYPE = 4u
-private const val DOUBLE_ARRAY_RUNTIME_TYPE = 23u
-private const val DOUBLE_BOX_RUNTIME_TYPE = 20u
-private const val UNIT_RUNTIME_TYPE = 22u
-private const val UNIT_INSTANCE_IMPORT = 47u
-private const val ANY_TO_STRING_IMPORT = 48u
-private const val ANY_HASH_CODE_IMPORT = 49u
-private const val ANY_EQUALS_IMPORT = 50u
-private const val CHAR_SEQUENCE_RUNTIME_TYPE = 39u
-private const val CHAR_SEQUENCE_IMPORT = 57u
-private const val CHAR_SEQUENCE_LENGTH_IMPORT = 58u
-private const val ENUM_RUNTIME_TYPE = 40u
-private const val ENUM_FIELD_START = 15u
-private const val ENUM_IMPORT = 61u
-private const val ENUM_NAME_IMPORT = 62u
-private const val ENUM_ORDINAL_IMPORT = 63u
-private const val ENUM_NAME = "kotlin.Enum"
-private const val ENUM_NAME_FIELD = "kotlin.Enum.name"
-private const val ENUM_ORDINAL_FIELD = "kotlin.Enum.ordinal"
-private const val RUNTIME_IMPORT_COUNT = 73
-private const val CHAR_SEQUENCE_NAME = "kotlin.CharSequence"
-private val charSequenceMethods = listOf("<get-length>", "get", "subSequence")
-private val charSequenceMemberNames = charSequenceMethods.map { "$CHAR_SEQUENCE_NAME.$it" }
-private const val UNIT_INSTANCE_NAME = "kotlin.Unit.INSTANCE"
-private const val ANY_TO_STRING_NAME = "kotlin.Any.toString"
-private const val ANY_HASH_CODE_NAME = "kotlin.Any.hashCode"
-private const val ANY_EQUALS_NAME = "kotlin.Any.equals"
+private val charSequenceMethods = RuntimeImports.charSequenceMethods.map { it.member }
 
-private data class ScalarBox(
-    val primitive: GuestPrimitive,
-) {
-    val type: UInt get() = primitive.boxType
-    val field: UInt get() = primitive.boxFieldImport
-    val fieldIndex: UInt get() = primitive.boxField
-    val valueType: ValueType get() = primitive.scalar
-    val name: String get() = primitive.boxFieldName
-}
+private fun IrClass.runtimeExceptionType(): RuntimeImports.BaseType? = RuntimeImports.exceptionTypeOrNull(fqNameWhenAvailable?.asString())
 
-private val scalarBoxes = GuestPrimitive.entries.map(::ScalarBox)
-private val runtimeMemberNames =
-    listOf(INT_BOX_VALUE_NAME, THROWABLE_MESSAGE_NAME, THROWABLE_CAUSE_NAME) +
-        scalarBoxes.drop(1).take(5).map { it.name } + UNIT_INSTANCE_NAME + ANY_TO_STRING_NAME + ANY_HASH_CODE_NAME + ANY_EQUALS_NAME +
-        scalarBoxes.drop(6).map { it.name } + CHAR_SEQUENCE_NAME + charSequenceMemberNames +
-        listOf(ENUM_NAME, ENUM_NAME_FIELD, ENUM_ORDINAL_FIELD) + primitiveSupertypeNames
-private const val INT_BOX_VALUE_NAME = "kotlin.Int.<boxed-value>"
-private const val THROWABLE_MESSAGE_NAME = "kotlin.Throwable.message"
-private const val THROWABLE_CAUSE_NAME = "kotlin.Throwable.cause"
-
-private fun IrClass.runtimeExceptionType(): UInt? =
-    when (fqNameWhenAvailable?.asString()) {
-        "kotlin.Throwable" -> 2u
-        "kotlin.IllegalArgumentException" -> 3u
-        "kotlin.Exception" -> 7u
-        "kotlin.RuntimeException" -> 8u
-        "kotlin.IllegalStateException" -> 9u
-        "kotlin.NoWhenBranchMatchedException" -> 10u
-        "kotlin.ArithmeticException" -> 11u
-        "kotlin.IndexOutOfBoundsException" -> 12u
-        "kotlin.NegativeArraySizeException" -> 13u
-        "kotlin.NullPointerException" -> 14u
-        "kotlin.ClassCastException" -> 15u
-        "compukter.io.IOException" -> 16u
-        else -> null
-    }
-
-private fun throwablePropertyImport(function: IrSimpleFunction): UInt? {
+private fun throwablePropertyImport(function: IrSimpleFunction): RuntimeImports.Field? {
     val property = function.correspondingPropertySymbol?.owner
     if ((property?.parent as? IrClass)?.fqNameWhenAvailable?.asString() == "kotlin.Throwable") {
         return when (property.name.asString()) {
-            "message" -> THROWABLE_MESSAGE_IMPORT
-            "cause" -> THROWABLE_CAUSE_IMPORT
+            "message" -> RuntimeImports.throwableMessage
+            "cause" -> RuntimeImports.throwableCause
             else -> null
         }
     }
@@ -1402,29 +1337,31 @@ private fun mapGuestValueType(
             resolveUnderlyingType = resolveUnderlyingType,
         )
     }
-    if (((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() == ENUM_NAME) {
-        return ValueType.Ref(type.isNullable(), TypeRef.Imported(ImportId.of(ENUM_IMPORT)))
+    if (((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() == RuntimeImports.enumBase.name) {
+        return ValueType.Ref(type.isNullable(), RuntimeImports.enumBase.imported)
     }
-    primitiveSupertypeImport(type)?.let { return ValueType.Ref(type.isNullable(), TypeRef.Imported(ImportId.of(it))) }
-    if (type.isNullableUnit()) return ValueType.Ref(true, TypeRef.Imported(ImportId.of(UNIT_RUNTIME_TYPE)))
+    primitiveSupertypeImport(type)?.let { return ValueType.Ref(type.isNullable(), it.imported) }
+    if (type.isNullableUnit()) return ValueType.Ref(true, RuntimeImports.unit.imported)
     if (type.isNullable() && (type as? IrSimpleType)?.classifier == pluginContext.irBuiltIns.nothingClass) {
-        return ValueType.Ref(true, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)))
+        return ValueType.Ref(true, RuntimeImports.any.imported)
     }
     GuestPrimitive.scalar(type)?.let { primitive ->
         return if (type.isNullable()) {
-            ValueType.Ref(true, TypeRef.Imported(ImportId.of(primitive.boxType)))
+            ValueType.Ref(true, primitive.box.imported)
         } else {
             primitive.scalar
         }
     }
     GuestPrimitive.array(type)?.let { primitive ->
-        return ValueType.Ref(type.isNullable(), TypeRef.Imported(ImportId.of(primitive.arrayType)))
+        return ValueType.Ref(type.isNullable(), primitive.array.imported)
     }
     ((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.runtimeExceptionType()?.let {
-        return ValueType.Ref(nullable = type.isNullable(), type = TypeRef.Imported(ImportId.of(it)))
+        return ValueType.Ref(nullable = type.isNullable(), type = it.imported)
     }
-    if (((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() == CHAR_SEQUENCE_NAME) {
-        return ValueType.Ref(type.isNullable(), TypeRef.Imported(ImportId.of(CHAR_SEQUENCE_IMPORT)))
+    if (((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() ==
+        RuntimeImports.charSequence.name
+    ) {
+        return ValueType.Ref(type.isNullable(), RuntimeImports.charSequence.imported)
     }
     if (type.isNullable()) {
         val stringClass = (pluginContext.irBuiltIns.stringType as IrSimpleType).classifier
@@ -1475,7 +1412,7 @@ private fun mapGuestValueType(
 
         else -> {
             if (type.isKotlinAny()) {
-                ValueType.Ref(nullable = type.isNullable(), type = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)))
+                ValueType.Ref(nullable = type.isNullable(), type = RuntimeImports.any.imported)
             } else if ((type as? IrSimpleType)?.classifier == (pluginContext.irBuiltIns.stringType as IrSimpleType).classifier) {
                 (stringType as ValueType.Ref).copy(nullable = type.isNullable())
             } else if (type.isNothing()) {
@@ -1483,9 +1420,9 @@ private fun mapGuestValueType(
             } else if (type.isExactClass(pluginContext.irBuiltIns.charArray)) {
                 charArrayType
             } else if (type.isExactClass(pluginContext.irBuiltIns.doubleArray)) {
-                ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(DOUBLE_ARRAY_RUNTIME_TYPE)))
+                ValueType.Ref(nullable = false, type = RuntimeImports.doubleArray.imported)
             } else if (type.isExactClass(pluginContext.irBuiltIns.intArray)) {
-                ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(INT_ARRAY_RUNTIME_TYPE)))
+                ValueType.Ref(nullable = false, type = RuntimeImports.intArray.imported)
             } else if (guestTypes.isStringArray(type)) {
                 stringArrayType
             } else if (guestTypes.guestArrayType(type) != null) {
@@ -1549,39 +1486,6 @@ private fun mapGuestValueType(
 internal object KotlinProjectLowering {
     private const val MAXIMUM_TASKS = 64u
     private const val APPLICATION_STATE = "app.<state>"
-    private const val CHAR_ARRAY_RUNTIME_TYPE = 0u
-    private const val STRING_RUNTIME_TYPE = 1u
-    private val runtimeTypeNames =
-        listOf(
-            "kotlin.CharArray",
-            "kotlin.String",
-            "kotlin.Throwable",
-            "kotlin.IllegalArgumentException",
-            "kotlin.IntArray",
-            "kotlin.Any",
-            "kotlin.Int",
-            "kotlin.Exception",
-            "kotlin.RuntimeException",
-            "kotlin.IllegalStateException",
-            "kotlin.NoWhenBranchMatchedException",
-            "kotlin.ArithmeticException",
-            "kotlin.IndexOutOfBoundsException",
-            "kotlin.NegativeArraySizeException",
-            "kotlin.NullPointerException",
-            "kotlin.ClassCastException",
-            "compukter.io.IOException",
-            "kotlin.Boolean",
-            "kotlin.Long",
-            "kotlin.Float",
-            "kotlin.Double",
-            "kotlin.Char",
-            "kotlin.Unit",
-            "kotlin.DoubleArray",
-        ) + scalarBoxes.drop(6).map { it.primitive.qualifiedName } +
-            GuestPrimitive.entries
-                .filter { it.arrayType >= 30u }
-                .sortedBy { it.arrayType }
-                .map { it.arrayName }
 
     fun lower(
         functions: List<IrSimpleFunction>,
@@ -2149,8 +2053,7 @@ internal object KotlinProjectLowering {
         val metadataValues =
             (
                 listOf("app") +
-                    runtimeTypeNames +
-                    runtimeMemberNames +
+                    RuntimeImports.names +
                     listOfNotNull("kotlin.Array".takeIf { usesStringArray }) +
                     guestArrays.keys +
                     guestTypes.valueClassBoxes.keys +
@@ -2260,10 +2163,10 @@ internal object KotlinProjectLowering {
 
         val library = kotlinLibrary()
         val libraryHash = ArtifactWriter.moduleSemanticHash(library)
-        val charArrayType = ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(CHAR_ARRAY_RUNTIME_TYPE)))
-        val stringType = ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(STRING_RUNTIME_TYPE)))
-        val intArrayType = ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(INT_ARRAY_RUNTIME_TYPE)))
-        val doubleArrayType = ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(DOUBLE_ARRAY_RUNTIME_TYPE)))
+        val charArrayType = ValueType.Ref(nullable = false, type = RuntimeImports.charArray.imported)
+        val stringType = ValueType.Ref(nullable = false, type = RuntimeImports.string.imported)
+        val intArrayType = ValueType.Ref(nullable = false, type = RuntimeImports.intArray.imported)
+        val doubleArrayType = ValueType.Ref(nullable = false, type = RuntimeImports.doubleArray.imported)
         val instanceFunctionIds =
             functionInstances.withIndex().associate { (index, instance) -> instance to FunctionId.of(index.toUInt()) }
         val instanceTypeIds =
@@ -2355,7 +2258,7 @@ internal object KotlinProjectLowering {
             TypeId
                 .of((initializerTypeBase + initializerClasses.size).toUInt())
                 .takeIf { topLevelProperties.isNotEmpty() }
-        val platformImports = bindGuestPlatformImports(platformLinks, guestTypes.valueClassBoxes.values, session, RUNTIME_IMPORT_COUNT)
+        val platformImports = bindGuestPlatformImports(platformLinks, guestTypes.valueClassBoxes.values, session, RuntimeImports.size)
         val externalTypeImports = platformImports.types
         val externalBoxTypeImports = platformImports.boxTypes
         val externalInlineImports = platformImports.inlineTypes
@@ -2391,7 +2294,14 @@ internal object KotlinProjectLowering {
             val imported = externalBoxTypes[box] ?: externalClassTypes[box.symbol]
             if (imported == null) {
                 box.type =
-                    TypeRef.Local(TypeId.of((externalFunctionTypeBase + externalFunctionImports.size + 13 + localBoxTypeCount).toUInt()))
+                    TypeRef.Local(
+                        TypeId.of(
+                            (
+                                externalFunctionTypeBase + externalFunctionImports.size + RuntimeImports.functionCount +
+                                    localBoxTypeCount
+                            ).toUInt(),
+                        ),
+                    )
                 localBoxTypeCount += 4 + boxInterfaceMethods(box).size
             } else {
                 box.type = imported
@@ -2399,7 +2309,7 @@ internal object KotlinProjectLowering {
                 box.field = box.payloadFields.first()
             }
         }
-        var nextInlineType = externalFunctionTypeBase + externalFunctionImports.size + 13 + localBoxTypeCount
+        var nextInlineType = externalFunctionTypeBase + externalFunctionImports.size + RuntimeImports.functionCount + localBoxTypeCount
         guestTypes.valueClassBoxes.toSortedMap().values.filter { it.scalar == ValueType.Unit }.forEach { box ->
             box.inlineType =
                 ValueType.Inline(
@@ -2512,7 +2422,7 @@ internal object KotlinProjectLowering {
             constructorInstances.filter { it.arguments.isEmpty() }.associate { instance ->
                 val layout = classLayoutsByInstance[instance]
                 val ownerType =
-                    instance.declaration.runtimeExceptionType()?.let { TypeRef.Imported(ImportId.of(it)) }
+                    instance.declaration.runtimeExceptionType()?.imported
                         ?: TypeRef.Local(requireNotNull(layout).typeId)
                 requireNotNull(instance.declaration.constructors.singleOrNull { it.isPrimary }).symbol to
                     GuestConstructorTarget(instance, ownerType, requireNotNull(constructorFunctionIds[instance]), layout)
@@ -3165,7 +3075,7 @@ internal object KotlinProjectLowering {
                 ValueType.Ref(
                     nullable = false,
                     type =
-                        declaration.runtimeExceptionType()?.let { TypeRef.Imported(ImportId.of(it)) }
+                        declaration.runtimeExceptionType()?.imported
                             ?: TypeRef.Local(requireNotNull(layout).typeId),
                 )
             val parameterTypes =
@@ -3318,7 +3228,7 @@ internal object KotlinProjectLowering {
                                 ),
                                 Instruction.FieldSet(
                                     RegisterId.of(index.toUInt()),
-                                    FieldRef.Imported(ImportId.of(ENUM_NAME_IMPORT)),
+                                    RuntimeImports.enumName.imported,
                                     RegisterId.of(layout.enumEntries.size.toUInt()),
                                 ),
                                 Instruction.Const(
@@ -3327,7 +3237,7 @@ internal object KotlinProjectLowering {
                                 ),
                                 Instruction.FieldSet(
                                     RegisterId.of(index.toUInt()),
-                                    FieldRef.Imported(ImportId.of(ENUM_ORDINAL_IMPORT)),
+                                    RuntimeImports.enumOrdinal.imported,
                                     RegisterId.of(layout.enumEntries.size.toUInt() + 1u),
                                 ),
                                 Instruction.StaticSet(FieldRef.Local(enumEntry.fieldId), RegisterId.of(index.toUInt())),
@@ -3505,7 +3415,7 @@ internal object KotlinProjectLowering {
                             ValueType.Ref(
                                 nullable = false,
                                 type =
-                                    declaration.runtimeExceptionType()?.let { TypeRef.Imported(ImportId.of(it)) }
+                                    declaration.runtimeExceptionType()?.imported
                                         ?: TypeRef.Local(requireNotNull(layout).typeId),
                             ),
                         ) +
@@ -3565,11 +3475,11 @@ internal object KotlinProjectLowering {
                             classInstanceTypeIds[parent]?.let { parent.declaration.symbol to TypeRef.Local(it) }
                         } ?: ((resolved as? IrSimpleType)?.classifier as? IrClassSymbol)?.let { symbol ->
                             if (primitiveSupertypeImport(resolved) != null) {
-                                symbol to TypeRef.Imported(ImportId.of(requireNotNull(primitiveSupertypeImport(resolved))))
-                            } else if (symbol.owner.fqNameWhenAvailable?.asString() == CHAR_SEQUENCE_NAME) {
-                                symbol to TypeRef.Imported(ImportId.of(CHAR_SEQUENCE_IMPORT))
-                            } else if (symbol.owner.fqNameWhenAvailable?.asString() == ENUM_NAME) {
-                                symbol to TypeRef.Imported(ImportId.of(ENUM_IMPORT))
+                                symbol to requireNotNull(primitiveSupertypeImport(resolved)).imported
+                            } else if (symbol.owner.fqNameWhenAvailable?.asString() == RuntimeImports.charSequence.name) {
+                                symbol to RuntimeImports.charSequence.imported
+                            } else if (symbol.owner.fqNameWhenAvailable?.asString() == RuntimeImports.enumBase.name) {
+                                symbol to RuntimeImports.enumBase.imported
                             } else {
                                 externalClassTypes[symbol]?.let { symbol to it }
                             }
@@ -3612,7 +3522,7 @@ internal object KotlinProjectLowering {
                         ?: declaration.superTypes
                             .mapNotNull { ((it as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.runtimeExceptionType() }
                             .singleOrNull()
-                            ?.let { TypeRef.Imported(ImportId.of(it)) }
+                            ?.imported
                 val name = layout.instance.name
                 if (declaration.kind == ClassKind.INTERFACE) {
                     val methods = memberFunctionsByOwner[declaration.symbol].orEmpty()
@@ -3636,7 +3546,7 @@ internal object KotlinProjectLowering {
                         name = requireNotNull(metadataIds[name]),
                         abstract = declaration.modality == Modality.ABSTRACT || declaration.modality == Modality.SEALED,
                         final = declaration.modality == Modality.FINAL,
-                        superType = superType ?: TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)),
+                        superType = superType ?: RuntimeImports.any.imported,
                         interfaces = interfaces,
                         fieldStart = layout.firstField,
                         fieldCount =
@@ -3672,7 +3582,7 @@ internal object KotlinProjectLowering {
                     NominalType.Class(
                         name = requireNotNull(metadataIds[layout.name]),
                         final = true,
-                        superType = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)),
+                        superType = RuntimeImports.any.imported,
                         interfaces = listOf(requireNotNull(shapeInterfaceTypes[layout.shape])),
                         fieldStart =
                             layout.captures
@@ -3796,7 +3706,7 @@ internal object KotlinProjectLowering {
                         val symbol = (parent as? IrSimpleType)?.classifier as? IrClassSymbol ?: return@mapNotNull null
                         if (symbol.owner.kind != ClassKind.INTERFACE) return@mapNotNull null
                         val instance = parent.classInstance(classInstanceTypeIds.keys.associate { it.declaration.symbol to it.declaration })
-                        primitiveSupertypeImport(parent)?.let { TypeRef.Imported(ImportId.of(it)) }
+                        primitiveSupertypeImport(parent)?.imported
                             ?: instance?.let(classInstanceTypeIds::get)?.let(TypeRef::Local) ?: externalClassTypes[symbol]
                             ?: throw UnsupportedKotlinIr(box.symbol.owner, "value class interface parent is outside the supported subset")
                     }.distinct()
@@ -3867,7 +3777,7 @@ internal object KotlinProjectLowering {
                 guestTypes.valueClassBoxes.values
                     .flatMap { it.stringParts }
                     .associateWith { requireNotNull(constantIds[it.toArtifactConstant(literalIds)]) },
-                TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)),
+                RuntimeImports.any.imported,
                 stringType,
                 guestTypes,
                 constantIds,
@@ -3940,7 +3850,7 @@ internal object KotlinProjectLowering {
                                 NominalType.Array(
                                     name = requireNotNull(metadataIds["kotlin.Array"]),
                                     element = stringType,
-                                    superType = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)),
+                                    superType = RuntimeImports.any.imported,
                                 ),
                             )
                         } else {
@@ -3949,7 +3859,7 @@ internal object KotlinProjectLowering {
                         guestArrays.map { (name, element) ->
                             NominalType.Array(
                                 name = requireNotNull(metadataIds[name]),
-                                superType = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)),
+                                superType = RuntimeImports.any.imported,
                                 storage =
                                     (element as? GuestArrayElement.Primitive)?.primitive?.arrayStorage
                                         ?: ru.lazyhat.compukters.compiler.artifact.model.ArrayStorage.NATURAL,
@@ -3969,7 +3879,7 @@ internal object KotlinProjectLowering {
                                                         }
 
                                                         is GuestArrayElement.Runtime -> {
-                                                            TypeRef.Imported(ImportId.of(element.runtimeType))
+                                                            element.runtimeType.imported
                                                         }
 
                                                         is GuestArrayElement.PlatformClass -> {
@@ -3991,35 +3901,7 @@ internal object KotlinProjectLowering {
                                     },
                             )
                         } + initializerTypes + topLevelInitializerTypes + externalFunctionTypes +
-                        NominalType.Function(
-                            name = requireNotNull(metadataIds[ANY_TO_STRING_NAME]),
-                            suspending = false,
-                            result = ValueType.Ref(false, TypeRef.Imported(ImportId.of(STRING_RUNTIME_TYPE))),
-                            parameters = listOf(ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)))),
-                        ) +
-                        NominalType.Function(
-                            name = requireNotNull(metadataIds[ANY_HASH_CODE_NAME]),
-                            suspending = false,
-                            result = ValueType.I32,
-                            parameters = listOf(ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)))),
-                        ) +
-                        NominalType.Function(
-                            name = requireNotNull(metadataIds[ANY_EQUALS_NAME]),
-                            suspending = false,
-                            result = ValueType.Bool,
-                            parameters =
-                                listOf(
-                                    ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))),
-                                    ValueType.Ref(true, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))),
-                                ),
-                        ) +
-                        charSequenceMethods.map { name ->
-                            charSequenceSignature(
-                                name,
-                                TypeRef.Imported(ImportId.of(CHAR_SEQUENCE_IMPORT)),
-                                requireNotNull(metadataIds["$CHAR_SEQUENCE_NAME.$name"]),
-                            )
-                        } + primitiveSupertypeSignatures(metadataIds) + valueClassBoxArtifacts.types +
+                        RuntimeImports.signatures(metadataIds) + valueClassBoxArtifacts.types +
                         guestTypes.valueClassBoxes.values
                             .filter { it.inlineType?.type is TypeRef.Local }
                             .sortedBy {
@@ -4028,7 +3910,7 @@ internal object KotlinProjectLowering {
                 constants = constants,
                 fields = artifactFields + valueClassBoxArtifacts.fields,
                 imports =
-                    runtimeImports(metadataIds, libraryHash, externalFunctionTypeBase + externalFunctionImports.size) +
+                    RuntimeImports.records(metadataIds, libraryHash, externalFunctionTypeBase + externalFunctionImports.size) +
                         externalTypeImports.entries
                             .sortedBy { (_, target) -> target.sortKey }
                             .mapIndexed { index, (_, target) ->
@@ -4510,8 +4392,9 @@ internal object KotlinProjectLowering {
                 return true
             }
             if (((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() ==
-                CHAR_SEQUENCE_NAME || primitiveSupertypeImport(type) != null ||
-                ((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() == ENUM_NAME
+                RuntimeImports.charSequence.name || primitiveSupertypeImport(type) != null ||
+                ((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() ==
+                RuntimeImports.enumBase.name
             ) {
                 return true
             }
@@ -4685,34 +4568,35 @@ internal object KotlinProjectLowering {
     private fun baseKotlinLibrary(): Module {
         val names =
             (
-                runtimeTypeNames + runtimeMemberNames +
+                RuntimeImports.names +
                     listOf(
                         "toString",
                         "hashCode",
                         "equals",
                         "<unit-init>",
-                    ) + charSequenceMethods + numberMethods + "compareTo"
+                    ) + charSequenceMethods + RuntimeImports.numberMethods.map { it.member } + "compareTo"
             ).distinct().sorted()
         val ids = names.withIndex().associate { (index, name) -> name to StringId.of(index.toUInt()) }
-        val anyType = TypeRef.Local(TypeId.of(ANY_RUNTIME_TYPE))
-        val string = ValueType.Ref(false, TypeRef.Local(TypeId.of(STRING_RUNTIME_TYPE)))
-        val unit = ValueType.Ref(false, TypeRef.Local(TypeId.of(UNIT_RUNTIME_TYPE)))
-        val owners = listOf(ANY_RUNTIME_TYPE, STRING_RUNTIME_TYPE) + scalarBoxes.map { it.type } + UNIT_RUNTIME_TYPE
+        val anyType = RuntimeImports.any.local
+        val string = ValueType.Ref(false, RuntimeImports.string.local)
+        val unit = ValueType.Ref(false, RuntimeImports.unit.local)
+        val boxesByOwner = GuestPrimitive.entries.associateBy { it.box }
+        val owners = listOf(RuntimeImports.any, RuntimeImports.string) + GuestPrimitive.entries.map { it.box } + RuntimeImports.unit
         val methods =
             owners.flatMap { owner ->
-                listOf(owner to "toString", owner to "hashCode", owner to "equals") +
-                    if (owner == STRING_RUNTIME_TYPE) charSequenceMethods.map { owner to it } else emptyList()
+                RuntimeImports.anyMethods.map { owner to it.member } +
+                    if (owner == RuntimeImports.string) charSequenceMethods.map { owner to it } else emptyList()
             }
         val methodStarts = owners.associateWith { owner -> methods.indexOfFirst { it.first == owner }.toUInt() }
-        val runtimeTypeCount = runtimeTypeNames.size + 2
-        val textType = TypeRef.Local(TypeId.of(CHAR_SEQUENCE_RUNTIME_TYPE))
+        val runtimeTypeCount = RuntimeImports.baseTypes.size
+        val textType = RuntimeImports.charSequence.local
         val blockCounts =
             methods.map { (owner, name) ->
                 if (name in
                     charSequenceMethods
                 ) {
                     1u
-                } else if (owner == DOUBLE_BOX_RUNTIME_TYPE && name == "equals") {
+                } else if (owner == RuntimeImports.doubleBox && name == "equals") {
                     6u
                 } else {
                     3u
@@ -4723,7 +4607,7 @@ internal object KotlinProjectLowering {
         val signatures =
             methods.map { (owner, name) ->
                 if (name in charSequenceMethods) {
-                    val signature = charSequenceSignature(name, TypeRef.Local(TypeId.of(STRING_RUNTIME_TYPE)), requireNotNull(ids[name]))
+                    val signature = charSequenceSignature(name, RuntimeImports.string.local, requireNotNull(ids[name]))
                     signature.copy(result = if (name == "subSequence") string else signature.result)
                 } else {
                     NominalType.Function(
@@ -4734,7 +4618,7 @@ internal object KotlinProjectLowering {
                             "equals" -> ValueType.Bool
                             else -> ValueType.I32
                         },
-                        listOf(ValueType.Ref(false, TypeRef.Local(TypeId.of(owner)))) +
+                        listOf(ValueType.Ref(false, owner.local)) +
                             if (name == "equals") listOf(ValueType.Ref(true, anyType)) else emptyList(),
                     )
                 }
@@ -4768,15 +4652,15 @@ internal object KotlinProjectLowering {
                     val other = RegisterId.of(1u)
                     val result = RegisterId.of(2u)
                     val cast = RegisterId.of(3u)
-                    val ownerType = TypeRef.Local(TypeId.of(owner))
+                    val ownerType = owner.local
                     val start = blockStarts[index]
-                    val box = scalarBoxes.singleOrNull { it.type == owner }
-                    if (box?.valueType == ValueType.F64) {
+                    val box = boxesByOwner[owner]
+                    if (box?.scalar == ValueType.F64) {
                         val left = RegisterId.of(4u)
                         val right = RegisterId.of(5u)
                         val leftHash = RegisterId.of(6u)
                         val rightHash = RegisterId.of(7u)
-                        val field = FieldRef.Local(FieldId.of(box.fieldIndex))
+                        val field = box.payload.local
 
                         fun block(instructions: List<Instruction>) = Block(FunctionId.of(index.toUInt()), false, instructions)
 
@@ -4822,20 +4706,20 @@ internal object KotlinProjectLowering {
                     }
                     val compare =
                         when {
-                            owner == STRING_RUNTIME_TYPE -> {
+                            owner == RuntimeImports.string -> {
                                 listOf(Instruction.CheckedCast(cast, other, ownerType), Instruction.StringEquals(result, receiver, cast))
                             }
 
                             box != null -> {
                                 val left = RegisterId.of(4u)
                                 val right = RegisterId.of(5u)
-                                val field = FieldRef.Local(FieldId.of(box.fieldIndex))
+                                val field = box.payload.local
                                 listOf(
                                     Instruction.CheckedCast(cast, other, ownerType),
                                     Instruction.FieldGet(left, receiver, field),
                                     Instruction.FieldGet(right, cast, field),
                                 ) +
-                                    if (box.valueType == ValueType.F32) {
+                                    if (box.scalar == ValueType.F32) {
                                         listOf(
                                             // Float hashes are canonical IEEE bits, so equality here is lossless.
                                             Instruction.ValueHash(HashValueType.F32, RegisterId.of(6u), left),
@@ -4845,7 +4729,7 @@ internal object KotlinProjectLowering {
                                     } else {
                                         listOf(
                                             Instruction.Equal(
-                                                when (box.valueType) {
+                                                when (box.scalar) {
                                                     ValueType.I32 -> ScalarValueType.I32
                                                     ValueType.I64 -> ScalarValueType.I64
                                                     ValueType.Bool -> ScalarValueType.BOOL
@@ -4865,7 +4749,7 @@ internal object KotlinProjectLowering {
                             }
                         }
                     val first =
-                        if (box != null || owner == STRING_RUNTIME_TYPE) {
+                        if (box != null || owner == RuntimeImports.string) {
                             listOf(
                                 Instruction.IsType(result, other, ownerType),
                                 Instruction.Branch(
@@ -4886,11 +4770,11 @@ internal object KotlinProjectLowering {
                 val instructions =
                     if (name == "hashCode") {
                         when (owner) {
-                            STRING_RUNTIME_TYPE -> {
+                            RuntimeImports.string -> {
                                 listOf(Instruction.StringHash(destination, receiver), Instruction.Return(Destination.Register(destination)))
                             }
 
-                            ANY_RUNTIME_TYPE, UNIT_RUNTIME_TYPE -> {
+                            RuntimeImports.any, RuntimeImports.unit -> {
                                 listOf(
                                     Instruction.ValueHash(HashValueType.REFERENCE, destination, receiver),
                                     Instruction.Return(Destination.Register(destination)),
@@ -4898,30 +4782,30 @@ internal object KotlinProjectLowering {
                             }
 
                             else -> {
-                                val box = scalarBoxes.single { it.type == owner }
-                                val field = box.fieldIndex
+                                val box = boxesByOwner.getValue(owner)
+                                val field = box.payload.local
                                 val scalar = RegisterId.of(2u)
                                 listOf(
-                                    Instruction.FieldGet(scalar, receiver, FieldRef.Local(FieldId.of(field))),
-                                    Instruction.ValueHash(scalarHashForm(box.valueType), destination, scalar),
+                                    Instruction.FieldGet(scalar, receiver, field),
+                                    Instruction.ValueHash(scalarHashForm(box.scalar), destination, scalar),
                                     Instruction.Return(Destination.Register(destination)),
                                 )
                             }
                         }
                     } else {
                         when (owner) {
-                            STRING_RUNTIME_TYPE -> {
+                            RuntimeImports.string -> {
                                 listOf(Instruction.Return(Destination.Register(receiver)))
                             }
 
-                            UNIT_RUNTIME_TYPE -> {
+                            RuntimeImports.unit -> {
                                 listOf(
                                     Instruction.Const(destination, ConstantId.of(1u)),
                                     Instruction.Return(Destination.Register(destination)),
                                 )
                             }
 
-                            ANY_RUNTIME_TYPE -> {
+                            RuntimeImports.any -> {
                                 listOf(
                                     Instruction.StringValueOf(StringValueType.REFERENCE, destination, receiver),
                                     Instruction.Return(Destination.Register(destination)),
@@ -4929,13 +4813,13 @@ internal object KotlinProjectLowering {
                             }
 
                             else -> {
-                                val box = scalarBoxes.single { it.type == owner }
+                                val box = boxesByOwner.getValue(owner)
                                 val scalar = RegisterId.of(2u)
-                                val field = box.fieldIndex
+                                val field = box.payload.local
                                 listOf(
-                                    Instruction.FieldGet(scalar, receiver, FieldRef.Local(FieldId.of(field))),
+                                    Instruction.FieldGet(scalar, receiver, field),
                                     Instruction.StringValueOf(
-                                        box.primitive.stringForm,
+                                        box.stringForm,
                                         destination,
                                         scalar,
                                     ),
@@ -4959,28 +4843,28 @@ internal object KotlinProjectLowering {
                     FunctionId.of(initializerId),
                     false,
                     listOf(
-                        Instruction.NewObject(RegisterId.of(0u), TypeRef.Local(TypeId.of(UNIT_RUNTIME_TYPE))),
-                        Instruction.StaticSet(FieldRef.Local(FieldId.of(8u)), RegisterId.of(0u)),
+                        Instruction.NewObject(RegisterId.of(0u), RuntimeImports.unit.local),
+                        Instruction.StaticSet(RuntimeImports.unitInstance.local, RegisterId.of(0u)),
                         Instruction.Return(Destination.Unit),
                     ),
                 )
         val functions =
             methods.mapIndexed { index, (owner, name) ->
-                val receiverType = ValueType.Ref(false, TypeRef.Local(TypeId.of(owner)))
-                val box = scalarBoxes.singleOrNull { it.type == owner }
+                val receiverType = ValueType.Ref(false, owner.local)
+                val box = boxesByOwner[owner]
                 val values =
                     if (name == "equals") {
                         listOf(receiverType, ValueType.Ref(true, anyType), ValueType.Bool) +
-                            if (box != null || owner == STRING_RUNTIME_TYPE) {
+                            if (box != null || owner == RuntimeImports.string) {
                                 listOf(receiverType) +
                                     (
                                         box?.let {
-                                            listOf(it.valueType, it.valueType) +
-                                                if (it.valueType ==
+                                            listOf(it.scalar, it.scalar) +
+                                                if (it.scalar ==
                                                     ValueType.F64
                                                 ) {
                                                     listOf(ValueType.I32, ValueType.I32, ValueType.Bool)
-                                                } else if (it.valueType ==
+                                                } else if (it.scalar ==
                                                     ValueType.F32
                                                 ) {
                                                     listOf(ValueType.I32, ValueType.I32)
@@ -4997,10 +4881,10 @@ internal object KotlinProjectLowering {
                         emptyList()
                     } else {
                         listOf(receiverType, if (name == "toString") string else ValueType.I32) +
-                            scalarBoxes.filter { it.type == owner }.map { it.valueType }
+                            listOfNotNull(boxesByOwner[owner]?.scalar)
                     }
                 Function(
-                    TypeRef.Local(TypeId.of(owner)),
+                    owner.local,
                     requireNotNull(ids[name]),
                     TypeRef.Local(TypeId.of((runtimeTypeCount + index).toUInt())),
                     setOf(FunctionFlag.VIRTUAL),
@@ -5027,7 +4911,7 @@ internal object KotlinProjectLowering {
                 )
             } +
                 Function(
-                    TypeRef.Local(TypeId.of(UNIT_RUNTIME_TYPE)),
+                    RuntimeImports.unit.local,
                     requireNotNull(ids["<unit-init>"]),
                     TypeRef.Local(TypeId.of(runtimeTypeCount.toUInt() + initializerId)),
                     setOf(FunctionFlag.STATIC),
@@ -5056,421 +4940,191 @@ internal object KotlinProjectLowering {
                 )
             }
         return Module(
-            name = requireNotNull(ids["kotlin.Any"]),
+            name = ids.getValue(RuntimeImports.any.name),
             utf16Literals = listOf(Utf16Literal.of(*"kotlin.Unit".map { it.code }.toIntArray())),
             constants = listOf(Constant.Bool(false), Constant.StringLiteral(Utf16LiteralId.of(0u))),
             functions = functions + textDeclarations,
             blocks = blocks,
             kind = ModuleKind.LIBRARY,
             strings = names.map(MetadataText::of),
-            types =
-                listOf(
-                    NominalType.Array(name = requireNotNull(ids["kotlin.CharArray"]), element = ValueType.Char, superType = anyType),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.String"]),
-                        final = true,
-                        superType = anyType,
-                        interfaces = listOf(textType),
-                        methodStart = 3u,
-                        methodCount = 6u,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.Throwable"]),
-                        superType = anyType,
-                        throwableRoot = true,
-                        fieldStart = 1u,
-                        fieldCount = 2u,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.IllegalArgumentException"]),
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.ILLEGAL_ARGUMENT,
-                    ),
-                    NominalType.Array(name = requireNotNull(ids["kotlin.IntArray"]), element = ValueType.I32, superType = anyType),
-                    NominalType.Class(name = requireNotNull(ids["kotlin.Any"]), methodStart = 0u, methodCount = 3u),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.Int"]),
-                        final = true,
-                        superType = anyType,
-                        fieldStart = 0u,
-                        fieldCount = 1u,
-                        methodStart = requireNotNull(methodStarts[INT_BOX_RUNTIME_TYPE]),
-                        methodCount = 3u,
-                    ),
-                    NominalType.Class(name = requireNotNull(ids["kotlin.Exception"]), superType = TypeRef.Local(TypeId.of(2u))),
-                    NominalType.Class(name = requireNotNull(ids["kotlin.RuntimeException"]), superType = TypeRef.Local(TypeId.of(7u))),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.IllegalStateException"]),
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.ILLEGAL_STATE,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.NoWhenBranchMatchedException"]),
-                        final = true,
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.ArithmeticException"]),
-                        final = true,
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.ARITHMETIC,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.IndexOutOfBoundsException"]),
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.INDEX_OUT_OF_BOUNDS,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.NegativeArraySizeException"]),
-                        final = true,
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.NEGATIVE_ARRAY_SIZE,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.NullPointerException"]),
-                        final = true,
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.NULL_POINTER,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["kotlin.ClassCastException"]),
-                        final = true,
-                        superType = TypeRef.Local(TypeId.of(8u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.CLASS_CAST,
-                    ),
-                    NominalType.Class(
-                        name = requireNotNull(ids["compukter.io.IOException"]),
-                        superType = TypeRef.Local(TypeId.of(7u)),
-                        runtimeExceptionKind = ru.lazyhat.compukters.compiler.artifact.model.RuntimeExceptionKind.IO,
-                    ),
-                ) +
-                    scalarBoxes.drop(1).take(5).mapIndexed { index, box ->
-                        NominalType.Class(
-                            requireNotNull(ids[runtimeTypeNames[box.type.toInt()]]),
-                            final = true,
-                            superType = anyType,
-                            fieldStart = (index + 3).toUInt(),
-                            fieldCount = 1u,
-                            methodStart = requireNotNull(methodStarts[box.type]),
-                            methodCount = 3u,
-                        )
-                    } +
-                    NominalType.Class(
-                        requireNotNull(ids["kotlin.Unit"]),
-                        final = true,
-                        superType = anyType,
-                        fieldStart = 8u,
-                        fieldCount = 1u,
-                        methodStart = requireNotNull(methodStarts[UNIT_RUNTIME_TYPE]),
-                        methodCount = 4u,
-                        initializer = FunctionId.of(initializerId),
-                    ) +
-                    NominalType.Array(
-                        name = requireNotNull(ids["kotlin.DoubleArray"]),
-                        element = ValueType.F64,
-                        superType = anyType,
-                    ) +
-                    scalarBoxes.drop(6).mapIndexed { index, box ->
-                        NominalType.Class(
-                            requireNotNull(ids[box.primitive.qualifiedName]),
-                            final = true,
-                            superType = anyType,
-                            fieldStart = box.fieldIndex,
-                            fieldCount = 1u,
-                            methodStart = requireNotNull(methodStarts[box.type]),
-                            methodCount = 3u,
-                        )
-                    } +
-                    GuestPrimitive.entries.filter { it.arrayType >= 30u }.sortedBy { it.arrayType }.map { primitive ->
-                        NominalType.Array(
-                            name = requireNotNull(ids[primitive.arrayName]),
-                            element = primitive.scalar,
-                            superType = anyType,
-                            storage = primitive.arrayStorage,
-                        )
-                    } + NominalType.Interface(requireNotNull(ids[CHAR_SEQUENCE_NAME]), methodStart = initializerId + 1u, methodCount = 3u) +
-                    NominalType.Class(
-                        requireNotNull(ids[ENUM_NAME]),
-                        abstract = true,
-                        superType = anyType,
-                        fieldStart = ENUM_FIELD_START,
-                        fieldCount = 2u,
-                    ) + signatures,
+            types = baseRuntimeTypes(ids, methodStarts, initializerId) + signatures,
             fields =
-                listOf(
-                    Field(
-                        owner = TypeRef.Local(TypeId.of(INT_BOX_RUNTIME_TYPE)),
-                        name = requireNotNull(ids[INT_BOX_VALUE_NAME]),
-                        type = ValueType.I32,
-                        mutable = true,
-                        static = false,
-                    ),
-                    Field(
-                        owner = TypeRef.Local(TypeId.of(2u)),
-                        name = requireNotNull(ids[THROWABLE_MESSAGE_NAME]),
-                        type = ValueType.Ref(true, TypeRef.Local(TypeId.of(1u))),
-                        mutable = true,
-                        static = false,
-                    ),
-                    Field(
-                        owner = TypeRef.Local(TypeId.of(2u)),
-                        name = requireNotNull(ids[THROWABLE_CAUSE_NAME]),
-                        type = ValueType.Ref(true, TypeRef.Local(TypeId.of(2u))),
-                        mutable = true,
-                        static = false,
-                    ),
-                ) +
-                    scalarBoxes.drop(1).take(5).map { box ->
-                        Field(
-                            TypeRef.Local(TypeId.of(box.type)),
-                            requireNotNull(ids[box.name]),
-                            box.valueType,
-                            mutable = true,
-                            static = false,
-                        )
-                    } +
-                    Field(
-                        TypeRef.Local(TypeId.of(UNIT_RUNTIME_TYPE)),
-                        requireNotNull(ids[UNIT_INSTANCE_NAME]),
-                        unit,
-                        mutable = true,
-                        static = true,
-                    ) +
-                    scalarBoxes.drop(6).map { box ->
-                        Field(
-                            TypeRef.Local(TypeId.of(box.type)),
-                            requireNotNull(ids[box.name]),
-                            box.valueType,
-                            mutable = true,
-                            static = false,
-                        )
-                    } +
-                    listOf(
-                        Field(
-                            TypeRef.Local(TypeId.of(ENUM_RUNTIME_TYPE)),
-                            requireNotNull(ids[ENUM_NAME_FIELD]),
-                            string,
-                            mutable = true,
-                            static = false,
-                        ),
-                        Field(
-                            TypeRef.Local(TypeId.of(ENUM_RUNTIME_TYPE)),
-                            requireNotNull(ids[ENUM_ORDINAL_FIELD]),
-                            ValueType.I32,
-                            mutable = true,
-                            static = false,
-                        ),
-                    ),
+                RuntimeImports.baseFields.map { field ->
+                    Field(field.owner.local, ids.getValue(field.name), field.valueType, mutable = true, static = field.static)
+                },
             exports =
                 (
-                    (runtimeTypeNames + CHAR_SEQUENCE_NAME + ENUM_NAME).mapIndexed { index, name ->
-                        Export(
-                            kind = SymbolKind.TYPE,
-                            visibility = ExportVisibility.PUBLIC_LIBRARY,
-                            name = requireNotNull(ids[name]),
-                            localSymbol = index.toUInt(),
-                            signature = TypeRef.Local(TypeId.of(index.toUInt())),
-                        )
+                    RuntimeImports.baseTypes.map { type ->
+                        Export(SymbolKind.TYPE, ExportVisibility.PUBLIC_LIBRARY, ids.getValue(type.name), type.local.id.value, type.local)
                     } +
-                        Export(
-                            kind = SymbolKind.FIELD,
-                            visibility = ExportVisibility.PUBLIC_LIBRARY,
-                            name = requireNotNull(ids[INT_BOX_VALUE_NAME]),
-                            localSymbol = 0u,
-                            signature = TypeRef.Local(TypeId.of(INT_BOX_RUNTIME_TYPE)),
-                        ) +
-                        listOf(THROWABLE_MESSAGE_NAME, THROWABLE_CAUSE_NAME).mapIndexed { index, name ->
-                            Export(
-                                kind = SymbolKind.FIELD,
-                                visibility = ExportVisibility.PUBLIC_LIBRARY,
-                                name = requireNotNull(ids[name]),
-                                localSymbol = (index + 1).toUInt(),
-                                signature = TypeRef.Local(TypeId.of(2u)),
-                            )
-                        } +
-                        scalarBoxes.drop(1).map { box ->
+                        RuntimeImports.baseFields.map { field ->
                             Export(
                                 SymbolKind.FIELD,
                                 ExportVisibility.PUBLIC_LIBRARY,
-                                requireNotNull(ids[box.name]),
-                                box.fieldIndex,
-                                TypeRef.Local(TypeId.of(box.type)),
+                                ids.getValue(field.name),
+                                field.local.id.value,
+                                field.owner.local,
                             )
                         } +
-                        Export(
-                            SymbolKind.FIELD,
-                            ExportVisibility.PUBLIC_LIBRARY,
-                            requireNotNull(ids[UNIT_INSTANCE_NAME]),
-                            8u,
-                            TypeRef.Local(TypeId.of(UNIT_RUNTIME_TYPE)),
-                        ) +
-                        Export(
-                            SymbolKind.FUNCTION,
-                            ExportVisibility.PUBLIC_LIBRARY,
-                            requireNotNull(ids[ANY_TO_STRING_NAME]),
-                            0u,
-                            TypeRef.Local(TypeId.of(runtimeTypeCount.toUInt() + 0u)),
-                        ) +
-                        Export(
-                            SymbolKind.FUNCTION,
-                            ExportVisibility.PUBLIC_LIBRARY,
-                            requireNotNull(ids[ANY_HASH_CODE_NAME]),
-                            1u,
-                            TypeRef.Local(TypeId.of(runtimeTypeCount.toUInt() + 1u)),
-                        ) +
-                        Export(
-                            SymbolKind.FUNCTION,
-                            ExportVisibility.PUBLIC_LIBRARY,
-                            requireNotNull(ids[ANY_EQUALS_NAME]),
-                            2u,
-                            TypeRef.Local(TypeId.of(runtimeTypeCount.toUInt() + 2u)),
-                        ) +
-                        listOf(ENUM_NAME_FIELD, ENUM_ORDINAL_FIELD).mapIndexed { index, name ->
-                            Export(
-                                SymbolKind.FIELD,
-                                ExportVisibility.PUBLIC_LIBRARY,
-                                requireNotNull(ids[name]),
-                                ENUM_FIELD_START + index.toUInt(),
-                                TypeRef.Local(TypeId.of(ENUM_RUNTIME_TYPE)),
-                            )
-                        } +
-                        charSequenceMemberNames.mapIndexed { index, name ->
+                        RuntimeImports.anyMethods.map { method ->
+                            val index = methods.indexOf(RuntimeImports.any to method.member)
                             Export(
                                 SymbolKind.FUNCTION,
                                 ExportVisibility.PUBLIC_LIBRARY,
-                                requireNotNull(ids[name]),
-                                initializerId + 1u + index.toUInt(),
-                                TypeRef.Local(
-                                    TypeId.of(runtimeTypeCount.toUInt() + initializerId + 1u + index.toUInt()),
-                                ),
+                                ids.getValue(method.name),
+                                index.toUInt(),
+                                functions[index].signature,
+                            )
+                        } +
+                        RuntimeImports.charSequenceMethods.mapIndexed { index, method ->
+                            Export(
+                                SymbolKind.FUNCTION,
+                                ExportVisibility.PUBLIC_LIBRARY,
+                                ids.getValue(method.name),
+                                (functions.size + index).toUInt(),
+                                textDeclarations[index].signature,
                             )
                         }
                 ).sortedWith(compareBy({ it.kind.ordinal }, { names[it.name.value.toInt()] })),
         )
     }
 
-    private fun runtimeImports(
-        metadataIds: Map<String, StringId>,
-        libraryHash: ByteArray,
-        functionTypeBase: Int,
-    ): List<Import> =
-        runtimeTypeNames.indices.map { index ->
-            runtimeTypeImport(index, requireNotNull(metadataIds[runtimeTypeNames[index]]), libraryHash)
-        } +
-            Import(
-                kind = SymbolKind.FIELD,
-                targetModule = ModuleId.of(1u),
-                targetName = requireNotNull(metadataIds[INT_BOX_VALUE_NAME]),
-                expectedSignature = TypeRef.Imported(ImportId.of(INT_BOX_RUNTIME_TYPE)),
-                targetModuleHash = libraryHash,
-            ) +
-            listOf(THROWABLE_MESSAGE_NAME, THROWABLE_CAUSE_NAME).map { name ->
-                Import(
-                    kind = SymbolKind.FIELD,
-                    targetModule = ModuleId.of(1u),
-                    targetName = requireNotNull(metadataIds[name]),
-                    expectedSignature = TypeRef.Imported(ImportId.of(2u)),
-                    targetModuleHash = libraryHash,
-                )
-            } +
-            scalarBoxes.drop(1).take(5).map { box ->
-                Import(
-                    SymbolKind.FIELD,
-                    ModuleId.of(1u),
-                    requireNotNull(metadataIds[box.name]),
-                    TypeRef.Imported(ImportId.of(box.type)),
-                    libraryHash,
-                )
-            } +
-            Import(
-                SymbolKind.FIELD,
-                ModuleId.of(1u),
-                requireNotNull(metadataIds[UNIT_INSTANCE_NAME]),
-                TypeRef.Imported(ImportId.of(UNIT_RUNTIME_TYPE)),
-                libraryHash,
-            ) +
-            Import(
-                SymbolKind.FUNCTION,
-                ModuleId.of(1u),
-                requireNotNull(metadataIds[ANY_TO_STRING_NAME]),
-                TypeRef.Local(TypeId.of((functionTypeBase).toUInt())),
-                libraryHash,
-            ) +
-            Import(
-                SymbolKind.FUNCTION,
-                ModuleId.of(1u),
-                requireNotNull(metadataIds[ANY_HASH_CODE_NAME]),
-                TypeRef.Local(TypeId.of((functionTypeBase + 1).toUInt())),
-                libraryHash,
-            ) +
-            Import(
-                SymbolKind.FUNCTION,
-                ModuleId.of(1u),
-                requireNotNull(metadataIds[ANY_EQUALS_NAME]),
-                TypeRef.Local(TypeId.of((functionTypeBase + 2).toUInt())),
-                libraryHash,
-            ) +
-            scalarBoxes.drop(6).map { box ->
-                Import(
-                    SymbolKind.FIELD,
-                    ModuleId.of(1u),
-                    requireNotNull(metadataIds[box.name]),
-                    TypeRef.Imported(ImportId.of(box.type)),
-                    libraryHash,
-                )
-            } +
-            runtimeTypeImport(CHAR_SEQUENCE_IMPORT.toInt(), requireNotNull(metadataIds[CHAR_SEQUENCE_NAME]), libraryHash) +
-            charSequenceMemberNames.mapIndexed { index, name ->
-                Import(
-                    SymbolKind.FUNCTION,
-                    ModuleId.of(1u),
-                    requireNotNull(metadataIds[name]),
-                    TypeRef.Local(TypeId.of((functionTypeBase + 3 + index).toUInt())),
-                    libraryHash,
-                )
-            } +
-            Import(
-                SymbolKind.TYPE,
-                ModuleId.of(1u),
-                requireNotNull(metadataIds[ENUM_NAME]),
-                TypeRef.Imported(ImportId.of(ENUM_IMPORT)),
-                libraryHash,
-            ) +
-            listOf(ENUM_NAME_FIELD, ENUM_ORDINAL_FIELD).map { name ->
-                Import(
-                    SymbolKind.FIELD,
-                    ModuleId.of(1u),
-                    requireNotNull(metadataIds[name]),
-                    TypeRef.Imported(ImportId.of(ENUM_IMPORT)),
-                    libraryHash,
-                )
-            } +
-            listOf(NUMBER_NAME, COMPARABLE_NAME).mapIndexed { index, name ->
-                runtimeTypeImport(NUMBER_IMPORT.toInt() + index, metadataIds.getValue(name), libraryHash)
-            } +
-            (numberMethods.map { "$NUMBER_NAME.$it" } + "$COMPARABLE_NAME.compareTo").mapIndexed { index, name ->
-                Import(
-                    SymbolKind.FUNCTION,
-                    ModuleId.of(1u),
-                    metadataIds.getValue(name),
-                    TypeRef.Local(TypeId.of((functionTypeBase + 6 + index).toUInt())),
-                    libraryHash,
-                )
-            }
+    private fun baseRuntimeTypes(
+        ids: Map<String, StringId>,
+        methodStarts: Map<RuntimeImports.BaseType, UInt>,
+        unitInitializer: UInt,
+    ): List<NominalType> {
+        val boxes = GuestPrimitive.entries.associateBy { it.box }
+        val arrays = GuestPrimitive.entries.associateBy { it.array }
+        return RuntimeImports.baseTypes.map { type ->
+            val name = ids.getValue(type.name)
 
-    private fun runtimeTypeImport(
-        index: Int,
-        targetName: StringId,
-        libraryHash: ByteArray,
-    ): Import {
-        val id = index.toUInt()
-        return Import(
-            kind = SymbolKind.TYPE,
-            targetModule = ModuleId.of(1u),
-            targetName = targetName,
-            expectedSignature = TypeRef.Imported(ImportId.of(id)),
-            targetModuleHash = libraryHash,
-        )
+            fun exception(
+                parent: RuntimeImports.BaseType,
+                kind: RuntimeExceptionKind? = null,
+                final: Boolean = false,
+            ) = NominalType.Class(name, final = final, superType = parent.local, runtimeExceptionKind = kind)
+
+            when (type) {
+                RuntimeImports.any -> {
+                    NominalType.Class(name, methodStart = methodStarts.getValue(type), methodCount = 3u)
+                }
+
+                RuntimeImports.string -> {
+                    NominalType.Class(
+                        name,
+                        final = true,
+                        superType = RuntimeImports.any.local,
+                        interfaces = listOf(RuntimeImports.charSequence.local),
+                        methodStart = methodStarts.getValue(type),
+                        methodCount = 6u,
+                    )
+                }
+
+                RuntimeImports.throwable -> {
+                    NominalType.Class(
+                        name,
+                        superType = RuntimeImports.any.local,
+                        throwableRoot = true,
+                        fieldStart = RuntimeImports.throwableMessage.local.id.value,
+                        fieldCount = 2u,
+                    )
+                }
+
+                RuntimeImports.illegalArgument -> {
+                    exception(RuntimeImports.runtimeException, RuntimeExceptionKind.ILLEGAL_ARGUMENT)
+                }
+
+                RuntimeImports.exception -> {
+                    exception(RuntimeImports.throwable)
+                }
+
+                RuntimeImports.runtimeException -> {
+                    exception(RuntimeImports.exception)
+                }
+
+                RuntimeImports.illegalState -> {
+                    exception(RuntimeImports.runtimeException, RuntimeExceptionKind.ILLEGAL_STATE)
+                }
+
+                RuntimeImports.noWhenBranch -> {
+                    exception(RuntimeImports.runtimeException, final = true)
+                }
+
+                RuntimeImports.arithmetic -> {
+                    exception(RuntimeImports.runtimeException, RuntimeExceptionKind.ARITHMETIC, final = true)
+                }
+
+                RuntimeImports.indexOutOfBounds -> {
+                    exception(RuntimeImports.runtimeException, RuntimeExceptionKind.INDEX_OUT_OF_BOUNDS)
+                }
+
+                RuntimeImports.negativeArraySize -> {
+                    exception(RuntimeImports.runtimeException, RuntimeExceptionKind.NEGATIVE_ARRAY_SIZE, final = true)
+                }
+
+                RuntimeImports.nullPointer -> {
+                    exception(RuntimeImports.runtimeException, RuntimeExceptionKind.NULL_POINTER, final = true)
+                }
+
+                RuntimeImports.classCast -> {
+                    exception(RuntimeImports.runtimeException, RuntimeExceptionKind.CLASS_CAST, final = true)
+                }
+
+                RuntimeImports.ioException -> {
+                    exception(RuntimeImports.exception, RuntimeExceptionKind.IO)
+                }
+
+                RuntimeImports.unit -> {
+                    NominalType.Class(
+                        name,
+                        final = true,
+                        superType = RuntimeImports.any.local,
+                        fieldStart = RuntimeImports.unitInstance.local.id.value,
+                        fieldCount = 1u,
+                        methodStart = methodStarts.getValue(type),
+                        methodCount = 4u,
+                        initializer = FunctionId.of(unitInitializer),
+                    )
+                }
+
+                RuntimeImports.charSequence -> {
+                    NominalType.Interface(
+                        name,
+                        methodStart = unitInitializer + 1u,
+                        methodCount = RuntimeImports.charSequenceMethods.size.toUInt(),
+                    )
+                }
+
+                RuntimeImports.enumBase -> {
+                    NominalType.Class(
+                        name,
+                        abstract = true,
+                        superType = RuntimeImports.any.local,
+                        fieldStart = RuntimeImports.enumName.local.id.value,
+                        fieldCount = 2u,
+                    )
+                }
+
+                else -> {
+                    val box = boxes[type]
+                    if (box != null) {
+                        NominalType.Class(
+                            name,
+                            final = true,
+                            superType = RuntimeImports.any.local,
+                            fieldStart = box.payload.local.id.value,
+                            fieldCount = 1u,
+                            methodStart = methodStarts.getValue(type),
+                            methodCount = 3u,
+                        )
+                    } else {
+                        val array = arrays.getValue(type)
+                        NominalType.Array(name, array.scalar, storage = array.arrayStorage, superType = RuntimeImports.any.local)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -5889,7 +5543,7 @@ private class FunctionCompiler(
     ): Pair<RegisterId, RegisterId?> {
         val parameters = target.parameters.filter { it.kind == IrParameterKind.Regular }
         if (parameters.isEmpty()) {
-            val message = allocate(ValueType.Ref(true, TypeRef.Imported(ImportId.of(1u))))
+            val message = allocate(ValueType.Ref(true, RuntimeImports.string.imported))
             emit(Instruction.Null(message))
             return message to null
         }
@@ -5970,7 +5624,7 @@ private class FunctionCompiler(
                 if (!isTerminated()) emitNonlocalExit(exit.targetDepth, exit.source, exit.action)
             }
             if (blocks.subList(protectedStart, cleanupProtectedEnd).any { block -> block.instructions.any { it.mayThrow() } }) {
-                val exception = allocate(ValueType.Ref(false, TypeRef.Imported(ImportId.of(2u))))
+                val exception = allocate(ValueType.Ref(false, RuntimeImports.throwable.imported))
                 val handlerBlock = createBlock()
                 currentBlock = handlerBlock
                 compileStatement(cleanup.expression)
@@ -6012,13 +5666,13 @@ private class FunctionCompiler(
     private fun compileDelegatingConstructorCall(call: IrDelegatingConstructorCall) {
         if (constructorDeclaration == null) throw UnsupportedKotlinIr(call, "delegating constructor call is outside a constructor")
         val target = call.symbol.owner
-        if (target.parentAsClass.fqNameWhenAvailable?.asString() in setOf("kotlin.Any", NUMBER_NAME)) return
+        if (target.parentAsClass.fqNameWhenAvailable?.asString() in setOf("kotlin.Any", RuntimeImports.number.name)) return
         if (target.parentAsClass.fqNameWhenAvailable?.asString() == "kotlin.collections.CharIterator") return
         if (target.parentAsClass.fqNameWhenAvailable?.asString() == "kotlin.Throwable") {
             val arguments = compileExceptionArguments(target, call.arguments, call)
-            emit(Instruction.FieldSet(RegisterId.of(0u), FieldRef.Imported(ImportId.of(THROWABLE_MESSAGE_IMPORT)), arguments.first))
+            emit(Instruction.FieldSet(RegisterId.of(0u), RuntimeImports.throwableMessage.imported, arguments.first))
             arguments.second?.let {
-                emit(Instruction.FieldSet(RegisterId.of(0u), FieldRef.Imported(ImportId.of(THROWABLE_CAUSE_IMPORT)), it))
+                emit(Instruction.FieldSet(RegisterId.of(0u), RuntimeImports.throwableCause.imported, it))
             }
             return
         }
@@ -6422,19 +6076,14 @@ private class FunctionCompiler(
                 compileValueClassInitializers(layout, instance, it, argumentValues)
             }
         }
-        val exceptionImport =
-            target.parentAsClass
-                .runtimeExceptionType()
-                ?.takeIf { it == 2u }
-                ?.let(ImportId::of)
-        if (exceptionImport != null) {
+        if (target.parentAsClass.runtimeExceptionType() == RuntimeImports.throwable) {
             val (message, cause) = compileExceptionArguments(target, call.arguments, call)
             prepareAllocationBlock()
-            val type = TypeRef.Imported(exceptionImport)
+            val type = RuntimeImports.throwable.imported
             return allocate(ValueType.Ref(nullable = false, type = type)).also { destination ->
                 emit(Instruction.NewObject(destination, type))
-                emit(Instruction.FieldSet(destination, FieldRef.Imported(ImportId.of(THROWABLE_MESSAGE_IMPORT)), message))
-                cause?.let { emit(Instruction.FieldSet(destination, FieldRef.Imported(ImportId.of(THROWABLE_CAUSE_IMPORT)), it)) }
+                emit(Instruction.FieldSet(destination, RuntimeImports.throwableMessage.imported, message))
+                cause?.let { emit(Instruction.FieldSet(destination, RuntimeImports.throwableCause.imported, it)) }
             }
         }
         platformImports.functions[target.symbol]?.let { external ->
@@ -6660,7 +6309,7 @@ private class FunctionCompiler(
             if (expression.operator in setOf(IrTypeOperator.INSTANCEOF, IrTypeOperator.NOT_INSTANCEOF) &&
                 (expression.argument as? IrConst)?.let { it.value == null } == true
             ) {
-                allocate(ValueType.Ref(nullable = true, type = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)))).also {
+                allocate(ValueType.Ref(nullable = true, type = RuntimeImports.any.imported)).also {
                     emit(Instruction.Null(it))
                 }
             } else if (expression.operator == IrTypeOperator.IMPLICIT_CAST ||
@@ -6690,13 +6339,13 @@ private class FunctionCompiler(
             IrTypeOperator.INSTANCEOF, IrTypeOperator.NOT_INSTANCEOF -> {
                 val reference =
                     if (target == ValueType.Unit) {
-                        TypeRef.Imported(ImportId.of(UNIT_RUNTIME_TYPE))
+                        RuntimeImports.unit.imported
                     } else {
                         valueBox?.type
                             ?: GuestPrimitive
                                 .scalar(
                                     resolvedType(expression.typeOperand),
-                                )?.let { TypeRef.Imported(ImportId.of(it.boxType)) }
+                                )?.let { it.box.imported }
                             ?: run {
                                 (target as? ValueType.Ref)?.type
                                     ?: throw UnsupportedKotlinIr(expression, "type test target is not a reference")
@@ -6707,7 +6356,7 @@ private class FunctionCompiler(
                         boxValue(
                             source,
                             expression.argument.type,
-                            ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))),
+                            ValueType.Ref(nullable = false, type = RuntimeImports.any.imported),
                         )
                     } else {
                         source
@@ -6743,7 +6392,7 @@ private class FunctionCompiler(
                     if (registerValueType(source) is ValueType.Ref) {
                         source
                     } else {
-                        boxValue(source, expression.argument.type, ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))))
+                        boxValue(source, expression.argument.type, ValueType.Ref(false, RuntimeImports.any.imported))
                     }
                 val destination = allocate(resultType)
                 val matches = allocate(ValueType.Bool).also { emit(Instruction.IsType(it, reference, resultType.type)) }
@@ -6763,7 +6412,7 @@ private class FunctionCompiler(
 
             IrTypeOperator.CAST -> {
                 if (target == ValueType.Unit) {
-                    val unit = TypeRef.Imported(ImportId.of(UNIT_RUNTIME_TYPE))
+                    val unit = RuntimeImports.unit.imported
                     return allocate(ValueType.Ref(false, unit)).also { emit(Instruction.CheckedCast(it, source, unit)) }
                 }
                 if (expression.typeOperand.isNullableScalar()) {
@@ -6789,7 +6438,7 @@ private class FunctionCompiler(
                             boxValue(
                                 source,
                                 expression.argument.type,
-                                ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))),
+                                ValueType.Ref(false, RuntimeImports.any.imported),
                             )
                         }
                     return unboxValueClass(reference, valueBox)
@@ -6800,7 +6449,7 @@ private class FunctionCompiler(
                 ) {
                     return source
                 }
-                if (scalarBoxes.none { it.valueType == target } || registerValueType(source) !is ValueType.Ref) {
+                if (GuestPrimitive.entries.none { it.scalar == target } || registerValueType(source) !is ValueType.Ref) {
                     throw UnsupportedKotlinIr(expression, "scalar cast requires a supported box and reference operand")
                 }
                 unboxScalar(source, target, requireNotNull(GuestPrimitive.scalar(resolvedType(expression.typeOperand))))
@@ -6938,12 +6587,11 @@ private class FunctionCompiler(
         target: ValueType.Ref,
         primitive: GuestPrimitive,
     ): RegisterId {
-        val layout = ScalarBox(primitive)
-        val boxType = TypeRef.Imported(ImportId.of(layout.type))
+        val boxType = primitive.box.imported
         prepareAllocationBlock()
         val box = allocate(ValueType.Ref(nullable = false, type = boxType))
         emit(Instruction.NewObject(box, boxType))
-        emit(Instruction.FieldSet(box, FieldRef.Imported(ImportId.of(layout.field)), source))
+        emit(Instruction.FieldSet(box, primitive.payload.imported, source))
         return allocate(target).also { destination ->
             emit(Instruction.CheckedCast(destination, box, target.type))
         }
@@ -6954,18 +6602,17 @@ private class FunctionCompiler(
         type: ValueType,
         primitive: GuestPrimitive,
     ): RegisterId {
-        val layout = ScalarBox(primitive)
-        val boxType = TypeRef.Imported(ImportId.of(layout.type))
+        val boxType = primitive.box.imported
         val box = allocate(ValueType.Ref(nullable = false, type = boxType))
         emit(Instruction.CheckedCast(box, source, boxType))
         return allocate(type).also { destination ->
-            emit(Instruction.FieldGet(destination, box, FieldRef.Imported(ImportId.of(layout.field))))
+            emit(Instruction.FieldGet(destination, box, primitive.payload.imported))
         }
     }
 
     private fun loadUnitReference(): RegisterId =
-        allocate(ValueType.Ref(false, TypeRef.Imported(ImportId.of(UNIT_RUNTIME_TYPE)))).also {
-            emit(Instruction.StaticGet(it, FieldRef.Imported(ImportId.of(UNIT_INSTANCE_IMPORT))))
+        allocate(ValueType.Ref(false, RuntimeImports.unit.imported)).also {
+            emit(Instruction.StaticGet(it, RuntimeImports.unitInstance.imported))
         }
 
     private fun registerValueType(register: RegisterId): ValueType =
@@ -7030,7 +6677,7 @@ private class FunctionCompiler(
     private fun compileStringValue(expression: IrExpression): RegisterId {
         val source = compileExpression(expression)
         if (registerValueType(source) is ValueType.Ref || guestTypes.valueClassBox(resolvedType(expression.type)) == null) return source
-        return boxValue(source, expression.type, ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))))
+        return boxValue(source, expression.type, ValueType.Ref(false, RuntimeImports.any.imported))
     }
 
     private fun hashValue(
@@ -7048,7 +6695,7 @@ private class FunctionCompiler(
             emit(Instruction.StringHash(destination, source))
             return destination
         }
-        val function = FunctionRef.Imported(ImportId.of(ANY_HASH_CODE_IMPORT))
+        val function = RuntimeImports.anyHashCode.imported
 
         fun invoke(value: RegisterId) {
             val receiver = asAnyReference(value, nullable = false)
@@ -7171,7 +6818,7 @@ private class FunctionCompiler(
             emit(Instruction.StringValueOf(conversion, destination, source))
             return destination
         }
-        val function = FunctionRef.Imported(ImportId.of(ANY_TO_STRING_IMPORT))
+        val function = RuntimeImports.anyToString.imported
 
         fun present() {
             val receiver = asAnyReference(source, nullable = false)
@@ -7225,13 +6872,13 @@ private class FunctionCompiler(
                 call.symbol.owner.resolveFakeOverrideMaybeAbstract() ?: call.symbol.owner
             }
         val targetName = target.fqNameWhenAvailable?.asString()
-        if (targetName in setOf("$ENUM_NAME.<get-name>", "$ENUM_NAME.<get-ordinal>")) {
+        if (targetName in setOf("${RuntimeImports.enumBase.name}.<get-name>", "${RuntimeImports.enumBase.name}.<get-ordinal>")) {
             val argument = call.dispatchReceiver ?: throw UnsupportedKotlinIr(call, "enum identity receiver is missing")
             val receiver = compileExpression(argument)
-            val field = if (target.name.asString() == "<get-name>") ENUM_NAME_IMPORT else ENUM_ORDINAL_IMPORT
+            val field = if (target.name.asString() == "<get-name>") RuntimeImports.enumName else RuntimeImports.enumOrdinal
             return allocate(
                 valueType(call.type, call),
-            ).also { emit(Instruction.FieldGet(it, receiver, FieldRef.Imported(ImportId.of(field)))) }
+            ).also { emit(Instruction.FieldGet(it, receiver, field.imported)) }
         }
         if (targetName == "kotlin.internal.ir.EQEQEQ") {
             val operands = call.arguments.filterNotNull()
@@ -7243,7 +6890,7 @@ private class FunctionCompiler(
                     .firstOrNull { !(it is IrConst && it.value == null) }
                     ?.let { valueType(it.type, it) as ValueType.Ref }
                     ?.copy(nullable = true)
-                    ?: ValueType.Ref(nullable = true, type = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)))
+                    ?: ValueType.Ref(nullable = true, type = RuntimeImports.any.imported)
             val references =
                 operands.map { operand ->
                     if (operand is IrConst && operand.value == null) {
@@ -7392,7 +7039,7 @@ private class FunctionCompiler(
             emit(Instruction.Branch(missing, blockId(failed), blockId(present)))
             currentBlock = failed
             prepareAllocationBlock()
-            val npe = TypeRef.Imported(ImportId.of(14u))
+            val npe = RuntimeImports.nullPointer.imported
             val failure = allocate(ValueType.Ref(false, npe)).also { emit(Instruction.NewObject(it, npe)) }
             emit(Instruction.Throw(failure))
             currentBlock = present
@@ -7454,7 +7101,7 @@ private class FunctionCompiler(
                     }.singleOrNull() ?: throw UnsupportedKotlinIr(call, "Throwable getter receiver is missing")
             val receiver = compileExpression(receiverExpression)
             return allocate(valueType(call.type, call)).also { destination ->
-                emit(Instruction.FieldGet(destination, receiver, FieldRef.Imported(ImportId.of(field))))
+                emit(Instruction.FieldGet(destination, receiver, field.imported))
             }
         }
         platformImports.fieldsByGetter[target.symbol]?.let { field ->
@@ -7498,7 +7145,7 @@ private class FunctionCompiler(
                             GuestPrimitive.scalar(resolvedType(expressions[0].type)) != null
                     )
                 ) {
-                    boxValue(left, expressions[0].type, ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))))
+                    boxValue(left, expressions[0].type, ValueType.Ref(false, RuntimeImports.any.imported))
                 } else {
                     left
                 }
@@ -7519,7 +7166,7 @@ private class FunctionCompiler(
             val value = compileExpression(argument)
             val hashSource =
                 if (registerValueType(value) is ValueType.Inline) {
-                    boxValue(value, argument.type, ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))))
+                    boxValue(value, argument.type, ValueType.Ref(false, RuntimeImports.any.imported))
                 } else {
                     value
                 }
@@ -7627,17 +7274,15 @@ private class FunctionCompiler(
             if (target.returnType.isNothing()) emit(Instruction.Unreachable)
             return (destination as? Destination.Register)?.id
         }
-        if ((target.parent as? IrClass)?.fqNameWhenAvailable?.asString() == CHAR_SEQUENCE_NAME) {
-            val index = charSequenceMethods.indexOf(target.name.asString())
-            if (index >= 0) {
+        if ((target.parent as? IrClass)?.fqNameWhenAvailable?.asString() == RuntimeImports.charSequence.name) {
+            val method = RuntimeImports.charSequenceMethods.singleOrNull { it.member == target.name.asString() }
+            if (method != null) {
                 val arguments = call.arguments.filterNotNull().map(::compileExpression)
                 val destination = allocate(valueType(call.type, call))
                 emit(
                     Instruction.CallInterface(
                         Destination.Register(destination),
-                        FunctionRef.Imported(
-                            ImportId.of(CHAR_SEQUENCE_LENGTH_IMPORT + index.toUInt()),
-                        ),
+                        method.imported,
                         arguments,
                     ),
                 )
@@ -7645,51 +7290,49 @@ private class FunctionCompiler(
             }
         }
         val primitiveSupertype = (target.parent as? IrClass)?.fqNameWhenAvailable?.asString()
-        if (primitiveSupertype == ENUM_NAME && target.name.asString() == "compareTo") {
+        if (primitiveSupertype == RuntimeImports.enumBase.name && target.name.asString() == "compareTo") {
             val arguments = call.arguments.filterNotNull().map(::compileExpression)
             val left = allocate(ValueType.I32)
             val right = allocate(ValueType.I32)
-            val field = FieldRef.Imported(ImportId.of(ENUM_ORDINAL_IMPORT))
+            val field = RuntimeImports.enumOrdinal.imported
             emit(Instruction.FieldGet(left, arguments[0], field))
             emit(Instruction.FieldGet(right, arguments[1], field))
             return allocate(ValueType.I32).also { emit(Instruction.Subtract(it, left, right)) }
         }
-        if (primitiveSupertype in setOf(NUMBER_NAME, COMPARABLE_NAME)) {
+        if (primitiveSupertype in setOf(RuntimeImports.number.name, RuntimeImports.comparable.name)) {
             val name = target.name.asString()
             val method =
-                if (primitiveSupertype == NUMBER_NAME) {
-                    numberMethods.indexOf(name)
-                } else if (name == "compareTo") {
-                    6
+                if (primitiveSupertype == RuntimeImports.number.name) {
+                    RuntimeImports.numberMethods.singleOrNull { it.member == name }
                 } else {
-                    -1
+                    RuntimeImports.compareTo.takeIf { it.member == name }
                 }
-            if (method >= 0) {
+            if (method != null) {
                 val expressions = call.arguments.filterNotNull()
                 val receiver =
                     compileAs(
                         expressions.first(),
                         ValueType.Ref(
                             false,
-                            TypeRef.Imported(ImportId.of(if (method == 6) COMPARABLE_IMPORT else NUMBER_IMPORT)),
+                            method.owner.imported,
                         ),
                     )
                 val arguments =
                     listOf(receiver) +
-                        if (method == 6) {
+                        if (method == RuntimeImports.compareTo) {
                             listOf(
                                 compileAs(
                                     expressions[1],
-                                    ValueType.Ref(true, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))),
+                                    ValueType.Ref(true, RuntimeImports.any.imported),
                                 ),
                             )
                         } else {
                             emptyList()
                         }
                 val destination = allocate(valueType(call.type, call))
-                val function = FunctionRef.Imported(ImportId.of(NUMBER_METHOD_IMPORT + method.toUInt()))
+                val function = method.imported
                 emit(
-                    if (method == 6) {
+                    if (method == RuntimeImports.compareTo) {
                         Instruction.CallInterface(Destination.Register(destination), function, arguments)
                     } else {
                         Instruction.CallVirtual(Destination.Register(destination), function, arguments)
@@ -7739,11 +7382,11 @@ private class FunctionCompiler(
                         }
                     } else {
                         val compiled = compileExpression(argument)
-                        if (universalEquality && scalarBoxes.any { it.valueType == registerValueType(compiled) }) {
+                        if (universalEquality && GuestPrimitive.entries.any { it.scalar == registerValueType(compiled) }) {
                             boxValue(
                                 compiled,
                                 argument.type,
-                                ValueType.Ref(nullable = false, type = TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))),
+                                ValueType.Ref(nullable = false, type = RuntimeImports.any.imported),
                             )
                         } else {
                             compiled
@@ -8539,7 +8182,7 @@ private class FunctionCompiler(
 
         currentBlock = failure
         prepareAllocationBlock()
-        val exceptionType = TypeRef.Imported(ImportId.of(3u))
+        val exceptionType = RuntimeImports.illegalArgument.imported
         val exception = allocate(ValueType.Ref(nullable = false, type = exceptionType))
         emit(Instruction.NewObject(exception, exceptionType))
         emit(Instruction.Throw(exception))
@@ -9465,7 +9108,7 @@ private class FunctionCompiler(
         jumpTo(condition)
         currentBlock = failure
         prepareAllocationBlock()
-        val exceptionType = TypeRef.Imported(ImportId.of(12u))
+        val exceptionType = RuntimeImports.indexOutOfBounds.imported
         val exception = allocate(ValueType.Ref(false, exceptionType))
         emit(Instruction.NewObject(exception, exceptionType))
         emit(Instruction.Throw(exception))
@@ -9535,7 +9178,7 @@ private class FunctionCompiler(
                         boxValue(
                             argument,
                             expressions[index].type,
-                            ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))),
+                            ValueType.Ref(false, RuntimeImports.any.imported),
                         )
                     }
                 }
@@ -9547,7 +9190,7 @@ private class FunctionCompiler(
                     if (registerValueType(value) is ValueType.Ref) {
                         value
                     } else {
-                        boxValue(value, expressions[index].type, ValueType.Ref(false, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE))))
+                        boxValue(value, expressions[index].type, ValueType.Ref(false, RuntimeImports.any.imported))
                     }
                 }
             return equalsValue(references[0], references[1])
@@ -9658,7 +9301,7 @@ private class FunctionCompiler(
         source: RegisterId,
         nullable: Boolean = (registerValueType(source) as? ValueType.Ref)?.nullable == true,
     ): RegisterId {
-        val anyType = ValueType.Ref(nullable, TypeRef.Imported(ImportId.of(ANY_RUNTIME_TYPE)))
+        val anyType = ValueType.Ref(nullable, RuntimeImports.any.imported)
         val sourceType = registerValueType(source)
         check(sourceType is ValueType.Ref) { "Any reference coercion requires nominal boxing at the source expression" }
         if (sourceType == anyType) return source
@@ -9684,7 +9327,7 @@ private class FunctionCompiler(
                 } else {
                     receiver
                 }
-            val target = FunctionRef.Imported(ImportId.of(ANY_EQUALS_IMPORT))
+            val target = RuntimeImports.anyEquals.imported
             emit(
                 if (direct) {
                     Instruction.Call(Destination.Register(result), target, listOf(nonNull, argument))
@@ -10004,7 +9647,7 @@ private class FunctionCompiler(
         emit(Instruction.Branch(positive, blockId(success), blockId(failure)))
         currentBlock = failure
         prepareAllocationBlock()
-        val exceptionType = TypeRef.Imported(ImportId.of(3u))
+        val exceptionType = RuntimeImports.illegalArgument.imported
         val exception = allocate(ValueType.Ref(nullable = false, type = exceptionType))
         emit(Instruction.NewObject(exception, exceptionType))
         emit(Instruction.Throw(exception))
@@ -10315,7 +9958,7 @@ private class FunctionCompiler(
             "kotlin.internal.ir.noWhenBranchMatchedException"
 
     private fun emitNoWhenBranchMatched() {
-        val type = TypeRef.Imported(ImportId.of(10u))
+        val type = RuntimeImports.noWhenBranch.imported
         prepareAllocationBlock()
         val exception = allocate(ValueType.Ref(false, type))
         emit(Instruction.NewObject(exception, type))
@@ -10634,7 +10277,7 @@ private fun IrType.isNullableUnit(): Boolean = isNullable() && makeNotNull().isU
 
 private fun IrType.isNullableScalar(): Boolean = isNullable() && GuestPrimitive.scalar(this) != null
 
-private fun IrType.nullableScalarRuntimeType(): UInt = requireNotNull(GuestPrimitive.scalar(this)).boxType
+private fun IrType.nullableScalarRuntimeType(): RuntimeImports.BaseType = requireNotNull(GuestPrimitive.scalar(this)).box
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun IrType.isKotlinAny(): Boolean =
@@ -11256,7 +10899,7 @@ private sealed interface GuestArrayElement {
     ) : GuestArrayElement
 
     data class Runtime(
-        val runtimeType: UInt,
+        val runtimeType: RuntimeImports.Type,
         override val nullable: Boolean,
     ) : GuestArrayElement
 
@@ -11298,19 +10941,19 @@ private class GuestArrayUsageCollector(
         val runtimeType =
             when {
                 ((element as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() ==
-                    CHAR_SEQUENCE_NAME -> CHAR_SEQUENCE_IMPORT
+                    RuntimeImports.charSequence.name -> RuntimeImports.charSequence
 
                 primitiveSupertypeImport(element) != null -> requireNotNull(primitiveSupertypeImport(element))
 
                 ((element as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString() ==
-                    ENUM_NAME -> ENUM_IMPORT
+                    RuntimeImports.enumBase.name -> RuntimeImports.enumBase
 
-                element.isKotlinAny() -> ANY_RUNTIME_TYPE
+                element.isKotlinAny() -> RuntimeImports.any
 
                 element.isNullableScalar() -> element.nullableScalarRuntimeType()
 
                 element.isNullable() &&
-                    element.isNullableString() -> 1u
+                    element.isNullableString() -> RuntimeImports.string
 
                 else -> null
             }

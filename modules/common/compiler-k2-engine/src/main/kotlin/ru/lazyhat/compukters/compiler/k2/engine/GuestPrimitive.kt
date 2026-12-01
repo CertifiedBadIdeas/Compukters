@@ -31,32 +31,30 @@ import ru.lazyhat.compukters.compiler.artifact.model.ValueType
 
 /** Canonical primitive identity shared by scalar, box, array and collection lowering. */
 internal enum class GuestPrimitive(
-    val sourceName: String,
-    val scalar: ValueType,
-    val boxType: UInt,
-    val boxField: UInt,
-    val arrayType: UInt,
+    val payload: RuntimeImports.Field,
+    val array: RuntimeImports.BaseType,
     val arrayStorage: ArrayStorage = ArrayStorage.NATURAL,
 ) {
-    INT("Int", ValueType.I32, 6u, 0u, 4u),
-    BOOLEAN("Boolean", ValueType.Bool, 17u, 3u, 30u),
-    LONG("Long", ValueType.I64, 18u, 4u, 33u),
-    FLOAT("Float", ValueType.F32, 19u, 5u, 34u),
-    DOUBLE("Double", ValueType.F64, 20u, 6u, 23u),
-    CHAR("Char", ValueType.Char, 21u, 7u, 0u),
-    BYTE("Byte", ValueType.I32, 24u, 9u, 31u, ArrayStorage.I8),
-    SHORT("Short", ValueType.I32, 25u, 10u, 32u, ArrayStorage.I16),
-    UBYTE("UByte", ValueType.I32, 26u, 11u, 35u, ArrayStorage.U8),
-    USHORT("UShort", ValueType.I32, 27u, 12u, 36u, ArrayStorage.U16),
-    UINT("UInt", ValueType.I32, 28u, 13u, 37u, ArrayStorage.U32),
-    ULONG("ULong", ValueType.I64, 29u, 14u, 38u, ArrayStorage.U64),
+    INT(RuntimeImports.intValue, RuntimeImports.intArray),
+    BOOLEAN(RuntimeImports.booleanValue, RuntimeImports.booleanArray),
+    LONG(RuntimeImports.longValue, RuntimeImports.longArray),
+    FLOAT(RuntimeImports.floatValue, RuntimeImports.floatArray),
+    DOUBLE(RuntimeImports.doubleValue, RuntimeImports.doubleArray),
+    CHAR(RuntimeImports.charValue, RuntimeImports.charArray),
+    BYTE(RuntimeImports.byteValue, RuntimeImports.byteArray, ArrayStorage.I8),
+    SHORT(RuntimeImports.shortValue, RuntimeImports.shortArray, ArrayStorage.I16),
+    UBYTE(RuntimeImports.ubyteValue, RuntimeImports.ubyteArray, ArrayStorage.U8),
+    USHORT(RuntimeImports.ushortValue, RuntimeImports.ushortArray, ArrayStorage.U16),
+    UINT(RuntimeImports.uintValue, RuntimeImports.uintArray, ArrayStorage.U32),
+    ULONG(RuntimeImports.ulongValue, RuntimeImports.ulongArray, ArrayStorage.U64),
     ;
 
-    val qualifiedName: String get() = "kotlin.$sourceName"
-    val arrayName: String get() = "kotlin.${sourceName}Array"
+    val scalar: ValueType get() = payload.valueType
+    val box: RuntimeImports.BaseType get() = payload.owner
+    val sourceName: String = box.name.substringAfterLast('.')
+    val qualifiedName: String get() = box.name
+    val arrayName: String get() = array.name
     val arrayFactory: String get() = "kotlin.${sourceName.lowercase()}ArrayOf"
-    val boxFieldName: String get() = "$qualifiedName.<boxed-value>"
-    val boxFieldImport: UInt get() = RUNTIME_TYPE_COUNT + boxField + if (boxField >= 9u) 3u else 0u
     val unsigned: Boolean get() = this == UBYTE || this == USHORT || this == UINT || this == ULONG
     val numeric: Boolean get() = this != BOOLEAN && this != CHAR
     val narrowBits: Int? get() =
@@ -84,7 +82,6 @@ internal enum class GuestPrimitive(
             .valueOf(scalarForm.name)
 
     companion object {
-        const val RUNTIME_TYPE_COUNT: UInt = 39u
         private val scalars = entries.associateBy { it.qualifiedName }
         private val arrays = entries.associateBy { it.arrayName }
 

@@ -42,6 +42,10 @@ import ru.lazyhat.compukters.compiler.artifact.model.Artifact
 import ru.lazyhat.compukters.compiler.artifact.model.Instruction
 import ru.lazyhat.compukters.compiler.artifact.model.Module
 import ru.lazyhat.compukters.compiler.artifact.model.ModuleKind
+import ru.lazyhat.compukters.compiler.artifact.model.NominalType
+import ru.lazyhat.compukters.compiler.artifact.model.SymbolKind
+import ru.lazyhat.compukters.compiler.artifact.model.TypeRef
+import ru.lazyhat.compukters.compiler.artifact.model.ValueType
 import ru.lazyhat.compukters.compiler.artifact.write.ArtifactWriteResult
 import ru.lazyhat.compukters.compiler.artifact.write.ArtifactWriter
 import ru.lazyhat.compukters.compiler.k2.engine.intrinsic.CanonicalCallableSignature
@@ -794,6 +798,76 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
+    fun `runtime import slots and signatures match the canonical exports`() {
+        probe("fun main() { val answer = 42 }") { _, _, diagnostics, artifact ->
+            assertTrue(diagnostics.isEmpty(), diagnostics.toString())
+            val modules = assertNotNull(artifact).modules
+            val app = modules.single { it.kind == ModuleKind.APPLICATION }
+            val runtime = modules.single { it.kind == ModuleKind.LIBRARY }
+            val exports = runtime.exports.associateBy { runtime.strings[it.name.value.toInt()].toString() }
+            val expected = requireNotNull(javaClass.getResource("/runtime-imports.txt")).readText().lines().filter { it.isNotBlank() }
+            val actual = app.imports.map { "${it.kind} ${app.strings[it.targetName.value.toInt()]}" }
+            assertEquals(expected, actual)
+
+            fun exportedType(ref: TypeRef): TypeRef {
+                val imported = app.imports[(ref as TypeRef.Imported).id.value.toInt()]
+                val name = app.strings[imported.targetName.value.toInt()].toString()
+                val target = exports.getValue(name)
+                assertEquals(SymbolKind.TYPE, target.kind, name)
+                return target.signature
+            }
+
+            fun relocate(value: ValueType): ValueType = if (value is ValueType.Ref) value.copy(type = exportedType(value.type)) else value
+
+            for (record in app.imports) {
+                val name = app.strings[record.targetName.value.toInt()].toString()
+                val target = exports.getValue(name)
+                assertEquals(modules.indexOf(runtime), record.targetModule.value.toInt(), name)
+                assertEquals(target.kind, record.kind, name)
+                val index = target.localSymbol.toInt()
+                when (target.kind) {
+                    SymbolKind.TYPE -> {
+                        assertEquals(
+                            name,
+                            runtime.strings[
+                                runtime.types[index]
+                                    .name.value
+                                    .toInt(),
+                            ].toString(),
+                        )
+                    }
+
+                    SymbolKind.FIELD -> {
+                        val field = runtime.fields[index]
+                        assertEquals(target.signature, field.owner, name)
+                        assertEquals(name, runtime.strings[field.name.value.toInt()].toString())
+                    }
+
+                    SymbolKind.FUNCTION -> {
+                        val function = runtime.functions[index]
+                        val owner = runtime.types[(function.owner as TypeRef.Local).id.value.toInt()]
+                        assertEquals(target.signature, function.signature, name)
+                        assertEquals(name, "${runtime.strings[owner.name.value.toInt()]}.${runtime.strings[function.name.value.toInt()]}")
+                    }
+                }
+                when (val signature = record.expectedSignature) {
+                    is TypeRef.Imported -> {
+                        assertEquals(target.signature, exportedType(signature), name)
+                    }
+
+                    is TypeRef.Local -> {
+                        val required = app.types[signature.id.value.toInt()] as NominalType.Function
+                        val provided = runtime.types[(target.signature as TypeRef.Local).id.value.toInt()] as NominalType.Function
+                        assertEquals(provided.suspending, required.suspending, name)
+                        assertEquals(provided.parameters, required.parameters.map(::relocate), name)
+                        assertEquals(provided.result, relocate(required.result), name)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `primitive nullable signatures preserve nominal boxes for every scalar register kind`() {
         probe(
             """
@@ -824,11 +898,19 @@ class GuestInlineIntegrationTest {
                     .toSet()
             assertEquals(GuestPrimitive.entries.map { it.qualifiedName }.toSet(), boxNames)
             for (primitive in GuestPrimitive.entries) {
-                val array = runtime.types[primitive.arrayType.toInt()] as ru.lazyhat.compukters.compiler.artifact.model.NominalType.Array
+                val array =
+                    runtime.types[
+                        primitive.array.local.id.value
+                            .toInt(),
+                    ] as ru.lazyhat.compukters.compiler.artifact.model.NominalType.Array
                 assertEquals(primitive.scalar, array.element)
                 assertEquals(primitive.arrayStorage, array.storage)
-                val box = runtime.types[primitive.boxType.toInt()] as ru.lazyhat.compukters.compiler.artifact.model.NominalType.Class
-                assertEquals(primitive.boxField, box.fieldStart)
+                val box =
+                    runtime.types[
+                        primitive.box.local.id.value
+                            .toInt(),
+                    ] as ru.lazyhat.compukters.compiler.artifact.model.NominalType.Class
+                assertEquals(primitive.payload.local.id.value, box.fieldStart)
             }
         }
     }

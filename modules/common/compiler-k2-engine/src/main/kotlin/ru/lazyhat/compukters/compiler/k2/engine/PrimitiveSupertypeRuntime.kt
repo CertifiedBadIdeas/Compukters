@@ -52,45 +52,15 @@ import ru.lazyhat.compukters.compiler.artifact.model.TypeRef
 import ru.lazyhat.compukters.compiler.artifact.model.ValueType
 import ru.lazyhat.compukters.compiler.artifact.pool.ConstantPoolBuilder
 
-internal const val NUMBER_NAME = "kotlin.Number"
-internal const val COMPARABLE_NAME = "kotlin.Comparable"
-internal const val NUMBER_IMPORT = 64u
-internal const val COMPARABLE_IMPORT = 65u
-internal const val NUMBER_METHOD_IMPORT = 66u
-internal const val COMPARABLE_METHOD_IMPORT = 72u
-
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-internal fun primitiveSupertypeImport(type: IrType): UInt? =
+internal fun primitiveSupertypeImport(type: IrType): RuntimeImports.Type? =
     when (((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.fqNameWhenAvailable?.asString()) {
-        NUMBER_NAME -> NUMBER_IMPORT
-        COMPARABLE_NAME -> COMPARABLE_IMPORT
+        RuntimeImports.number.name -> RuntimeImports.number
+        RuntimeImports.comparable.name -> RuntimeImports.comparable
         else -> null
     }
 
 internal val numberPrimitives = GuestPrimitive.entries.filter { it.numeric && !it.unsigned }
-internal val numberMethods = numberPrimitives.map { "to${it.sourceName}" }
-internal val primitiveSupertypeNames =
-    listOf(NUMBER_NAME, COMPARABLE_NAME) +
-        numberMethods.map { "$NUMBER_NAME.$it" } + "$COMPARABLE_NAME.compareTo"
-
-internal fun primitiveSupertypeSignatures(ids: Map<String, StringId>): List<NominalType.Function> =
-    numberPrimitives.map { primitive ->
-        NominalType.Function(
-            ids.getValue("$NUMBER_NAME.to${primitive.sourceName}"),
-            false,
-            primitive.scalar,
-            listOf(ValueType.Ref(false, TypeRef.Imported(ImportId.of(NUMBER_IMPORT)))),
-        )
-    } +
-        NominalType.Function(
-            ids.getValue("$COMPARABLE_NAME.compareTo"),
-            false,
-            ValueType.I32,
-            listOf(
-                ValueType.Ref(false, TypeRef.Imported(ImportId.of(COMPARABLE_IMPORT))),
-                ValueType.Ref(true, TypeRef.Imported(ImportId.of(5u))),
-            ),
-        )
 
 /** Extend the compiler-owned Kotlin runtime with nominal numeric and erased comparison dispatch.
  * Source typing retains Comparable's argument; only its managed invocation boundary is erased.
@@ -109,11 +79,11 @@ internal fun primitiveSupertypeRuntime(base: Module): Module {
     val blocks = base.blocks.toMutableList()
     val constants = base.constants.toMutableList()
     val exports = base.exports.toMutableList()
-    val any = TypeRef.Local(TypeId.of(5u))
+    val any = RuntimeImports.any.local
     val number = TypeRef.Local(TypeId.of(types.size.toUInt()))
-    types += NominalType.Class(name(NUMBER_NAME), abstract = true, superType = any)
+    types += NominalType.Class(name(RuntimeImports.number.name), abstract = true, superType = any)
     val comparable = TypeRef.Local(TypeId.of(types.size.toUInt()))
-    types += NominalType.Interface(name(COMPARABLE_NAME))
+    types += NominalType.Interface(name(RuntimeImports.comparable.name))
 
     fun add(
         owner: TypeRef.Local,
@@ -152,7 +122,7 @@ internal fun primitiveSupertypeRuntime(base: Module): Module {
             Export(
                 SymbolKind.FUNCTION,
                 ExportVisibility.PUBLIC_LIBRARY,
-                name("$NUMBER_NAME.$method"),
+                name("${RuntimeImports.number.name}.$method"),
                 id,
                 functions[id.toInt()].signature,
             )
@@ -162,20 +132,21 @@ internal fun primitiveSupertypeRuntime(base: Module): Module {
         Export(
             SymbolKind.FUNCTION,
             ExportVisibility.PUBLIC_LIBRARY,
-            name("$COMPARABLE_NAME.compareTo"),
+            name("${RuntimeImports.comparable.name}.compareTo"),
             comparison,
             functions[comparison.toInt()].signature,
         )
-    exports += Export(SymbolKind.TYPE, ExportVisibility.PUBLIC_LIBRARY, name(NUMBER_NAME), number.id.value, number)
-    exports += Export(SymbolKind.TYPE, ExportVisibility.PUBLIC_LIBRARY, name(COMPARABLE_NAME), comparable.id.value, comparable)
+    exports += Export(SymbolKind.TYPE, ExportVisibility.PUBLIC_LIBRARY, name(RuntimeImports.number.name), number.id.value, number)
+    exports +=
+        Export(SymbolKind.TYPE, ExportVisibility.PUBLIC_LIBRARY, name(RuntimeImports.comparable.name), comparable.id.value, comparable)
 
     for (primitive in GuestPrimitive.entries) {
-        val owner = TypeRef.Local(TypeId.of(primitive.boxType))
+        val owner = primitive.box.local
         if (primitive in numberPrimitives) {
             for (output in numberPrimitives) {
                 add(owner, "to${output.sourceName}", output.scalar) {
                     val value = register(primitive.scalar)
-                    emit(Instruction.FieldGet(value, register(0), FieldRef.Local(FieldId.of(primitive.boxField))))
+                    emit(Instruction.FieldGet(value, register(0), primitive.payload.local))
                     ret(convert(value, primitive, output))
                 }
             }
@@ -185,19 +156,26 @@ internal fun primitiveSupertypeRuntime(base: Module): Module {
             emit(Instruction.CheckedCast(other, register(1), owner))
             val left = register(primitive.scalar)
             val right = register(primitive.scalar)
-            val field = FieldRef.Local(FieldId.of(primitive.boxField))
+            val field = primitive.payload.local
             emit(Instruction.FieldGet(left, register(0), field))
             emit(Instruction.FieldGet(right, other, field))
             compare(primitive, left, right)
         }
-        val klass = types[primitive.boxType.toInt()] as NominalType.Class
-        types[primitive.boxType.toInt()] =
+        val klass =
+            types[
+                primitive.box.local.id.value
+                    .toInt(),
+            ] as NominalType.Class
+        types[
+            primitive.box.local.id.value
+                .toInt(),
+        ] =
             klass.copy(
                 superType = if (primitive in numberPrimitives) number else any,
                 interfaces = klass.interfaces + comparable,
             )
     }
-    val string = TypeRef.Local(TypeId.of(1u))
+    val string = RuntimeImports.string.local
     add(string, "compareTo", ValueType.I32, ValueType.Ref(true, any)) {
         val other = register(ValueType.Ref(false, string))
         emit(Instruction.CheckedCast(other, register(1), string))
@@ -230,18 +208,19 @@ internal fun primitiveSupertypeRuntime(base: Module): Module {
         emit(Instruction.Jump(header))
     }
     // Enum's concrete owner remains checked by its existing source-level generic contract.
-    val enum = TypeRef.Local(TypeId.of(40u))
+    val enum = RuntimeImports.enumBase.local
     add(enum, "compareTo", ValueType.I32, ValueType.Ref(true, any)) {
         val other = register(ValueType.Ref(false, enum))
         emit(Instruction.CheckedCast(other, register(1), enum))
         val left = register(ValueType.I32)
         val right = register(ValueType.I32)
-        val field = FieldRef.Local(FieldId.of(16u))
+        val field = RuntimeImports.enumOrdinal.local
         emit(Instruction.FieldGet(left, register(0), field))
         emit(Instruction.FieldGet(right, other, field))
         ret(subtract(left, right))
     }
-    for (id in listOf(1, 40)) {
+    for (owner in listOf(string, enum)) {
+        val id = owner.id.value.toInt()
         val klass = types[id] as NominalType.Class
         types[id] = klass.copy(interfaces = klass.interfaces + comparable)
     }

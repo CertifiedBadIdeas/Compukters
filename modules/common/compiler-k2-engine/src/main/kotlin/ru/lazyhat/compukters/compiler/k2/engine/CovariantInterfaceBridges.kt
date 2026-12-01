@@ -221,7 +221,7 @@ internal class CovariantInterfaceBridges private constructor(
                         val resolved = current.substitute(parent) as? IrSimpleType ?: continue
                         val declaration = (resolved.classifier as? IrClassSymbol)?.owner ?: continue
                         val arguments = resolved.arguments.mapNotNull { (it as? IrTypeProjection)?.type }
-                        if (declaration.fqNameWhenAvailable?.asString() == COMPARABLE_NAME) return arguments.singleOrNull()
+                        if (declaration.fqNameWhenAvailable?.asString() == RuntimeImports.comparable.name) return arguments.singleOrNull()
                         if (arguments.size == declaration.typeParameters.size) {
                             comparableArgument(GuestClassInstance(declaration, arguments), seen)?.let { return it }
                         }
