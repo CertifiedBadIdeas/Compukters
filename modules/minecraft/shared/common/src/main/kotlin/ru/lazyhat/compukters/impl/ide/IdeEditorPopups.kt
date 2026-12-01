@@ -51,12 +51,12 @@ internal class IdeEditorPopups(
 
             else -> {
                 val parameterInfo = active?.parameterInfo
-                if (active?.completion != null) {
+                if (editor.analysis.completion != null) {
                     completion(editor)
                 } else if (parameterInfo != null) {
                     parameterInfo(parameterInfo)
                 }
-                if (active?.completion == null && active?.parameterInfo == null && interaction is IdeSemanticInteraction.Hover) {
+                if (editor.analysis.completion == null && active?.parameterInfo == null && interaction is IdeSemanticInteraction.Hover) {
                     if (diagnostics.rows.none {
                             it.navigable && it.diagnostic.path?.value == interaction.anchor.path.value &&
                                 it.diagnostic.range?.intersects(interaction.anchor.tokenRange) == true
@@ -269,7 +269,7 @@ internal class IdeEditorPopups(
     }
 
     private fun completion(editor: IdeEditorView.Text) {
-        val completion = (editor.analysis as? IdeAnalysisState.Active)?.completion ?: return
+        val completion = editor.analysis.completion ?: return
         val caret = source.caret() ?: return
         val visibleItems = completion.visibleEntries
         val rows = visibleItems.map(::completionRow)

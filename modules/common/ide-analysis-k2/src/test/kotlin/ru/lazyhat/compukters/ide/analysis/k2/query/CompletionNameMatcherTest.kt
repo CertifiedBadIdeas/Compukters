@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.ide.analysis.k2.query
 
+import ru.lazyhat.compukters.ide.analysis.CompletionNameMatcher
 import ru.lazyhat.compukters.ide.editor.EditorRange
 import kotlin.test.Test
 import kotlin.test.assertEquals

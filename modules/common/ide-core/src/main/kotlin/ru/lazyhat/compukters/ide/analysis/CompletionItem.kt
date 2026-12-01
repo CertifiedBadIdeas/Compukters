@@ -130,6 +130,9 @@ data class CompletionItem private constructor(
         Collections.unmodifiableList(matchedNameRanges.toList()),
     )
 
+    fun withNameMatches(ranges: List<EditorRange>): CompletionItem =
+        if (matchedNameRanges == ranges) this else copy(matchedNameRanges = Collections.unmodifiableList(ranges.toList()))
+
     init {
         require(label.isNotEmpty()) { "completion label must not be empty" }
         require(insertText.isNotEmpty()) { "completion insert text must not be empty" }

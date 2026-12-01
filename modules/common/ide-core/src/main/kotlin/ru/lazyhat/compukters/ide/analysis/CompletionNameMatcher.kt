@@ -16,12 +16,12 @@
  * limitations under the License.
  */
 
-package ru.lazyhat.compukters.ide.analysis.k2.query
+package ru.lazyhat.compukters.ide.analysis
 
 import ru.lazyhat.compukters.ide.editor.EditorRange
 
 /** Match ordered contiguous fragments of name words, never skipping letters within a matched fragment. */
-internal class CompletionNameMatcher(
+class CompletionNameMatcher(
     private val pattern: String,
 ) {
     private val folded = pattern.codePoints().map(Character::toLowerCase).toArray()
@@ -29,7 +29,10 @@ internal class CompletionNameMatcher(
 
     fun quality(name: String): Int = match(name, false)?.quality ?: 0
 
-    fun ranges(name: String): List<EditorRange> = match(name, true)?.ranges.orEmpty()
+    fun ranges(name: String): List<EditorRange> = matchingRanges(name).orEmpty()
+
+    /** Null denotes no match; an empty prefix matches without highlighting any characters. */
+    fun matchingRanges(name: String): List<EditorRange>? = match(name, true)?.ranges
 
     private fun match(
         name: String,

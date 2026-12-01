@@ -145,6 +145,17 @@ internal class IdeVisibleLatencyPerformanceTest {
                             "inputP95Ms=${identifierDurations[47] / 1_000_000.0}",
                     )
                     assertTrue(identifierDurations[47] < TimeUnit.MILLISECONDS.toNanos(16), "identifier burst input p95 must fit a frame")
+                    controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(fixture.completionCaretUtf16(0), false)))
+                    controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("d")))
+                    awaitVisibleSample(controller, trace, IdeVisibleLatencyKind.AutomaticCompletion, textEditor(controller).contentRevision)
+                    for (edit in listOf(IdeEditorInput.Type("i"), IdeEditorInput.Type("d"), IdeEditorInput.Backspace)) {
+                        controller.dispatch(IdeCommand.Edit(edit))
+                        val state = controller.viewState()
+                        val frame = IdeVisibleFrameEvidence.from(state, IdeRenderer.extract(state, GEOMETRY))
+                        assertTrue(frame?.completionVisible == true, "completion must remain visible on the first frame after $edit")
+                    }
+                    controller.dispatch(IdeCommand.Edit(IdeEditorInput.Enter))
+                    assertTrue(textEditor(controller).visibleLines.any { "candidate()" in it && "completionProbe" in it })
                     assertEquals(1, processes.starts)
                 }
         } finally {

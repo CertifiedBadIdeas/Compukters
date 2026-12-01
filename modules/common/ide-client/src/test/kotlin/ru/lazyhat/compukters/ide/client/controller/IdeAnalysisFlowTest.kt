@@ -41,14 +41,17 @@ import ru.lazyhat.compukters.ide.analysis.controller.AdmittedAnalysisSnapshot
 import ru.lazyhat.compukters.ide.analysis.controller.AnalysisClientResult
 import ru.lazyhat.compukters.ide.analysis.controller.AnalysisRequestCoordinator
 import ru.lazyhat.compukters.ide.analysis.controller.AnalysisResultSink
+import ru.lazyhat.compukters.ide.analysis.controller.AnalysisTaskScheduler
 import ru.lazyhat.compukters.ide.analysis.protocol.AdmittedAnalysisProfile
 import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisFailureKind
 import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisLimits
+import ru.lazyhat.compukters.ide.client.analysis.ControlledPreparationScheduler
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisCoordinator
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisInputLoader
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisRequestFactory
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisSnapshotFactory
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisState
+import ru.lazyhat.compukters.ide.client.analysis.ImmediateAnalysisTaskScheduler
 import ru.lazyhat.compukters.ide.client.build.IdeBuildCoordinator
 import ru.lazyhat.compukters.ide.client.build.IdeBuildServices
 import ru.lazyhat.compukters.ide.client.state.IdeBusyOperation
@@ -601,6 +604,91 @@ class IdeAnalysisFlowTest {
     }
 
     @Test
+    fun `typing and erasing a prefix retains the selected overload before completion replies`() {
+        val requests = FlowAnalysisRequests()
+        val scheduler = ControlledPreparationScheduler()
+        val fixture =
+            ControllerFixture(preferences("demo", "src/main.kt"), analysisCoordinatorFactory = { workspace ->
+                coordinator(workspace, requests, scheduler)
+            })
+        fixture.startAndTick()
+
+        fun edit(input: IdeEditorInput) = fixture.controller.dispatch(IdeCommand.Edit(input))
+        edit(IdeEditorInput.SelectAll)
+        edit(IdeEditorInput.Type("p"))
+        scheduler.runNext()
+        val active = assertIs<IdeAnalysisState.Active>(fixture.analysisCoordinator?.state())
+        val first = CompletionItem("print()", "print", CompletionKind.Function)
+        val second = CompletionItem("print(value: Int)", "print", CompletionKind.Function, detail = "Int overload")
+        val third = CompletionItem("process", "process", CompletionKind.Property)
+
+        fun reply(
+            identity: AnalysisSnapshotIdentity,
+            end: Int,
+            entries: List<CompletionItem>,
+        ) {
+            requests.publish(AnalysisClientResult.Success(AnalysisResult.Completion.create(identity, EditorRange(0, end), entries, end)))
+            fixture.controller.tick()
+        }
+        reply(active.identity, 1, listOf(first, second, third))
+        edit(IdeEditorInput.Move(ru.lazyhat.compukters.ide.client.state.IdeMoveDirection.Down, false))
+        edit(IdeEditorInput.Type("r"))
+        edit(IdeEditorInput.Type("i"))
+        val filtered = assertNotNull(fixture.textEditor().analysis.completion)
+        assertEquals(listOf(first.label, second.label), filtered.entries.map { it.proposal.label })
+        assertEquals(second.label, filtered.selectedEntry.proposal.label)
+        assertEquals(listOf(1), requests.automaticOffsets)
+        scheduler.runNext()
+        val refined = assertIs<IdeAnalysisState.Active>(fixture.analysisCoordinator?.state())
+        reply(refined.identity, 3, listOf(second, first))
+        assertEquals(
+            second.label,
+            fixture
+                .textEditor()
+                .analysis.completion
+                ?.selectedEntry
+                ?.proposal
+                ?.label,
+        )
+        edit(IdeEditorInput.Backspace)
+        val restored = assertNotNull(fixture.textEditor().analysis.completion)
+        assertTrue(restored.entries.any { it.proposal == third.withNameMatches(listOf(EditorRange(0, 2))) })
+        assertEquals(second.label, restored.selectedEntry.proposal.label)
+        edit(IdeEditorInput.Type("zzz"))
+        assertNull(fixture.textEditor().analysis.completion)
+        repeat(3) { edit(IdeEditorInput.Backspace) }
+        assertEquals(
+            second.label,
+            fixture
+                .textEditor()
+                .analysis.completion
+                ?.selectedEntry
+                ?.proposal
+                ?.label,
+        )
+        edit(IdeEditorInput.Enter)
+        assertEquals("print", fixture.textEditor().visibleLines.single())
+        assertNull(fixture.textEditor().analysis.completion)
+        edit(IdeEditorInput.SelectAll)
+        edit(IdeEditorInput.Type("tank."))
+        scheduler.runNext()
+        val tank = assertIs<IdeAnalysisState.Active>(fixture.analysisCoordinator?.state())
+        val state = CompletionItem("state()", "state", CompletionKind.Function)
+
+        fun memberReply(identity: AnalysisSnapshotIdentity) {
+            requests.publish(AnalysisClientResult.Success(AnalysisResult.Completion.create(identity, EditorRange(5, 5), listOf(state), 5)))
+            fixture.controller.tick()
+        }
+        memberReply(tank.identity)
+        edit(IdeEditorInput.SelectAll)
+        edit(IdeEditorInput.Type("pump."))
+        scheduler.runNext()
+        memberReply(tank.identity)
+        assertNull(fixture.textEditor().analysis.completion)
+        fixture.controller.close()
+    }
+
+    @Test
     fun `named argument completion places caret after equals and is one undoable edit`() {
         val requests = FlowAnalysisRequests()
         val fixture =
@@ -760,12 +848,13 @@ class IdeAnalysisFlowTest {
     private fun coordinator(
         workspace: ControlledWorkspace,
         requests: FlowAnalysisRequests,
+        scheduler: AnalysisTaskScheduler = ImmediateAnalysisTaskScheduler,
     ) = IdeAnalysisCoordinator(
         IdeAnalysisInputLoader(workspace::buildInput),
         IdeAnalysisSnapshotFactory { input, path, text, _ -> analysisSnapshot(input.sources, path, text) },
         IdeAnalysisRequestFactory { sink -> requests.apply { this.sink = sink } },
         platformCatalog = TEST_PLATFORM_CATALOG,
-        preparationScheduler = ru.lazyhat.compukters.ide.client.analysis.ImmediateAnalysisTaskScheduler,
+        preparationScheduler = scheduler,
     )
 }
 

@@ -82,7 +82,7 @@ internal class IdePresentationSnapshot(
     fun focus(area: IdeFocusArea): IdeFocusState {
         val editor = ((state.page as? IdePageState.Workspace)?.value?.editor as? IdeEditorView.Text)
         val analysis = editor?.analysis as? IdeAnalysisState.Active
-        val completion = analysis?.completion != null
+        val completion = editor?.analysis?.completion != null
         val chooser =
             (analysis?.interaction as? IdeSemanticInteraction.Chooser) != null
         return IdeFocusState(

@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- The in-game IDE filters open completion suggestions as you type or backspace, keeps the selected overload
+  across background updates, and accepts a matching suggestion immediately with Enter or Tab.
+
 - Guest Kotlin accepts array spreads in variadic calls, including array, list, set and map factories.
 
 - IDE Build resolves project dependencies, asks before replacing an existing lock, and continues compiling

@@ -56,7 +56,7 @@ internal class IdeEditorRenderer(
         val gutterDigits = source.gutterDigits
         val codeLeft = source.codeLeft
         val counts = (editor.analysis as? IdeAnalysisState.Active)?.presentation?.methodUsages.orEmpty()
-        val completion = (editor.analysis as? IdeAnalysisState.Active)?.completion
+        val completion = editor.analysis.completion
         var usageIndex = 0
         repeat(rows) { visibleIndex ->
             val lineNumber = editor.firstVisibleLine + visibleIndex

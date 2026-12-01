@@ -1708,7 +1708,7 @@ private fun hash(seed: Int) = Hash256.of(ByteArray(32) { seed.toByte() })
 
 private val ANALYSIS_LIMITS = WorkerLimits(sourceFiles = 8, sourceFileBytes = 4096, sourceBytes = 8192)
 
-private class ControlledPreparationScheduler : AnalysisTaskScheduler {
+internal class ControlledPreparationScheduler : AnalysisTaskScheduler {
     val delays = mutableListOf<Long>()
     private val tasks = mutableListOf<() -> Unit>()
     var closed = false

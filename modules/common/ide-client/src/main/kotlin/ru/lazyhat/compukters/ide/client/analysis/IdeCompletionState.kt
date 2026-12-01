@@ -20,6 +20,10 @@ package ru.lazyhat.compukters.ide.client.analysis
 
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
 import ru.lazyhat.compukters.ide.analysis.AnalysisSnapshotIdentity
+import ru.lazyhat.compukters.ide.analysis.CompletionKind
+import ru.lazyhat.compukters.ide.analysis.CompletionNameMatcher
+import ru.lazyhat.compukters.ide.editor.EditorChange
+import ru.lazyhat.compukters.ide.editor.EditorChangeOrigin
 import ru.lazyhat.compukters.ide.editor.EditorRange
 import java.util.Collections
 
@@ -32,6 +36,7 @@ data class IdeCompletionSelection(
     val targetRevision: Long,
     val replacement: EditorRange,
     val entry: IdeCompletionEntry,
+    val analysisVersion: Long = 0,
 )
 
 @ConsistentCopyVisibility
@@ -42,6 +47,9 @@ data class IdeCompletionState private constructor(
     val targetRevision: Long,
     val replacement: EditorRange,
     val entries: List<IdeCompletionEntry>,
+    private val initialEntries: List<IdeCompletionEntry>,
+    private val candidates: List<IdeCompletionEntry>,
+    private val hiddenSelection: IdeCompletionEntry?,
     val selectedIndex: Int,
     val firstVisibleIndex: Int,
 ) {
@@ -50,6 +58,92 @@ data class IdeCompletionState private constructor(
 
     val visibleEntries: List<IdeCompletionEntry>
         get() = entries.subList(firstVisibleIndex, minOf(entries.size, firstVisibleIndex + IDE_COMPLETION_VISIBLE_ROWS))
+
+    /** Carry the open popup only across edits at the end of its identifier, in the same source context. */
+    fun filterEdit(
+        change: EditorChange,
+        text: String,
+        caret: Int,
+    ): IdeCompletionState? {
+        val edited = change.oldRange
+        if (change.origin != EditorChangeOrigin.User || change.oldRevision != documentRevision ||
+            edited.endUtf16 != replacement.endUtf16 || edited.startUtf16 < replacement.startUtf16 ||
+            caret != edited.startUtf16 + change.insertedCodeUnits || caret !in replacement.startUtf16..text.length
+        ) {
+            return null
+        }
+        val prefix = text.substring(replacement.startUtf16, caret)
+        if (!prefix.codePoints().allMatch { it != '$'.code && Character.isJavaIdentifierPart(it) }) return null
+        val matcher = CompletionNameMatcher(prefix)
+        val matches =
+            candidates.mapNotNull { entry ->
+                val item = entry.proposal
+                // Import insertions before the identifier keep their coordinates. Any other edit awaits fresh analysis.
+                if (item.additionalEdits.any { it.range.endUtf16 > replacement.startUtf16 }) return@mapNotNull null
+                val name = item.label.takeWhile { it != '(' && !it.isWhitespace() }
+                val shortName = name.substringAfterLast('.').trim('`')
+                val shortRanges = if (item.kind == CompletionKind.EnumEntry) matcher.matchingRanges(shortName) else null
+                val ranges =
+                    if (shortRanges != null) {
+                        val offset = name.lastIndexOf(shortName)
+                        shortRanges.map { EditorRange(it.startUtf16 + offset, it.endUtf16 + offset) }
+                    } else {
+                        matcher.matchingRanges(name) ?: return@mapNotNull null
+                    }
+                entry.copy(proposal = item.withNameMatches(ranges))
+            }
+        val updated = copy(documentRevision = change.newRevision, replacement = EditorRange(replacement.startUtf16, caret))
+        val preferred = hiddenSelection ?: selectedEntry
+        if (matches.isEmpty()) {
+            return updated.copy(
+                entries = emptyList(),
+                hiddenSelection = preferred,
+                selectedIndex = 0,
+                firstVisibleIndex = 0,
+            )
+        }
+        return updated.withEntries(matches, preferred)
+    }
+
+    /** Keep the initial pool for Backspace and the latest bounded semantic result for further typing. */
+    fun refreshed(previous: IdeCompletionState): IdeCompletionState {
+        val remaining = entries.associateByTo(linkedMapOf()) { it.proposal.withNameMatches(emptyList()) }
+        val ordered =
+            buildList {
+                for (entry in previous.entries) remaining.remove(entry.proposal.withNameMatches(emptyList()))?.let(::add)
+                addAll(remaining.values)
+            }
+        val pool = (previous.initialEntries + ordered).distinctBy { it.proposal.withNameMatches(emptyList()) }
+        return copy(initialEntries = previous.initialEntries, candidates = pool, firstVisibleIndex = previous.firstVisibleIndex)
+            .withEntries(ordered, previous.hiddenSelection ?: previous.selectedEntry)
+    }
+
+    private fun withEntries(
+        next: List<IdeCompletionEntry>,
+        preferred: IdeCompletionEntry,
+    ): IdeCompletionState {
+        val wanted = preferred.proposal
+        val selected =
+            next
+                .indexOfFirst {
+                    val item = it.proposal
+                    item.label == wanted.label && item.kind == wanted.kind && item.detail == wanted.detail &&
+                        item.symbol == wanted.symbol && item.origin == wanted.origin && item.insertText == wanted.insertText
+                }.coerceAtLeast(0)
+        return copy(
+            entries = next,
+            hiddenSelection = null,
+            firstVisibleIndex =
+                firstVisibleIndex.coerceAtMost(
+                    (
+                        next.size -
+                            IDE_COMPLETION_VISIBLE_ROWS
+                    ).coerceAtLeast(0),
+                ),
+        ).withSelection(selected.toLong())
+    }
+
+    fun withIdentity(identity: AnalysisSnapshotIdentity): IdeCompletionState = copy(identity = identity)
 
     fun move(delta: Int): IdeCompletionState = withSelection(selectedIndex.toLong() + delta)
 
@@ -100,13 +194,17 @@ data class IdeCompletionState private constructor(
             require(documentRevision >= 0 && targetRevision >= 0) { "completion revisions must not be negative" }
             require(entries.isNotEmpty()) { "completion popup must contain at least one entry" }
             require(selectedIndex in entries.indices) { "completion selection exceeds entry range" }
+            val pool = Collections.unmodifiableList(entries.toList())
             return IdeCompletionState(
                 identity,
                 VirtualSourcePath.kotlin(path.value),
                 documentRevision,
                 targetRevision,
                 replacement,
-                Collections.unmodifiableList(entries.toList()),
+                pool,
+                pool,
+                pool,
+                null,
                 selectedIndex,
                 (selectedIndex - IDE_COMPLETION_VISIBLE_ROWS + 1).coerceAtLeast(0),
             )

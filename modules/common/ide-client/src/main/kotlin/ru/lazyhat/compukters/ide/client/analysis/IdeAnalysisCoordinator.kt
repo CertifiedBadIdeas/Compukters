@@ -198,12 +198,15 @@ class IdeAnalysisPresentation private constructor(
 }
 
 sealed interface IdeAnalysisState {
+    val completion: IdeCompletionState? get() = null
+
     data object Idle : IdeAnalysisState
 
     data class Loading(
         val path: VirtualSourcePath,
         val documentRevision: Long,
         val presentation: IdeAnalysisPresentation = IdeAnalysisPresentation.Empty,
+        override val completion: IdeCompletionState? = null,
     ) : IdeAnalysisState
 
     data class Active(
@@ -211,7 +214,7 @@ sealed interface IdeAnalysisState {
         val path: VirtualSourcePath,
         val documentRevision: Long,
         val presentation: IdeAnalysisPresentation,
-        val completion: IdeCompletionState?,
+        override val completion: IdeCompletionState?,
         val interaction: IdeSemanticInteraction = IdeSemanticInteraction.None,
         val parameterInfo: IdeParameterInfoState? = null,
         val occurrenceRanges: List<EditorRange> = emptyList(),
@@ -323,6 +326,7 @@ class IdeAnalysisCoordinator(
         val trigger = insertedText?.takeIf(::triggersAutomaticCompletion) != null
         val rebuild: Rebuild?
         val completionExpected: Boolean
+        val continued: IdeCompletionState?
         synchronized(lock) {
             check(!closed) { "analysis coordinator is closed" }
             invalidateSemanticLocked()
@@ -338,26 +342,49 @@ class IdeAnalysisCoordinator(
                 change?.let { exactChange ->
                     publishedState.get().presentationOrNull()?.rebase(current.path, exactChange, text)
                 } ?: IdeAnalysisPresentation.Empty
+            val previous = publishedState.get().completion ?: current.emptyLookup
+            continued =
+                if (previous != null && change != null && change.newRevision == documentRevision &&
+                    current.caretOffsetUtf16 == previous.replacement.endUtf16 &&
+                    current.overlays - path == sourceOverlays - path
+                ) {
+                    previous.filterEdit(change, text, caretOffsetUtf16)
+                } else {
+                    null
+                }
             val updated =
                 current.copy(
                     text = text,
                     documentRevision = documentRevision,
                     caretOffsetUtf16 = caretOffsetUtf16,
                     snapshot = null,
+                    emptyLookup = continued?.takeIf { it.entries.isEmpty() },
                     pendingCompletion =
-                        if (trigger) PendingCompletion.Automatic else null,
+                        if (trigger || continued != null) PendingCompletion.Automatic else null,
                     provisionalPresentation = presentation,
                     overlays = sourceOverlays.toMap(),
                 )
             completionExpected = updated.pendingCompletion == PendingCompletion.Automatic
             session = updated
-            publishedState.set(IdeAnalysisState.Loading(updated.path, documentRevision, presentation))
+            publishedState.set(
+                IdeAnalysisState.Loading(updated.path, documentRevision, presentation, continued?.takeIf { it.entries.isNotEmpty() }),
+            )
             requests.sourceInvalidated()
             rebuild = updated.input?.let { Rebuild(version, updated) }
         }
         if (completionExpected) visibleLatency.automaticCompletionExpected(documentRevision)
+        if (continued != null &&
+            continued.entries.isNotEmpty()
+        ) {
+            visibleLatency.analysisPublished(IdeVisibleLatencyKind.AutomaticCompletion, documentRevision)
+        }
         rebuild?.let { pending ->
-            val delay = if (completionExpected) 0L else preparationDebounceNanos
+            val delay =
+                when {
+                    continued != null && continued.entries.isNotEmpty() -> COMPLETION_REFINEMENT_DELAY_NANOS
+                    completionExpected -> 0L
+                    else -> preparationDebounceNanos
+                }
             scheduleRebuild(pending.version, requireNotNull(pending.session.input), delay)
         }
     }
@@ -373,7 +400,15 @@ class IdeAnalysisCoordinator(
             version = Math.incrementExact(version)
             expectedVersion = version
             project = current.project
-            session = current.copy(input = null, snapshot = null, overlays = sourceOverlays?.toMap() ?: current.overlays)
+            session =
+                current.copy(
+                    input = null,
+                    snapshot = null,
+                    emptyLookup = null,
+                    pendingCompletion = null,
+                    overlays =
+                        sourceOverlays?.toMap() ?: current.overlays,
+                )
             publishedState.set(IdeAnalysisState.Loading(current.path, current.documentRevision))
         }
         requests.sourceInvalidated()
@@ -572,7 +607,7 @@ class IdeAnalysisCoordinator(
 
     fun showParameterInfo() {
         dismissImportFixes()
-        requests.cancelCompletion()
+        dismissCompletion()
         val request: ParameterInfoRequest?
         synchronized(lock) {
             check(!closed) { "analysis coordinator is closed" }
@@ -800,11 +835,11 @@ class IdeAnalysisCoordinator(
     }
 
     fun dismissCompletion() {
-        requests.cancelCompletion()
-        updateCompletion { null }
         synchronized(lock) {
+            requests.cancelCompletion()
+            updateCompletion { null }
             session?.let {
-                session = it.copy(diagnosticsDeferred = false)
+                session = it.copy(emptyLookup = null, pendingCompletion = null, diagnosticsDeferred = false)
                 requests.setDiagnosticsEnabled(true, it.path)
             }
         }
@@ -813,21 +848,25 @@ class IdeAnalysisCoordinator(
     fun selectCompletion(
         document: EditorDocument,
         path: VirtualSourcePath,
-    ): IdeCompletionSelection? {
-        val state = publishedState.get() as? IdeAnalysisState.Active ?: return null
-        val completion = state.completion ?: return null
-        val (current, currentTargetRevision) = synchronized(lock) { (session ?: return null) to targetRevision }
-        if (
-            current.path != path || current.snapshot?.identity != state.identity ||
-            current.documentRevision != document.revision || !document.contentEquals(current.text)
-        ) {
+    ): IdeCompletionSelection? =
+        synchronized(lock) {
+            val completion = publishedState.get().completion ?: return@synchronized null
+            val current = session ?: return@synchronized null
+            val selection =
+                if (current.path == path && current.documentRevision == document.revision && document.contentEquals(current.text)) {
+                    completion
+                        .select(
+                            current.snapshot?.identity ?: completion.identity,
+                            path,
+                            document.revision,
+                            targetRevision,
+                        )?.copy(analysisVersion = version)
+                } else {
+                    null
+                }
             dismissCompletion()
-            return null
+            selection
         }
-        val selection = completion.select(state.identity, path, document.revision, currentTargetRevision)
-        dismissCompletion()
-        return selection
-    }
 
     fun isCompletionSelectionCurrent(
         selection: IdeCompletionSelection,
@@ -836,7 +875,7 @@ class IdeAnalysisCoordinator(
         synchronized(lock) {
             val current = session ?: return@synchronized false
             current.path == selection.path &&
-                current.snapshot?.identity == selection.identity &&
+                version == selection.analysisVersion &&
                 current.documentRevision == selection.documentRevision &&
                 targetRevision == selection.targetRevision &&
                 document.revision == selection.documentRevision &&
@@ -853,7 +892,7 @@ class IdeAnalysisCoordinator(
             requests.sourceInvalidated()
             val current = session
             if (current?.input != null) version = Math.incrementExact(version)
-            session = current?.copy(snapshot = null, pendingCompletion = null, diagnosticsDeferred = false)
+            session = current?.copy(snapshot = null, emptyLookup = null, pendingCompletion = null, diagnosticsDeferred = false)
             if (current != null) publishedState.set(IdeAnalysisState.Loading(current.path, current.documentRevision))
             rebuild = session?.takeIf { it.input != null }?.let { Rebuild(version, it) }
         }
@@ -995,7 +1034,7 @@ class IdeAnalysisCoordinator(
                     latest.path,
                     latest.documentRevision,
                     latest.provisionalPresentation,
-                    null,
+                    publishedState.get().completion?.withIdentity(snapshot.identity),
                 ),
             )
             requests.setDiagnosticsEnabled(completion == null, current.path)
@@ -1055,6 +1094,7 @@ class IdeAnalysisCoordinator(
             is AnalysisResult.Completion -> {
                 if (result.items.isEmpty() || !validRange(current.text, result.replacement.startUtf16, result.replacement.endUtf16)) {
                     session = current.copy(diagnosticsDeferred = false)
+                    updateCompletion { null }
                     requests.setDiagnosticsEnabled(true, current.path)
                     visibleLatency.resultUnavailable(IdeVisibleLatencyKind.AutomaticCompletion, current.documentRevision)
                     return
@@ -1075,6 +1115,7 @@ class IdeAnalysisCoordinator(
                 val entries = completionPlanner.plan(result.items, manifest, targetProfile)
                 if (entries.isEmpty()) {
                     session = current.copy(diagnosticsDeferred = false)
+                    updateCompletion { null }
                     requests.setDiagnosticsEnabled(true, current.path)
                     visibleLatency.resultUnavailable(IdeVisibleLatencyKind.AutomaticCompletion, current.documentRevision)
                     return
@@ -1082,15 +1123,22 @@ class IdeAnalysisCoordinator(
                 val next =
                     prior.copy(
                         completion =
-                            IdeCompletionState.create(
-                                snapshot.identity,
-                                current.path,
-                                current.documentRevision,
-                                targetRevision,
-                                result.replacement,
-                                entries,
-                            ),
+                            IdeCompletionState
+                                .create(
+                                    snapshot.identity,
+                                    current.path,
+                                    current.documentRevision,
+                                    targetRevision,
+                                    result.replacement,
+                                    entries,
+                                ).let { fresh ->
+                                    (prior.completion ?: current.emptyLookup)?.takeIf { it.replacement == result.replacement }?.let(
+                                        fresh::refreshed,
+                                    )
+                                        ?: fresh
+                                },
                     )
+                session = current.copy(emptyLookup = null)
                 visibleLatency.analysisPublished(IdeVisibleLatencyKind.AutomaticCompletion, current.documentRevision)
                 publishedState.set(next)
             }
@@ -1107,9 +1155,14 @@ class IdeAnalysisCoordinator(
 
     private fun updateCompletion(transform: (IdeCompletionState) -> IdeCompletionState?) {
         synchronized(lock) {
-            val active = publishedState.get() as? IdeAnalysisState.Active ?: return
-            val completion = active.completion ?: return
-            publishedState.set(active.copy(completion = transform(completion)))
+            val state = publishedState.get()
+            val completion = state.completion ?: return
+            val next = transform(completion)
+            when (state) {
+                is IdeAnalysisState.Active -> publishedState.set(state.copy(completion = next))
+                is IdeAnalysisState.Loading -> publishedState.set(state.copy(completion = next))
+                else -> Unit
+            }
         }
     }
 
@@ -1528,6 +1581,7 @@ class IdeAnalysisCoordinator(
         val input: IdeBuildInput?,
         val snapshot: AdmittedAnalysisSnapshot?,
         val pendingCompletion: PendingCompletion? = null,
+        val emptyLookup: IdeCompletionState? = null,
         val provisionalPresentation: IdeAnalysisPresentation = IdeAnalysisPresentation.Empty,
         val diagnosticsDeferred: Boolean = false,
         val overlays: Map<VirtualSourcePath, String> = emptyMap(),
@@ -1572,6 +1626,8 @@ class IdeAnalysisCoordinator(
 
     private enum class PendingCompletion { Automatic, Manual }
 }
+
+private const val COMPLETION_REFINEMENT_DELAY_NANOS = 150_000_000L
 
 private fun triggersAutomaticCompletion(text: String): Boolean {
     if (text.isEmpty()) return false

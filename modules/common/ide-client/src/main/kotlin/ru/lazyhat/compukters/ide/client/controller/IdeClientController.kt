@@ -1389,7 +1389,7 @@ class IdeClientController(
         }
         if (input is IdeEditorInput.Move && (input.direction == IdeMoveDirection.Up || input.direction == IdeMoveDirection.Down)) {
             val analysis = analysisCoordinator
-            val completion = (analysis?.state() as? IdeAnalysisState.Active)?.completion
+            val completion = analysis?.state()?.completion
             if (completion != null) {
                 analysis.moveCompletion(if (input.direction == IdeMoveDirection.Up) -1 else 1)
                 refreshAnalysisState()
@@ -3997,7 +3997,11 @@ class IdeClientController(
         val current = analysisCoordinator?.state() ?: IdeAnalysisState.Idle
         if (current === observedAnalysisState) return
         observedAnalysisState = current
-        if (current is IdeAnalysisState.Active) visibleLatency.controllerObserved(current.documentRevision)
+        when (current) {
+            is IdeAnalysisState.Active -> visibleLatency.controllerObserved(current.documentRevision)
+            is IdeAnalysisState.Loading -> if (current.completion != null) visibleLatency.controllerObserved(current.documentRevision)
+            else -> Unit
+        }
         if (current is IdeAnalysisState.Unavailable) {
             val message = current.detail.takeIf(String::isNotBlank)?.let { "${current.status}: $it" } ?: current.status
             publishStatus(message, IdeProblemSeverity.Warning)
