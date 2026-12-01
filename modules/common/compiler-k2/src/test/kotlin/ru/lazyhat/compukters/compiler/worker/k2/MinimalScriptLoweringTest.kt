@@ -7114,6 +7114,17 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `generic data classes preserve generated methods across specializations`() =
+        withAdapter { adapter ->
+            val source = repositoryFile("modules/common/compiler-k2/src/test/resources/kotlin/generic-data-classes/main.kt").readText()
+            val result = adapter.compile(request(source))
+            val bytes = assertNotNull(result.artifact, result.diagnostics.toString()).toByteArray()
+            System.getProperty("compukter.vm.genericDataClassesArtifact")?.let { output ->
+                Path.of(output).also { it.parent.createDirectories() }.writeBytes(bytes)
+            }
+        }
+
+    @Test
     fun `spread arguments preserve order copies and typed elements`() =
         withAdapter { adapter ->
             val source = repositoryFile("modules/common/compiler-k2/src/test/resources/kotlin/vararg-spread/main.kt").readText()
@@ -7166,11 +7177,10 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
-    fun `guest object subset rejects generic secondary uninitialized and stateful shapes`() =
+    fun `guest object subset rejects secondary uninitialized and stateful shapes`() =
         withAdapter { adapter ->
             val unsupported =
                 listOf(
-                    "data class Generic<T>(val value: T)\nfun main() { Generic(1) }",
                     "class Secondary(val value: Int) { constructor() : this(0) }\nfun main() { Secondary() }",
                     "class Uninitialized { lateinit var value: String }\nfun main() { Uninitialized() }",
                     "enum class Stateful(val code: Int) { ONE(1) }\nfun main() { Stateful.ONE }",

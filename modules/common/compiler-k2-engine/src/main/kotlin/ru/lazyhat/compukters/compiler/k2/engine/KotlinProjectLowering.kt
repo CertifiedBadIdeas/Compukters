@@ -1282,8 +1282,7 @@ private fun scalarHashForm(type: ValueType): HashValueType =
     }
 
 private fun IrSimpleFunction.isGeneratedDataValueMethod(): Boolean =
-    name.asString() in setOf("hashCode", "equals") && (parent as? IrClass)?.isData == true &&
-        origin != IrDeclarationOrigin.DEFINED && origin != IrDeclarationOrigin.FAKE_OVERRIDE
+    origin == IrDeclarationOrigin.GENERATED_DATA_CLASS_MEMBER && name.asString() in setOf("hashCode", "equals")
 
 private const val ANY_RUNTIME_TYPE = 5u
 private const val INT_BOX_RUNTIME_TYPE = 6u
@@ -1599,11 +1598,12 @@ internal object KotlinProjectLowering {
         val bridgeClasses = (classes + protocolClasses).distinctBy { it.symbol }
         val protocolMethods = protocolClasses.flatMap { it.declarations.filterIsInstance<IrSimpleFunction>() }
         val valueBridges = CollectionValueBridges.lower(bridgeClasses, declarationFunctions, pluginContext)
+        val dataClasses = GuestGenericDataClasses.lower(classes, pluginContext)
         val enumEntries = GuestEnumEntries.lower(classes, pluginContext)
         return lowerPrepared(
-            functions + valueBridges + protocolMethods + enumEntries.functions,
+            functions + valueBridges + protocolMethods + enumEntries.functions + dataClasses.functions,
             properties,
-            bridgeClasses + enumEntries.classes,
+            bridgeClasses + enumEntries.classes + dataClasses.interfaces,
             entry,
             pluginContext,
             session,
@@ -4609,13 +4609,7 @@ internal object KotlinProjectLowering {
         return classes.map { instance ->
             val declaration = instance.declaration
             if (declaration.kind !in setOf(ClassKind.CLASS, ClassKind.INTERFACE, ClassKind.ENUM_CLASS, ClassKind.OBJECT) ||
-                (
-                    declaration.typeParameters.isNotEmpty() &&
-                        (
-                            declaration.kind !in setOf(ClassKind.CLASS, ClassKind.INTERFACE) ||
-                                declaration.isData
-                        )
-                )
+                (declaration.typeParameters.isNotEmpty() && declaration.kind !in setOf(ClassKind.CLASS, ClassKind.INTERFACE))
             ) {
                 throw UnsupportedKotlinIr(
                     declaration,
@@ -7082,26 +7076,22 @@ private class FunctionCompiler(
         return destination
     }
 
+    private fun dataClassFields(): List<GuestFieldLayout> =
+        (function.parent as IrClass).dataClassProperties().map { property ->
+            val symbol = requireNotNull(property.backingField).symbol
+            fieldsByBacking[symbol] ?: currentClassInstance?.let { genericFieldsByBacking[symbol to it] }
+                ?: throw UnsupportedKotlinIr(property, "data class field is unavailable")
+        }
+
     private fun compileDataHash() {
-        val owner = function.parent as IrClass
-        val properties = owner.declarations.filterIsInstance<IrProperty>()
-        val names =
-            owner.constructors
-                .single { it.isPrimary }
-                .parameters
-                .filter { it.kind == IrParameterKind.Regular }
-                .map { it.name }
         var result: RegisterId? = null
         val multiplier = allocate(ValueType.I32).also { emit(Instruction.Const(it, requireNotNull(constantIds[Constant.I32(31)]))) }
-        names.forEach { name ->
-            val property = properties.single { it.name == name }
-            val symbol = requireNotNull(property.backingField).symbol
-            val field =
-                fieldsByBacking[symbol] ?: currentClassInstance?.let { genericFieldsByBacking[symbol to it] }
-                    ?: throw UnsupportedKotlinIr(property, "data class hash field is unavailable")
-            val sourceType = resolvedType(requireNotNull(property.backingField).type)
+        dataClassFields().forEach { field ->
+            val property = field.property
+            // Kotlin selects content hashing for a declared array property. A type parameter uses virtual hashCode.
+            val declaredType = requireNotNull(property.backingField).type.makeNotNull()
             val arrayElement =
-                GuestPrimitive.array(sourceType.makeNotNull())?.scalar ?: guestTypes.arrayElement(sourceType.makeNotNull())?.let {
+                GuestPrimitive.array(declaredType)?.scalar ?: guestTypes.arrayElement(declaredType)?.let(::resolvedType)?.let {
                     guestTypes.valueClassBox(it)?.let { box -> ValueType.Ref(it.isNullable(), box.type) } ?: valueType(it, property)
                 }
             val value = allocate(field.type)
@@ -9719,7 +9709,6 @@ private class FunctionCompiler(
     }
 
     private fun compileDataEquals() {
-        val owner = function.parent as IrClass
         val ownerType = registerValueType(RegisterId.of(0u)) as ValueType.Ref
 
         fun returnBool(value: Boolean) {
@@ -9745,13 +9734,7 @@ private class FunctionCompiler(
         val matches = allocate(ValueType.Bool).also { emit(Instruction.IsType(it, RegisterId.of(1u), ownerType.type)) }
         requireTrue(matches)
         val other = allocate(ownerType).also { emit(Instruction.CheckedCast(it, RegisterId.of(1u), ownerType.type)) }
-        val properties = owner.declarations.filterIsInstance<IrProperty>()
-        owner.constructors.single { it.isPrimary }.parameters.filter { it.kind == IrParameterKind.Regular }.forEach { parameter ->
-            val property = properties.single { it.name == parameter.name }
-            val symbol = requireNotNull(property.backingField).symbol
-            val field =
-                fieldsByBacking[symbol] ?: currentClassInstance?.let { genericFieldsByBacking[symbol to it] }
-                    ?: throw UnsupportedKotlinIr(property, "data class equality field is unavailable")
+        dataClassFields().forEach { field ->
             val left = allocate(field.type).also { emit(Instruction.FieldGet(it, RegisterId.of(0u), FieldRef.Local(field.id))) }
             val right = allocate(field.type).also { emit(Instruction.FieldGet(it, other, FieldRef.Local(field.id))) }
             val equal =

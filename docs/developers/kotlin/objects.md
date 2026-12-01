@@ -282,6 +282,18 @@ owns its immutable list operations and executable evidence. Entries also expose 
 properties. `values()`, `valueOf()` and `compareTo()` remain outside executable support. The structural `Enum.compareTo` declaration keeps
 IDE enum inheritance complete without claiming comparison runtime support.
 
+### Generic data classes
+
+Invariant data classes support concrete constructor properties, positional destructuring, shallow
+`copy` with omitted or explicit arguments, and generated `equals`, `hashCode` and `toString`.
+For example, `Box(1).equals(Box<Int?>(1))` compares the two values across their concrete layouts.
+A different data class with the same properties has a different identity. An array held in a type
+parameter retains its ordinary reference equality and hash. User overrides retain normal dispatch.
+
+**Evidence:** `generic data classes preserve generated methods across specializations` and
+`testKotlinGenericDataClassesVmConformance`; the source-library consumer runs in
+`testKotlinGenericLibraryVmConformance`.
+
 ## Secondary constructors and stateful enums
 
 **Status:** Unsupported.
@@ -290,7 +302,7 @@ These shapes are rejected before artifact publication.
 
 **Evidence:**
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
-test `guest object subset rejects generic secondary uninitialized and stateful shapes`.
+test `guest object subset rejects secondary uninitialized and stateful shapes`.
 
 **Related work:** not scheduled
 

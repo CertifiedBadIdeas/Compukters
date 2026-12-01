@@ -745,6 +745,22 @@ val generateTasksConformanceArtifact = tasks.register<Test>("generateTasksConfor
     systemProperty("compukter.vm.tasksArtifact", tasksConformanceArtifact.get().asFile.absolutePath)
 }
 
+tasks.register<Test>("generateGenericDataClassesConformanceArtifact") {
+    description = "Compiles generic data classes for pinned VM conformance."
+    group = "verification"
+    dependsOn(tasks.jar)
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("*generic data classes preserve generated methods across specializations*")
+    inputs.file(workerJar)
+    inputs.file("src/test/resources/kotlin/generic-data-classes/main.kt")
+    val output = layout.buildDirectory.file("generated/conformance/generic-data-classes.cpkt")
+    outputs.file(output)
+    systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
+    systemProperty("compukter.vm.genericDataClassesArtifact", output.get().asFile.absolutePath)
+}
+
 tasks.register<Test>("generateVarargSpreadConformanceArtifact") {
     description = "Compiles Guest vararg spreads for pinned VM conformance."
     group = "verification"

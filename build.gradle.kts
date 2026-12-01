@@ -830,6 +830,15 @@ registerKotlinVmConformance(
     conformanceScenario = "tasks",
 )
 registerKotlinVmConformance(
+    taskName = "testKotlinGenericDataClassesVmConformance",
+    taskDescription = "Executes generated generic data class methods.",
+    artifactTask = ":compiler-k2:generateGenericDataClassesConformanceArtifact",
+    artifact = project(":compiler-k2").layout.buildDirectory.file("generated/conformance/generic-data-classes.cpkt"),
+    cargoTargetDirectory = ".toolchain/build/cargo/compiler-k2-generic-data-classes-conformance",
+    artifactEnvironmentVariable = "COMPUKTER_KOTLIN_GENERIC_DATA_CLASSES_ARTIFACT",
+    conformanceScenario = "generic-data-classes",
+)
+registerKotlinVmConformance(
     taskName = "testKotlinVarargSpreadVmConformance",
     taskDescription = "Executes Guest vararg spreads and factory calls.",
     artifactTask = ":compiler-k2:generateVarargSpreadConformanceArtifact",

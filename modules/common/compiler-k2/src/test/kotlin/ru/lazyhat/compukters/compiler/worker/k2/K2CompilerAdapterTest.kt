@@ -146,6 +146,8 @@ class K2CompilerAdapterTest {
                     @Suppress("NOTHING_TO_INLINE")
                     inline fun scalarInline(): Int = 3
                     fun inlineCaller(): Int = scalarInline()
+                    data class LibraryRecord<T>(val value: T)
+                    fun record(): LibraryRecord<Int> = LibraryRecord(19)
                     fun producer(): LibraryProducer<Int> = LibrarySingle<Int>(42)
                     fun <T> identity(value: T): T = value
                     inline fun <T, R> transform(value: T, block: (T) -> R): R = block(value)
@@ -347,6 +349,9 @@ class K2CompilerAdapterTest {
                         val text = Cell("first")
                         text.replace("second")
                         require(text.value == "second")
+                        val copied = sample.record().copy()
+                        require(copied.equals(sample.LibraryRecord<Int?>(19)))
+                        require(copied.toString() == "LibraryRecord(value=19)")
                         require(Holder(19).value == 19)
                         require(Holder("held").value == "held")
                     }
