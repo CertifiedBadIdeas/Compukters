@@ -1452,7 +1452,7 @@ class IdeClientController(
                 }
 
                 IdeEditorInput.DeleteWordBackward -> {
-                    active.document.deleteWordBackward()
+                    if (active.path.isKotlinSource) active.smartTyping.deleteWordBackward() else active.document.deleteWordBackward()
                 }
 
                 IdeEditorInput.DeleteWordForward -> {

@@ -16,6 +16,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - The in-game IDE filters open completion suggestions as you type or backspace, keeps the selected overload
   across background updates, and accepts a matching suggestion immediately with Enter or Tab. Abbreviations
   prefer the start of the name and the initials of its words, so `npe` prioritizes `NullPointerException`.
+- Ctrl+Backspace in the Kotlin editor removes an empty automatically inserted pair in one undoable edit,
+  matching Backspace. With text inside the pair it deletes back to the previous word boundary.
 
 - Guest Kotlin supports generic data classes with generated component accessors, copies and value methods.
 

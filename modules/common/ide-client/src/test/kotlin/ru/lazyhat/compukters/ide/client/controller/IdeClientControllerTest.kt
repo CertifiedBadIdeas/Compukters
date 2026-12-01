@@ -99,6 +99,29 @@ import kotlin.test.assertTrue
 
 class IdeClientControllerTest {
     @Test
+    fun `word backspace deletes an empty generated pair or the preceding word`() {
+        val fixture = ControllerFixture(preferences("demo", "src/main.kt"))
+        fixture.startAndTick()
+        fun edit(input: IdeEditorInput) = fixture.controller.dispatch(IdeCommand.Edit(input))
+        edit(IdeEditorInput.SelectAll)
+        edit(IdeEditorInput.Type("foo"))
+        for (opening in listOf("(", "[", "{")) {
+            edit(IdeEditorInput.Type(opening))
+            edit(IdeEditorInput.DeleteWordBackward)
+            assertEquals("foo", fixture.textEditor().visibleLines.single())
+        }
+        edit(IdeEditorInput.Type("("))
+        edit(IdeEditorInput.Type("value"))
+        edit(IdeEditorInput.DeleteWordBackward)
+        assertEquals("foo()", fixture.textEditor().visibleLines.single())
+        edit(IdeEditorInput.DeleteWordBackward)
+        assertEquals("foo", fixture.textEditor().visibleLines.single())
+        edit(IdeEditorInput.Undo)
+        assertEquals("foo()", fixture.textEditor().visibleLines.single())
+        fixture.controller.close()
+    }
+
+    @Test
     fun `move line command changes source with caret and undo tracking`() {
         val fixture = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
         fixture.startAndTick()
