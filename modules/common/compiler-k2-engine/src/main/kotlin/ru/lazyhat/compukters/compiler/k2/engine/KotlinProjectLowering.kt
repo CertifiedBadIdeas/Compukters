@@ -6329,7 +6329,13 @@ private class FunctionCompiler(
                 }
             return coerceLocalValue(loadedValue(stored, symbol.owner.type, element), symbol.owner.type, element)
         }
-        values[symbol]?.let { return it }
+        values[symbol]?.let { local ->
+            // Later operands can reassign a var before the consuming VM instruction executes.
+            if ((symbol.owner as? IrVariable)?.isVar == true) {
+                return allocate(registerValueType(local)).also { emit(Instruction.Move(it, local)) }
+            }
+            return local
+        }
         val capture = captureFields[symbol] ?: throw UnsupportedKotlinIr(element, "unknown local value")
         val receiver = closureReceiver ?: throw UnsupportedKotlinIr(element, "closure capture has no environment receiver")
         val stored =
@@ -8433,8 +8439,7 @@ private class FunctionCompiler(
                     emit(Instruction.Add(length, length, size))
                     VarargPart.Spread(snapshot, size, guestTypes.arrayElement(resolvedType(expression.type)))
                 } else {
-                    val value = compileElement(part as IrExpression)
-                    VarargPart.Single(allocate(registerValueType(value)).also { emit(Instruction.Move(it, value)) })
+                    VarargPart.Single(compileElement(part as IrExpression))
                 }
             }
         val array = newArray(arrayType, length)

@@ -18,6 +18,8 @@ fun modify(vararg xs: Int): Int {
     return result
 }
 
+fun first(vararg values: Int): Int = values[0]
+
 fun <T> last(vararg values: T): T = values[values.size - 1]
 
 fun <T> forward(vararg values: T): T = last(*values)
@@ -25,6 +27,14 @@ fun <T> forward(vararg values: T): T = last(*values)
 value class Position(val x: Int, val y: Long)
 
 fun main() {
+    var before = 1
+    val direct = intArrayOf(before, run { before = 2; before })
+    check(direct[0] == 1 && direct[1] == 2)
+    check(first(before, run { before = 3; before }) == 2)
+    val set = setOf(before, run { before = 4; before })
+    check(set.size == 2 && set.contains(3) && set.contains(4))
+    val sum = before + run { before = 8; before }
+    check(sum == 12) { "binary operands yielded $sum instead of 12" }
     val trace = Trace()
     val xs = intArrayOf(5, 6)
     val result = intArrayOf(trace.mark(1), *trace.take(xs), trace.mark(3), *intArrayOf(), *xs)

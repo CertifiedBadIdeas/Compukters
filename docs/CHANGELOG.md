@@ -20,6 +20,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 - Guest Kotlin accepts array spreads in variadic calls, including array, list, set and map factories.
 
+- Reading a mutable Guest local captures its value at that point in the expression, including when a later
+  operand reassigns it in arithmetic or a variadic call.
+
 - IDE Build resolves project dependencies, asks before replacing an existing lock, and continues compiling
   after confirmation. The separate Resolve Dependencies toolbar button is removed. Computer filesystem
   folders collapse and reopen without reloading their contents; Git commits guide first-time users to author

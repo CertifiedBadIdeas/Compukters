@@ -198,6 +198,7 @@ Ordinary K2 argument binding works when the resulting direct call stays in the a
 Direct vararg arguments, including an empty vararg, are packed into the same typed arrays used by ordinary
 Guest array operations. Generic library calls such as `awaitAll(first, second)` retain concrete element
 types. Ordinary calls and array, list, set and map factories accept spread arrays.
+Each argument retains its value if a later argument reassigns the local it read.
 Arguments evaluate once from left to right. Each spread contributes the elements present when it is evaluated,
 including zero elements for an empty array. The callee receives a fresh array. Reference elements retain their
 identity, and dense scalar elements are boxed when widened to reference storage.

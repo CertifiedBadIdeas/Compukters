@@ -53,7 +53,8 @@ conformance suite covering every expression/result shape.
 **Evidence:**
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
 tests `shell language subset lowers control flow scalars strings and raw terminal calls`, `checked in shell
-compiles deterministically`, and `while loop jumps lower locally`.
+compiles deterministically`, and `while loop jumps lower locally`. In `testKotlinVarargSpreadVmConformance`,
+`n + run { n = 8; n }` retains the value read on the left before the right side reassigns it.
 
 **Related work:** not scheduled
 
