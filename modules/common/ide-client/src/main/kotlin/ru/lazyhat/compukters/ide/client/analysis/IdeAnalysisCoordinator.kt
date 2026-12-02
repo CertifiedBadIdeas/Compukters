@@ -164,27 +164,34 @@ class IdeAnalysisPresentation private constructor(
                 }
                 usage.copy(range = shifted)
             }
+
+        fun diagnosticRange(range: EditorRange): EditorRange? {
+            val edit = change.oldRange
+            if (range.endUtf16 <= edit.startUtf16) return range
+            if (range.startUtf16 >= edit.endUtf16) return EditorRange(range.startUtf16 + delta, range.endUtf16 + delta)
+            // Keep surviving endpoints. A replacement extending past an endpoint does not belong to that problem.
+            val start = if (range.startUtf16 <= edit.startUtf16) range.startUtf16 else edit.startUtf16 + change.insertedCodeUnits
+            val end = if (edit.endUtf16 > range.endUtf16) edit.startUtf16 else range.endUtf16 + delta
+            return if (start < end) EditorRange(start, end) else null
+        }
         val rebasedDiagnostics =
             diagnostics.mapNotNull { diagnostic ->
-                if (diagnostic.path != activePath) return@mapNotNull diagnostic
-                val range = diagnostic.range ?: return@mapNotNull diagnostic
-                when {
-                    range.endUtf16 <= change.oldRange.startUtf16 -> {
-                        diagnostic
-                    }
-
-                    range.startUtf16 >= change.oldRange.endUtf16 -> {
-                        diagnostic.copy(
-                            range = EditorRange(Math.addExact(range.startUtf16, delta), Math.addExact(range.endUtf16, delta)),
-                        )
-                    }
-
-                    else -> {
-                        null
-                    }
+                val range = diagnostic.range
+                if (diagnostic.path != activePath || range == null) {
+                    diagnostic
+                } else {
+                    diagnosticRange(range)?.let { if (it === range) diagnostic else diagnostic.copy(range = it) }
                 }
             }
-        return IdeAnalysisPresentation(rebasedDiagnostics, rebased, counts)
+        val lookups =
+            peripheralLookups.mapNotNull { lookup ->
+                if (lookup.path != activePath) {
+                    lookup
+                } else {
+                    diagnosticRange(lookup.range)?.let { if (it === lookup.range) lookup else lookup.copy(range = it) }
+                }
+            }
+        return IdeAnalysisPresentation(rebasedDiagnostics, rebased, counts, lookups)
     }
 
     companion object {
@@ -419,6 +426,7 @@ class IdeAnalysisCoordinator(
                     snapshot = null,
                     emptyLookup = null,
                     pendingCompletion = null,
+                    provisionalPresentation = IdeAnalysisPresentation.Empty,
                     overlays =
                         sourceOverlays?.toMap() ?: current.overlays,
                 )
@@ -907,7 +915,14 @@ class IdeAnalysisCoordinator(
             requests.sourceInvalidated()
             val current = session
             if (current?.input != null) version = Math.incrementExact(version)
-            session = current?.copy(snapshot = null, emptyLookup = null, pendingCompletion = null, diagnosticsDeferred = false)
+            session =
+                current?.copy(
+                    snapshot = null,
+                    emptyLookup = null,
+                    pendingCompletion = null,
+                    diagnosticsDeferred = false,
+                    provisionalPresentation = IdeAnalysisPresentation.Empty,
+                )
             if (current != null) {
                 val started = publishedState.get().projectAnalysisStarted ?: TimeSource.Monotonic.markNow()
                 publishedState.set(IdeAnalysisState.Loading(current.path, current.documentRevision, projectAnalysisStarted = started))
@@ -1083,22 +1098,17 @@ class IdeAnalysisCoordinator(
                     return
                 }
                 val prior = publishedState.get() as? IdeAnalysisState.Active
+                val freshDiagnostics = result.diagnosticsIncluded && !current.diagnosticsDeferred
                 val next =
                     IdeAnalysisState.Active(
                         snapshot.identity,
                         current.path,
                         current.documentRevision,
                         IdeAnalysisPresentation.of(
-                            if (result.diagnosticsIncluded &&
-                                !current.diagnosticsDeferred
-                            ) {
-                                accepted.diagnostics
-                            } else {
-                                prior?.presentation?.diagnostics.orEmpty()
-                            },
+                            if (freshDiagnostics) accepted.diagnostics else prior?.presentation?.diagnostics.orEmpty(),
                             accepted.semanticTokens,
                             accepted.methodUsages,
-                            accepted.peripheralLookups,
+                            if (freshDiagnostics) accepted.peripheralLookups else prior?.presentation?.peripheralLookups.orEmpty(),
                         ),
                         prior?.completion,
                         prior?.interaction ?: IdeSemanticInteraction.None,

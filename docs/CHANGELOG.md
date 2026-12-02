@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Existing problems keep their underlines, gutter markers and counts as you type or open completion.
+
 - The IDE status bar shows “Analyzing project…” when the first Kotlin analysis response takes longer than a brief pause.
 
 - Autocompletion on an attached computer reuses its target catalog and validated addon source lengths across edits.

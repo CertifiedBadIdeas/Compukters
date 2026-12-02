@@ -1005,6 +1005,18 @@ class IdeAnalysisCoordinatorTest {
     }
 
     @Test
+    fun `edits inside a reported problem preserve the surviving UTF16 range until a fresh diagnostic pass`() {
+        val original = EditorDiagnostic(EditorDiagnosticSeverity.Error, "Unresolved", path(), EditorRange(2, 6))
+        val presentation = IdeAnalysisPresentation.of(listOf(original), emptyList())
+        val inserted = presentation.rebase(path(), insertion(4, 0, 1).copy(insertedCodeUnits = 2))
+        assertEquals(listOf(original.copy(range = EditorRange(2, 8))), inserted.diagnostics)
+        val partial = insertion(0, 1, 2).copy(oldRange = EditorRange(0, 4), insertedCodeUnits = 0)
+        val shortened = inserted.rebase(path(), partial)
+        assertEquals(listOf(original.copy(range = EditorRange(0, 4))), shortened.diagnostics)
+        assertTrue(shortened.rebase(path(), partial.copy(oldRevision = 2, newRevision = 3)).diagnostics.isEmpty())
+    }
+
+    @Test
     fun `presentation rebases compatible semantic tokens and retains untouched diagnostics`() {
         val otherPath = VirtualSourcePath.kotlin("src/other.kt")
         val before = SemanticToken(path(), EditorRange(0, 3), SemanticCategory.Property)

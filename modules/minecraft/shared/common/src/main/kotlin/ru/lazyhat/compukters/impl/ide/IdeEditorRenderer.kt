@@ -56,7 +56,6 @@ internal class IdeEditorRenderer(
         val gutterDigits = source.gutterDigits
         val codeLeft = source.codeLeft
         val counts = (editor.analysis as? IdeAnalysisState.Active)?.presentation?.methodUsages.orEmpty()
-        val completion = editor.analysis.completion
         var usageIndex = 0
         repeat(rows) { visibleIndex ->
             val lineNumber = editor.firstVisibleLine + visibleIndex
@@ -64,22 +63,11 @@ internal class IdeEditorRenderer(
             val lineStart = editor.visibleLineStartsUtf16[visibleIndex]
             val rowTop = source.rowTop(visibleIndex)
             val y = rowTop + font.glyphDrawOffsetY
-            val completionRange =
-                completion?.replacement?.let { range ->
-                    val localStart = range.startUtf16 - lineStart
-                    val start = if (localStart > 0 && line.getOrNull(localStart - 1) == '.') range.startUtf16 - 1 else range.startUtf16
-                    EditorRange(start, range.endUtf16)
-                }
-            val diagnosticSpans = diagnosticRenderer.spans(editor, diagnostics.rows, line, lineStart, completionRange)
+            val diagnosticSpans = diagnosticRenderer.spans(editor, diagnostics.rows, line, lineStart)
             val diagnostic =
                 diagnostics.rows
                     .filter { it.navigable && it.diagnostic.path?.value == editor.path?.value && it.line == lineNumber }
-                    .filterNot { row ->
-                        val range = row.diagnostic.range
-                        if (range == null || completionRange == null) return@filterNot false
-                        val overlaps = range.startUtf16 < completionRange.endUtf16 && completionRange.startUtf16 < range.endUtf16
-                        overlaps
-                    }.maxByOrNull { it.diagnostic.severity.ordinal }
+                    .maxByOrNull { it.diagnostic.severity.ordinal }
             diagnostic?.let { row ->
                 val left = bounds.left + gutterDigits * font.cellWidth
                 output.fill(

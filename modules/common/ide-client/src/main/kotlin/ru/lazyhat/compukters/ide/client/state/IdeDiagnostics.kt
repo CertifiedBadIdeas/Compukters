@@ -20,6 +20,7 @@ package ru.lazyhat.compukters.ide.client.state
 
 import ru.lazyhat.compukters.ide.analysis.EditorDiagnostic
 import ru.lazyhat.compukters.ide.analysis.EditorDiagnosticSeverity
+import ru.lazyhat.compukters.ide.client.analysis.presentationOrNull
 import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 import java.util.Collections
 
@@ -96,9 +97,9 @@ class IdeDiagnostics(
             editor: IdeEditorView,
             build: ru.lazyhat.compukters.ide.client.build.IdeBuildState,
         ): IdeDiagnostics {
-            val analysis = (editor as? IdeEditorView.Text)?.analysis as? ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisState.Active
+            val analysis = (editor as? IdeEditorView.Text)?.analysis
             val values =
-                analysis?.presentation?.diagnostics.orEmpty() +
+                analysis?.presentationOrNull()?.diagnostics.orEmpty() +
                     (build as? ru.lazyhat.compukters.ide.client.build.IdeBuildState.Diagnostics)?.values.orEmpty()
             return IdeDiagnostics(values.map { IdeDiagnosticRow(it) })
         }

@@ -22,6 +22,7 @@ import ru.lazyhat.compukters.compiler.worker.protocol.BinaryValue
 import ru.lazyhat.compukters.compiler.worker.protocol.Hash256
 import ru.lazyhat.compukters.compiler.worker.protocol.LibraryPreparationResult
 import ru.lazyhat.compukters.compiler.worker.protocol.WorkerLimits
+import ru.lazyhat.compukters.ide.client.analysis.presentationOrNull
 import ru.lazyhat.compukters.ide.client.build.IdeBuildCoordinator
 import ru.lazyhat.compukters.ide.client.build.IdeBuildServices
 import ru.lazyhat.compukters.ide.client.build.IdeBuildState
@@ -77,6 +78,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class IdeTargetFlowTest {
     @Test
@@ -229,7 +231,10 @@ class IdeTargetFlowTest {
     }
 
     @Test
-    fun `live network observations merge with compiler diagnostics and disappear on edit or detach`() {
+    fun `live network observations merge with compiler diagnostics across pending edits and disappear on detach`() {
+        val scheduler =
+            ru.lazyhat.compukters.ide.client.analysis
+                .ControlledPreparationScheduler()
         val requests = ControllerRecordingAnalysisRequests()
         val fixture =
             ControllerFixture(
@@ -250,7 +255,7 @@ class IdeTargetFlowTest {
                         ru.lazyhat.compukters.ide.client.analysis
                             .IdeAnalysisRequestFactory { sink -> requests.apply { this.sink = sink } },
                         platformCatalog = TEST_PLATFORM_CATALOG,
-                        preparationScheduler = ru.lazyhat.compukters.ide.client.analysis.ImmediateAnalysisTaskScheduler,
+                        preparationScheduler = scheduler,
                     )
                 },
             )
@@ -258,6 +263,7 @@ class IdeTargetFlowTest {
         fixture.startAndTick()
         fixture.controller.attachTarget(IdeTargetClaim.of(byteArrayOf(1)))
         fixture.controller.tick()
+        scheduler.runNext()
         val path =
             ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
                 .kotlin("src/main.kt")
@@ -309,9 +315,53 @@ class IdeTargetFlowTest {
         )
         fixture.controller.observePeripherals(target(), emptyList(), true)
         fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("x")))
+
+        fun checkProblems() {
+            val problems = fixture.workspaceView().diagnostics
+            assertEquals(1, problems.warnings)
+            assertEquals(1, problems.errors)
+            assertEquals(listOf(1, 3), problems.rows.map { it.diagnostic.range!!.startUtf16 })
+            assertTrue(problems.rows.all { it.navigable })
+            assertEquals(
+                problems.rows.map { it.diagnostic }.toSet(),
+                fixture
+                    .textEditor()
+                    .analysis
+                    .presentationOrNull()!!
+                    .diagnostics
+                    .toSet(),
+            )
+        }
+        checkProblems()
+        scheduler.runNext()
+        fixture.controller.tick()
+        checkProblems()
+        requests.publishFreshPresentation()
+        fixture.controller.tick()
+        checkProblems()
+        fixture.controller.observePeripherals(
+            target(),
+            listOf(
+                ru.lazyhat.compukters.ide.analysis
+                    .PeripheralObservation("screen", listOf(fact.type)),
+            ),
+            true,
+        )
         assertEquals(0, fixture.workspaceView().diagnostics.warnings)
+        fixture.controller.observePeripherals(target(), emptyList(), true)
+        checkProblems()
+        fixture.controller.dispatch(IdeCommand.DismissCompletion)
+        requests.publishFreshPresentation()
+        fixture.controller.tick()
+        assertTrue(
+            fixture
+                .workspaceView()
+                .diagnostics.rows
+                .isEmpty(),
+        )
         requests.publishFreshPresentation(listOf(diagnostic), listOf(fact))
         fixture.controller.tick()
+        assertEquals(1, fixture.workspaceView().diagnostics.warnings)
         fixture.controller.detachTarget()
         assertEquals(0, fixture.workspaceView().diagnostics.warnings)
     }

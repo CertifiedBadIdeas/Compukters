@@ -1265,7 +1265,7 @@ class IdeRendererStateTest {
     }
 
     @Test
-    fun `completion suppresses only diagnostic markers intersecting its dot and prefix and restores on close`() {
+    fun `opening completion keeps the existing diagnostic underlines and gutter marker`() {
         val source = "unrelated; box.re"
         val editor = completionEditor(source, listOf(CompletionItem("read()", "read", CompletionKind.MemberFunction)), EditorRange(15, 17))
         val path = VirtualSourcePath.kotlin("src/main.kt")
@@ -1280,15 +1280,17 @@ class IdeRendererStateTest {
             return base.copy(page = IdePageState.Workspace(workspace.copy(diagnostics = IdeDiagnostics(listOf(unrelated, local)))))
         }
         val open = IdeRenderer.extract(state(editor), geometry())
-        val marker = open.fills.single { it.kind == IdeFillKind.DiagnosticMarker }
-        assertEquals(IdeColors.WARNING, marker.color)
+        assertEquals(IdeColors.ERROR, open.fills.single { it.kind == IdeFillKind.DiagnosticMarker }.color)
         assertTrue(open.hitTargets.any { it.diagnostic == unrelated })
-        assertTrue(open.hitTargets.none { it.diagnostic == local && it.bounds.top == geometry().editor.top })
+        assertTrue(open.hitTargets.any { it.diagnostic == local })
         val closed =
             IdeRenderer.extract(
                 state(semanticEditor(source, caretUtf16 = source.length) { _, _ -> IdeSemanticInteraction.None }),
                 geometry(),
             )
+        val underlines = closed.fills.filter { it.kind == IdeFillKind.DiagnosticUnderline }
+        assertTrue(underlines.any { it.color == IdeColors.ERROR })
+        assertEquals(underlines, open.fills.filter { it.kind == IdeFillKind.DiagnosticUnderline })
         assertEquals(IdeColors.ERROR, closed.fills.single { it.kind == IdeFillKind.DiagnosticMarker }.color)
         assertEquals(
             open.text.filter { it.kind == IdeTextKind.Status && it.value != "Details" }.joinToString(" · ") { it.value },

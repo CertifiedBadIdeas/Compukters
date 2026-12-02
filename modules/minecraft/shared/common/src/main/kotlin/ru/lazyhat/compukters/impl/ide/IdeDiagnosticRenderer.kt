@@ -39,7 +39,6 @@ internal class IdeDiagnosticRenderer(
         rows: List<IdeDiagnosticRow>,
         line: String,
         lineStart: Int,
-        completionRange: EditorRange?,
     ): List<IdeDiagnosticSpan> =
         rows.mapNotNull { row ->
             if (!row.navigable || row.diagnostic.path?.value != editor.path?.value ||
@@ -48,7 +47,6 @@ internal class IdeDiagnosticRenderer(
                 return@mapNotNull null
             }
             val range = requireNotNull(row.diagnostic.range)
-            if (completionRange != null && range.intersects(completionRange)) return@mapNotNull null
             val start = maxOf(range.startUtf16, lineStart)
             val end = minOf(range.endUtf16, lineStart + line.length)
             if (end <= start) null else IdeDiagnosticSpan(row, EditorRange(start, end))

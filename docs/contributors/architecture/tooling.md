@@ -134,8 +134,9 @@ type; unknown callable type parameters remain symbolic.
 Member functions have a distinct completion kind. Presentation and insertion metadata share the same resolved
 signature without making the client parse rendered Kotlin declarations.
 Presentation requests explicitly choose whether to include diagnostics. During an automatic or manual completion
-session the client cancels diagnostic work and requests semantic-only presentation; edited diagnostics are rebased
-outside the changed range rather than discarded wholesale. Empty completion results, dismissal, insertion and
+session the client cancels diagnostic work and requests semantic-only presentation. Existing diagnostics and peripheral
+lookup ranges follow edits until fresh results arrive. Deleting their source range removes its marker.
+Empty completion results, dismissal, insertion and
 parameter-information transitions resume diagnostics for the latest snapshot. Semantic-only results cannot erase
 previous diagnostics, and the protocol rejects mismatched diagnostics policies.
 Completion items include an optional semantic call shape: presence of parameters, required arguments before a

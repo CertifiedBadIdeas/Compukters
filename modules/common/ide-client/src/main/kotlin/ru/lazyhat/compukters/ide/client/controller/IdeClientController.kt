@@ -25,6 +25,7 @@ import ru.lazyhat.compukters.ide.analysis.controller.AnalysisClientResult
 import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisFailureKind
 import ru.lazyhat.compukters.ide.client.IdeClientLimits
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisCoordinator
+import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisPresentation
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisState
 import ru.lazyhat.compukters.ide.client.analysis.IdeCompletionInsertion
 import ru.lazyhat.compukters.ide.client.analysis.IdeCompletionSelection
@@ -255,18 +256,27 @@ class IdeClientController(
         publishWorkspace()
     }
 
-    private fun networkDiagnostics(): List<ru.lazyhat.compukters.ide.analysis.EditorDiagnostic> {
-        val target = targetCoordinator?.attachedTarget() ?: return emptyList()
-        if (target != peripheralObservationTarget) return emptyList()
-        val observations = peripheralObservations ?: return emptyList()
-        val active = editor ?: return emptyList()
-        val state = observedAnalysisState as? IdeAnalysisState.Active ?: return emptyList()
-        if (state.documentRevision != active.document.revision || state.path.value != active.path.value) return emptyList()
-        return ru.lazyhat.compukters.ide.analysis.PeripheralDiagnostics.collect(
-            state.presentation.peripheralLookups,
-            observations,
-            peripheralObservationComplete,
-        )
+    private fun IdeAnalysisPresentation.withNetworkDiagnostics(): IdeAnalysisPresentation {
+        if (peripheralLookups.isEmpty()) return this
+        val target = targetCoordinator?.attachedTarget() ?: return this
+        if (target != peripheralObservationTarget) return this
+        val observations = peripheralObservations ?: return this
+        val network =
+            ru.lazyhat.compukters.ide.analysis.PeripheralDiagnostics.collect(
+                peripheralLookups,
+                observations,
+                peripheralObservationComplete,
+            )
+        return if (network.isEmpty()) {
+            this
+        } else {
+            IdeAnalysisPresentation.of(
+                diagnostics + network,
+                semanticTokens,
+                methodUsages,
+                peripheralLookups,
+            )
+        }
     }
 
     private var observedAnalysisState: IdeAnalysisState = IdeAnalysisState.Idle
@@ -3296,7 +3306,7 @@ class IdeClientController(
                             computerFiles?.transfer() ?: IdeComputerTransferState.Idle,
                             catalog.take(limits.projectRows).map(::summary),
                             usages,
-                            currentDiagnostics(),
+                            currentDiagnostics((editorView as? IdeEditorView.Text)?.analysis),
                             gitView.copy(draft = gitDraft.view()),
                             bottomPanel,
                             openTabs.map { path ->
@@ -3657,11 +3667,11 @@ class IdeClientController(
         }
     }
 
-    private fun currentDiagnostics(): IdeDiagnostics {
+    private fun currentDiagnostics(analysis: IdeAnalysisState? = editor?.let(::admittedAnalysisState)): IdeDiagnostics {
         val rows = mutableListOf<IdeDiagnosticRow>()
         val active = editor
         if (attachedSourcePreview == null && computerPreview == null && active != null) {
-            val values = observedAnalysisState.presentationOrNull()?.diagnostics.orEmpty() + networkDiagnostics()
+            val values = analysis?.presentationOrNull()?.diagnostics.orEmpty()
             if (values.isNotEmpty()) {
                 val text = active.document.materialize()
                 rows +=
@@ -4299,21 +4309,15 @@ class IdeClientController(
         val path = VirtualSourcePath.kotlin(active.path.value)
         return when (current) {
             is IdeAnalysisState.Active -> {
-                current.takeIf { it.path == path && it.documentRevision == active.document.revision }?.let { state ->
-                    state.copy(
-                        presentation =
-                            ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisPresentation.of(
-                                state.presentation.diagnostics + networkDiagnostics(),
-                                state.presentation.semanticTokens,
-                                state.presentation.methodUsages,
-                                state.presentation.peripheralLookups,
-                            ),
-                    )
+                current.takeIf { it.path == path && it.documentRevision == active.document.revision }?.let {
+                    it.copy(presentation = it.presentation.withNetworkDiagnostics())
                 } ?: IdeAnalysisState.Idle
             }
 
             is IdeAnalysisState.Loading -> {
-                current.takeIf { it.path == path && it.documentRevision == active.document.revision } ?: IdeAnalysisState.Idle
+                current.takeIf { it.path == path && it.documentRevision == active.document.revision }?.let {
+                    it.copy(presentation = it.presentation.withNetworkDiagnostics())
+                } ?: IdeAnalysisState.Idle
             }
 
             is IdeAnalysisState.Unavailable -> {
