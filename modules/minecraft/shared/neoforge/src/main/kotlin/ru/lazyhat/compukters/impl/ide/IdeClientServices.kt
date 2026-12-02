@@ -504,7 +504,7 @@ internal object ProductionIdeApplicationFactory {
                     targetResolution = { target ->
                         ProjectResolution(
                             target.toolchain,
-                            PlatformCatalog.forTarget(platform, target.modules, target.addonBundles),
+                            profileResolver.catalogFor(target),
                         )
                     },
                 ),

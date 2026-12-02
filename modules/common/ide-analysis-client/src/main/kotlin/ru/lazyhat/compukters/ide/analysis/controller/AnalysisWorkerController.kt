@@ -61,10 +61,6 @@ data class AdmittedAnalysisSnapshot(
     val profile: AdmittedAnalysisProfile,
     val limits: AnalysisLimits,
 ) {
-    internal val protocolContext: AnalysisProtocolContext by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AnalysisProtocolContext.of(sources, profile, limits)
-    }
-
     init {
         OpenSnapshotRequest(RequestId.of(1uL), identity, sources, profile, limits)
     }
@@ -131,6 +127,10 @@ class AnalysisWorkerController(
     private val scheduler = AnalysisScheduler<Pending>()
     private var retainedSnapshot: AdmittedAnalysisSnapshot? = null
     private var process: WorkerProcess? = null
+
+    // Protocol contexts are prepared on the controller executor, alongside worker snapshot transitions.
+    private val protocolContexts = AnalysisProtocolContext.Factory()
+    private var lastContext: Pair<AdmittedAnalysisSnapshot, AnalysisProtocolContext>? = null
     private var workerSnapshot: AdmittedAnalysisSnapshot? = null
     private var nextRequestId = 1uL
     private var draining = false
@@ -647,7 +647,8 @@ class AnalysisWorkerController(
 
     private fun context(snapshot: AdmittedAnalysisSnapshot) =
         try {
-            snapshot.protocolContext
+            lastContext?.takeIf { it.first === snapshot }?.second
+                ?: protocolContexts.create(snapshot.sources, snapshot.profile, snapshot.limits).also { lastContext = snapshot to it }
         } catch (exception: Exception) {
             throw ControllerFault(AnalysisFailureKind.InvalidSnapshot, exception.message ?: "invalid attached platform sources")
         }

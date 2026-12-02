@@ -28,6 +28,17 @@ class CompileProfileResolver(
     private val catalog: PlatformCatalog,
     private val requiredLimits: WorkerLimits,
 ) {
+    private var cachedTargetCatalog: Pair<TargetCompileProfile, PlatformCatalog>? = null
+
+    /** Build and analysis share the catalog for this immutable target, but resolve each project's lock independently. */
+    @Synchronized
+    fun catalogFor(target: TargetCompileProfile): PlatformCatalog {
+        cachedTargetCatalog?.let { (previous, resolved) -> if (previous === target) return resolved }
+        val resolved = PlatformCatalog.forTarget(catalog.baseBundle, target.modules, target.addonBundles)
+        cachedTargetCatalog = target to resolved
+        return resolved
+    }
+
     fun resolveLocal(lock: ProjectLock): ProfileResolution {
         if (lock.toolchain != localToolchain) return ProfileResolution.Failure.ToolchainMismatch(lock.toolchain, localToolchain)
         return resolveBundles(lock, requiredLimits, catalog)
@@ -40,8 +51,7 @@ class CompileProfileResolver(
         if (lock.toolchain != target.toolchain) return ProfileResolution.Failure.ToolchainMismatch(lock.toolchain, target.toolchain)
         compareLimits(requiredLimits, target.limits)?.let { return it }
         if (lock.toolchain != localToolchain) return ProfileResolution.Failure.ToolchainMismatch(lock.toolchain, localToolchain)
-        val targetCatalog = PlatformCatalog.forTarget(catalog.baseBundle, target.modules, target.addonBundles)
-        return resolveBundles(lock, target.limits, targetCatalog)
+        return resolveBundles(lock, target.limits, catalogFor(target))
     }
 
     private fun resolveBundles(

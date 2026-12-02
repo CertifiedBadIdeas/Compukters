@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Autocompletion on an attached computer reuses its target catalog and validated addon source lengths across edits.
+
 - Create Train Stations report station and train identity and distinguish approaching and present trains.
   The station-loading example drives a loading belt for one cargo train UUID.
 

@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.ide.analysis.protocol
 
+import ru.lazyhat.compukters.addon.api.AddonGuestApiBundleCodec
 import ru.lazyhat.compukters.compiler.project.ProjectSnapshot
 import ru.lazyhat.compukters.compiler.project.ProjectSource
 import ru.lazyhat.compukters.compiler.worker.protocol.BinaryValue
@@ -51,6 +52,11 @@ import ru.lazyhat.compukters.ide.analysis.SnapshotPresentationAcceptance
 import ru.lazyhat.compukters.ide.analysis.SourceLocation
 import ru.lazyhat.compukters.ide.analysis.SourceSnapshotIdentity
 import ru.lazyhat.compukters.ide.editor.EditorRange
+import ru.lazyhat.compukters.platform.bundle.PlatformBundleCodec
+import ru.lazyhat.compukters.platform.bundle.PlatformModule
+import ru.lazyhat.compukters.platform.bundle.PlatformModuleId
+import ru.lazyhat.compukters.platform.bundle.PlatformSource
+import ru.lazyhat.compukters.worker.value.ImmutableBytes
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -58,8 +64,63 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 
 class AnalysisProtocolRoundTripTest {
+    @Test
+    fun `source edits reuse addon lengths and replacement bundles must validate again`() {
+        val factory = AnalysisProtocolContext.Factory()
+        val moduleId = PlatformModuleId("fixture", "api")
+        val addonPath = VirtualSourcePath.kotlin("fixture/Api.kt")
+
+        fun bundle(text: String): AdmittedAnalysisBundle {
+            val module =
+                PlatformModule(
+                    moduleId,
+                    "1.0.0",
+                    emptyList(),
+                    ImmutableBytes.of(byteArrayOf(1)),
+                    null,
+                    listOf(PlatformSource(addonPath.value, ImmutableBytes.of(text.encodeToByteArray()))),
+                    emptyList(),
+                    emptyList(),
+                )
+            val value =
+                AddonGuestApiBundleCodec.assemble(
+                    "fixture",
+                    PlatformBundleCodec.SUPPORTED_PLATFORM_ABI,
+                    module,
+                    emptyList(),
+                    emptyList(),
+                )
+            return AdmittedAnalysisBundle(
+                AnalysisModuleIdentity("fixture", Hash256.of(value.identity.contentHash.toByteArray())),
+                BinaryValue.of(AddonGuestApiBundleCodec.encode(value)),
+            )
+        }
+
+        fun context(
+            text: String,
+            payload: AdmittedAnalysisBundle,
+        ) = factory.create(
+            snapshot(path().value to text),
+            AdmittedAnalysisProfile(identity.profile, AdmittedAnalysisPlatform(hash(5), emptyList(), addonBundles = listOf(payload))),
+            AnalysisLimits(),
+        )
+        val old = bundle("package fixture")
+        val module = AnalysisModuleIdentity(moduleId.toString(), old.identity.hash)
+        val lengths = context("a", old).platformSourceLengthsUtf16.getValue(module)
+        val edited = context("abc", old)
+        assertSame(lengths, edited.platformSourceLengthsUtf16.getValue(module))
+        assertEquals(3, edited.requireSourceLengths().getValue(path()))
+        val text = "package fixture\nclass Updated"
+        val updated = bundle(text)
+        assertFailsWith<IllegalArgumentException> { context("abc", AdmittedAnalysisBundle(old.identity, updated.content)) }
+        val fresh = context("abc", updated).platformSourceLengthsUtf16
+        assertEquals(setOf(AnalysisModuleIdentity(moduleId.toString(), updated.identity.hash)), fresh.keys)
+        assertEquals(text.length, fresh.values.single().getValue(addonPath))
+    }
+
     @Test
     fun `import fix query and bounded edits round trip`() {
         val query = AnalysisQuery.ImportFixes(identity, path(), 5)

@@ -122,16 +122,7 @@ class AnalysisProtocolContext private constructor(
             snapshot: ProjectSnapshot,
             profile: AdmittedAnalysisProfile,
             limits: AnalysisLimits = AnalysisLimits(),
-        ): AnalysisProtocolContext {
-            val project = of(snapshot, limits)
-            return AnalysisProtocolContext(
-                project.sourceLengthsUtf16,
-                loadPlatformSourceLengths(profile, limits),
-                limits,
-                true,
-                null,
-            )
-        }
+        ): AnalysisProtocolContext = Factory().create(snapshot, profile, limits)
 
         internal fun unchecked(limits: AnalysisLimits = AnalysisLimits()): AnalysisProtocolContext =
             AnalysisProtocolContext(null, emptyMap(), limits, false, null)
@@ -139,12 +130,30 @@ class AnalysisProtocolContext private constructor(
         fun unbound(limits: AnalysisLimits = AnalysisLimits()): AnalysisProtocolContext =
             AnalysisProtocolContext(null, emptyMap(), limits, false, null)
     }
+
+    /** Session-local. Only immutable bundle contents are reusable; project text and the source archive can change. */
+    internal class Factory {
+        private var cachedBundles: List<AdmittedAnalysisBundle> = emptyList()
+        private var addonLengths: Map<AnalysisModuleIdentity, Map<VirtualSourcePath, Int>> = emptyMap()
+
+        fun create(
+            snapshot: ProjectSnapshot,
+            profile: AdmittedAnalysisProfile,
+            limits: AnalysisLimits,
+        ): AnalysisProtocolContext {
+            val project = of(snapshot, limits)
+            val platformLengths = loadPlatformSourceLengths(profile)
+            val bundles = profile.platform.addonBundles
+            if (bundles != cachedBundles) {
+                addonLengths = loadAddonSourceLengths(bundles)
+                cachedBundles = bundles
+            }
+            return AnalysisProtocolContext(project.sourceLengthsUtf16, platformLengths + addonLengths, limits, true, null)
+        }
+    }
 }
 
-private fun loadPlatformSourceLengths(
-    profile: AdmittedAnalysisProfile,
-    limits: AnalysisLimits,
-): Map<AnalysisModuleIdentity, Map<VirtualSourcePath, Int>> {
+private fun loadPlatformSourceLengths(profile: AdmittedAnalysisProfile): Map<AnalysisModuleIdentity, Map<VirtualSourcePath, Int>> {
     val result = linkedMapOf<AnalysisModuleIdentity, Map<VirtualSourcePath, Int>>()
     profile.platform.sourceRoot?.let { sourceRoot ->
         var sourceCount = 0
@@ -172,7 +181,12 @@ private fun loadPlatformSourceLengths(
         val immutableLengths = lengths.toMap()
         profile.platform.modules.forEach { module -> result[module.identity] = immutableLengths }
     }
-    profile.platform.addonBundles.forEach { payload ->
+    return result
+}
+
+private fun loadAddonSourceLengths(bundles: List<AdmittedAnalysisBundle>): Map<AnalysisModuleIdentity, Map<VirtualSourcePath, Int>> {
+    val result = linkedMapOf<AnalysisModuleIdentity, Map<VirtualSourcePath, Int>>()
+    bundles.forEach { payload ->
         val bundle = AddonGuestApiBundleCodec.decode(payload.content.toByteArray())
         require(bundle.identity.id == payload.identity.name) { "analysis addon bundle identity mismatch" }
         require(

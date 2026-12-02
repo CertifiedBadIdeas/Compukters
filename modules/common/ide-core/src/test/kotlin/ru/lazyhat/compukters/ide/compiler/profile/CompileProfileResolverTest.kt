@@ -27,9 +27,33 @@ import ru.lazyhat.compukters.platform.bundle.PlatformBundle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CompileProfileResolverTest {
+    @Test
+    fun `target catalog survives source edits and resolves a replacement addon version`() {
+        val fixture = fixture()
+
+        fun target(catalog: PlatformCatalog) =
+            TargetCompileProfile(
+                fixture.toolchain,
+                catalog.entries.map {
+                    it.identity
+                },
+                WorkerLimits(),
+                catalog.addons.map { it.payload },
+            )
+        val original = target(fixture.catalog)
+        val catalog = fixture.resolver.catalogFor(original)
+        assertSame(catalog, fixture.resolver.catalogFor(original))
+        val replacement = target(platformResolutionWithAddon(addonVersion = "1.1.0").catalog)
+        assertNotSame(catalog, fixture.resolver.catalogFor(replacement))
+        assertIs<ProfileResolution.Failure.AddonVersionMismatch>(fixture.resolver.resolveTarget(fixture.lock, replacement))
+        assertIs<ProfileResolution.Resolved>(fixture.resolver.resolveTarget(fixture.lock, original))
+    }
+
     @Test
     fun `local profile requires every exact locked addon`() {
         val fixture = fixture()
