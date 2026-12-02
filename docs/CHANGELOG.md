@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- The IDE status bar shows “Analyzing project…” when the first Kotlin analysis response takes longer than a brief pause.
+
 - Autocompletion on an attached computer reuses its target catalog and validated addon source lengths across edits.
 
 - Create Train Stations report station and train identity and distinguish approaching and present trains.

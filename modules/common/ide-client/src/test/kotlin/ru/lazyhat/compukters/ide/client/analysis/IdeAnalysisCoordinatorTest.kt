@@ -78,10 +78,63 @@ import kotlin.io.path.readBytes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IdeAnalysisCoordinatorTest {
+    @Test
+    fun `project startup spans edits until a current worker response and starts again on reload`() {
+        val scheduler = ControlledPreparationScheduler()
+        val fixture = AnalysisFixture("x", preparationScheduler = scheduler)
+        val coordinator = fixture.coordinator
+        coordinator.open(fixture.project, path(), fixture.text, 0)
+        val started = assertNotNull(coordinator.state().projectAnalysisStarted)
+        scheduler.runNext()
+        val initial =
+            fixture.requests.snapshots
+                .single()
+                .identity
+        coordinator.sourceChanged(fixture.project, path(), "x.", 1, ".")
+        assertEquals(started, coordinator.state().projectAnalysisStarted)
+        scheduler.runNext()
+        val edited =
+            fixture.requests.snapshots
+                .last()
+                .identity
+
+        fun reply(identity: AnalysisSnapshotIdentity) =
+            fixture.publish(
+                AnalysisClientResult.Success(AnalysisResult.Completion.create(identity, EditorRange(1, 1), emptyList(), 2)),
+            )
+        reply(initial)
+        assertEquals(started, coordinator.state().projectAnalysisStarted)
+        reply(edited)
+        assertNull(coordinator.state().projectAnalysisStarted)
+        coordinator.sourceChanged(fixture.project, path(), "x.y", 2, "y")
+        assertNull(coordinator.state().projectAnalysisStarted)
+        coordinator.reload()
+        assertNotNull(coordinator.state().projectAnalysisStarted)
+        scheduler.runNext()
+        val reloaded =
+            fixture.requests.snapshots
+                .last()
+                .identity
+        fixture.publish(
+            AnalysisClientResult.Success(
+                AnalysisResult.Presentation(
+                    reloaded,
+                    SnapshotPresentation.create(
+                        reloaded,
+                        mapOf(path() to 3),
+                    ),
+                ),
+            ),
+        )
+        assertNull(coordinator.state().projectAnalysisStarted)
+        coordinator.close()
+    }
+
     @Test
     fun `dot and identifier edits prepare completion without waiting for the presentation debounce`() {
         val scheduler = ControlledPreparationScheduler()

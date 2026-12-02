@@ -52,6 +52,8 @@ import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 fun interface IdeAnalysisInputLoader {
     fun load(project: ProjectHandle): CompletableFuture<IdeBuildInput>
@@ -198,6 +200,7 @@ class IdeAnalysisPresentation private constructor(
 }
 
 sealed interface IdeAnalysisState {
+    val projectAnalysisStarted: TimeMark? get() = null
     val completion: IdeCompletionState? get() = null
 
     data object Idle : IdeAnalysisState
@@ -207,6 +210,7 @@ sealed interface IdeAnalysisState {
         val documentRevision: Long,
         val presentation: IdeAnalysisPresentation = IdeAnalysisPresentation.Empty,
         override val completion: IdeCompletionState? = null,
+        override val projectAnalysisStarted: TimeMark? = null,
     ) : IdeAnalysisState
 
     data class Active(
@@ -219,6 +223,7 @@ sealed interface IdeAnalysisState {
         val parameterInfo: IdeParameterInfoState? = null,
         val occurrenceRanges: List<EditorRange> = emptyList(),
         val importFixes: IdeImportFixState? = null,
+        override val projectAnalysisStarted: TimeMark? = null,
     ) : IdeAnalysisState
 
     data class Unavailable(
@@ -299,7 +304,9 @@ class IdeAnalysisCoordinator(
             version = Math.incrementExact(version)
             expectedVersion = version
             session = Session(project, admittedPath, text, documentRevision, text.length, null, null, overlays = sourceOverlays.toMap())
-            publishedState.set(IdeAnalysisState.Loading(admittedPath, documentRevision))
+            publishedState.set(
+                IdeAnalysisState.Loading(admittedPath, documentRevision, projectAnalysisStarted = TimeSource.Monotonic.markNow()),
+            )
         }
         requests.sourceInvalidated()
         inputLoader.load(project).whenComplete { input, failure ->
@@ -367,7 +374,13 @@ class IdeAnalysisCoordinator(
             completionExpected = updated.pendingCompletion == PendingCompletion.Automatic
             session = updated
             publishedState.set(
-                IdeAnalysisState.Loading(updated.path, documentRevision, presentation, continued?.takeIf { it.entries.isNotEmpty() }),
+                IdeAnalysisState.Loading(
+                    updated.path,
+                    documentRevision,
+                    presentation,
+                    continued?.takeIf { it.entries.isNotEmpty() },
+                    publishedState.get().projectAnalysisStarted,
+                ),
             )
             requests.sourceInvalidated()
             rebuild = updated.input?.let { Rebuild(version, updated) }
@@ -409,7 +422,9 @@ class IdeAnalysisCoordinator(
                     overlays =
                         sourceOverlays?.toMap() ?: current.overlays,
                 )
-            publishedState.set(IdeAnalysisState.Loading(current.path, current.documentRevision))
+            publishedState.set(
+                IdeAnalysisState.Loading(current.path, current.documentRevision, projectAnalysisStarted = TimeSource.Monotonic.markNow()),
+            )
         }
         requests.sourceInvalidated()
         inputLoader.load(project).whenComplete { input, failure ->
@@ -893,7 +908,10 @@ class IdeAnalysisCoordinator(
             val current = session
             if (current?.input != null) version = Math.incrementExact(version)
             session = current?.copy(snapshot = null, emptyLookup = null, pendingCompletion = null, diagnosticsDeferred = false)
-            if (current != null) publishedState.set(IdeAnalysisState.Loading(current.path, current.documentRevision))
+            if (current != null) {
+                val started = publishedState.get().projectAnalysisStarted ?: TimeSource.Monotonic.markNow()
+                publishedState.set(IdeAnalysisState.Loading(current.path, current.documentRevision, projectAnalysisStarted = started))
+            }
             rebuild = session?.takeIf { it.input != null }?.let { Rebuild(version, it) }
         }
         rebuild?.let { pending -> scheduleRebuild(pending.version, requireNotNull(pending.session.input), 0) }
@@ -1035,6 +1053,7 @@ class IdeAnalysisCoordinator(
                     latest.documentRevision,
                     latest.provisionalPresentation,
                     publishedState.get().completion?.withIdentity(snapshot.identity),
+                    projectAnalysisStarted = publishedState.get().projectAnalysisStarted,
                 ),
             )
             requests.setDiagnosticsEnabled(completion == null, current.path)
@@ -1092,6 +1111,8 @@ class IdeAnalysisCoordinator(
             }
 
             is AnalysisResult.Completion -> {
+                val active = publishedState.get() as? IdeAnalysisState.Active
+                if (active?.projectAnalysisStarted != null) publishedState.set(active.copy(projectAnalysisStarted = null))
                 if (result.items.isEmpty() || !validRange(current.text, result.replacement.startUtf16, result.replacement.endUtf16)) {
                     session = current.copy(diagnosticsDeferred = false)
                     updateCompletion { null }

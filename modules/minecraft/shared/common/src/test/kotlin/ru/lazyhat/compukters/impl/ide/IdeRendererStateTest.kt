@@ -92,6 +92,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeMark
 
 class IdeRendererStateTest {
     @Test
@@ -2189,6 +2192,23 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `compact analysis status appears only after a sustained wait`() {
+        val clock = TestTimeSource()
+        val editor = semanticEditor("val x = 1", projectAnalysisStarted = clock.markNow()) { _, _ -> IdeSemanticInteraction.None }
+        val state = workspaceState(editor, IdeBuildState.Idle)
+
+        fun analyzing() =
+            IdeRenderer.extract(state, geometry()).text.any {
+                it.kind == IdeTextKind.Status &&
+                    it.value == "Analyzing project…"
+            }
+        clock += 199.milliseconds
+        assertFalse(analyzing())
+        clock += 1.milliseconds
+        assertTrue(analyzing())
+    }
+
+    @Test
     fun `preparing tooling keeps editing visible and disables tooling actions`() {
         val state = workspaceState(IdeEditorView.Empty, IdeBuildState.Idle, tooling = IdeToolingState.Preparing)
 
@@ -2751,6 +2771,7 @@ class IdeRendererStateTest {
         selection: EditorRange? = null,
         parameterInfo: ((AnalysisSnapshotIdentity, VirtualSourcePath) -> IdeParameterInfoState)? = null,
         importFixes: ru.lazyhat.compukters.ide.client.analysis.IdeImportFixState? = null,
+        projectAnalysisStarted: TimeMark? = null,
         interaction: (AnalysisSnapshotIdentity, VirtualSourcePath) -> IdeSemanticInteraction,
     ): IdeEditorView.Text {
         val document = EditorDocument(source)
@@ -2786,6 +2807,7 @@ class IdeRendererStateTest {
                     parameterInfo = parameterInfo?.invoke(identity, virtualPath),
                     interaction = interaction(identity, virtualPath),
                     importFixes = importFixes,
+                    projectAnalysisStarted = projectAnalysisStarted,
                 ),
         )
     }

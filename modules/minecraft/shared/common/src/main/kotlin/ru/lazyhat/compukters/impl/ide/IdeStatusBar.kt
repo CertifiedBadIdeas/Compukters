@@ -26,9 +26,12 @@ import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.client.state.IdeToolingState
 import ru.lazyhat.compukters.ide.client.state.IdeWorkspaceView
 import ru.lazyhat.compukters.ide.client.target.IdeTargetState
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Complete status projection; compact rendering never discards the underlying messages. */
 internal object IdeStatusBar {
+    private const val ANALYZING_PROJECT = "Analyzing project…"
+
     fun messages(
         workspace: IdeWorkspaceView,
         targetState: IdeTargetState,
@@ -49,10 +52,11 @@ internal object IdeStatusBar {
                     "Saved"
                 }
             parts += "UTF-16 ${editor.caretUtf16}"
-            when (val analysis = editor.analysis) {
-                is IdeAnalysisState.Loading -> parts += "Analysis…"
-                is IdeAnalysisState.Unavailable -> parts += analysis.status
-                else -> Unit
+            val analysis = editor.analysis
+            if (analysis.projectAnalysisStarted != null) parts += ANALYZING_PROJECT
+            if (analysis is IdeAnalysisState.Unavailable) {
+                parts += analysis.status
+                parts += analysis.detail
             }
         }
         when (val build = workspace.build) {
@@ -171,8 +175,10 @@ internal object IdeStatusBar {
                 "Build failed"
             }
 
-            (workspace.editor as? IdeEditorView.Text)?.analysis is IdeAnalysisState.Loading -> {
-                "Analysis…"
+            (workspace.editor as? IdeEditorView.Text)?.analysis?.projectAnalysisStarted?.let {
+                it.elapsedNow() >= 200.milliseconds
+            } == true -> {
+                ANALYZING_PROJECT
             }
 
             (workspace.editor as? IdeEditorView.Text)?.analysis is IdeAnalysisState.Unavailable -> {
