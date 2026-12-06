@@ -18,6 +18,7 @@ import java.util.UUID
 
 /** Only a server-confirmed, explicitly activated capture can intercept world keys. Mouse look stays native. */
 object KeyboardInputClient {
+    private val escape = KeyboardCaptureEscape()
     private var token: UUID? = null
     private var mask = 0L
     private var sequence = -1L
@@ -67,9 +68,17 @@ object KeyboardInputClient {
         key: Int,
         action: Int,
     ): Boolean {
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
+            return escape.consume(action) {
+                if (token == null) return@consume false
+                val captured = valid(Minecraft.getInstance())
+                release()
+                captured
+            }
+        }
         if (token == null) return false
         val client = Minecraft.getInstance()
-        if (key == GLFW.GLFW_KEY_ESCAPE || !valid(client)) {
+        if (!valid(client)) {
             release()
             return false
         }
