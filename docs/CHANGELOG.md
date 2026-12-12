@@ -23,7 +23,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   Hover cards highlight Kotlin signatures, separate documentation and origin, and fit short types.
   Comments no longer show the enclosing function’s return type.
 
-- The Peripheral Configurator uses a four-icon mode wheel and a compact in-world panel.
+- The Peripheral Configurator uses a four-icon mode wheel.
   The device and network windows show name feedback, member availability, duplicate names
   and removal controls in separate columns.
 

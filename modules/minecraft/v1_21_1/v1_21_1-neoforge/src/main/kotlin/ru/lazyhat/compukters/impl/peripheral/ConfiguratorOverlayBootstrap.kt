@@ -63,6 +63,6 @@ internal object ConfiguratorOverlayBootstrap {
             ConfiguratorOverlayClient.labels(),
             ru.lazyhat.compukters.impl.ide
                 .IdeFillCanvas { r, color -> graphics.fill(r.left, r.top, r.right, r.bottom, color) },
-        ) { line, x, y, color -> graphics.drawString(minecraft.font, line, x, y, color, false) }
+        ) { line, x, y, color -> graphics.drawString(minecraft.font, line, x, y, color, true) }
     }
 }
