@@ -662,6 +662,14 @@ class DiagnosticQueryTest {
             value class DeviceId(val value: Int)
             value class Position(val x: Int, val name: String)
             fun main() {
+                val ids = mutableListOf(DeviceId(1), DeviceId(2))
+                ids.addAll(arrayListOf(DeviceId(3)))
+                val copy = ids.toMutableList()
+                copy.removeAll { it.value == 1 }
+                val index = ids.associateBy { it.value }.toMutableMap()
+                index.putAll(copy.associateBy { it.value })
+                val widened: MutableSet<Any?> = ids.toCollection(HashSet<Any?>())
+                val names = List(3) { n -> n.toString() }.distinct()
                 val initial = mutableMapOf<DeviceId, Position?>(DeviceId(1) to null)
                 val chosen: Position? = initial.getOrPut(DeviceId(1)) { Position(1, "default") }
                 val immutable = mapOf(DeviceId(2) to Position(2, "b"))

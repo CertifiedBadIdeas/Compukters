@@ -240,7 +240,8 @@ private val specializedStorageFactories =
         "kotlin.sequences.sequenceCache" to SpecializedStorageFactory("kotlin.sequences", "SequenceCache"),
     )
 
-private val listCollectionFactories = setOf("kotlin.collections.listOf", "kotlin.collections.emptyList")
+private val varargListFactories = setOf("kotlin.collections.listOf", "kotlin.collections.mutableListOf", "kotlin.collections.arrayListOf")
+private val listCollectionFactories = varargListFactories + "kotlin.collections.emptyList"
 
 private val hashCollectionFactories =
     mapOf(
@@ -1558,9 +1559,9 @@ internal object KotlinProjectLowering {
 
                 override fun visitCall(expression: IrCall) {
                     val target = expression.symbol.owner
-                    if (target.fqNameWhenAvailable?.asString() in hashCollectionFactories ||
-                        target.fqNameWhenAvailable?.asString() in
-                        setOf("kotlin.collections.listOf", "kotlin.collections.emptyList", "kotlin.collections.mutableListStorage")
+                    val name = target.fqNameWhenAvailable?.asString()
+                    if (name in hashCollectionFactories || name in listCollectionFactories ||
+                        name == "kotlin.collections.mutableListStorage"
                     ) {
                         usesListFactory = true
                     } else if (target.body != null && isCollectionSource(target) && scannedCollectionHelpers.add(target.symbol)) {
@@ -6904,7 +6905,7 @@ private class FunctionCompiler(
             return allocate(ValueType.Bool).also { destination -> emit(Instruction.RefEqual(destination, references[0], references[1])) }
         }
         if (target.isExternal && targetName in listCollectionFactories) {
-            return compileListFactory(call, targetName == "kotlin.collections.listOf")
+            return compileListFactory(call, targetName in varargListFactories)
         }
         if (target.isExternal && targetName in hashCollectionFactories) {
             return compileHashCollectionFactory(call, requireNotNull(hashCollectionFactories[targetName]))
@@ -10823,12 +10824,12 @@ private class LiteralCollector(
         if (fqName == "kotlin.emptyArray" || fqName == "kotlin.collections.emptyList") {
             values += 0
         } else if (fqName == "kotlin.arrayOf" || GuestPrimitive.entries.any { fqName == it.arrayFactory } ||
-            fqName == "kotlin.collections.listOf" || fqName in hashCollectionFactories
+            fqName in varargListFactories || fqName in hashCollectionFactories
         ) {
             val size = (expression.arguments.filterNotNull().singleOrNull() as? IrVararg)?.elements?.size
             if (size != null) {
                 values.addAll(0..size)
-            } else if (fqName == "kotlin.collections.listOf" || fqName in hashCollectionFactories) {
+            } else if (fqName in varargListFactories || fqName in hashCollectionFactories) {
                 values += 0
             }
         } else if (fqName in setOf("kotlin.collections.copyOfRange", "kotlin.collections.copyOf", "kotlin.collections.copyInto")) {

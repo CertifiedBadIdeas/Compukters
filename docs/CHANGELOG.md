@@ -13,6 +13,13 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- In-game computers can share compiled code for frequently executed arithmetic, loops and checked
+  collection storage access. Programs retain their instruction budgets and can resume after unloading.
+
+- Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
+  shallow copies, `distinct` and the `associate` family. Copying into a supplied destination supports
+  wider element and value types.
+
 - Existing problems keep their underlines, gutter markers and counts as you type or open completion.
 
 - The IDE status bar shows “Analyzing project…” when the first Kotlin analysis response takes longer than a brief pause.

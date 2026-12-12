@@ -5654,6 +5654,15 @@ class MinimalScriptLoweringTest {
                     check(map[Key(79)] == "v79" && Key(5) in view)
                     check(map.put(Key(5), "changed") == "v5" && map.size == 81)
                     check(values.contains("changed") && !values.contains("v5"))
+                    val snapshot = view.toMap()
+                    val more = snapshot.toMutableMap()
+                    more.putAll(more)
+                    more.clear()
+                    more.putAll(snapshot)
+                    val valuesCopy = values.toMutableSet()
+                    val unique = valuesCopy.toSet()
+                    check(!valuesCopy.addAll(valuesCopy))
+                    check(valuesCopy.removeAll(valuesCopy) && valuesCopy.isEmpty())
                     check(map.remove(Key(40)) == "v40" && !map.containsKey(Key(40)))
                     check(map.remove(Key(40)) == null)
                     var hashFailed = false
@@ -5683,6 +5692,8 @@ class MinimalScriptLoweringTest {
                     check(invalidated)
                     map.clear()
                     check(keys.isEmpty() && values.isEmpty() && entries.isEmpty())
+                    check(snapshot.size == 81 && more.size == 81 && more[null] == "null key")
+                    check(unique.contains("changed") && snapshot[Key(5)] == "changed")
                     val set = HashSet<Key?>(0)
                     val read: Set<Key?> = set
                     check(set.add(null) && !set.add(null))
@@ -5704,6 +5715,22 @@ class MinimalScriptLoweringTest {
                     var exhausted = false
                     try { removing.next() } catch (e: NoSuchElementException) { exhausted = true }
                     check(exhausted)
+                    val pairs = listOf("a" to 3, "b" to 8, "a" to 5)
+                    val combined = pairs.toMap()
+                    check(combined.size == 2 && combined["a"] == 5)
+                    val wider = HashMap<String, Any?>()
+                    wider["keep"] = null
+                    check(combined.toMap(wider) === wider && wider["a"] == 5 && wider.containsKey("keep"))
+                    val numbers = mutableSetOf(1, 2, 3)
+                    check(numbers.retainAll(listOf(2, 3)) && numbers.removeAll(listOf(2)))
+                    val wideSet = HashSet<Any?>()
+                    check(numbers.toCollection(wideSet) === wideSet && wideSet.contains(3))
+                    val records = listOf("abc", "x", "def")
+                    val byLength = records.associateBy { it.length }
+                    check(byLength.size == 2 && byLength[3] == "def")
+                    check(records.associateWith { it.length }["x"] == 1)
+                    check(records.associate { it to it.length }["abc"] == 3)
+                    check(listOf(2, 1, 2, 3, 1).distinct() == listOf(2, 1, 3))
                     println("hash collections ok")
                 }
                 """.trimIndent()
@@ -6104,6 +6131,46 @@ class MinimalScriptLoweringTest {
                     val intSlots = arrayOfNulls<Int>(2)
                     intSlots[0] = 1000
                     require(intSlots[0] == 1000 && intSlots[1] == null)
+                    val input = arrayListOf<Int?>(1, null, 2)
+                    val copy = input.toMutableList()
+                    require(copy.addAll(copy) && copy.size == 6)
+                    require(copy.addAll(1, input) && copy[2] == null && copy.size == 9)
+                    require(copy.containsAll(input) && copy.removeAll(listOf<Int?>(null, 2)))
+                    require(copy.size == 3 && !copy.retainAll(listOf<Int?>(1)))
+                    val frozen = copy.toList()
+                    require(copy.removeAll(copy) && copy.isEmpty() && frozen.size == 3)
+                    val items = mutableListOf(first, refs[0])
+                    require(items.toList()[0] === first)
+                    val sparse = mutableListOf<Int>()
+                    require(!sparse.addAll(emptyList<Int>()))
+                    require(sparse.addAll(listOf(1, 2, 3)) && sparse.retainAll(listOf(2)))
+                    require(sparse.size == 1 && sparse[0] == 2)
+                    val source = arrayOf("alpha", "beta")
+                    val arrayCopy = source.toMutableList()
+                    val spread: MutableList<String> = mutableListOf("start", *source)
+                    source[0] = "changed"
+                    require(arrayCopy[0] == "alpha" && spread[1] == "alpha" && spread.size == 3)
+                    require(source.toList()[0] == "changed")
+                    require(intSlots.toList()[1] == null)
+                    val target = ArrayList<Any?>()
+                    require(sparse.toCollection(target) === target && target[0] == 2)
+                    require(arrayListOf<Int>().isEmpty())
+                    val middle = mutableListOf(1, 2)
+                    require(middle.addAll(1, middle) && middle[1] == 1 && middle[2] == 2 && middle.size == 4)
+                    var rejected = false
+                    try { middle.addAll(-1, emptyList<Int>()) } catch (e: IllegalArgumentException) { rejected = true }
+                    require(rejected && middle.size == 4)
+                    var visits = 0
+                    val squares = MutableList(5) { n -> visits += 1; n * n }
+                    require(visits == 5 && squares[4] == 16)
+                    require(squares.removeAll { it < 4 } && squares.size == 3)
+                    require(squares.retainAll { it == 9 } && squares[0] == 9)
+                    require(squares.toCollection(squares) === squares && squares.size == 2)
+                    val names = List(3) { n -> if (n == 1) null else "name" }
+                    require(names.size == 3 && names[1] == null)
+                    var negative = false
+                    try { MutableList(-1) { n -> visits += 1; n } } catch (e: IllegalArgumentException) { negative = true }
+                    require(negative && visits == 5)
                     println("mutable list ok")
                 }
                 """.trimIndent()

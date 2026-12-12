@@ -99,6 +99,8 @@ object CanonicalTrustedIntrinsics {
             primitive("kotlin", "builtins", "kotlin", "Function1.invoke", "fun(P1):R")
             primitive("kotlin", "builtins", "kotlin", "Function2.invoke", "fun(P1,P2):R")
             primitive("stdlib", "core", "kotlin.collections", "listOf", "fun(T):List<T>")
+            primitive("stdlib", "core", "kotlin.collections", "mutableListOf", "fun(T):MutableList<T>")
+            primitive("stdlib", "core", "kotlin.collections", "arrayListOf", "fun(T):ArrayList<T>")
             primitive("stdlib", "core", "kotlin.collections", "emptyList", "fun():List<T>")
             primitive("stdlib", "core", "kotlin.collections", "mapOf", "fun(Pair<K,V>):Map<K,V>")
             primitive("stdlib", "core", "kotlin.collections", "mutableMapOf", "fun(Pair<K,V>):MutableMap<K,V>")

@@ -185,12 +185,38 @@ elements retain identity, and removed slots are cleared. Read-only `List` aliase
 supported `List<Any>` and `List<Any?>` views use universal read bridges. `MutableList` remains invariant.
 Iterator removal requires one preceding `next` and adjusts the iterator position. Structural changes
 invalidate later `next`/`remove` calls, while `set` is non-structural. Invalid capacities, indexes, and
-iterator states produce catchable `IllegalArgumentException` through library preconditions. Bulk operations,
-construction from a collection, `listIterator`, and `subList` are not yet implemented.
+iterator states produce catchable `IllegalArgumentException` through library preconditions.
+
+`mutableListOf` and `arrayListOf` accept direct elements and spread arrays. Both allocate a new array-backed
+list, including when empty. `List(size) { index -> ... }` and `MutableList(size) { index -> ... }` call the
+initializer once per index from zero upwards. Negative sizes fail before the first callback. Use
+`toMutableList()` to copy a collection. The collection constructor, `listIterator` and `subList` remain unavailable.
 
 **Evidence:** `MinimalScriptLoweringTest`, tests `mutable ArrayList preserves growth mutation and read only
 views` and `mutable list element types remain invariant`; `testKotlinMutableListVmConformance` executes
 mutation, failure, and heap quota scenarios with bounded slices.
+
+### Copying and bulk changes
+
+Import `kotlin.collections.*` to use these Guest extensions.
+
+- `Iterable<T>` supports `toList()`, `toMutableList()`, `toSet()`, `toMutableSet()` and `distinct()`.
+  Generic `Array<T>` supports both list conversions. Copies have independent storage and share element
+  references. Lists preserve iteration order. `distinct()` keeps the first representative in that order.
+  Sets have the ordinary Guest hash iteration order.
+- `toCollection(destination)` appends to an existing mutable collection and returns it. The destination
+  can have a wider element type. For example, `ints.toCollection(HashSet<Any?>())` boxes primitive values.
+- `Collection<T>.containsAll(elements)` tests membership without counting duplicates.
+  `MutableCollection<T>.addAll(iterable)` appends or inserts, while `MutableList<T>.addAll(index, elements)`
+  inserts a collection at a checked position. Self-addition copies the original elements before writing.
+- `removeAll` and `retainAll` take a collection or an inline predicate. Removal uses the mutable iterator.
+  Each operation reports whether it changed the receiver. Self-removal clears the receiver and
+  self-retention leaves it unchanged. An exception in a callback preserves earlier changes.
+
+**Evidence:** `MinimalScriptLoweringTest` executes `mutable ArrayList preserves growth mutation and read only views`
+through `testKotlinMutableListVmConformance`. It covers spread arguments, nullable values, references,
+self-insertion, size and position errors, and predicate removal. The hash collection scenario below covers
+set copies, duplicate membership and wider destinations.
 
 ### Iterable transformation
 
@@ -335,13 +361,19 @@ removal requires one preceding `next` and preserves that iterator's traversal. I
 `IllegalStateException`; exhaustion throws `NoSuchElementException`. Negative capacities or capacities above
 1,073,741,824 throw `IllegalArgumentException`; actual allocation remains subject to the much smaller VM heap.
 
-The current subset does not implement bulk operations, mutable key/value/entry views, linked/sorted collections,
-or collection type-argument widening. Retain exact key/value/element types in read-only views; for example,
+`MutableMap.putAll(from)` updates existing associations and adds new ones. `Map.toMap()` and `toMutableMap()`
+create independent shallow copies. `Map.toMap(destination)` merges into a supplied mutable map, returns that
+map and accepts wider destination types. `Iterable<Pair<K, V>>.toMap()`, `associate`, `associateBy` and
+`associateWith` build hash maps in iteration order. The last value for each equal key wins.
+
+The current subset does not implement mutable key/value/entry views, linked/sorted collections,
+or implicit hash collection type-argument widening. Retain exact key/value/element types in read-only views; for example,
 `HashSet<Int>` to `Set<Int>` works, while `Set<Int>` to `Set<Any>` and `Map<String, Int>` to `Map<String, Any>`
 produce a target diagnostic. Mutable contracts remain invariant.
 
 **Evidence:** `MinimalScriptLoweringTest`, tests `hash maps and sets preserve collisions nulls mutation and
-live views`, `hash collections support all twelve primitive families`, `hash collections preserve primitive
+live views` (including copies, associations, bulk changes and wider destinations),
+`hash collections support all twelve primitive families`, `hash collections preserve primitive
 and nullable storage`, `hash collections preserve nominal value class keys`, and `hash collections retain
 ordinary heap quota failures`, executed by `testKotlinHashCollectionsVmConformance`. Rejection coverage is
 `mutable hash collections remain invariant` and `hash collection unsupported widening reports a target

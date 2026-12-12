@@ -21,6 +21,22 @@ package kotlin.collections
 public external fun <T> listOf(vararg elements: T): List<T>
 
 /**
+ * Creates an independent mutable list, preserving the order of [elements] and duplicates.
+ * @param T element type.
+ * @param elements elements to append, including spread arrays.
+ * @return a fresh mutable list.
+ */
+public external fun <T> mutableListOf(vararg elements: T): MutableList<T>
+
+/**
+ * Creates an array-backed list with initial capacity equal to the number of [elements].
+ * @param T element type.
+ * @param elements elements to append, including spread arrays.
+ * @return a fresh array list in argument order.
+ */
+public external fun <T> arrayListOf(vararg elements: T): ArrayList<T>
+
+/**
  * Creates a fresh empty [ArrayList] exposed through the read-only [List] interface.
  *
  * The result is not a shared singleton. Read-only access does not make the underlying object immutable.
@@ -98,4 +114,18 @@ public inline fun <T> List<T>.lastOrNull(predicate: (T) -> Boolean): T? {
         index -= 1
     }
     return null
+}
+
+/** Builds a list by calling [init] once per index in ascending order. Negative [size] is rejected before the first call. */
+public inline fun <T> List(size: Int, init: (Int) -> T): List<T> = MutableList(size, init)
+
+/** Builds a mutable list of [size] elements by calling [init] in ascending index order. */
+public inline fun <T> MutableList(size: Int, init: (Int) -> T): MutableList<T> {
+    val result = ArrayList<T>(size)
+    var index = 0
+    while (index < size) {
+        result.add(init(index))
+        index += 1
+    }
+    return result
 }
