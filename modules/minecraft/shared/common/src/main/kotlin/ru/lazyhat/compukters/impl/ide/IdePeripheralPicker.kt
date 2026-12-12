@@ -34,6 +34,7 @@ data class IdePeripheralPickerView(
     val selectedIndex: Int? = null,
     val lookupIndex: Int = 0,
     val observation: IdeTargetReply.NamedPeripherals? = null,
+    val detached: Boolean = false,
 )
 
 internal object IdePeripheralPicker {
@@ -157,7 +158,7 @@ internal object IdePeripheralPicker {
             target(
                 IdeHitAction.PeripheralRefresh,
                 refresh,
-                !view.loading,
+                !view.loading && !view.detached,
                 "Refresh peripherals",
                 z = controlZ,
                 style = IdeControlStyle.Neutral,
@@ -185,6 +186,19 @@ internal object IdePeripheralPicker {
                     textZ,
                 )
             }
+            if (view.entries.isEmpty() && !compact) {
+                val guide =
+                    when {
+                        view.loading -> "Waiting for the computer…"
+                        view.detached -> "Open the IDE from a computer to inspect its network and jump to named lookups."
+                        else -> "Name peripherals in the configurator, then refresh this list."
+                    }
+                val lines = IdePopupText.lines(guide, (bounds.width - 24) / uiWidth("M"), 6)
+                lines.forEachIndexed { index, line ->
+                    ui(IdeTextKind.Status, line, bounds.left + 8, bounds.top + 58 + index * 14, IdeColors.MUTED, bounds, textZ)
+                }
+                return
+            }
             val count = rowCount(bounds)
             val first = view.firstRow.coerceIn(0, (view.entries.size - count).coerceAtLeast(0))
             view.entries.drop(first).take(count).forEachIndexed { index, entry ->
@@ -195,7 +209,7 @@ internal object IdePeripheralPicker {
                 target(
                     IdeHitAction.PeripheralChoice,
                     row,
-                    !view.loading,
+                    !view.loading && !view.detached,
                     "${entry.name} · ${status(connection)} · Double-click to insert a name constant",
                     selected = view.selectedIndex == first + index,
                     z = controlZ,
@@ -242,6 +256,7 @@ internal object IdePeripheralPicker {
                     fitUi(label, rect.width - 8),
                     rect.left + (rect.width - uiWidth(fitUi(label, rect.width - 8))) / 2,
                     rect,
+                    if (enabled && !view.loading) IdeColors.TEXT else IdeColors.MUTED,
                     z = textZ,
                 )
             }

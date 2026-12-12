@@ -108,7 +108,9 @@ internal object IdeStatusBar {
         output.target(IdeHitAction.StatusDetails, details, true, "Full status details", style = IdeControlStyle.Neutral)
         output.ui(IdeTextKind.Status, "Details", details.left + 6, geometry.font.centeredCellTop(details), IdeColors.MUTED, details)
         val editor = workspace.editor as? IdeEditorView.Text
-        val metadata = messages(workspace, target, tooling, busy).take(if (editor == null) 1 else 2).joinToString(" · ")
+        val parts = messages(workspace, target, tooling, busy).take(if (editor == null) 1 else 2)
+        val position = if (editor != null && bounds.width >= 580) caretPosition(editor) else null
+        val metadata = (parts + listOfNotNull(position)).joinToString(" · ")
         val available = (details.left - bounds.left - 14).coerceAtLeast(0)
         val metadataWidth = minOf(output.uiWidth(metadata), available / 2)
         val metadataBounds = IdeRect(bounds.left + 6, bounds.top, bounds.left + 6 + metadataWidth, bounds.bottom)
@@ -130,6 +132,16 @@ internal object IdeStatusBar {
             IdeColors.MUTED,
             activityBounds,
         )
+    }
+
+    private fun caretPosition(editor: IdeEditorView.Text): String? {
+        val row = editor.visibleLineStartsUtf16.indexOfLast { it <= editor.caretUtf16 }
+        if (row < 0) return null
+        val local = editor.caretUtf16 - editor.visibleLineStartsUtf16[row]
+        val line = editor.visibleLines[row]
+        if (local > line.length) return null
+        val column = IdeSourceColumns.columnAt(line, local)
+        return "Ln ${editor.firstVisibleLine + row + 1}, Col ${column + 1}"
     }
 
     private fun activity(

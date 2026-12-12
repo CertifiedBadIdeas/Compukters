@@ -32,13 +32,16 @@ internal object IdeWorkspaceHeader {
     ): IdeRect {
         val header = geometry.header
         val title = workspace.project.displayName
-        val right = header.right - IdeUiScaleControl.WIDTH - 4
+        val right = header.right - IdeUiScaleControl.WIDTH - 14
         val available = right - header.left
         val brand = available >= 580
         val full = available >= 255
         val projectLeft = header.left + if (brand) 88 else 4
         if (brand) {
-            output.ui(IdeTextKind.Header, "Compukters", header.left + 8, geometry.font.centeredCellTop(header), IdeColors.ACCENT)
+            val badge = IdeRect(header.left + 2, header.top + 5, header.left + 16, header.bottom - 5)
+            output.panel(IdePanelKind.Header, badge, IdeColors.ACCENT)
+            output.centeredUi(IdeTextKind.Header, "C", badge.left + 4, badge, IdeColors.PANEL)
+            output.ui(IdeTextKind.Header, "Compukters", badge.right + 5, geometry.font.centeredCellTop(header), IdeColors.TEXT)
         }
         val modeWidths = if (full) listOf(42, 60, 48) else listOf(16, 16, 16)
         val modeWidth = modeWidths.sum() + 4

@@ -999,15 +999,13 @@ object IdeRenderer {
                             Triple(marker + row.node.name, row.depth, IdeColors.COMPUTER)
                         }
                     }
-                ui(
-                    IdeTextKind.TreeRow,
-                    label,
-                    bounds.left + 5 + depth * 8,
-                    y,
-                    color,
-                    bounds,
-                )
-                if (row is IdeExplorerRow.ComputerRoot && row.state !is IdeComputerTreeState.NoTarget) {
+                val refreshVisible = row is IdeExplorerRow.ComputerRoot && row.state !is IdeComputerTreeState.NoTarget
+                val x = bounds.left + 5 + depth * 8
+                val right = bounds.right - if (refreshVisible) 52 else 5
+                if (right > x) {
+                    ui(IdeTextKind.TreeRow, fitUi(label, right - x), x, y, color, bounds)
+                }
+                if (refreshVisible && row is IdeExplorerRow.ComputerRoot) {
                     val refresh = IdeRect(bounds.right - 48, y, bounds.right - 4, y + UI_LINE_HEIGHT)
                     target(IdeHitAction.RefreshComputer, refresh, row.state !is IdeComputerTreeState.Loading, "Refresh target filesystem")
                     ui(IdeTextKind.TreeRow, "Refresh", refresh.left + 3, y, IdeColors.MUTED, bounds)
@@ -1312,6 +1310,24 @@ object IdeRenderer {
             }
             val editor = workspace.editor as? IdeEditorView.Text
             val values = workspace.diagnostics.rows
+            if (values.isEmpty()) {
+                val analysis = editor?.analysis
+                val summary =
+                    when {
+                        analysis is ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisState.Unavailable -> {
+                            "Analysis unavailable · Open Details for the reason"
+                        }
+
+                        analysis?.projectAnalysisStarted != null -> {
+                            "Checking project…"
+                        }
+
+                        else -> {
+                            "No problems reported"
+                        }
+                    }
+                ui(IdeTextKind.ToolWindow, fitUi(summary, bounds.width - 16), bounds.left + 8, bounds.top + 8, IdeColors.MUTED, bounds)
+            }
             val selected =
                 values.indexOfFirst {
                     it.navigable && it.diagnostic.path?.value == editor?.path?.value &&
@@ -1382,7 +1398,20 @@ object IdeRenderer {
                     }
                 }
             ui(IdeTextKind.Dialog, title, bounds.left + 10, bounds.top + 10, IdeColors.TEXT, bounds, Z_DIALOG_TEXT)
-            ui(IdeTextKind.Dialog, message, bounds.left + 10, bounds.top + 30, IdeColors.MUTED, bounds, Z_DIALOG_TEXT)
+            val columns = (bounds.width - 20) / font.cellWidth
+            val lines = IdePopupText.lines(message, columns, 7)
+            lines.take(6).forEachIndexed { index, line ->
+                val label = if (index == 5 && lines.size > 6) fitUi(line, bounds.width - 26) + "…" else line
+                ui(
+                    IdeTextKind.Dialog,
+                    label,
+                    bounds.left + 10,
+                    bounds.top + 30 + index * UI_LINE_HEIGHT,
+                    IdeColors.MUTED,
+                    bounds,
+                    Z_DIALOG_TEXT,
+                )
+            }
             val dismiss = IdeRect(bounds.right - 78, bounds.bottom - 26, bounds.right - 10, bounds.bottom - 8)
             val confirm = IdeRect(dismiss.left - 76, dismiss.top, dismiss.left - 8, dismiss.bottom)
             target(IdeHitAction.Confirm, confirm, true, focusGroup = IdeFocusGroup.Dialog, z = Z_DIALOG_TARGET)

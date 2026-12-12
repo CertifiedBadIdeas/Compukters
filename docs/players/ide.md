@@ -15,8 +15,9 @@ target; the project and its Git repository live on your own Minecraft client. Th
 ## Workspace modes
 
 Use **Ctrl+I** on the title screen to work on local projects without entering a world.
-Local editing, Kotlin analysis and builds work here. Attach a computer in a world for device
-discovery, deployment and terminal input.
+The local compiler and Kotlin analyzer use the built-in platform. For projects that declare addons,
+attach a computer in a world to obtain its addon APIs. Device discovery, deployment and terminal
+input also require an attached computer.
 
 - **Code** shows project files next to the editor.
 - **Devices** places the inspector to the right of the editor. Drag its left edge to resize it.
@@ -131,7 +132,7 @@ starts a new tab list. The tab list lasts for the current IDE session.
 
 ## Workspace controls and status
 
-The header separates the project selector, active file path and attached target. **Build** and **Run** have labels
+The header shows the project, workspace mode and target. The toolbar shows the active file path when space permits. **Build** and **Run** have labels
 on wider windows and become icons when space is limited; their tooltips explain the action and any unavailable state.
 The status bar keeps diagnostic counts, save state and current activity in separate areas.
 
@@ -314,7 +315,7 @@ have independent bounds. The repository storage check runs after transfers; it i
 
 ## Run the project
 
-Kotlin analysis and **Build** work with the IDE opened in the air, without a computer.
+Kotlin analysis and **Build** work without a computer for projects that use the built-in platform alone.
 Attach a computer for **Deploy** or **Run**. Deployment sends the built executable through the existing
 target interface. The local `.git` directory, source repository and credentials stay on the client.
 See [Getting started]({{ '/GETTING-STARTED/' | relative_url }}) for the first build and execution walkthrough.

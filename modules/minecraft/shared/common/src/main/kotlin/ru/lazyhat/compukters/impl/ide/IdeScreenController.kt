@@ -769,7 +769,7 @@ class IdeScreenController(
                 ?.let { IdeTargetReference(it.id, it.profile) }
         val target = peripheralTarget
         if (target == null) {
-            peripheralPicker = IdePeripheralPickerView(message = "Attach to a computer")
+            peripheralPicker = IdePeripheralPickerView(message = "Attach to a computer", detached = true)
             return
         }
         peripheralFuture = peripheralRequest(target)
