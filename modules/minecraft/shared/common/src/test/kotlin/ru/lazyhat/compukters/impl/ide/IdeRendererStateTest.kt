@@ -2041,6 +2041,28 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `scale labels stay complete and the open switcher covers the header tooltip`() {
+        val state = workspaceState(IdeEditorView.Empty, IdeBuildState.Idle)
+        val geometry = geometry()
+        val model = IdeRenderer.extract(state, geometry)
+        val auto = model.hitTargets.single { it.action == IdeHitAction.ScaleAuto }
+        val text = model.text.single { it.clip == auto.bounds }
+        assertEquals("Auto", text.value)
+        assertTrue(text.x + text.value.length * geometry.font.cellWidth <= auto.bounds.right)
+        val project = model.hitTargets.single { it.action == IdeHitAction.ProjectSwitcher }
+        val menu =
+            IdeRenderer.extract(
+                state,
+                geometry,
+                projectSwitcherOpen = true,
+                pointerX = project.bounds.left + 5,
+                pointerY = project.bounds.top + 5,
+            )
+        assertTrue(menu.panels.any { it.kind == IdePanelKind.ProjectSwitcher })
+        assertTrue(menu.panels.none { it.kind == IdePanelKind.Tooltip })
+    }
+
+    @Test
     fun `project switcher controls paint above popup background and below their labels`() {
         val model = IdeRenderer.extract(workspaceState(IdeEditorView.Empty, IdeBuildState.Idle), geometry(), projectSwitcherOpen = true)
         val popup = model.panels.single { it.kind == IdePanelKind.ProjectSwitcher }

@@ -52,7 +52,7 @@ internal object IdeWorkspaceHeader {
             IdeHitAction.ProjectSwitcher,
             project,
             true,
-            "Choose or manage projects",
+            if (projectSwitcherOpen) null else "Choose or manage projects",
             selected = projectSwitcherOpen,
             style = IdeControlStyle.Ghost,
         )
@@ -71,7 +71,7 @@ internal object IdeWorkspaceHeader {
         for ((i, mode) in IdeWorkspaceMode.entries.withIndex()) {
             val rect = IdeRect(x, project.top, x + modeWidths[i], project.bottom)
             val selected = geometry.mode == mode
-            output.target(actions[i], rect, true, mode.name, selected = selected, style = IdeControlStyle.Mode)
+            output.target(actions[i], rect, true, if (full) null else mode.name, selected = selected, style = IdeControlStyle.Mode)
             val label = if (full) mode.name else mode.name.take(1)
             output.centeredUi(
                 IdeTextKind.Header,

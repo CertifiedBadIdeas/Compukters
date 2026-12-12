@@ -422,6 +422,11 @@ object IdeRenderer {
                     IdeFocusGroup.ProjectSwitcher,
                 )
             }
+            if (visibleProjects.isNotEmpty()) {
+                val y = bounds.top + IdeWindowSurface.PADDING + visibleProjects.size * PROJECT_ROW_HEIGHT - 2
+                val divider = IdeRect(bounds.left + 8, y, bounds.right - 8, y + 1)
+                fills += IdeFillDraw(IdeFillKind.Border, divider, IdeColors.CONTROL_BORDER, Z_PROJECT_SWITCHER_TEXT)
+            }
             listOf(
                 IdeHitAction.CreateProject to "+ New project",
                 IdeHitAction.OpenExisting to "Open existing directory",
@@ -444,7 +449,8 @@ object IdeRenderer {
                     z = Z_PROJECT_SWITCHER_TARGET,
                     style = IdeControlStyle.Ghost,
                 )
-                ui(IdeTextKind.ProjectAction, label, row.left + 6, font.centeredCellTop(row), clip = bounds, z = Z_PROJECT_SWITCHER_TEXT)
+                val color = if (action == IdeHitAction.CreateProject) IdeColors.ACCENT else IdeColors.TEXT
+                centeredUi(IdeTextKind.ProjectAction, fitUi(label, row.width - 12), row.left + 6, row, color, Z_PROJECT_SWITCHER_TEXT)
             }
         }
 
@@ -914,7 +920,12 @@ object IdeRenderer {
             pointerX: Int,
             pointerY: Int,
         ) {
-            val minimumLayer = if (panels.any { it.zIndex == IdeDrawLayers.Z_TOOL_WINDOW }) IdeDrawLayers.Z_TOOL_WINDOW else 0
+            val minimumLayer =
+                when {
+                    panels.any { it.zIndex == IdeDrawLayers.Z_TOOL_WINDOW } -> IdeDrawLayers.Z_TOOL_WINDOW
+                    projectSwitcherOpen -> Z_PROJECT_SWITCHER
+                    else -> 0
+                }
             val hovered = hitTargets.filter { it.zIndex >= minimumLayer && it.bounds.contains(pointerX, pointerY) }
             val target = hovered.filter { it.tooltip != null }.maxByOrNull { it.zIndex } ?: return
             val diagnosticTargets = hovered.filter { it.diagnostic != null }
@@ -1036,7 +1047,7 @@ object IdeRenderer {
                 if (right > x) {
                     centeredUi(IdeTextKind.TreeRow, fitUi(label, right - x), x, cell, color)
                 }
-                if (refreshVisible && row is IdeExplorerRow.ComputerRoot) {
+                if (refreshVisible) {
                     val refresh = IdeRect(bounds.right - 48, y, bounds.right - 4, y + IdeMetrics.ROW)
                     target(IdeHitAction.RefreshComputer, refresh, row.state !is IdeComputerTreeState.Loading, "Refresh target filesystem")
                     buttonLabel(IdeTextKind.TreeRow, "Refresh", refresh, IdeColors.MUTED)

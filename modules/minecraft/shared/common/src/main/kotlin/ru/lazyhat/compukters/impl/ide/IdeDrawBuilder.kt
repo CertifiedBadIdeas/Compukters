@@ -216,7 +216,8 @@ internal open class IdeDrawBuilder(
         color: Int = IdeColors.TEXT,
         z: Int = Z_TEXT,
     ) {
-        val text = fitUi(value, bounds.width - 2 * IdeMetrics.GUTTER)
+        val padding = minOf(IdeMetrics.GUTTER, (bounds.width / 10).coerceAtLeast(1))
+        val text = fitUi(value, bounds.width - 2 * padding)
         centeredUi(kind, text, bounds.left + (bounds.width - uiWidth(text)) / 2, bounds, color, z)
     }
 
