@@ -106,6 +106,28 @@ during unload or restoration while construction physics keeps running.
 Installing Create does not prevent hibernation when its Guest resources are unused. Active Create resources do not
 support capture yet; capture failure is logged and the computer starts fresh on its next load.
 
+## Monitor the server
+
+Players with Game Master permission can open `/compukters admin`. The panel refreshes while the
+world runs. It shows resident computers, the numbers running and waiting, average server tick time,
+and the configured Rust worker count. Opening it on an idle server does not start the VM pool.
+
+The **Instructions** and **Fuel** columns show a limit per computer and average fleet use per
+game tick between samples. Fuel includes work such as allocating an array. The instruction estimate
+comes from calibration. A dash means no estimate or rate is available yet. The fuel and time
+limit counters are cumulative since the VM service started. Watch how quickly they rise under load.
+
+Use **−** and **+** to adjust the pending time per worker in 0.5 ms steps. **Apply** updates the
+running server. **Reset** immediately restores the value read when the VM service started.
+These changes last until the server restarts. If another operator changes the budget while you
+are editing, the screen shows the current value and discards the stale edit. Press Escape or ×
+to close the panel.
+
+To persist a time budget, set `vm.worker_time_budget_us` in the server configuration. For example,
+10000 gives each worker 10 ms per game tick. Zero uses `vm.host_share_percent` of 50 ms.
+The time setting leaves the instruction and fuel limits unchanged. Raising it allows more CPU
+work and can increase contention with the rest of the server.
+
 ## Path 1: build and run a project in the IDE
 
 The IDE stores projects on the client under `<game directory>/compukters/ide/projects`. A project can contain multiple

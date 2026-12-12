@@ -24,14 +24,16 @@ import ru.lazyhat.compukters.impl.terminal.TerminalSurfaceStyle
 import ru.lazyhat.compukters.impl.ui.CompuktersUiViewport
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 
-interface IdeCanvas {
-    /** Starts a shared drawing layer, including native item rendering. */
-    fun layer(zIndex: Int) = Unit
-
+fun interface IdeFillCanvas {
     fun fill(
         bounds: IdeRect,
         color: Int,
     )
+}
+
+interface IdeCanvas : IdeFillCanvas {
+    /** Starts a shared drawing layer, including native item rendering. */
+    fun layer(zIndex: Int) = Unit
 
     fun icon(draw: IdeIconDraw)
 

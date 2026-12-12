@@ -22,12 +22,18 @@ import net.minecraft.commands.Commands
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument
 import net.minecraft.network.chat.Component
 import net.neoforged.neoforge.event.RegisterCommandsEvent
+import ru.lazyhat.compukters.impl.admin.VmAdminNetwork
 import ru.lazyhat.compukters.impl.benchmark.hasGameMasterPermission
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 
 /** Explicit recovery preserves identity and files while discarding the stored execution state. */
 internal object ComputerCommands {
     fun register(event: RegisterCommandsEvent) {
+        event.dispatcher.register(
+            Commands.literal("compukters").requires(::hasGameMasterPermission).then(
+                Commands.literal("admin").executes { VmAdminNetwork.open(it.source.playerOrException) },
+            ),
+        )
         for ((name, installSystem) in listOf("reboot" to false, "system-update" to true)) {
             event.dispatcher.register(
                 Commands.literal("compukters").requires(::hasGameMasterPermission).then(

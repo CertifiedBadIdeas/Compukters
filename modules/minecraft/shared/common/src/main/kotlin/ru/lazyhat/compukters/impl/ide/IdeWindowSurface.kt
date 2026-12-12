@@ -22,7 +22,7 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /** Shared floating-window chrome; rectangular content stays inset from the rounded edge. */
-internal object IdeWindowSurface {
+object IdeWindowSurface {
     const val RADIUS = 4
     const val PADDING = RADIUS
 
@@ -37,7 +37,7 @@ internal object IdeWindowSurface {
             )
 
     fun paint(
-        canvas: IdeCanvas,
+        canvas: IdeFillCanvas,
         bounds: IdeRect,
         color: Int,
         border: Int = IdeColors.WINDOW_BORDER,
@@ -49,7 +49,7 @@ internal object IdeWindowSurface {
     }
 
     fun roundedFill(
-        canvas: IdeCanvas,
+        canvas: IdeFillCanvas,
         bounds: IdeRect,
         color: Int,
         radius: Int = RADIUS,

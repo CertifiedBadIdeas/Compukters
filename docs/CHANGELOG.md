@@ -59,6 +59,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   can set `vm.fuel_per_computer_per_tick` and `vm.worker_time_budget_us` independently.
   New configurations allow 10 ms per worker. Existing percentage settings remain effective
   when the explicit time budget is zero.
+- Operators can open `/compukters admin` to monitor VM load and adjust or reset the execution
+  time per worker for the current server session.
 - The server can deliver up to 4096 VM results per tick within the existing 2 ms delivery budget.
 
 - Guest execution uses the Rust worker pool on both supported Minecraft versions. The JVM execution scheduler

@@ -31,6 +31,7 @@ import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.tick.ServerTickEvent
 import ru.lazyhat.compukters.core.LOGGER
 import ru.lazyhat.compukters.core.MOD_ID
+import ru.lazyhat.compukters.impl.admin.VmAdminNetwork
 import ru.lazyhat.compukters.impl.benchmark.VmBenchmarkCommands
 import ru.lazyhat.compukters.impl.compiler.NeoForgeCompilerServices
 import ru.lazyhat.compukters.impl.computer.ComputerCommands
@@ -74,6 +75,7 @@ class CompuktersMod(
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.display.AttachedDisplayNetwork::tick)
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.display.AttachedDisplayInteraction::click)
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.display.AttachedDisplayNetwork::stop)
+        eventBus.addListener(VmAdminNetwork::register)
         eventBus.addListener(PeripheralConfiguratorNetwork::register)
         eventBus.addListener(ru.lazyhat.compukters.impl.input.KeyboardControlNetwork::register)
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.input.KeyboardControlLifecycle::tick)
