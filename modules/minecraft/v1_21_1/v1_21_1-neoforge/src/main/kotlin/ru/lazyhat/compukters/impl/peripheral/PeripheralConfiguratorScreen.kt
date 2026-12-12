@@ -41,6 +41,8 @@ internal class PeripheralConfiguratorScreen(
     private var saveResult: PeripheralConfiguratorSaveResult? = null
     private var rowOffset = 0
 
+    override fun isPauseScreen(): Boolean = false
+
     override fun init() {
         val panelWidth = 260
         val left = (width - panelWidth) / 2
