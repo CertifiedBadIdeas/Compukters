@@ -956,7 +956,7 @@ object IdeRenderer {
             }
             val value = checkNotNull(target.tooltip)
             val maximumWidth = (geometry.panel.width - TOOLTIP_MARGIN * 2).coerceAtLeast(1)
-            val width = minOf(value.length * 6 + TOOLTIP_HORIZONTAL_PADDING * 2, maximumWidth)
+            val width = minOf(IdeSourceColumns.columnAt(value) * font.cellWidth + IdeMetrics.TOOLTIP_X * 2, maximumWidth)
             val left =
                 (pointerX - width / 2).coerceIn(
                     geometry.panel.left + TOOLTIP_MARGIN,
@@ -970,13 +970,13 @@ object IdeRenderer {
                     pointerY - TOOLTIP_HEIGHT - TOOLTIP_POINTER_OFFSET
                 }.coerceIn(geometry.panel.top + TOOLTIP_MARGIN, geometry.panel.bottom - TOOLTIP_MARGIN - TOOLTIP_HEIGHT)
             val bounds = IdeRect(left, top, left + width, top + TOOLTIP_HEIGHT)
-            val visibleCharacters = ((width - TOOLTIP_HORIZONTAL_PADDING * 2) / 6).coerceAtLeast(0)
-            panel(IdePanelKind.Tooltip, bounds, IdeColors.PANEL_ALT, Z_TOOLTIP)
+            val visibleCharacters = ((width - IdeMetrics.TOOLTIP_X * 2) / font.cellWidth).coerceAtLeast(0)
+            panel(IdePanelKind.Tooltip, bounds, IdeColors.DIALOG, Z_TOOLTIP)
             scissors += IdeScissorDraw(IdeScissorKind.Tooltip, bounds, Z_TOOLTIP)
             ui(
                 IdeTextKind.Tooltip,
-                value.take(visibleCharacters),
-                bounds.left + TOOLTIP_HORIZONTAL_PADDING,
+                value.take(IdeSourceColumns.offsetAt(value, visibleCharacters)),
+                bounds.left + IdeMetrics.TOOLTIP_X,
                 font.centeredCellTop(bounds),
                 clip = bounds,
                 z = Z_TOOLTIP_TEXT,
@@ -1706,9 +1706,8 @@ object IdeRenderer {
     private const val PROJECT_ACTION_HEIGHT = 24
     private const val PROJECT_ACTIONS_HEIGHT = 2 * (PROJECT_ACTION_HEIGHT + IdeMetrics.GUTTER)
     private const val TOOLTIP_MARGIN = 4
-    private const val TOOLTIP_HORIZONTAL_PADDING = 5
     private const val TOOLTIP_POINTER_OFFSET = 12
-    private const val TOOLTIP_HEIGHT = 18
+    private const val TOOLTIP_HEIGHT = UI_LINE_HEIGHT + 2 * IdeMetrics.TOOLTIP_Y
     private const val NO_TARGET = "No target attached"
     private const val TERMINAL_UNAVAILABLE = "Target terminal is unavailable"
 }

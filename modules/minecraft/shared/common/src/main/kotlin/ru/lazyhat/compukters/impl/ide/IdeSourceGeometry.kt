@@ -20,6 +20,7 @@ package ru.lazyhat.compukters.impl.ide
 
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.editor.EditorRange
+import ru.lazyhat.compukters.ide.highlight.KotlinLexicalKind
 import kotlin.math.floor
 
 /** Source offsets are UTF-16; each code point occupies one cell and tabs stop every four cells. */
@@ -132,7 +133,17 @@ internal class IdeSourceGeometry(
         val line = editor.visibleLines[row]
         val requested = editor.firstVisibleColumn + floor((x - codeLeft) / geometry.font.cellWidth).toInt().coerceAtLeast(0)
         if (sourceGlyphOnly && requested !in editor.firstVisibleColumn until IdeSourceColumns.columnAt(line)) return null
-        return editor.visibleLineStartsUtf16[row] + IdeSourceColumns.offsetAt(line, requested)
+        val local = IdeSourceColumns.offsetAt(line, requested)
+        if (sourceGlyphOnly) {
+            val lexical = editor.lexical.lines.getOrNull(editor.firstVisibleLine + row)
+            val token = lexical?.spans?.firstOrNull { local in it.startUtf16 until it.endUtf16 }
+            if (token?.inDocumentation == true || token?.kind == KotlinLexicalKind.LineComment ||
+                token?.kind == KotlinLexicalKind.BlockComment
+            ) {
+                return null
+            }
+        }
+        return editor.visibleLineStartsUtf16[row] + local
     }
 
     fun anchor(range: EditorRange): IdeRect? {

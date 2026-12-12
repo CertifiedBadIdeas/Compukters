@@ -611,6 +611,28 @@ class IdeInputAdapterTest {
     }
 
     @Test
+    fun `comment glyphs clear hover without preventing caret placement or nearby code hover`() {
+        val fixture = fixture()
+        val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)
+        val editor = textEditor("/* note */ main // detail")
+        val context = IdePointerContext(geometry, editor)
+        val source = IdeSourceGeometry(editor, geometry)
+        val y = geometry.editor.top + 1.0
+        for (column in listOf(3, 11, 20)) {
+            fixture.adapter.pointerMoved(source.codeLeft + column * geometry.font.cellWidth + 1.0, y, 0, context)
+        }
+        assertEquals(
+            listOf<IdeCommand>(
+                IdeCommand.SourcePointer(null, false),
+                IdeCommand.SourcePointer(11, false),
+                IdeCommand.SourcePointer(null, false),
+            ),
+            fixture.commands,
+        )
+        assertEquals(3, source.pointerOffset(source.codeLeft + 3.0 * geometry.font.cellWidth, y))
+    }
+
+    @Test
     fun `pointer mapping preserves tabs and surrogate pairs and clears outside source glyphs`() {
         val fixture = fixture()
         val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)
@@ -1031,7 +1053,13 @@ class IdeInputAdapterTest {
             0,
             false,
             false,
-            KotlinLexicalSnapshot(0, emptyList()),
+            KotlinLexicalSnapshot(
+                0,
+                text.lines().map {
+                    ru.lazyhat.compukters.ide.highlight.KotlinLineLexer
+                        .scan(it)
+                },
+            ),
             IdeAnalysisState.Idle,
         )
 

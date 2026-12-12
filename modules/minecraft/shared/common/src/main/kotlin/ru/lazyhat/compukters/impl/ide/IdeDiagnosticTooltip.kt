@@ -36,9 +36,9 @@ internal object IdeDiagnosticTooltip {
         val anchor = targets.first().bounds
         val font = geometry.font
         val availableHeight = maxOf(anchor.top - geometry.editor.top, geometry.editor.bottom - anchor.bottom)
-        val maximumRows = minOf(20, (availableHeight - 12) / font.cellHeight)
+        val maximumRows = minOf(20, (availableHeight - 2 * IdeMetrics.TOOLTIP_Y) / font.cellHeight)
         if (maximumRows <= 0) return
-        val columns = minOf(80, ((geometry.editor.width - 12) / font.cellWidth).coerceAtLeast(1))
+        val columns = minOf(80, ((geometry.editor.width - 2 * IdeMetrics.TOOLTIP_X) / font.cellWidth).coerceAtLeast(1))
         val lines =
             rows
                 .flatMap { row ->
@@ -53,16 +53,16 @@ internal object IdeDiagnosticTooltip {
             lines.subList(maximumRows, lines.size).clear()
             lines[lines.lastIndex] = "More details in Problems" to IdeColors.MUTED
         }
-        val width = maxOf(180, lines.maxOf { it.first.codePointCount(0, it.first.length) } * font.cellWidth + 12)
-        val popup = geometry.anchoredPopup(anchor, width, lines.size * font.cellHeight + 12)
-        output.panel(IdePanelKind.Tooltip, popup.bounds, IdeColors.PANEL_ALT, Z_TOOLTIP)
+        val width = lines.maxOf { IdeSourceColumns.columnAt(it.first) } * font.cellWidth + 2 * IdeMetrics.TOOLTIP_X
+        val popup = geometry.anchoredPopup(anchor, width, lines.size * font.cellHeight + 2 * IdeMetrics.TOOLTIP_Y)
+        output.panel(IdePanelKind.Tooltip, popup.bounds, IdeColors.DIALOG, Z_TOOLTIP)
         output.scissor(IdeScissorDraw(IdeScissorKind.Tooltip, popup.bounds, Z_TOOLTIP))
         lines.forEachIndexed { index, (text, color) ->
             output.code(
                 IdeTextKind.Tooltip,
                 text,
-                popup.bounds.left + 6,
-                popup.bounds.top + 6 + font.glyphDrawOffsetY + index * font.cellHeight,
+                popup.bounds.left + IdeMetrics.TOOLTIP_X,
+                popup.bounds.top + IdeMetrics.TOOLTIP_Y + font.glyphDrawOffsetY + index * font.cellHeight,
                 color,
                 popup.bounds,
                 z = Z_TOOLTIP_TEXT,

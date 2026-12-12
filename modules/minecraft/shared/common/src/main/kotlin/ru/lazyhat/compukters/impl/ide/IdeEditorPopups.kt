@@ -117,9 +117,9 @@ internal class IdeEditorPopups(
     private fun semanticHover(hover: IdeSemanticInteraction.Hover) {
         val anchor = source.anchor(hover.anchor.tokenRange) ?: return
         val availableHeight = maxOf(anchor.top - geometry.editor.top, geometry.editor.bottom - anchor.bottom)
-        val maximumRows = minOf(20, (availableHeight - POPUP_VERTICAL_PADDING) / font.cellHeight)
+        val maximumRows = minOf(20, (availableHeight - 2 * IdeMetrics.TOOLTIP_Y) / font.cellHeight)
         if (maximumRows <= 0) return
-        val maximumColumns = minOf(80, ((geometry.editor.width - POPUP_HORIZONTAL_PADDING - 10) / font.cellWidth).coerceAtLeast(1))
+        val maximumColumns = minOf(80, ((geometry.editor.width - 2 * IdeMetrics.TOOLTIP_X - 10) / font.cellWidth).coerceAtLeast(1))
         val documentation = output.hoverDocumentation?.takeIf { it.info == hover.info } ?: IdeHoverDocumentation(hover.info)
         val lines = documentation.lines(maximumColumns)
         if (lines.isEmpty()) return
@@ -131,16 +131,17 @@ internal class IdeEditorPopups(
         val visible = lines.subList(first, first + visibleRows)
         val requestedWidth =
             maxOf(
-                SEMANTIC_POPUP_MINIMUM_WIDTH,
-                documentation.widthColumns * font.cellWidth + POPUP_HORIZONTAL_PADDING + if (scrolling) 10 else 0,
+                if (scrolling) 26 * font.cellWidth + 2 * IdeMetrics.TOOLTIP_X else 0,
+                documentation.widthColumns * font.cellWidth + 2 * IdeMetrics.TOOLTIP_X + if (scrolling) 10 else 0,
             )
         val popup =
             geometry.anchoredPopup(
                 anchor,
                 requestedWidth,
-                (visibleRows + if (scrolling) 1 else 0) * font.cellHeight + POPUP_VERTICAL_PADDING,
+                (visibleRows + if (scrolling) 1 else 0) * font.cellHeight + 2 * IdeMetrics.TOOLTIP_Y,
             )
-        semanticPopupPanel(popup.bounds)
+        output.panel(IdePanelKind.Tooltip, popup.bounds, IdeColors.DIALOG, Z_POPUP)
+        output.scissor(IdeScissorDraw(IdeScissorKind.SemanticPopup, popup.bounds, Z_POPUP))
         output.hoverViewport(popup.bounds, maximumScroll)
         if (scrolling) {
             output.scrollbar(
@@ -154,9 +155,14 @@ internal class IdeEditorPopups(
                 Z_POPUP_TEXT + 1,
             )
         }
+        val right = popup.bounds.right - IdeMetrics.TOOLTIP_X - if (scrolling) 10 else 0
         visible.forEachIndexed { index, line ->
-            var x = popup.bounds.left + 4
-            val y = popup.bounds.top + POPUP_VERTICAL_PADDING / 2 + font.glyphDrawOffsetY + index * font.cellHeight
+            var x = popup.bounds.left + IdeMetrics.TOOLTIP_X
+            val y = popup.bounds.top + IdeMetrics.TOOLTIP_Y + font.glyphDrawOffsetY + index * font.cellHeight
+            if (line.divider) {
+                val middle = y - font.glyphDrawOffsetY + font.cellHeight / 2
+                output.fill(IdeFillDraw(IdeFillKind.Border, IdeRect(x, middle, right, middle + 1), IdeColors.CONTROL_BORDER, Z_POPUP + 1))
+            }
             if (line.code) {
                 output.fill(
                     IdeFillDraw(
@@ -164,7 +170,7 @@ internal class IdeEditorPopups(
                         IdeRect(
                             x,
                             y - font.glyphDrawOffsetY,
-                            popup.bounds.right - 4,
+                            right,
                             y - font.glyphDrawOffsetY + font.cellHeight,
                         ),
                         IdeColors.PANEL,
@@ -181,8 +187,8 @@ internal class IdeEditorPopups(
             output.code(
                 IdeTextKind.Hover,
                 "${first + 1}–${first + visibleRows} / ${lines.size} · Scroll",
-                popup.bounds.left + 4,
-                popup.bounds.top + POPUP_VERTICAL_PADDING / 2 + font.glyphDrawOffsetY + visibleRows * font.cellHeight,
+                popup.bounds.left + IdeMetrics.TOOLTIP_X,
+                popup.bounds.top + IdeMetrics.TOOLTIP_Y + font.glyphDrawOffsetY + visibleRows * font.cellHeight,
                 IdeColors.MUTED,
                 popup.bounds,
                 z = Z_POPUP_TEXT,

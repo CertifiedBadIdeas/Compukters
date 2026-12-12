@@ -18,6 +18,8 @@
 
 package ru.lazyhat.compukters.ide.analysis.k2.query
 
+import com.intellij.psi.PsiComment
+import com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.components.expressionType
@@ -56,7 +58,11 @@ internal object ExpressionInfoQuery {
         val file = requireNotNull(snapshot.files[query.path]) { "analysis source path is not active" }
         val sourceLength = snapshot.sourceLengthsUtf16.getValue(query.path)
         require(query.offsetUtf16 <= sourceLength) { "analysis cursor exceeds source" }
-        val element = if (sourceLength == 0) null else file.findElementAt(query.offsetUtf16.coerceAtMost(sourceLength - 1))
+        // Kotlin may attach a leading comment to a named function, which itself has a type.
+        val element =
+            file.findElementAt(query.offsetUtf16)?.takeUnless { leaf ->
+                leaf is PsiWhiteSpace || generateSequence(leaf) { it.parent }.any { it is PsiComment }
+            }
         val expressions =
             generateSequence(element) { it.parent }
                 .filterIsInstance<KtExpression>()

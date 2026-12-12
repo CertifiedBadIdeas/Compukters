@@ -1163,6 +1163,23 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `inferred type hover fits its content without a fixed minimum width`() {
+        val range = EditorRange(0, 1)
+        val editor =
+            semanticEditor("7") { identity, path ->
+                IdeSemanticInteraction.Hover(
+                    IdeSemanticAnchor(identity, path, 0, 0, range),
+                    EditorExpressionInfo(path, range, "Int", null, null),
+                )
+            }
+        val model = IdeRenderer.extract(workspaceState(editor, IdeBuildState.Idle), geometry())
+        val spans = model.text.filter { it.kind == IdeTextKind.Hover }
+        assertEquals("Type  Int", spans.joinToString("") { it.value })
+        assertEquals(9 * geometry().font.cellWidth + 2 * IdeMetrics.TOOLTIP_X, requireNotNull(model.hoverBounds).width)
+        assertEquals(IdeColors.TYPE, spans.last().color)
+    }
+
+    @Test
     fun `hover documentation wraps unicode paragraphs and bounds long content`() {
         val source = "val answer = sample"
         val range = EditorRange(4, 10)
@@ -1189,7 +1206,7 @@ class IdeRendererStateTest {
                 .value
                 .contains("${model.hoverScrollMaximum + 1}–"),
         )
-        assertTrue(lines.size <= 20)
+        assertTrue(lines.map { it.y }.distinct().size <= 20)
         assertTrue(
             lines.all {
                 it.y - IdeCodeFontProfile.DEFAULT.glyphDrawOffsetY + IdeCodeFontProfile.DEFAULT.cellHeight <=
@@ -1976,20 +1993,28 @@ class IdeRendererStateTest {
         val model = IdeRenderer.extract(state, geometry())
         val hover = model.text.filter { it.kind == IdeTextKind.Hover }
 
-        assertTrue(hover.any { it.value == "val answer: kotlin.Int" })
-        assertTrue(hover.any { "kotlin.Int" in it.value })
+        assertEquals("val answer: kotlin.Int", hover.filter { it.y == hover.first().y }.joinToString("") { it.value })
+        assertTrue(hover.any { it.value == "val" && it.color == IdeColors.KEYWORD })
+        assertTrue(hover.any { it.value == "Int" && it.color == IdeColors.TYPE })
         assertTrue(hover.any { "std.core" in it.value })
         assertTrue(hover.all { it.codeFont === IdeCodeFontProfile.DEFAULT })
         assertTrue(hover.none { it.value.startsWith("Type:") })
         assertEquals(hover.maxOf { it.y }, hover.single { "std.core" in it.value }.y)
-        assertEquals(listOf(24), hover.zipWithNext { first, second -> second.y - first.y })
+        assertEquals(24, hover.last().y - hover.first().y)
         val hoverBounds = requireNotNull(hover.first().clip)
         val popupPanel = model.panels.single { it.bounds == hoverBounds }
+        assertEquals(IdeColors.DIALOG, popupPanel.color)
+        assertTrue(
+            model.fills.any {
+                it.kind == IdeFillKind.Border && it.bounds.top in (hover.first().y + 1) until hover.last().y &&
+                    it.bounds.left == hover.first().x
+            },
+        )
         assertTrue(
             model.fills.any { it.kind == IdeFillKind.Shadow && it.zIndex < popupPanel.zIndex && it.bounds.bottom > hoverBounds.bottom },
         )
-        assertEquals(3 * IdeCodeFontProfile.DEFAULT.cellHeight + 8, hoverBounds.height)
-        assertEquals(hoverBounds.top + 4 + IdeCodeFontProfile.DEFAULT.glyphDrawOffsetY, hover.first().y)
+        assertEquals(3 * IdeCodeFontProfile.DEFAULT.cellHeight + 2 * IdeMetrics.TOOLTIP_Y, hoverBounds.height)
+        assertEquals(hoverBounds.top + IdeMetrics.TOOLTIP_Y + IdeCodeFontProfile.DEFAULT.glyphDrawOffsetY, hover.first().y)
         assertTrue(hover.maxOf { it.zIndex } < model.text.filter { it.kind == IdeTextKind.Dialog }.minOf { it.zIndex })
         assertTrue(
             hover.all {

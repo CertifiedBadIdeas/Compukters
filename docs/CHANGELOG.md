@@ -20,6 +20,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   hover feedback and file type icons. Admin buttons use the same visual states.
   The project picker aligns actions across rows. The editor keeps the start of the line visible
   until the caret or search result extends past the right edge of the code area.
+  Hover cards highlight Kotlin signatures, separate documentation and origin, and fit short types.
+  Comments no longer show the enclosing function’s return type.
 
 - In-game computers can share compiled code for frequently executed arithmetic, loops and checked
   collection storage access. Programs retain their instruction budgets and can resume after unloading.

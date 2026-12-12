@@ -34,6 +34,35 @@ import kotlin.test.assertTrue
 
 class ExpressionInfoQueryTest {
     @Test
+    fun `hover ignores comments and whitespace but preserves Unit declarations and calls`() {
+        val source =
+            """
+            /** Entry documentation. */
+            fun start() {}
+            // main is the entry point: the computer starts executing here.
+            fun main() {
+                // start this program
+                /* outer /* nested */ note */
+                start()
+            }
+            """.trimIndent()
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            fun hover(offset: Int) =
+                (
+                    fixture.execute(
+                        AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), offset),
+                    ) as AnalysisResult.ExpressionInfo
+                ).value
+
+            for (text in listOf("executing", "this program", "outer", "nested", "Entry documentation", "    start()")) {
+                assertEquals(null, hover(source.indexOf(text)), text)
+            }
+            assertEquals("Unit", assertNotNull(hover(source.indexOf("main()"))).renderedType)
+            assertEquals("Unit", assertNotNull(hover(source.lastIndexOf("start()"))).renderedType)
+        }
+    }
+
+    @Test
     fun `line reading hover resolves filesystem reader and optional path documentation`() {
         val source =
             """

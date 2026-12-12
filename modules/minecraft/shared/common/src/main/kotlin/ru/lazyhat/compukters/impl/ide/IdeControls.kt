@@ -33,6 +33,8 @@ object IdeMetrics {
     const val ROW = 18
     const val TREE_TOP = 5
     const val ICON = 13
+    const val TOOLTIP_X = 2 * GUTTER
+    const val TOOLTIP_Y = GUTTER + 2
 }
 
 /** A quiet action is transparent until hovered. Selected states always remain identifiable. */

@@ -29,6 +29,7 @@ internal data class IdeDocumentationSpan(
 internal data class IdeDocumentationLine(
     val spans: List<IdeDocumentationSpan>,
     val code: Boolean = false,
+    val divider: Boolean = false,
 ) {
     val text: String get() = spans.joinToString("") { it.text }
 }
@@ -85,7 +86,7 @@ internal object IdeKDocPresentation {
                     if (start < end) spans += IdeDocumentationSpan(expanded.substring(start - offset, end - offset), span.color)
                     offset += expanded.length
                 }
-                IdeDocumentationLine(spans, line.code)
+                line.copy(spans = spans)
             }
         }
 
@@ -110,7 +111,7 @@ internal object IdeKDocPresentation {
         color: Int = IdeColors.TEXT,
     ) = IdeDocumentationLine(listOf(IdeDocumentationSpan(text, color)))
 
-    private fun codeLine(text: String): IdeDocumentationLine {
+    fun codeLine(text: String): IdeDocumentationLine {
         val tokens =
             ru.lazyhat.compukters.ide.highlight.KotlinLineLexer
                 .scan(text)

@@ -52,6 +52,6 @@ class IdeHoverDocumentationTest {
     @Test
     fun `expressions without a declaration signature retain their inferred type`() {
         val info = EditorExpressionInfo(VirtualSourcePath.kotlin("main.kt"), EditorRange(0, 1), "Int", null, null)
-        assertEquals(listOf("Int"), IdeHoverDocumentation(info).lines(80).map { it.text })
+        assertEquals(listOf("Type  Int"), IdeHoverDocumentation(info).lines(80).map { it.text })
     }
 }

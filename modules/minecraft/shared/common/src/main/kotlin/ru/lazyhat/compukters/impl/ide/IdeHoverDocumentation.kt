@@ -34,9 +34,21 @@ class IdeHoverDocumentation(
         if (cachedColumns == columns) return cachedLines
         val content =
             buildList {
-                add(IdeDocumentationLine(listOf(IdeDocumentationSpan(info.signature ?: info.renderedType, IdeColors.ACCENT))))
+                val signature = info.signature
+                if (signature == null) {
+                    add(
+                        IdeDocumentationLine(
+                            listOf(
+                                IdeDocumentationSpan("Type  ", IdeColors.MUTED),
+                                IdeDocumentationSpan(info.renderedType, IdeColors.TYPE),
+                            ),
+                        ),
+                    )
+                } else {
+                    signature.lines().forEach { add(IdeKDocPresentation.codeLine(it).copy(code = false)) }
+                }
                 info.documentation?.takeIf { it.isNotBlank() }?.let {
-                    add(IdeDocumentationLine(emptyList()))
+                    add(IdeDocumentationLine(emptyList(), divider = true))
                     addAll(IdeKDocPresentation.lines(it))
                 }
                 info.origin?.let { origin ->
@@ -45,7 +57,7 @@ class IdeHoverDocumentation(
                             DeclarationOrigin.Project -> "Project source"
                             is DeclarationOrigin.Platform -> "Library · ${origin.identity.name}"
                         }
-                    add(IdeDocumentationLine(emptyList()))
+                    add(IdeDocumentationLine(emptyList(), divider = true))
                     add(IdeDocumentationLine(listOf(IdeDocumentationSpan(label, IdeColors.MUTED))))
                 }
             }
