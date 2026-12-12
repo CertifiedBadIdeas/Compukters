@@ -137,6 +137,37 @@ class VmCapacityGovernorTest {
         assertEquals(Long.MAX_VALUE, governor.currentCapacity)
     }
 
+    @Test
+    fun `spare capacity permits a bounded burst only after sustained use of nominal credit`() {
+        val governor = VmCapacityGovernor(VmCapacityGovernorConfig(nominalInstructionsPerComputerPerTick = 100))
+        val calibration = VmCapacityCalibration(40_000, 50_000_000, 1)
+        repeat(4) { governor.observeTick(true, false, 100, 100) }
+        assertEquals(100, governor.computerLimit(200))
+        governor.calibrated(calibration)
+        repeat(4) { governor.observeTick(true, false, 100, 89) }
+        assertEquals(100, governor.computerLimit(200))
+        repeat(3) { governor.observeTick(true, false, 100, 100) }
+        assertEquals(100, governor.computerLimit(200))
+        governor.observeTick(true, false, 100, 0)
+        assertEquals(200, governor.computerLimit(200))
+        repeat(8) { governor.observeTick(true, false, 200, 110) }
+        assertEquals(200, governor.computerLimit(200))
+        assertEquals(50, governor.computerLimit(50))
+        assertEquals(1_000L, governor.currentCapacity)
+        assertEquals(2_500_000L, governor.hostTimeBudgetNanos)
+        governor.observeTick(true, true, 200, 200)
+        assertEquals(100, governor.computerLimit(200))
+
+        repeat(4) { governor.observeTick(true, false, 100, 100) }
+        governor.observeTick(false, false)
+        assertEquals(100, governor.computerLimit(200))
+        repeat(4) { governor.observeTick(true, false, 100, 100) }
+        governor.calibrated(calibration)
+        assertEquals(100, governor.computerLimit(200))
+        repeat(4) { governor.observeTick(true, false, 200, 110, runnableComputers = 2) }
+        assertEquals(100, governor.computerLimit(200))
+    }
+
     private fun calibratedGovernor() =
         VmCapacityGovernor(VmCapacityGovernorConfig(fallbackCapacity = 1)).apply {
             calibrated(VmCapacityCalibration(40_000, 50_000_000, 1))

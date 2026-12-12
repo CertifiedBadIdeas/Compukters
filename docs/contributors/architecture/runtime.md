@@ -27,10 +27,25 @@ the old actor address even when its persisted `ComputerId` is retained. Epochs a
 The server config exposes `vm.workers`, `vm.maximum_actors`, `vm.mailbox_capacity`, and
 `vm.result_capacity_per_worker`; defaults are half of the available processors clamped to 2..8, 4096 actors, 64
 commands and a result/transport capacity contribution of 256 entries per worker. Operators may explicitly configure up to 64 workers.
-The server reads `vm.instructions_per_computer_per_tick` when it opens its VM service. It caps each
-computer at 131072 retired Guest instructions per game tick by default. Busy fleets may grant less
-under the shared capacity budget. Unused instructions expire at tick rollover.
 Increasing queue limits trades bounded memory for burst tolerance.
+
+The server reads `vm.instructions_per_computer_per_tick` when it opens its VM service. It caps each
+computer at 131072 retired Guest instructions per game tick by default. The normal ceiling is
+`vm.nominal_instructions_per_computer_per_tick` (65536 by default), clamped to the maximum.
+Set both values equal for a fixed ceiling. A busy fleet may grant less than the nominal amount.
+Unused instructions expire at tick rollover.
+
+The server observes fleet-wide use over four active ticks. When at least two ticks use at least
+90% of the nominal fleet allowance (limited by available shared credit), the next window permits
+the higher per-computer ceiling. This threshold stays fixed during a burst for the same roster and pool. The
+shared capacity and worker time limits still apply. An idle tick, worker time exhaustion or
+recalibration clears this permission. Fixed verification grants bypass adaptation.
+
+At a worker turn boundary, a foreground interrupt can close one child even with zero execution
+credit. Its parent waits for ordinary credit to execute. The existing output and lifecycle fences
+also protect control turns. An unload preserves any unfinished termination in the logical checkpoint.
+After reloading, the same effective grants and ordered external inputs reproduce logical execution.
+Worker timing and server load can change which grants are actually issued.
 
 After calibration, the governor measures retired instructions over four active ticks. When demand exceeds
 capacity and at least 90% of the grant is used in two or more of those ticks, the next shared budget can

@@ -57,6 +57,15 @@ object CompuktersServerConfig {
                 1,
                 Int.MAX_VALUE,
             )
+    private val nominalInstructionsPerComputerPerTick =
+        builder
+            .comment("Normal per-computer Guest credit before sustained demand permits bursts up to the configured maximum")
+            .defineInRange(
+                "vm.nominal_instructions_per_computer_per_tick",
+                VmCapacityGovernorConfig.DEFAULT_NOMINAL_INSTRUCTIONS,
+                1,
+                Int.MAX_VALUE,
+            )
     private val hostSharePercent =
         builder
             .comment("Maximum calibrated share of one server tick granted to Guest VM instructions, in percent")
@@ -76,7 +85,11 @@ object CompuktersServerConfig {
 
     fun instructionsPerComputerPerTick(): Int = instructionsPerComputerPerTick.get()
 
-    fun capacityGovernorConfig(): VmCapacityGovernorConfig = VmCapacityGovernorConfig(hostSharePercent = hostSharePercent.get())
+    fun capacityGovernorConfig(): VmCapacityGovernorConfig =
+        VmCapacityGovernorConfig(
+            hostSharePercent = hostSharePercent.get(),
+            nominalInstructionsPerComputerPerTick = nominalInstructionsPerComputerPerTick.get(),
+        )
 
     fun schedulerConfig(): VmActorSchedulerConfig =
         VmActorSchedulerConfig(

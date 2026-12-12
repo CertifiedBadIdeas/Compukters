@@ -284,11 +284,13 @@ class NativeProgramRuntimeService(
             clockPacket.member(frame.machine, runnable, frame.observer.requiresFrameReceipt, frame.gated)
         }
         val capacity = currentSafeCapacity()
+        val computerLimit =
+            if (safeInstructionCapacity == null) capacityGovernor.computerLimit(perComputerEntitlement) else perComputerEntitlement
         val accepted =
             clockPacket.publish(
                 fleet as ExperimentalFleetClockTransport,
                 latestTick,
-                perComputerEntitlement,
+                computerLimit,
                 capacity,
                 if (safeInstructionCapacity == null) capacityGovernor.hostTimeBudgetNanos else Long.MAX_VALUE,
                 (deadline - System.nanoTime()).coerceAtLeast(0),
@@ -297,7 +299,7 @@ class NativeProgramRuntimeService(
         publication = null
         runnable = demand
         waitingComputers = members.size - demand
-        requested = demand.toLong() * perComputerEntitlement
+        requested = demand.toLong() * computerLimit
         reserved = minOf(requested, capacity)
         throttled = minOf(demand.toLong(), requested - reserved).toInt()
         previousDemand = demand != 0
@@ -335,6 +337,7 @@ class NativeProgramRuntimeService(
                 hadDemand = previousDemand,
                 deadlineOverrun = exhausted > previousTimeExhaustions,
                 requestedInstructions = requested,
+                runnableComputers = runnable,
                 retiredInstructions = (retired - previousRetired).coerceIn(0L, reserved),
             )
         }

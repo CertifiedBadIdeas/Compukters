@@ -15,6 +15,8 @@ import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeActorValue
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorEndpoint
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSchedulerConfig
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityCalibration
+import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernor
+import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernorConfig
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramStartResult
 import ru.lazyhat.compukters.core.device.runtime.program.RedstoneCommitResult
@@ -160,6 +162,33 @@ class NativeProgramRuntimeServiceIntegrationTest {
                 assertEquals(if (tick < 5) 1L else 2L, retired.sum())
             }
             assertEquals(1L, service.calibratedCapacity())
+        }
+    }
+
+    @Test
+    fun `a stable clock roster switches from nominal to burst and back after an idle tick`() {
+        install()
+        val governor = VmCapacityGovernor(VmCapacityGovernorConfig(nominalInstructionsPerComputerPerTick = 1))
+        NativeProgramRuntimeService(config(), perComputerEntitlement = 2, capacityGovernor = governor).use { service ->
+            val endpoint = endpoint(1)
+            start(service, endpoint, "redstone")
+            service.acceptCapacityCalibration(VmCapacityCalibration(40_000, 50_000_000, 2))
+            for (tick in 1L..7L) {
+                service.beginCapacityFrame(tick)
+                service.observePreviousCapacityFrame()
+                val pending = if (tick == 6L) null else service.frame(endpoint, tick)
+                service.flushCapacityFrame()
+                val expected =
+                    when (tick) {
+                        5L -> 2L
+                        6L -> 0L
+                        else -> 1L
+                    }
+                if (pending != null) {
+                    assertEquals(expected, await(service, pending).retiredInstructions, "tick $tick")
+                }
+                assertEquals(expected, service.runtimeMetrics().reservedInstructionsLastFrame)
+            }
         }
     }
 

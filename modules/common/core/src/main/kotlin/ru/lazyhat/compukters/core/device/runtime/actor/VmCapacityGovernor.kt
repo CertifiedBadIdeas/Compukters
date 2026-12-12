@@ -37,12 +37,18 @@ data class VmCapacityGovernorConfig(
     val safetyPercent: Int = 50,
     val fallbackCapacity: Long = 8_192,
     val tickNanos: Long = 50_000_000,
+    val nominalInstructionsPerComputerPerTick: Int = DEFAULT_NOMINAL_INSTRUCTIONS,
 ) {
     init {
         require(hostSharePercent in 1..100) { "host share must be 1..100 percent" }
         require(safetyPercent in 1..100) { "safety factor must be 1..100 percent" }
         require(fallbackCapacity > 0) { "fallback capacity must be positive" }
         require(tickNanos > 0) { "tick duration must be positive" }
+        require(nominalInstructionsPerComputerPerTick > 0) { "nominal computer credit must be positive" }
+    }
+
+    companion object {
+        const val DEFAULT_NOMINAL_INSTRUCTIONS = 65_536
     }
 }
 
@@ -73,8 +79,14 @@ class VmCapacityGovernor(
     private var overrunStreak = 0
     private var headroomStreak = 0
     private var saturatedTicks = 0
+    private var busyTicks = 0
+    private var burstAllowed = false
     private var peakRetired = 0L
     private var maximumCapacity = config.fallbackCapacity
+
+    // A fleet-wide ceiling keeps the compact roster and deterministic native split intact.
+    internal fun computerLimit(maximum: Int): Int =
+        if (burstAllowed) maximum else minOf(config.nominalInstructionsPerComputerPerTick, maximum)
 
     fun calibrated(measurement: VmCapacityCalibration) {
         val throughput = BigInteger.valueOf(measurement.retiredInstructions).multiply(BigInteger.valueOf(config.tickNanos))
@@ -89,6 +101,7 @@ class VmCapacityGovernor(
         currentCapacity = calibratedCapacity
         measuredWorkers = measurement.concurrentWorkers
         fallbackReason = null
+        burstAllowed = false
         overrunStreak = 0
         resetWindow()
     }
@@ -100,6 +113,7 @@ class VmCapacityGovernor(
         currentCapacity = config.fallbackCapacity
         measuredWorkers = 0
         fallbackReason = reason
+        burstAllowed = false
         overrunStreak = 0
         resetWindow()
     }
@@ -115,9 +129,11 @@ class VmCapacityGovernor(
         deadlineOverrun: Boolean,
         requestedInstructions: Long,
         retiredInstructions: Long,
+        runnableComputers: Int = 1,
     ) {
         if (!hadDemand || deadlineOverrun) {
             // Extra credit is speculative. A single exhausted worker revokes it immediately.
+            burstAllowed = false
             currentCapacity = minOf(currentCapacity, calibratedCapacity)
             resetWindow()
             if (!hadDemand) {
@@ -141,11 +157,18 @@ class VmCapacityGovernor(
 
         // Periodic programs can alternate between spending the full grant and waiting for a timer.
         // Count actual retirement, since every runnable computer requests its entire entitlement.
+        // Measure burst demand against the normal grant even while boosted.
+        // Measuring against the larger ceiling would repeatedly slow a steady
+        // program that needs slightly more than its nominal allowance.
+        val nominal =
+            minOf(requestedInstructions, currentCapacity, runnableComputers.toLong() * config.nominalInstructionsPerComputerPerTick)
+        if (nominal > 0 && retiredInstructions >= nominal - nominal / 10) busyTicks++
         if (requestedInstructions > currentCapacity && retiredInstructions >= currentCapacity - currentCapacity / 10) {
             saturatedTicks++
         }
         peakRetired = maxOf(peakRetired, retiredInstructions)
         if (++headroomStreak < WINDOW_TICKS) return
+        burstAllowed = busyTicks >= WINDOW_TICKS / 2
         val limit = minOf(requestedInstructions, maximumCapacity)
         if (saturatedTicks >= WINDOW_TICKS / 2 && limit > currentCapacity) {
             currentCapacity += minOf(maxOf(1, currentCapacity / 2), limit - currentCapacity)
@@ -158,6 +181,7 @@ class VmCapacityGovernor(
     private fun resetWindow() {
         headroomStreak = 0
         saturatedTicks = 0
+        busyTicks = 0
         peakRetired = 0
     }
 
