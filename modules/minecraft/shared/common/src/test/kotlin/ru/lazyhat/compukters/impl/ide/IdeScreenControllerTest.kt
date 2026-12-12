@@ -333,7 +333,55 @@ class IdeScreenControllerTest {
     }
 
     @Test
-    fun `peripheral toolbar opens an independent workspace window and escape closes it`() {
+    fun `mode buttons preserve the editor and separate device controls from the source`() {
+        Fixture().use { fixture ->
+            fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
+            fixture.awaitWorkspace()
+            fixture.awaitFile(
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/main.kt"),
+            )
+
+            fun editor() = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
+
+            fun frame() = fixture.ui.frame(0, 0)
+            val before = editor()
+            fixture.click(IdeHitAction.Peripherals)
+            val devices = frame()
+            val dock = checkNotNull(devices.geometry.devices)
+            assertTrue(dock.left > devices.geometry.editor.right)
+            assertEquals(
+                dock,
+                devices.model.panels
+                    .single { it.kind == IdePanelKind.PeripheralSelection }
+                    .bounds,
+            )
+            assertTrue(
+                devices.model.hitTargets
+                    .single { it.action == IdeHitAction.Peripherals }
+                    .selected,
+            )
+            fixture.click(IdeHitAction.FocusMode)
+            val focus = frame()
+            assertFalse(focus.geometry.treeVisible)
+            assertFalse(focus.geometry.diagnosticsExpanded)
+            assertEquals(focus.geometry.content.left, focus.geometry.editor.left)
+            assertTrue(focus.model.panels.none { it.kind == IdePanelKind.PeripheralSelection })
+            assertTrue(
+                focus.model.hitTargets
+                    .single { it.action == IdeHitAction.FocusMode }
+                    .selected,
+            )
+            fixture.click(IdeHitAction.CodeMode)
+            assertTrue(frame().geometry.treeVisible)
+            assertEquals(before.caretUtf16, editor().caretUtf16)
+            assertEquals(before.source, editor().source)
+            assertEquals(before.contentRevision, editor().contentRevision)
+        }
+    }
+
+    @Test
+    fun `devices opens an independent workspace panel and escape closes it`() {
         Fixture().use { fixture ->
             fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
             fixture.awaitWorkspace()

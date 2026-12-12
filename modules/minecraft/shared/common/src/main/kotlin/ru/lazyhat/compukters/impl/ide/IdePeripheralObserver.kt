@@ -37,6 +37,11 @@ internal class IdePeripheralObserver(
     private var expiresAt = 0L
     private var observed = false
 
+    private var latest: IdeTargetReply.NamedPeripherals? = null
+
+    fun snapshot(current: IdeAttachedTarget?): IdeTargetReply.NamedPeripherals? =
+        latest?.takeIf { observed && current != null && target == current && nowMillis() < expiresAt }
+
     fun tick(current: IdeAttachedTarget?) {
         val now = nowMillis()
         if (current != target) {
@@ -65,6 +70,7 @@ internal class IdePeripheralObserver(
                     } else {
                         null
                     }
+                latest = reply
                 observed = reply != null
                 expiresAt = now + TIMEOUT_MILLIS
                 publish(

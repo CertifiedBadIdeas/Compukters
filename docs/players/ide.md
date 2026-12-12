@@ -12,11 +12,29 @@ Open the IDE with **Ctrl+I** while looking at a computer, or from its terminal. 
 target; the project and its Git repository live on your own Minecraft client. These instructions describe this documentation revision; see the
 [changelog]({{ '/CHANGELOG/' | relative_url }}) for published features.
 
+## Workspace modes
+
+Use **Ctrl+I** on the title screen to work on local projects without entering a world.
+Local editing, Kotlin analysis and builds work here. Attach a computer in a world for device
+discovery, deployment and terminal input.
+
+- **Code** shows project files next to the editor.
+- **Devices** places the inspector to the right of the editor. Drag its left edge to resize it.
+  Narrow windows use a floating inspector.
+- **Focus** gives the editor the full space beside the tool stripe, keeping file tabs, search
+  and build controls. Choose **Code** to return to the project tree.
+
+The problems panel sits under the editor. The target terminal uses this space when its full
+grid fits alongside the editor, and opens over the workspace on smaller screens.
+
 ## Select named peripherals
 
-With a computer attached, open **Devices** in the workspace toolbar. The separate window lists reachable named
-peripherals with 32×32 block item icons. Scroll through the cards and use **Refresh** after renaming, reconnecting or
+With a computer attached, open **Devices** in the workspace header. The panel lists reachable named
+peripherals with block item icons. Scroll through the cards and use **Refresh** after renaming, reconnecting or
 replacing a device. Unnamed devices are omitted. Select a card to see its actions; selection itself does not edit code.
+The status indicator follows live observations from the attached computer. Grey means there is no
+current observation. Select a device to underline matching Kotlin lookups. **Go to code** cycles through
+resolved references in the active file, including constant names recognized by the Kotlin analyzer.
 Duplicate names can be renamed and copied as plain text; lookup copying and constant insertion remain disabled
 until the ambiguity is resolved.
 

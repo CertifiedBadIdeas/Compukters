@@ -32,9 +32,19 @@ internal object IdeWorkspaceHeader {
     ): IdeRect {
         val header = geometry.header
         val title = workspace.project.displayName
-        val maximum = (header.width / 3).coerceAtLeast(64)
-        val width = (output.uiWidth(title) + 24).coerceIn(64, maximum)
-        val project = IdeRect(header.left + 4, header.top + 3, header.left + 4 + width, header.bottom - 3)
+        val right = header.right - IdeUiScaleControl.WIDTH - 4
+        val available = right - header.left
+        val brand = available >= 580
+        val full = available >= 255
+        val projectLeft = header.left + if (brand) 88 else 4
+        if (brand) {
+            output.ui(IdeTextKind.Header, "Compukters", header.left + 8, geometry.font.centeredCellTop(header), IdeColors.ACCENT)
+        }
+        val modeWidths = if (full) listOf(42, 60, 48) else listOf(16, 16, 16)
+        val modeWidth = modeWidths.sum() + 4
+        val maxProject = minOf((header.width / 4).coerceAtLeast(64), right - projectLeft - modeWidth - 4)
+        val width = (output.uiWidth(title) + 24).coerceIn(minOf(maxProject, 64), maxProject)
+        val project = IdeRect(projectLeft, header.top + 3, projectLeft + width, header.bottom - 3)
         output.target(
             IdeHitAction.ProjectSwitcher,
             project,
@@ -50,30 +60,35 @@ internal object IdeWorkspaceHeader {
             geometry.font.centeredCellTop(project),
             clip = project,
         )
-        val right = header.right - IdeUiScaleControl.WIDTH - 8
-        val targetText = targetLabel(target)
-        val targetWidth = minOf(output.uiWidth(targetText), ((right - project.right - 16) / 2).coerceAtLeast(0))
-        val targetLeft = right - targetWidth
-        val file = IdeRect(project.right + 8, header.top, (targetLeft - 8).coerceAtLeast(project.right + 8), header.bottom)
-        val active = workspace.activeFile?.value ?: "No file"
-        val colors = IdeGitFileColors(workspace.git.status ?: workspace.git.result?.status)
-        output.ui(
-            IdeTextKind.Header,
-            output.fitUi(active, file.width),
-            file.left,
-            geometry.font.centeredCellTop(header),
-            colors.color(active),
-            file,
-        )
-        val targetBounds = IdeRect(targetLeft, header.top, right, header.bottom)
-        output.ui(
-            IdeTextKind.Header,
-            output.fitUi(targetText, targetBounds.width),
-            targetBounds.left,
-            geometry.font.centeredCellTop(header),
-            IdeColors.MUTED,
-            targetBounds,
-        )
+        val modeLeft = ((header.left + header.right - modeWidth) / 2).coerceIn(project.right + 4, right - modeWidth)
+        var x = modeLeft
+        val actions = listOf(IdeHitAction.CodeMode, IdeHitAction.Peripherals, IdeHitAction.FocusMode)
+        for ((i, mode) in IdeWorkspaceMode.entries.withIndex()) {
+            val rect = IdeRect(x, project.top, x + modeWidths[i], project.bottom)
+            val selected = geometry.mode == mode
+            output.target(actions[i], rect, true, mode.name, selected = selected, style = IdeControlStyle.Mode)
+            val label = if (full) mode.name else mode.name.take(1)
+            output.centeredUi(
+                IdeTextKind.Header,
+                label,
+                rect.left + (rect.width - output.uiWidth(label)) / 2,
+                rect,
+                if (selected) IdeColors.TEXT else IdeColors.MUTED,
+            )
+            x = rect.right + 2
+        }
+        if (right - x >= 36) {
+            val bounds = IdeRect(x + 4, header.top, right, header.bottom)
+            val label = output.fitUi(targetLabel(target), bounds.width)
+            output.ui(
+                IdeTextKind.Header,
+                label,
+                right - output.uiWidth(label),
+                geometry.font.centeredCellTop(header),
+                if (target.attachedTarget != null) IdeColors.ONLINE else IdeColors.MUTED,
+                bounds,
+            )
+        }
         return project
     }
 }

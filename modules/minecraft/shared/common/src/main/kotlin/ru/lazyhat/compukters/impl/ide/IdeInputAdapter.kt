@@ -623,6 +623,9 @@ class IdeInputAdapter(
                 uiActions.activate(action)
             }
 
+            IdeHitAction.CodeMode,
+            IdeHitAction.FocusMode,
+            IdeHitAction.PeripheralSource,
             IdeHitAction.Peripherals,
             IdeHitAction.PeripheralChoice,
             IdeHitAction.PeripheralRefresh,

@@ -51,10 +51,10 @@ internal class IdePresentationSnapshot(
                     geometry,
                     editor =
                         (page.value.editor as? IdeEditorView.Text).takeUnless {
-                            page.value.git.visible &&
+                            geometry.mode != IdeWorkspaceMode.Focus && page.value.git.visible &&
                                 page.value.git.tab == ru.lazyhat.compukters.ide.client.state.IdeGitTab.Diff
                         },
-                    gitVisible = page.value.git.visible,
+                    gitVisible = geometry.mode != IdeWorkspaceMode.Focus && page.value.git.visible,
                     gitMenu = page.value.git.menu,
                     gitScrollMaximum = model.gitScrollMaximum ?: 0,
                     gitDraft = page.value.git.draft,
@@ -92,10 +92,10 @@ internal class IdePresentationSnapshot(
             state.dialog,
             geometry.codeRows.coerceAtLeast(1),
             analysis?.parameterInfo != null,
-            gitVisible = (state.page as? IdePageState.Workspace)?.value?.git?.visible == true,
+            gitVisible = geometry.mode != IdeWorkspaceMode.Focus && (state.page as? IdePageState.Workspace)?.value?.git?.visible == true,
             gitDiffVisible =
                 (state.page as? IdePageState.Workspace)?.value?.git?.let {
-                    it.visible &&
+                    geometry.mode != IdeWorkspaceMode.Focus && it.visible &&
                         it.tab == ru.lazyhat.compukters.ide.client.state.IdeGitTab.Diff &&
                         it.previewPath != null
                 } ==
@@ -109,7 +109,8 @@ internal class IdePresentationSnapshot(
             findVisible = editor?.find != null,
             usagesFocused =
                 (state.page as? IdePageState.Workspace)?.value?.let {
-                    it.bottom.tab == ru.lazyhat.compukters.ide.client.state.IdeBottomTab.Problems && it.usages?.focused == true
+                    geometry.diagnosticsExpanded && it.bottom.tab == ru.lazyhat.compukters.ide.client.state.IdeBottomTab.Problems &&
+                        it.usages?.focused == true
                 } == true,
             findFocused = editor?.find?.focused == true,
             findSelectedText = editor?.find?.let { find -> find.querySelection?.let { find.query.substring(it.startUtf16, it.endUtf16) } },

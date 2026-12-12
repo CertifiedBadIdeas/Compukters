@@ -116,7 +116,7 @@ object IdeFramePainter {
         canvas: IdeCanvas,
         nowMillis: Long,
     ) {
-        val overlay = IdeTerminalOverlayGeometry.compute(frame.geometry.content)
+        val overlay = frame.geometry.terminal()
         IdeWindowSurface.shadows(overlay.panel, IDE_TERMINAL_OVERLAY_Z).forEach { shadow ->
             IdeWindowSurface.roundedFill(canvas, shadow.bounds, shadow.color)
         }

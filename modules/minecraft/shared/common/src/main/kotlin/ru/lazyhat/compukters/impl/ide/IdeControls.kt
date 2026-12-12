@@ -25,7 +25,7 @@ data class IdeControlDraw(
     val fills: List<IdeFillDraw> = emptyList(),
 )
 
-enum class IdeControlStyle { Standard, Neutral, Primary }
+enum class IdeControlStyle { Standard, Neutral, Primary, Mode, Run }
 
 object IdeControls {
     fun target(
@@ -37,6 +37,9 @@ object IdeControls {
                 IdePanelKind.Control,
                 target.bounds,
                 when {
+                    style == IdeControlStyle.Mode -> if (target.selected) IdeColors.MODE else IdeColors.PANEL_ALT
+                    style == IdeControlStyle.Run && target.enabled -> IdeColors.RUN
+                    style == IdeControlStyle.Run -> IdeColors.PANEL_ALT
                     style == IdeControlStyle.Primary && target.enabled -> IdeColors.SELECTION
                     style == IdeControlStyle.Neutral && target.selected -> IdeColors.SELECTION
                     style == IdeControlStyle.Neutral -> if (target.enabled) IdeColors.CONTROL else IdeColors.PANEL_ALT
@@ -47,7 +50,7 @@ object IdeControls {
                 target.zIndex - BACKGROUND_OFFSET,
             ),
             target,
-            if (style == IdeControlStyle.Standard) emptyList() else border(target),
+            if (style == IdeControlStyle.Standard || style == IdeControlStyle.Mode) emptyList() else border(target),
         )
 
     private fun border(target: IdeHitTarget): List<IdeFillDraw> {

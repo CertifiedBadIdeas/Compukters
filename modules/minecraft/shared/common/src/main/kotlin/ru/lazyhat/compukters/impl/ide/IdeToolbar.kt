@@ -51,7 +51,6 @@ internal object IdeToolbar {
                     null
                 } else {
                     when (action) {
-                        IdeHitAction.Peripherals -> "Devices"
                         IdeHitAction.Build -> "Build"
                         IdeHitAction.Run -> "Run"
                         IdeHitAction.Cancel, IdeHitAction.GitCancel -> "Cancel"
@@ -61,7 +60,7 @@ internal object IdeToolbar {
             val width = label?.let { uiWidth(it) + 34 } ?: TOOLBAR_ICON_CONTROL_WIDTH
             val bounds = IdeRect(left, geometry.toolbar.top + 3, left + width, geometry.toolbar.bottom - 3)
             if (!geometry.toolbar.contains(bounds)) return
-            val style = IdeControlStyle.Neutral
+            val style = if (action == IdeHitAction.Run) IdeControlStyle.Run else IdeControlStyle.Neutral
             target(action, bounds, enabled, tooltip, selected = selected, style = style)
             val color =
                 if (!enabled) {
@@ -72,13 +71,7 @@ internal object IdeToolbar {
                     IdeColors.TEXT
                 }
             val iconBounds = if (label == null) bounds else IdeRect(bounds.left + 2, bounds.top, bounds.left + 24, bounds.bottom)
-            if (action == IdeHitAction.Peripherals) {
-                val x = iconBounds.left + (iconBounds.width - 16) / 2
-                val y = iconBounds.top + (iconBounds.height - 16) / 2
-                output.icon(IdeIconDraw(icon, IdeRect(x, y, x + 16, y + 16), color, Z_TEXT, "compukters:display"))
-            } else {
-                output.icon(IdeIconDraw(icon, iconBounds, color, Z_TEXT))
-            }
+            output.icon(IdeIconDraw(icon, iconBounds, color, Z_TEXT))
             if (label !=
                 null
             ) {
@@ -95,7 +88,7 @@ internal object IdeToolbar {
         }
 
         fun groupGap() {
-            left += TOOLBAR_GROUP_GAP
+            if (geometry.toolbar.width >= 260) left += TOOLBAR_GROUP_GAP
         }
 
         val toolingReady = toolingState == IdeToolingState.Ready
@@ -118,7 +111,41 @@ internal object IdeToolbar {
             formatTooltip,
             selected = formatBusy,
         )
-        action(IdeIconKind.Resolve, IdeHitAction.Peripherals, tooltip = "Named peripherals")
+        if (geometry.mode != IdeWorkspaceMode.Focus) {
+            groupGap()
+            action(IdeIconKind.NewFile, IdeHitAction.CreateText, tooltip = "New file")
+            action(IdeIconKind.NewDirectory, IdeHitAction.CreateDirectory, tooltip = "New directory")
+            action(
+                IdeIconKind.Rename,
+                IdeHitAction.Rename,
+                hasActiveEntry,
+                if (hasActiveEntry) "Rename selected entry" else "Select an entry to rename",
+            )
+            action(
+                IdeIconKind.Delete,
+                IdeHitAction.Delete,
+                hasActiveEntry,
+                if (hasActiveEntry) "Delete selected entry" else "Select an entry to delete",
+            )
+        }
+        val buildWidth = if (expanded) 64 else TOOLBAR_ICON_CONTROL_WIDTH
+        val runWidth = if (expanded) 52 else TOOLBAR_ICON_CONTROL_WIDTH
+        val actionsLeft = geometry.toolbar.right - buildWidth - runWidth - 2 * TOOLBAR_ICON_CONTROL_WIDTH - 28
+        if (actionsLeft - left >= 96) {
+            val bounds = IdeRect(left + 4, geometry.toolbar.top + 3, left + 88, geometry.toolbar.bottom - 3)
+            if (geometry.toolbar.contains(bounds)) {
+                target(IdeHitAction.QuickOpen, bounds, busy.isEmpty(), "Open file (Ctrl+Shift+N)", style = IdeControlStyle.Neutral)
+                ui(IdeTextKind.Toolbar, "Open file…", bounds.left + 8, geometry.font.centeredCellTop(bounds))
+            }
+            left = bounds.right + 8
+        }
+        if (actionsLeft - left >= 38) {
+            val file = IdeRect(left, geometry.toolbar.top, actionsLeft - 4, geometry.toolbar.bottom)
+            val active = workspace.activeFile?.value ?: "No file"
+            val colors = IdeGitFileColors(workspace.git.status ?: workspace.git.result?.status)
+            output.centeredUi(IdeTextKind.Header, fitUi(active, file.width), left, file, colors.color(active))
+        }
+        left = maxOf(left, actionsLeft)
         if (IdeBusyOperation.Clone in busy || IdeBusyOperation.Git in busy) {
             action(IdeIconKind.Cancel, IdeHitAction.GitCancel, tooltip = "Cancel Git operation")
         } else if (build is IdeBuildState.Compiling || build is IdeBuildState.Saving) {
@@ -139,26 +166,6 @@ internal object IdeToolbar {
         action(IdeIconKind.Verify, IdeHitAction.Verify, targetReady, targetTooltip ?: "Verify target artifact")
         action(IdeIconKind.Deploy, IdeHitAction.Deploy, targetReady, targetTooltip ?: "Deploy to target")
         action(IdeIconKind.Run, IdeHitAction.Run, targetReady, targetTooltip ?: "Run on target")
-        groupGap()
-        action(IdeIconKind.NewFile, IdeHitAction.CreateText, tooltip = "New file")
-        action(IdeIconKind.NewDirectory, IdeHitAction.CreateDirectory, tooltip = "New directory")
-        action(
-            IdeIconKind.Rename,
-            IdeHitAction.Rename,
-            hasActiveEntry,
-            if (hasActiveEntry) "Rename selected entry" else "Select an entry to rename",
-        )
-        action(
-            IdeIconKind.Delete,
-            IdeHitAction.Delete,
-            hasActiveEntry,
-            if (hasActiveEntry) "Delete selected entry" else "Select an entry to delete",
-        )
-        val bounds = IdeRect(left + 4, geometry.toolbar.top + 3, left + 88, geometry.toolbar.bottom - 3)
-        if (geometry.toolbar.contains(bounds)) {
-            target(IdeHitAction.QuickOpen, bounds, busy.isEmpty(), "Open file (Ctrl+Shift+N)", style = IdeControlStyle.Neutral)
-            ui(IdeTextKind.Toolbar, "Open file…", bounds.left + 8, geometry.font.centeredCellTop(bounds))
-        }
     }
 
     private const val EXPANDED_MINIMUM_WIDTH = 720

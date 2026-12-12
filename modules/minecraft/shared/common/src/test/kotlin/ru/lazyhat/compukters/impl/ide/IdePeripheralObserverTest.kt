@@ -77,10 +77,20 @@ class IdePeripheralObserverTest {
         requests.single().complete(IdeTargetReply.NamedPeripherals(listOf(IdeNamedPeripheral("screen", "minecraft:air"))))
         observer.tick(computer)
         assertEquals("screen", latest!!.single().name)
+        assertEquals(
+            "screen",
+            observer
+                .snapshot(computer)
+                ?.entries
+                ?.single()
+                ?.name,
+        )
+        assertNull(observer.snapshot(target("other")))
         time = 1000
         observer.tick(computer)
         assertEquals(2, requests.size)
         observer.tick(null)
+        assertNull(observer.snapshot(computer))
         assertNull(latest)
         assertTrue(requests.last().isCancelled)
     }

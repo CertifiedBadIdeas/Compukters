@@ -36,6 +36,32 @@ import kotlin.test.assertTrue
 
 internal class IdeTerminalOverlayTest {
     @Test
+    fun `terminal docks below the editor when there is room for the original grid`() {
+        val layout =
+            IdeRenderGeometry.compute(
+                960,
+                540,
+                180,
+                120,
+                true,
+                true,
+                IdeCodeFontProfile.DEFAULT,
+                tabsVisible = true,
+                terminalVisible = true,
+            )
+        val terminal = layout.terminal()
+        assertTrue(terminal.supported)
+        assertNull(layout.diagnostics)
+        assertEquals(layout.editor.left, terminal.panel.left)
+        assertEquals(layout.editor.bottom + IdeRenderGeometry.SPLITTER_SIZE, terminal.panel.top)
+        assertEquals(layout.content.bottom, terminal.panel.bottom)
+        assertEquals(51 * TerminalFontProfile.cellWidth, terminal.grid!!.width)
+        assertEquals(19 * TerminalFontProfile.cellHeight, terminal.grid.height)
+        val small = IdeRenderGeometry.compute(500, 360, 180, 120, true, true, IdeCodeFontProfile.DEFAULT, terminalVisible = true)
+        assertEquals(IdeTerminalOverlayGeometry.compute(small.content), small.terminal())
+    }
+
+    @Test
     fun `overlay copies selected cells locally while paste and unselected Ctrl C reach input`() {
         val sent = mutableListOf<IdeTerminalCommand>()
         val client = IdeTargetTerminalClient { sent += it }

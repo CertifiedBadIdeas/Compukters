@@ -2090,7 +2090,7 @@ class IdeRendererStateTest {
     }
 
     @Test
-    fun `toolbar centers labels and keeps enabled run neutral with visible button edges`() {
+    fun `toolbar centers labels and keeps enabled run green with visible button edges`() {
         val geometry = geometry()
         val model =
             IdeRenderer.extract(
@@ -2099,7 +2099,7 @@ class IdeRendererStateTest {
             )
         val run = model.hitTargets.single { it.action == IdeHitAction.Run }
         assertTrue(run.enabled)
-        assertEquals(IdeColors.CONTROL, model.panels.single { it.kind == IdePanelKind.Control && it.bounds == run.bounds }.color)
+        assertEquals(IdeColors.RUN, model.panels.single { it.kind == IdePanelKind.Control && it.bounds == run.bounds }.color)
         for (label in model.text.filter { it.kind == IdeTextKind.Toolbar }) {
             val bounds =
                 model.hitTargets
@@ -2128,15 +2128,14 @@ class IdeRendererStateTest {
         assertEquals(
             listOf(
                 IdeIconKind.Format,
-                IdeIconKind.Resolve,
-                IdeIconKind.Build,
-                IdeIconKind.Verify,
-                IdeIconKind.Deploy,
-                IdeIconKind.Run,
                 IdeIconKind.NewFile,
                 IdeIconKind.NewDirectory,
                 IdeIconKind.Rename,
                 IdeIconKind.Delete,
+                IdeIconKind.Build,
+                IdeIconKind.Verify,
+                IdeIconKind.Deploy,
+                IdeIconKind.Run,
             ),
             model.icons.map { it.kind },
         )
@@ -2760,6 +2759,33 @@ class IdeRendererStateTest {
             "Computer",
         )
 
+    @Test
+    fun `device inspector follows resolved ranges and displays live observations`() {
+        val path = VirtualSourcePath.kotlin("src/main.kt")
+        val entry =
+            ru.lazyhat.compukters.impl.ide.target
+                .IdeNamedPeripheral("wing", "minecraft:stone", lookupTypes = listOf("servo.Servo"))
+        val lookup =
+            ru.lazyhat.compukters.ide.analysis
+                .PeripheralLookup(path, EditorRange(12, 18), "servo.Servo", entry.name, false)
+        val editor = semanticEditor("Servo.named(\"wing\")", lookups = listOf(lookup)) { _, _ -> IdeSemanticInteraction.None }
+        val view =
+            IdePeripheralPickerView(
+                listOf(entry),
+                selectedIndex = 0,
+                observation =
+                    ru.lazyhat.compukters.impl.ide.target.IdeTargetReply
+                        .NamedPeripherals(listOf(entry)),
+            )
+        assertEquals(lookup.range, IdePeripheralPicker.nextReference(view, editor))
+        assertEquals(null, IdePeripheralPicker.nextReference(view.copy(selectedIndex = null), editor))
+        val layout = IdeRenderGeometry.compute(960, 540, 160, 120, false, true, IdeCodeFontProfile.DEFAULT, mode = IdeWorkspaceMode.Devices)
+        val model = IdeRenderer.extract(workspaceState(editor, IdeBuildState.Idle), layout, peripheralPicker = view)
+        assertTrue(model.hitTargets.single { it.action == IdeHitAction.PeripheralSource }.enabled)
+        assertTrue(model.text.any { it.value.contains("Connected") })
+        assertTrue(model.fills.any { layout.editor.contains(it.bounds) && it.color == IdeColors.ONLINE })
+    }
+
     private fun semanticEditor(
         source: String,
         find: IdeFindView? = null,
@@ -2774,6 +2800,7 @@ class IdeRendererStateTest {
         parameterInfo: ((AnalysisSnapshotIdentity, VirtualSourcePath) -> IdeParameterInfoState)? = null,
         importFixes: ru.lazyhat.compukters.ide.client.analysis.IdeImportFixState? = null,
         projectAnalysisStarted: TimeMark? = null,
+        lookups: List<ru.lazyhat.compukters.ide.analysis.PeripheralLookup> = emptyList(),
         interaction: (AnalysisSnapshotIdentity, VirtualSourcePath) -> IdeSemanticInteraction,
     ): IdeEditorView.Text {
         val document = EditorDocument(source)
@@ -2804,7 +2831,7 @@ class IdeRendererStateTest {
                     identity,
                     virtualPath,
                     0,
-                    IdeAnalysisPresentation.of(emptyList(), semanticTokens, methodUsages),
+                    IdeAnalysisPresentation.of(emptyList(), semanticTokens, methodUsages, lookups),
                     completion = completion?.invoke(identity, virtualPath),
                     parameterInfo = parameterInfo?.invoke(identity, virtualPath),
                     interaction = interaction(identity, virtualPath),

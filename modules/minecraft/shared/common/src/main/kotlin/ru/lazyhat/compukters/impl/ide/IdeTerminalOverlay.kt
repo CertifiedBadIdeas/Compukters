@@ -29,7 +29,10 @@ data class IdeTerminalOverlayGeometry(
     val unsupportedMessage: String,
 ) {
     companion object {
-        fun compute(content: IdeRect): IdeTerminalOverlayGeometry {
+        fun compute(
+            content: IdeRect,
+            docked: Boolean = false,
+        ): IdeTerminalOverlayGeometry {
             val gridWidth = TerminalModel.WIDTH * TerminalFontProfile.cellWidth
             val gridHeight = TerminalModel.HEIGHT * TerminalFontProfile.cellHeight
             val preferredWidth = gridWidth + BORDER_SIZE * 2 + GRID_PADDING * 2
@@ -46,9 +49,17 @@ data class IdeTerminalOverlayGeometry(
                     unsupportedMessage = UNSUPPORTED_MESSAGE,
                 )
             }
-            val left = (content.right - preferredWidth).coerceAtLeast(content.left)
-            val top = (content.top + (content.height - preferredHeight) / 2).coerceAtLeast(content.top)
-            val panel = IdeRect(left, top, left + preferredWidth, top + preferredHeight)
+            val left = if (docked) content.left else (content.right - preferredWidth).coerceAtLeast(content.left)
+            val top =
+                if (docked) {
+                    content.bottom - preferredHeight
+                } else {
+                    (content.top + (content.height - preferredHeight) / 2)
+                        .coerceAtLeast(
+                            content.top,
+                        )
+                }
+            val panel = IdeRect(left, top, content.right, top + preferredHeight)
             val innerLeft = panel.left + BORDER_SIZE
             val innerRight = panel.right - BORDER_SIZE
             val title = IdeRect(innerLeft, panel.top + BORDER_SIZE, innerRight, panel.top + BORDER_SIZE + TITLE_HEIGHT)

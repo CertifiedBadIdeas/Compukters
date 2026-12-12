@@ -20,6 +20,9 @@ package ru.lazyhat.compukters.impl.ide
 
 object IdeColors {
     // JetBrains Islands Dark UI and editor-scheme roles.
+    const val RUN = 0xFF225C48.toInt()
+    const val ONLINE = 0xFF76D5AE.toInt()
+    const val MODE = 0xFF34425D.toInt()
     const val DIM = 0x45000000
     const val PANEL = 0xFF191A1C.toInt()
     const val PANEL_ALT = 0xFF212326.toInt()

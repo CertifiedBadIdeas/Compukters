@@ -101,6 +101,9 @@ enum class IdeFillKind {
 enum class IdeScissorKind { Tree, Editor, Diagnostics, Completion, SemanticPopup, ProjectSwitcher, Tooltip }
 
 enum class IdeHitAction {
+    CodeMode,
+    FocusMode,
+    PeripheralSource,
     Peripherals,
     PeripheralChoice,
     PeripheralRefresh,

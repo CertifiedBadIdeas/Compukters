@@ -117,14 +117,30 @@ object IdeRenderer {
             return output.build()
         }
         when (val page = state.page) {
-            IdePageState.Opening -> Unit
-            is IdePageState.Start -> output.start(page, state.target, state.busy)
-            is IdePageState.Workspace -> output.workspace(page.value, state.target, state.tooling, state.busy, caretVisible)
-        }
-        if (peripheralPicker != null &&
-            state.page is IdePageState.Workspace
-        ) {
-            IdePeripheralPicker.draw(output, geometry.content, peripheralPicker)
+            IdePageState.Opening -> {
+                Unit
+            }
+
+            is IdePageState.Start -> {
+                output.start(page, state.target, state.busy)
+            }
+
+            is IdePageState.Workspace -> {
+                output.workspace(page.value, state.target, state.tooling, state.busy, caretVisible)
+                if (peripheralPicker != null) {
+                    val editor = page.value.editor as? IdeEditorView.Text
+                    if (editor != null && !(page.value.git.visible && page.value.git.tab == IdeGitTab.Diff)) {
+                        IdePeripheralPicker.highlight(output, geometry, editor, peripheralPicker)
+                    }
+                    IdePeripheralPicker.draw(
+                        output,
+                        geometry.content,
+                        peripheralPicker,
+                        geometry.deviceBounds,
+                        page.value.editor as? IdeEditorView.Text,
+                    )
+                }
+            }
         }
         output.terminalTool(state.target)
         output.scaleControls(uiScale, enabled = statusDetails == null && quickOpen == null && prompt == null && state.dialog == null)
@@ -309,7 +325,9 @@ object IdeRenderer {
             toolWindows(workspace)
             if (workspace.git.visible) gitPanel(workspace, busy) else tree(workspace)
             fileTabs(workspace, busy)
-            if (workspace.git.visible && workspace.git.tab == IdeGitTab.Diff && workspace.git.previewPath != null) {
+            if (geometry.mode != IdeWorkspaceMode.Focus && workspace.git.visible && workspace.git.tab == IdeGitTab.Diff &&
+                workspace.git.previewPath != null
+            ) {
                 gitDiff(workspace)
             } else {
                 when (val editor = workspace.editor) {

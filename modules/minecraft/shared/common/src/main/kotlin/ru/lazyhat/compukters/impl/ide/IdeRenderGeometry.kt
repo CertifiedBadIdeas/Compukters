@@ -59,6 +59,8 @@ data class AnchoredPopupGeometry(
 typealias CompletionPopupPlacement = AnchoredPopupPlacement
 typealias CompletionPopupGeometry = AnchoredPopupGeometry
 
+enum class IdeWorkspaceMode { Code, Devices, Focus }
+
 class IdeRenderGeometry private constructor(
     val viewport: IdeRect,
     val panel: IdeRect,
@@ -79,20 +81,26 @@ class IdeRenderGeometry private constructor(
     val unsupportedMessage: String,
     val findBar: IdeRect? = null,
     val fileTabs: IdeRect? = null,
+    val mode: IdeWorkspaceMode = IdeWorkspaceMode.Code,
+    val devices: IdeRect? = null,
+    private val dockedTerminal: IdeTerminalOverlayGeometry? = null,
 ) {
+    fun terminal(): IdeTerminalOverlayGeometry = dockedTerminal ?: IdeTerminalOverlayGeometry.compute(content)
+
+    val deviceBounds: IdeRect get() = devices ?: IdePeripheralPicker.bounds(content)
     val supported: Boolean = fallback != IdeGeometryFallback.Unsupported
     val codeColumns: Int = ((editor.width - IDE_SCROLLBAR_SIZE) / font.cellWidth).coerceAtLeast(1)
     val codeRows: Int = ((editor.height - IDE_SCROLLBAR_SIZE) / font.cellHeight).coerceAtLeast(1)
 
     fun treeWidthAt(pointerX: Int): Int {
         check(supported && treeVisible) { "project tree is not visible" }
-        val maximum = content.width - SPLITTER_SIZE - MINIMUM_EDITOR_WIDTH
+        val maximum = (devices?.left?.minus(SPLITTER_SIZE) ?: content.right) - content.left - SPLITTER_SIZE - MINIMUM_EDITOR_WIDTH
         return (pointerX - content.left).coerceIn(MINIMUM_TREE_WIDTH, maximum)
     }
 
     fun diagnosticsHeightAt(pointerY: Int): Int {
         check(supported && diagnosticsExpanded) { "diagnostics panel is not expanded" }
-        val maximum = content.height - SPLITTER_SIZE - MINIMUM_EDITOR_HEIGHT - (findBar?.height ?: 0)
+        val maximum = content.height - SPLITTER_SIZE - MINIMUM_EDITOR_HEIGHT - (findBar?.height ?: 0) - (fileTabs?.height ?: 0)
         return (content.bottom - pointerY).coerceIn(MINIMUM_DIAGNOSTICS_HEIGHT, maximum)
     }
 
@@ -153,6 +161,9 @@ class IdeRenderGeometry private constructor(
             font: IdeCodeFontProfile,
             findVisible: Boolean = false,
             tabsVisible: Boolean = false,
+            mode: IdeWorkspaceMode = IdeWorkspaceMode.Code,
+            deviceWidth: Int = viewportWidth / 4,
+            terminalVisible: Boolean = false,
         ): IdeRenderGeometry {
             require(viewportWidth >= 0 && viewportHeight >= 0) { "IDE viewport must not be negative" }
             val candidates = mutableListOf<Candidate>()
@@ -166,12 +177,29 @@ class IdeRenderGeometry private constructor(
                 if (value !in candidates) candidates += value
             }
 
-            candidate(diagnosticsExpanded, treeVisible, IdeGeometryFallback.Configured)
-            if (diagnosticsExpanded) candidate(false, treeVisible, IdeGeometryFallback.DiagnosticsCollapsed)
-            if (treeVisible) candidate(false, false, IdeGeometryFallback.TreeHidden)
             val viewport = IdeRect(0, 0, viewportWidth, viewportHeight)
-            candidates.firstOrNull { it.fits(viewportWidth, viewportHeight, findVisible, tabsVisible) }?.let { selected ->
-                return build(viewport, selected, treeWidth, diagnosticsHeight, font, findVisible, tabsVisible)
+            val available = viewportWidth - TOOL_STRIPE_WIDTH - SPLITTER_SIZE - MINIMUM_EDITOR_WIDTH
+            val dock =
+                if (mode == IdeWorkspaceMode.Devices && available >= IdePeripheralPicker.MIN_WIDTH) {
+                    val reserveTree =
+                        if (treeVisible && available >= IdePeripheralPicker.MIN_WIDTH + SPLITTER_SIZE + MINIMUM_TREE_WIDTH) {
+                            SPLITTER_SIZE + MINIMUM_TREE_WIDTH
+                        } else {
+                            0
+                        }
+                    deviceWidth.coerceIn(IdePeripheralPicker.MIN_WIDTH, minOf(available - reserveTree, 440))
+                } else {
+                    0
+                }
+            val tree = treeVisible && mode != IdeWorkspaceMode.Focus
+            val bottom = diagnosticsExpanded && mode != IdeWorkspaceMode.Focus && !terminalVisible
+            candidate(bottom, tree, IdeGeometryFallback.Configured)
+            if (bottom) candidate(false, tree, IdeGeometryFallback.DiagnosticsCollapsed)
+            if (tree) candidate(bottom, false, IdeGeometryFallback.TreeHidden)
+            if (tree) candidate(false, false, IdeGeometryFallback.TreeHidden)
+            val width = if (dock > 0) viewportWidth - dock - SPLITTER_SIZE else viewportWidth
+            candidates.firstOrNull { it.fits(width, viewportHeight, findVisible, tabsVisible) }?.let { selected ->
+                return build(viewport, selected, treeWidth, diagnosticsHeight, font, findVisible, tabsVisible, mode, dock, terminalVisible)
             }
             return unsupported(viewport, font)
         }
@@ -200,6 +228,9 @@ class IdeRenderGeometry private constructor(
             font: IdeCodeFontProfile,
             findVisible: Boolean,
             tabsVisible: Boolean,
+            mode: IdeWorkspaceMode,
+            dock: Int,
+            terminalVisible: Boolean,
         ): IdeRenderGeometry {
             val panel = viewport
             val toolStripe = IdeRect(panel.left, panel.top, panel.left + TOOL_STRIPE_WIDTH, panel.bottom)
@@ -207,11 +238,13 @@ class IdeRenderGeometry private constructor(
             val toolbar = IdeRect(toolStripe.right, header.bottom, panel.right, header.bottom + TOOLBAR_HEIGHT)
             val status = IdeRect(toolStripe.right, panel.bottom - STATUS_HEIGHT, panel.right, panel.bottom)
             val content = IdeRect(toolStripe.right, toolbar.bottom, panel.right, status.top)
+            val devices = if (dock > 0) content.copy(left = content.right - dock) else null
+            val right = devices?.left?.minus(SPLITTER_SIZE) ?: content.right
             val treeWidth =
                 if (candidate.tree) {
                     requestedTreeWidth.coerceIn(
                         MINIMUM_TREE_WIDTH,
-                        content.width - SPLITTER_SIZE - MINIMUM_EDITOR_WIDTH,
+                        right - content.left - SPLITTER_SIZE - MINIMUM_EDITOR_WIDTH,
                     )
                 } else {
                     0
@@ -219,7 +252,7 @@ class IdeRenderGeometry private constructor(
             val tree = if (candidate.tree) IdeRect(content.left, content.top, content.left + treeWidth, content.bottom) else null
             val treeSplitter = tree?.let { IdeRect(it.right, content.top, it.right + SPLITTER_SIZE, content.bottom) }
             val editorLeft = treeSplitter?.right ?: content.left
-            val editorArea = IdeRect(editorLeft, content.top, content.right, content.bottom)
+            val editorArea = IdeRect(editorLeft, content.top, right, content.bottom)
             val diagnosticsHeight =
                 if (candidate.diagnostics) {
                     requestedDiagnosticsHeight.coerceIn(
@@ -232,13 +265,12 @@ class IdeRenderGeometry private constructor(
                 }
             val diagnostics =
                 if (candidate.diagnostics) {
-                    IdeRect(content.left, editorArea.bottom - diagnosticsHeight, content.right, editorArea.bottom)
+                    IdeRect(editorLeft, editorArea.bottom - diagnosticsHeight, right, editorArea.bottom)
                 } else {
                     null
                 }
             val diagnosticsSplitter =
-                diagnostics?.let { IdeRect(content.left, it.top - SPLITTER_SIZE, content.right, it.top) }
-            val editorBottom = diagnosticsSplitter?.top ?: editorArea.bottom
+                diagnostics?.let { IdeRect(editorLeft, it.top - SPLITTER_SIZE, right, it.top) }
             val fileTabs =
                 if (tabsVisible) {
                     IdeRect(
@@ -262,7 +294,16 @@ class IdeRenderGeometry private constructor(
                 } else {
                     null
                 }
-            val editor = IdeRect(editorArea.left, findBar?.bottom ?: editorTop, editorArea.right, editorBottom)
+            val sourceTop = findBar?.bottom ?: editorTop
+            val terminal =
+                if (terminalVisible) {
+                    val area = editorArea.copy(top = minOf(editorArea.bottom, sourceTop + MINIMUM_EDITOR_HEIGHT + SPLITTER_SIZE))
+                    IdeTerminalOverlayGeometry.compute(area, docked = true).takeIf { it.supported }
+                } else {
+                    null
+                }
+            val editorBottom = terminal?.panel?.top?.minus(SPLITTER_SIZE) ?: diagnosticsSplitter?.top ?: editorArea.bottom
+            val editor = IdeRect(editorArea.left, sourceTop, editorArea.right, editorBottom)
             return IdeRenderGeometry(
                 viewport,
                 panel,
@@ -271,8 +312,8 @@ class IdeRenderGeometry private constructor(
                 toolbar,
                 content,
                 status,
-                tree?.copy(bottom = editorBottom),
-                treeSplitter?.copy(bottom = editorBottom),
+                tree,
+                treeSplitter,
                 editor,
                 diagnosticsSplitter,
                 diagnostics,
@@ -283,6 +324,9 @@ class IdeRenderGeometry private constructor(
                 "",
                 findBar,
                 fileTabs,
+                mode,
+                devices,
+                terminal,
             )
         }
 

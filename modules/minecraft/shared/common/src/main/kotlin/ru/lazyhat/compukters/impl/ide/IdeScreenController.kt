@@ -24,6 +24,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
 import ru.lazyhat.compukters.ide.client.analysis.IdeVisibleLatencyTrace
 import ru.lazyhat.compukters.ide.client.controller.IdeClientController
 import ru.lazyhat.compukters.ide.client.state.IdeCommand
+import ru.lazyhat.compukters.ide.client.state.IdeEditorInput
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.client.state.IdePageState
 import ru.lazyhat.compukters.ide.client.state.IdeViewState
@@ -175,7 +176,7 @@ class IdeScreenController(
             return true
         }
         peripheralPicker?.takeIf { !projectSwitcherOpen && !terminalOverlay.visible }?.let {
-            if (IdePeripheralPicker.bounds(geometry.content).contains(uiEvent.x(), uiEvent.y())) {
+            if (geometry.deviceBounds.contains(uiEvent.x(), uiEvent.y())) {
                 val hit =
                     presentation(geometry).model.hitTargets.asReversed().firstOrNull { target ->
                         target.bounds.contains(uiEvent.x(), uiEvent.y())
@@ -226,6 +227,15 @@ class IdeScreenController(
             input.pointerActivity()
             return true
         }
+        if (uiEvent.button() == 0 && geometry.devices?.let {
+                uiEvent.x() >= it.left - IdeRenderGeometry.SPLITTER_SIZE && uiEvent.x() < it.left &&
+                    uiEvent.y() >= it.top && uiEvent.y() < it.bottom
+            } == true && !terminalOverlay.visible
+        ) {
+            resizingDevices = true
+            input.pointerActivity()
+            return true
+        }
         if (splitters.press(uiEvent.x().toInt(), uiEvent.y().toInt(), geometry)) {
             input.pointerActivity()
             return true
@@ -255,9 +265,14 @@ class IdeScreenController(
                 ?.action
         if (input.pointerClicked(uiEvent.x(), uiEvent.y(), uiEvent.modifiers(), pointerContext, doubleClick)) {
             if (hitAction == IdeHitAction.ProjectChoice) projectSwitcherOpen = false
+            if (hitAction == IdeHitAction.GitOperation || hitAction == IdeHitAction.Build ||
+                hitAction == IdeHitAction.Run
+            ) {
+                focusMode = false
+            }
             focusArea =
                 when {
-                    hitAction == IdeHitAction.StatusDetails -> {
+                    hitAction in setOf(IdeHitAction.StatusDetails, IdeHitAction.CodeMode, IdeHitAction.FocusMode) -> {
                         focusArea
                     }
 
@@ -330,6 +345,10 @@ class IdeScreenController(
             if (overlay.grid?.let { terminalOverlay.drag(it, uiEvent.x(), uiEvent.y()) } == true) return true
             if (overlay.panel.contains(uiEvent.x(), uiEvent.y())) return true
         }
+        if (resizingDevices) {
+            deviceWidth = (geometry.content.right - uiEvent.x().toInt()).coerceIn(IdePeripheralPicker.MIN_WIDTH, 440)
+            return true
+        }
         if (splitters.drag(uiEvent.x().toInt(), uiEvent.y().toInt(), geometry)) return true
         if (input.explorerDragged(uiEvent.x(), uiEvent.y(), pointerContext(geometry))) return true
         if (focusArea == IdeFocusArea.Editor) {
@@ -344,6 +363,10 @@ class IdeScreenController(
     }
 
     fun mouseReleased(event: IdePointerInput): Boolean {
+        if (resizingDevices) {
+            resizingDevices = false
+            return true
+        }
         val viewport = viewport()
         if (!viewport.supported) return true
         val uiEvent = event.map(viewport)
@@ -397,8 +420,8 @@ class IdeScreenController(
             return input.scroll(uiMouseX, uiMouseY, scrollX, scrollY, pointerContext(geometry))
         }
         peripheralPicker?.takeIf { !projectSwitcherOpen && !terminalOverlay.visible }?.let { view ->
-            if (IdePeripheralPicker.bounds(geometry.content).contains(uiMouseX, uiMouseY)) {
-                val maximum = (view.entries.size - IdePeripheralPicker.visibleRows(geometry.content)).coerceAtLeast(0)
+            if (geometry.deviceBounds.contains(uiMouseX, uiMouseY)) {
+                val maximum = (view.entries.size - IdePeripheralPicker.rowCount(geometry.deviceBounds)).coerceAtLeast(0)
                 peripheralPicker = view.copy(firstRow = (view.firstRow - scrollY.toInt()).coerceIn(0, maximum))
                 return true
             }
@@ -463,6 +486,18 @@ class IdeScreenController(
             event.modifiers and IdeModifier.ALT == 0 && focusArea != IdeFocusArea.Terminal
         ) {
             return openQuickOpen()
+        }
+        if (event.key == IdeKeyCode.ESCAPE && focusMode && !projectSwitcherOpen && !terminalOverlay.visible &&
+            (controller.viewState().page as? IdePageState.Workspace)?.value?.editor.let {
+                it !is IdeEditorView.Text ||
+                    (
+                        it.find == null && it.analysis.completion == null &&
+                            (it.analysis as? IdeAnalysisState.Active)?.interaction !is IdeSemanticInteraction.Chooser
+                    )
+            }
+        ) {
+            focusMode = false
+            return true
         }
         if (event.key == IdeKeyCode.ESCAPE && peripheralPicker != null && !projectSwitcherOpen && !terminalOverlay.visible) {
             closePeripherals()
@@ -534,6 +569,7 @@ class IdeScreenController(
     fun tick() {
         if (sessionClosed || controller.isClosed()) return
         controller.tick()
+        if (controller.viewState().page !is IdePageState.Workspace) focusMode = false
         prompt.pollTokenCheck()
         peripheralObserver.tick(controller.viewState().target.attachedTarget())
         pollPeripherals()
@@ -578,6 +614,9 @@ class IdeScreenController(
     }
 
     private var projectTreeVisible = true
+    private var focusMode = false
+    private var deviceWidth: Int? = null
+    private var resizingDevices = false
 
     private fun geometry(
         viewport: CompuktersUiViewport = viewport(),
@@ -596,6 +635,15 @@ class IdeScreenController(
             findVisible =
                 (workspace?.editor as? IdeEditorView.Text)?.find != null,
             tabsVisible = workspace?.openFiles?.isNotEmpty() == true,
+            mode =
+                when {
+                    workspace == null -> IdeWorkspaceMode.Code
+                    focusMode -> IdeWorkspaceMode.Focus
+                    peripheralPicker != null && !terminalOverlay.visible -> IdeWorkspaceMode.Devices
+                    else -> IdeWorkspaceMode.Code
+                },
+            deviceWidth = deviceWidth ?: viewport.width / 4,
+            terminalVisible = terminalOverlay.visible,
         )
     }
 
@@ -674,6 +722,7 @@ class IdeScreenController(
                             !overlays.active && state.dialog == null && !projectSwitcherOpen &&
                                 !terminalOverlay.visible
                         }?.copy(
+                            observation = peripheralObserver.snapshot(state.target.attachedTarget()),
                             writable =
                                 (workspace?.editor as? IdeEditorView.Text)?.let {
                                     !it.readOnly && it.path?.value?.endsWith(
@@ -702,6 +751,7 @@ class IdeScreenController(
         if (focusArea == IdeFocusArea.Peripherals) focusArea = IdeFocusArea.Editor
         cancelPeripheralRename()
         peripheralPicker = null
+        resizingDevices = false
         peripheralFuture?.cancel(false)
         peripheralFuture = null
         peripheralTarget = null
@@ -779,14 +829,33 @@ class IdeScreenController(
 
     private fun activateUiAction(action: IdeHitAction): Boolean {
         when (action) {
+            IdeHitAction.CodeMode, IdeHitAction.FocusMode -> {
+                closePeripherals()
+                terminalOverlay.hide()
+                projectSwitcherOpen = false
+                focusMode = action == IdeHitAction.FocusMode
+                if (!focusMode) projectTreeVisible = true
+                focusArea = IdeFocusArea.Editor
+            }
+
+            IdeHitAction.PeripheralSource -> {
+                val view = peripheralPicker ?: return false
+                val editor = (controller.viewState().page as? IdePageState.Workspace)?.value?.editor as? IdeEditorView.Text ?: return false
+                val range = IdePeripheralPicker.nextReference(view, editor) ?: return false
+                controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(range.startUtf16, false)))
+                controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(range.endUtf16, true)))
+                focusArea = IdeFocusArea.Editor
+                if (geometry().devices == null) closePeripherals()
+            }
+
             IdeHitAction.Peripherals -> {
-                if (peripheralPicker != null) {
+                focusMode = false
+                if (peripheralPicker != null && !terminalOverlay.visible) {
                     closePeripherals()
                 } else {
                     projectSwitcherOpen = false
                     terminalOverlay.hide()
-                    peripheralPicker = IdePeripheralPickerView()
-                    refreshPeripherals()
+                    if (peripheralPicker == null) refreshPeripherals()
                 }
             }
 
@@ -898,6 +967,8 @@ class IdeScreenController(
             }
 
             IdeHitAction.ProjectTool -> {
+                if (focusMode) projectTreeVisible = false
+                focusMode = false
                 val workspace = (controller.viewState().page as? IdePageState.Workspace)?.value
                 if (workspace?.git?.visible == true) {
                     controller.dispatch(IdeCommand.GitVisible(false))
@@ -909,6 +980,7 @@ class IdeScreenController(
             }
 
             IdeHitAction.GitToggle -> {
+                focusMode = false
                 val page = controller.viewState().page as? IdePageState.Workspace ?: return false
                 controller.dispatch(IdeCommand.GitVisible(!page.value.git.visible))
                 focusArea = IdeFocusArea.Git
@@ -966,6 +1038,7 @@ class IdeScreenController(
             }
 
             IdeHitAction.Terminal -> {
+                focusMode = false
                 terminalOverlay.toggle()
                 focusArea = if (terminalOverlay.visible) IdeFocusArea.Terminal else IdeFocusArea.Editor
             }
@@ -986,8 +1059,7 @@ class IdeScreenController(
         return true
     }
 
-    private fun terminalOverlayGeometry(geometry: IdeRenderGeometry): IdeTerminalOverlayGeometry =
-        IdeTerminalOverlayGeometry.compute(geometry.content)
+    private fun terminalOverlayGeometry(geometry: IdeRenderGeometry): IdeTerminalOverlayGeometry = geometry.terminal()
 
     private fun IdeTargetState.terminalReference(): IdeTargetReference? =
         attachedTarget()?.takeIf { it.capabilities.terminal }?.let { IdeTargetReference(it.id, it.profile) }
