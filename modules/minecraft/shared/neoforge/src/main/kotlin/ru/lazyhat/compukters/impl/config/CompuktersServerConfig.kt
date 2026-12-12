@@ -59,7 +59,7 @@ object CompuktersServerConfig {
             )
     private val nominalInstructionsPerComputerPerTick =
         builder
-            .comment("Normal per-computer Guest credit before sustained demand permits bursts up to the configured maximum")
+            .comment("Fixed Guest instructions per computer per tick, capped by instructions_per_computer_per_tick")
             .defineInRange(
                 "vm.nominal_instructions_per_computer_per_tick",
                 VmCapacityGovernorConfig.DEFAULT_NOMINAL_INSTRUCTIONS,
@@ -68,7 +68,7 @@ object CompuktersServerConfig {
             )
     private val hostSharePercent =
         builder
-            .comment("Maximum calibrated share of one server tick granted to Guest VM instructions, in percent")
+            .comment("Execution time per VM worker as a percentage of 50 ms, independent of instruction credit")
             .defineInRange("vm.host_share_percent", 5, 1, 50)
 
     private val peripheralRadius =

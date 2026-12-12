@@ -14,8 +14,6 @@ interface ProgramRuntimeLifecycle : AutoCloseable {
 
     fun flushCapacityFrame()
 
-    fun observePreviousCapacityFrame()
-
     fun pump(
         maximumEvents: Int,
         deadlineNanos: Long = Long.MAX_VALUE,
@@ -24,8 +22,6 @@ interface ProgramRuntimeLifecycle : AutoCloseable {
     fun runtimeMetrics(): ProgramRuntimeActorMetrics
 
     fun calibratedCapacity(): Long
-
-    fun currentSafeCapacity(): Long
 
     fun capacityFallbackReason(): String?
 

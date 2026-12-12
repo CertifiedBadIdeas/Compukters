@@ -42,7 +42,7 @@ internal class VmActorServiceRegistry<S : Any, R : ProgramRuntimeLifecycle>(
     private val checkOwner: (S) -> Unit,
     private val opener: (() -> Unit) -> R,
     private val calibrator: (R) -> CompletableFuture<VmCapacityCalibration>? = { null },
-    private val maximumEventsPerTick: Int = 1_024,
+    private val maximumEventsPerTick: Int = 4_096,
     private val enqueueOnOwner: ((S, Runnable) -> Unit)? = null,
     private val maximumPumpNanosPerTick: Long = 2_000_000,
     private val nanoTime: () -> Long = System::nanoTime,
@@ -92,9 +92,7 @@ internal class VmActorServiceRegistry<S : Any, R : ProgramRuntimeLifecycle>(
             entry.frameTick = worldTick
             entry.service?.beginCapacityFrame(worldTick)
         }
-        val pumped = pumpEntry(server, entry)
-        if (worldTick != null) entry.service?.observePreviousCapacityFrame()
-        return pumped
+        return pumpEntry(server, entry)
     }
 
     /** Workers only enqueue a notification; every reply and world action is handled on the owner. */
@@ -214,7 +212,8 @@ internal object NeoForgeVmActorServices {
         LOGGER.debug {
             "VM actors=${metrics.nativeActors}/${metrics.nativeMaximumActors}, " +
                 "pending=${metrics.pendingRequests}, pumpLastUs=${metrics.lastPumpNanos / 1_000}, " +
-                "capacity=${metrics.currentInstructionCapacity}/${metrics.calibratedInstructionCapacity}, " +
+                "instructionsPerComputer=${metrics.instructionsPerComputer}, fleetEstimate=${metrics.calibratedInstructionCapacity}, " +
+                "workerTimeExhaustionsTotal=${metrics.workerTimeExhaustionsTotal}, " +
                 "runnable=${metrics.runnableComputersLastFrame}, waiting=${metrics.waitingComputersLastFrame}, " +
                 "throttled=${metrics.throttledComputersLastFrame}, retiredTotal=${metrics.retiredInstructionsTotal}, " +
                 "worldTotal=${metrics.totalDeferredWorldRequests}, " +

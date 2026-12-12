@@ -335,13 +335,14 @@ internal object VmBenchmarkCommands {
     }
 
     private fun ProgramRuntimeActorMetrics.capacitySummary(): String =
-        ", capacity=$currentInstructionCapacity/$calibratedInstructionCapacity instructions/tick, " +
+        ", instructionsPerComputer=$instructionsPerComputer, fleetEstimate=$calibratedInstructionCapacity instructions/tick, " +
+            "workerTimeExhaustionsTotal=$workerTimeExhaustionsTotal, " +
             "workersMeasured=$measuredCapacityWorkers, runnable=$runnableComputersLastFrame, " +
             "waiting=$waitingComputersLastFrame, throttled=$throttledComputersLastFrame, " +
             "requested=$requestedInstructionsLastFrame, reserved=$reservedInstructionsLastFrame, " +
             "missed=$missedInstructionsLastFrame, retiredTotal=$retiredInstructionsTotal, " +
             "unusedTotal=$unusedReservationsTotal, saturated=$countersSaturated, " +
-            "fallback=${capacityFallbackReason ?: "none"}"
+            "calibrationIssue=${capacityFallbackReason ?: "none"}"
 
     private const val MAXIMUM_ACTORS = VmActorSchedulerConfig.DEFAULT_MAXIMUM_ACTORS
     private const val MAXIMUM_ROUNDS = 1_000_000

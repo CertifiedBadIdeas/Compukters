@@ -50,10 +50,11 @@ headings so this page has one stable URL that can be shared outside the reposito
   folders collapse and reopen without reloading their contents; Git commits guide first-time users to author
   settings. Standalone analysis and formatting accept Windows source paths consistently.
 
-- Server operators can set `vm.instructions_per_computer_per_tick` to cap each computer’s Guest instructions per game tick.
-  The default is 131072. Busy computers can share more instruction credit when they repeatedly
-  use their grants within the worker time budget. Exhausting that budget removes the extra credit.
-  In-world computers doing pure computation can advance without an individual grant and reply on every tick.
+- Each active computer gets a fixed Guest instruction allowance per tick, independent of calibration
+  and other computers. The default is 65536, set by `vm.nominal_instructions_per_computer_per_tick`
+  and capped by `vm.instructions_per_computer_per_tick`. Workers rotate the first computer served
+  each tick. The VM reports how often workers exhaust their time allowance.
+- The server can deliver up to 4096 VM results per tick within the existing 2 ms delivery budget.
 
 - Guest execution uses the Rust worker pool on both supported Minecraft versions. The JVM execution scheduler
   and `vm.backend` selection are removed; world actions and persistence keep their existing owner boundaries.

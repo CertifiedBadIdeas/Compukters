@@ -17,7 +17,7 @@ permalink: /ARCHITECTURE/runtime/
 The asynchronous VM actor scheduler has a server-scoped service registered with NeoForge. Server startup records
 its lifetime; workers are allocated on first use. Publishing a worker result sends a lightweight notification;
 one coalesced server task can deliver ready replies between ordinary tick boundaries. This task and the pre-tick
-fallback share a limit of 1024 delivered results and a 2 ms owner-pump allowance per tick. Native outbound commands request the same owner delivery when admitted, so a grant does not wait for a future native event or server tick. Owner delivery is always queued, including notifications originating on the server thread, so it cannot reenter command admission. Admissions coalesce until the next flush attempt; a busy retry alone does not request another owner task. The time limit is checked
+fallback share a limit of 4096 delivered results and a 2 ms owner-pump allowance per tick. Native outbound commands request the same owner delivery when admitted, so a grant does not wait for a future native event or server tick. Owner delivery is always queued, including notifications originating on the server thread, so it cannot reenter command admission. Admissions coalesce until the next flush attempt; a busy retry alone does not request another owner task. The time limit is checked
 between callbacks; one world callback is not preempted. Workers never execute world actions. Stopping invalidates
 queued notifications and removes the service before closing it, so late callbacks cannot reopen it.
 Production computers attach one actor identified by `ComputerId` and a machine epoch. A full scheduler rejects a new
@@ -29,38 +29,38 @@ The server config exposes `vm.workers`, `vm.maximum_actors`, `vm.mailbox_capacit
 commands and a result/transport capacity contribution of 256 entries per worker. Operators may explicitly configure up to 64 workers.
 Increasing queue limits trades bounded memory for burst tolerance.
 
-The server reads `vm.instructions_per_computer_per_tick` when it opens its VM service. It caps each
-computer at 131072 retired Guest instructions per game tick by default. The normal ceiling is
-`vm.nominal_instructions_per_computer_per_tick` (65536 by default), clamped to the maximum.
-Set both values equal for a fixed ceiling. A busy fleet may grant less than the nominal amount.
-Unused instructions expire at tick rollover.
+## Computer speed and worker capacity
 
-The server observes fleet-wide use over four active ticks. When at least two ticks use at least
-90% of the nominal fleet allowance (limited by available shared credit), the next window permits
-the higher per-computer ceiling. This threshold stays fixed during a burst for the same roster and pool. The
-shared capacity and worker time limits still apply. An idle tick, worker time exhaustion or
-recalibration clears this permission. Fixed verification grants bypass adaptation.
+The service reads the server configuration when it opens. Each runnable computer receives
+`vm.nominal_instructions_per_computer_per_tick` (65536 by default), capped by
+`vm.instructions_per_computer_per_tick` (131072 by default). This is a fixed allowance of
+retired Guest instructions. Adding peers, running a long computation or changing the calibration
+result leaves the allowance unchanged. Unused credit expires at rollover. Computers cannot bank
+it or give it to another computer.
+
+The separate `vm.host_share_percent` setting gives each Rust worker a time allowance based on
+a 50 ms server tick. The default 5% gives each worker 2.5 ms. A slower host can execute fewer
+instructions within that time. The server continues ticking while workers run. When a worker
+runs out of time, its computers may execute fewer instructions than granted. Each accepted
+fleet tick rotates the starting position within each worker's roster, so the same computer
+cannot monopolize the first slice in a stable busy roster. The next tick issues ordinary credit
+without debt or catch-up.
+
+Startup calibration estimates aggregate instruction throughput within the configured time
+allowance. This estimate depends on the sampled workload. It is diagnostic only. A pending
+or failed calibration reports zero with the reason and leaves all grants unchanged.
 
 At a worker turn boundary, a foreground interrupt can close one child even with zero execution
 credit. Its parent waits for ordinary credit to execute. The existing output and lifecycle fences
 also protect control turns. An unload preserves any unfinished termination in the logical checkpoint.
 After reloading, the same effective grants and ordered external inputs reproduce logical execution.
-Worker timing and server load can change which grants are actually issued.
+Worker timing and server load can change how much work actually completes before rollover.
 
-After calibration, the governor measures retired instructions over four active ticks. When demand exceeds
-capacity and at least 90% of the grant is used in two or more of those ticks, the next shared budget can
-grow by half, up to current demand or eight times the calibrated baseline, whichever is smaller.
-When usage stays below half capacity for a window, the governor halves capacity without crossing the baseline.
-An idle tick or a worker exhausting its time allowance cancels the extra credit. Sustained exhaustion
-still reduces capacity below the baseline, with gradual recovery. Startup fallback and fixed calibration
-fleets cannot earn extra credit. Neither the per-computer limit nor the Rust worker time allowance set by
-`vm.host_share_percent` changes during adaptation.
-
-Minecraft supplies the computers whose blocks actually ticked. At the end of the game tick
-the server publishes one fleet clock with an aggregate capacity and an instruction ceiling per
-computer. An unchanged eligible roster uses only the clock header. Rust rotates the remainder of
-the shared allocation in stable computer-ID order. A skipped block gets no new credit. Chunk
-unload retains the existing checkpoint barrier and restoration process. Credits expire on rollover.
+Minecraft supplies the computers whose blocks actually ticked. At the end of each game tick
+the server publishes one fleet clock. Aggregate credit equals the number of runnable members
+times the per-computer allowance. Rust therefore assigns the full allowance to each of them.
+An unchanged eligible roster uses only the clock header. A skipped block gets no new credit.
+Chunk unload retains the existing checkpoint barrier and restoration process.
 
 The server orders buffered input and host replies before execution with a per-machine gate when
 necessary. A blocked machine does not prevent other machines from taking their slices. In-world
@@ -69,9 +69,12 @@ receive its retirement observation. Fleet-wide usage is available without a roun
 
 ## Scheduler observations
 
-The service reports registered actors, pending requests, pump work, capacity, throttling, retirement,
-world-request and input observations. It does not fabricate JVM command-queue or execution-latency histograms
-for Rust workers. These are service-lifetime observations, not an equal-CPU or delivery-latency contract.
+The service reports registered actors, pending requests, pump work, retirement, world requests and inputs.
+`instructionsPerComputer` is the configured grant. `fleetEstimate` is the calibration estimate.
+`workerTimeExhaustionsTotal` counts worker time budgets exhausted since startup. One game tick
+can exhaust several workers. This counter measures time pressure even when every computer was
+granted its full logical allowance. Waiting for input can also leave credit unused.
+The service exposes no JVM command-queue or execution-latency histograms for Rust workers.
 Pending redstone transitions retain their sampled order while native admission is busy, up to the configured
 mailbox capacity; overflow coalesces the newest retained packet and increments the diagnostic counter.
 
@@ -97,8 +100,8 @@ close. This barrier does not depend on server result pumping and may complete on
 
 ## Rust actor scheduler
 
-`NativeProgramRuntimeService` is the only production execution service. It collects ticking carriers and uses the
-capacity governor to set a fleet budget. Rust allocates instruction credit, runs the workers and owns
+`NativeProgramRuntimeService` is the only production execution service. It collects ticking carriers and
+publishes the fixed instruction allowance and worker time limit. Rust allocates instruction credit, runs the workers and owns
 Guest execution and timers. Pending admission retains at most one frame per registered computer. Observations do not reserve or authorize execution.
 The server registry depends only on `ProgramRuntimeLifecycle` for frame admission, bounded event delivery,
 calibration and close; the computer carrier uses the machine request/frame contract.
@@ -124,8 +127,8 @@ authorization expires if server ticks stop, independently of how much compute cr
 
 The owner retains bounded actor and request registries; query maps are allocated only while needed, and
 future cancellation does not release admission until the native response arrives or the actor is fenced
-for stop. One fleet waiter serves the service. Cumulative Quiescent reports inform statistics and the
-capacity governor; they do not gate native continuation.
+for stop. One fleet waiter serves the service. Cumulative Quiescent reports provide statistics.
+Native continuation proceeds independently of those reports.
 
 Native owner pumping alternates one bounded group of up to 16 scalar command attempts with one observation, retaining the other
 lane's turn when the shared deadline expires. A busy attempt consumes transport allowance without

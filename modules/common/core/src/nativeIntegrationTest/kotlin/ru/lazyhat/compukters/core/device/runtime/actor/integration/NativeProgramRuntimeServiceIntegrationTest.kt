@@ -134,7 +134,7 @@ class NativeProgramRuntimeServiceIntegrationTest {
     @Test
     fun `a computer cannot bank instruction credit across skipped ticks`() {
         install()
-        NativeProgramRuntimeService(config(), perComputerEntitlement = 1, safeInstructionCapacity = 512).use { service ->
+        NativeProgramRuntimeService(config(), perComputerEntitlement = 1).use { service ->
             val endpoint = endpoint(14)
             start(service, endpoint, "timer")
             assertEquals(1L, frame(service, endpoint, 1).retiredInstructions)
@@ -145,28 +145,67 @@ class NativeProgramRuntimeServiceIntegrationTest {
     }
 
     @Test
-    fun `sustained retirement grows a shared grant without raising the computer limit`() {
+    fun `adding busy peers and recalibrating cannot change an active computer grant`() {
         install()
         NativeProgramRuntimeService(config(), perComputerEntitlement = 1).use { service ->
             val endpoints = (1L..8L).map(::endpoint)
-            endpoints.forEach { start(service, it, "timer") }
+            endpoints.forEach { start(service, it, "redstone") }
             service.acceptCapacityCalibration(VmCapacityCalibration(40, 50_000_000, 2))
-            assertEquals(1L, service.currentSafeCapacity())
-            for (tick in 1L..5L) {
+            for (tick in 1L..8L) {
+                if (tick == 6L) service.rejectCapacityCalibration("sample failed")
+                if (tick == 7L) service.acceptCapacityCalibration(VmCapacityCalibration(100_000, 50_000_000, 2))
+                val active = if (tick == 1L || tick == 8L) endpoints.take(1) else endpoints.reversed()
                 service.beginCapacityFrame(tick)
-                service.observePreviousCapacityFrame()
-                val pending = endpoints.map { service.frame(it, tick) }
+                val pending = active.map { service.frame(it, tick) }
                 service.flushCapacityFrame()
                 val retired = pending.map { await(service, it).retiredInstructions }
-                assertTrue(retired.all { it in 0L..1L })
-                assertEquals(if (tick < 5) 1L else 2L, retired.sum())
+                assertEquals(List(active.size) { 1L }, retired, "tick $tick")
+                val metrics = service.runtimeMetrics()
+                assertEquals(active.size.toLong(), metrics.reservedInstructionsLastFrame)
+                assertEquals(0, metrics.throttledComputersLastFrame)
             }
-            assertEquals(1L, service.calibratedCapacity())
         }
     }
 
     @Test
-    fun `a stable clock roster switches from nominal to burst and back after an idle tick`() {
+    fun `worker time exhaustion never changes the next grant or creates debt`() {
+        install()
+        val governor = VmCapacityGovernor(VmCapacityGovernorConfig(tickNanos = 1))
+        NativeProgramRuntimeService(config(), perComputerEntitlement = 1, capacityGovernor = governor).use { service ->
+            val endpoint = endpoint(1)
+            start(service, endpoint, "redstone")
+            for (tick in 1L..8L) {
+                assertEquals(1L, frame(service, endpoint, tick).retiredInstructions)
+                val metrics = service.runtimeMetrics()
+                assertEquals(1, metrics.instructionsPerComputer)
+                assertEquals(1L, metrics.reservedInstructionsLastFrame)
+                assertEquals(tick, metrics.workerTimeExhaustionsTotal)
+            }
+        }
+    }
+
+    @Test
+    fun `a saturated worker still makes progress on every busy computer`() {
+        install()
+        val governor = VmCapacityGovernor(VmCapacityGovernorConfig(tickNanos = 1))
+        val singleWorker = config().copy(workerCount = 1)
+        NativeProgramRuntimeService(singleWorker, perComputerEntitlement = 1, capacityGovernor = governor).use { service ->
+            val endpoints = (1L..8L).map(::endpoint)
+            endpoints.forEach { start(service, it, "redstone") }
+            val totals = LongArray(endpoints.size)
+            for (tick in 1L..16L) {
+                service.beginCapacityFrame(tick)
+                val pending = endpoints.map { service.frame(it, tick) }
+                service.flushCapacityFrame()
+                pending.forEachIndexed { index, future -> totals[index] += await(service, future).retiredInstructions }
+                assertEquals(8L, service.runtimeMetrics().reservedInstructionsLastFrame)
+            }
+            assertEquals(List(endpoints.size) { 2L }, totals.toList())
+        }
+    }
+
+    @Test
+    fun `sustained demand and idle ticks cannot raise the nominal grant`() {
         install()
         val governor = VmCapacityGovernor(VmCapacityGovernorConfig(nominalInstructionsPerComputerPerTick = 1))
         NativeProgramRuntimeService(config(), perComputerEntitlement = 2, capacityGovernor = governor).use { service ->
@@ -175,15 +214,9 @@ class NativeProgramRuntimeServiceIntegrationTest {
             service.acceptCapacityCalibration(VmCapacityCalibration(40_000, 50_000_000, 2))
             for (tick in 1L..7L) {
                 service.beginCapacityFrame(tick)
-                service.observePreviousCapacityFrame()
                 val pending = if (tick == 6L) null else service.frame(endpoint, tick)
                 service.flushCapacityFrame()
-                val expected =
-                    when (tick) {
-                        5L -> 2L
-                        6L -> 0L
-                        else -> 1L
-                    }
+                val expected = if (pending == null) 0L else 1L
                 if (pending != null) {
                     assertEquals(expected, await(service, pending).retiredInstructions, "tick $tick")
                 }

@@ -41,6 +41,33 @@ import kotlin.test.assertTrue
 
 class VmActorServiceRegistryTest {
     @Test
+    fun `a thousand paired completion events can drain together while the owner still has time`() {
+        var now = 0L
+        val registry =
+            VmActorServiceRegistry<Any, FakeRuntime>(
+                checkOwner = {},
+                opener = { ready -> FakeRuntime(ready) { now } },
+                nanoTime = { now },
+            )
+        val server = Any()
+        registry.start(server)
+        try {
+            val service = registry.service(server)
+            repeat(2_000) { service.request().thenRun { now += 500L } }
+            assertEquals(2_000, registry.tick(server))
+            repeat(2_001) { service.request().thenRun { now += 1_000L } }
+            assertEquals(2_000, registry.tick(server))
+            assertEquals(1, service.queuedResults)
+            assertEquals(1, registry.tick(server))
+            repeat(4_097) { service.request() }
+            assertEquals(4_096, registry.tick(server))
+            assertEquals(1, registry.tick(server))
+        } finally {
+            registry.stop(server)
+        }
+    }
+
+    @Test
     fun `owner wakeup stops at the shared time allowance between replies`() {
         val queued = ConcurrentLinkedQueue<Runnable>()
         var now = 0L
@@ -146,7 +173,7 @@ class VmActorServiceRegistryTest {
     }
 
     @Test
-    fun `completed startup calibration replaces fallback and failure keeps it bounded`() {
+    fun `startup calibration reports estimated throughput or a diagnostic on failure`() {
         val successful =
             VmActorServiceRegistry<Any, FakeRuntime>(
                 checkOwner = {},
@@ -168,9 +195,9 @@ class VmActorServiceRegistryTest {
             val fallback = failed.service(second)
             successful.tick(first)
             failed.tick(second)
-            assertEquals(12_500L, calibrated.currentSafeCapacity())
+            assertEquals(25_000L, calibrated.calibratedCapacity())
             assertNull(calibrated.capacityFallbackReason())
-            assertEquals(8_192L, fallback.currentSafeCapacity())
+            assertEquals(0L, fallback.calibratedCapacity())
             assertEquals("sample failed", fallback.capacityFallbackReason())
         } finally {
             successful.stop(first)
@@ -287,8 +314,6 @@ class VmActorServiceRegistryTest {
 
         override fun flushCapacityFrame() = Unit
 
-        override fun observePreviousCapacityFrame() = Unit
-
         override fun pump(
             maximumEvents: Int,
             deadlineNanos: Long,
@@ -316,8 +341,6 @@ class VmActorServiceRegistryTest {
             )
 
         override fun calibratedCapacity() = governor.calibratedCapacity
-
-        override fun currentSafeCapacity() = governor.currentCapacity
 
         override fun capacityFallbackReason() = governor.fallbackReason
 

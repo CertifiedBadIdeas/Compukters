@@ -29,7 +29,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.TimeUnit
 
-/** Server-owner adapter. Rust alone schedules Guest work; collection reserves one shared tick budget. */
+/** Server-owner adapter. Rust alone schedules Guest work; the owner publishes one clock per tick. */
 class NativeProgramRuntimeService(
     private val config: VmActorSchedulerConfig = VmActorSchedulerConfig(),
     private val perComputerEntitlement: Int = DEFAULT_INSTRUCTIONS_PER_COMPUTER_PER_TICK,
@@ -52,8 +52,10 @@ class NativeProgramRuntimeService(
     private val gates = ArrayDeque<Frame>()
     private var publication: MutableList<Frame>? = null
     private var deadline = 0L
-    private var previousTimeExhaustions = 0L
-    private var previousRetired = 0L
+
+    // Explicit pool limits are reserved for calibration and transport tests.
+    private val computerLimit =
+        if (safeInstructionCapacity == null) capacityGovernor.computerLimit(perComputerEntitlement) else perComputerEntitlement
     private var collecting: MutableList<Frame>? = null
     private var latestTick = -1L
     private var closed = false
@@ -65,7 +67,6 @@ class NativeProgramRuntimeService(
     private var runnable = 0
     private var throttled = 0
     private var waitingComputers = 0
-    private var previousDemand = false
     private var worldTotal = 0L
     private var rejectedInputs = 0L
     private var saturated = false
@@ -284,9 +285,9 @@ class NativeProgramRuntimeService(
             frame.gated = runtime.hasClockInputs(frame.machine)
             clockPacket.member(frame.machine, runnable, frame.observer.requiresFrameReceipt, frame.gated)
         }
-        val capacity = currentSafeCapacity()
-        val computerLimit =
-            if (safeInstructionCapacity == null) capacityGovernor.computerLimit(perComputerEntitlement) else perComputerEntitlement
+        // A whole multiple of the cap gives every demanding member exactly its own credit.
+        val total = demand.toLong() * computerLimit
+        val capacity = safeInstructionCapacity ?: total
         val accepted =
             clockPacket.publish(
                 fleet as ExperimentalFleetClockTransport,
@@ -300,10 +301,9 @@ class NativeProgramRuntimeService(
         publication = null
         runnable = demand
         waitingComputers = members.size - demand
-        requested = demand.toLong() * computerLimit
+        requested = total
         reserved = minOf(requested, capacity)
         throttled = minOf(demand.toLong(), requested - reserved).toInt()
-        previousDemand = demand != 0
         for (frame in members) {
             if (frame.tick != latestTick) runtime.markClockPublished(frame.machine, latestTick)
             if (frame.gated) {
@@ -326,25 +326,6 @@ class NativeProgramRuntimeService(
                 gates.addLast(frame)
             }
         }
-    }
-
-    override fun observePreviousCapacityFrame() {
-        checkOwner()
-        clockPacket.readUsage(fleet as ExperimentalFleetClockTransport)
-        val exhausted = clockPacket.timeExhaustions
-        val retired = clockPacket.retired
-        if (safeInstructionCapacity == null) {
-            capacityGovernor.observeTick(
-                hadDemand = previousDemand,
-                deadlineOverrun = exhausted > previousTimeExhaustions,
-                requestedInstructions = requested,
-                runnableComputers = runnable,
-                retiredInstructions = (retired - previousRetired).coerceIn(0L, reserved),
-            )
-        }
-        previousRetired = retired
-        previousTimeExhaustions = exhausted
-        previousDemand = false
     }
 
     private fun observer(
@@ -452,8 +433,6 @@ class NativeProgramRuntimeService(
 
     override fun calibratedCapacity(): Long = capacityGovernor.calibratedCapacity
 
-    override fun currentSafeCapacity(): Long = safeInstructionCapacity ?: capacityGovernor.currentCapacity
-
     override fun capacityFallbackReason(): String? = capacityGovernor.fallbackReason
 
     override fun acceptCapacityCalibration(measurement: VmCapacityCalibration) {
@@ -481,7 +460,8 @@ class NativeProgramRuntimeService(
             lastPumpEvents = lastPumpEvents,
             lastPumpNanos = lastPumpNanos,
             calibratedInstructionCapacity = calibratedCapacity(),
-            currentInstructionCapacity = currentSafeCapacity(),
+            instructionsPerComputer = computerLimit,
+            workerTimeExhaustionsTotal = clockPacket.timeExhaustions,
             measuredCapacityWorkers = capacityGovernor.measuredWorkers,
             capacityFallbackReason = capacityFallbackReason(),
             runnableComputersLastFrame = runnable,
