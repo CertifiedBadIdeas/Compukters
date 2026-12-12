@@ -139,26 +139,24 @@ used to read local IDE project manifests and lock files:
 - ANTLR 4 Runtime 4.13.2, bundled inside Tomlj's private namespace — BSD-3-Clause; complete text at
   `licenses/jvm/antlr4-runtime-4.13.2-BSD-3-Clause.txt`.
 
-## Statically linked Rust crates
+## Native runtime dependencies
 
-The packaged native `compukter_ffi` and `compukter_jni` libraries statically link the crates below.
-For crates offered under `MIT OR Apache-2.0`, this distribution selects
-Apache-2.0. Versions are pinned by the single VM workspace lock at
-`host/compukter-vm/Cargo.lock`.
+The `rust-native` entries in [the component inventory](licenses/distribution-components.tsv)
+list the crates, versions and selected licenses for both the FFI and JNI game libraries.
+The inventory includes build dependencies and the Linux and Windows x86-64 targets.
+Versions come from `host/compukter-vm/Cargo.lock`.
 
-- `block-buffer` 0.10.4 — Apache-2.0
-- `cfg-if` 1.0.4 — Apache-2.0
-- `cpufeatures` 0.2.17 — Apache-2.0
-- `crypto-common` 0.1.7 — Apache-2.0
-- `digest` 0.10.7 — Apache-2.0
-- `ryu` 1.0.23 — Apache-2.0
-- `sha2` 0.10.9 — Apache-2.0
-- `typenum` 1.20.1 — Apache-2.0
-- `version_check` 0.9.5 — Apache-2.0
-- `generic-array` 0.14.7 — MIT; complete text at
-  `licenses/rust/generic-array-0.14.7-LICENSE.txt`
-- `libm` 0.2.16 — MIT; complete upstream license and copyright notices at
-  `licenses/rust/libm-0.2.16-LICENSE.txt`
+- Cranelift 0.137.1, the Wasmtime support crates, regalloc2 and target-lexicon use
+  Apache-2.0 with the LLVM exception. The full text is in
+  `licenses/rust/Apache-2.0-with-LLVM-exception.txt`.
+- bytes, combine, generic-array, libm, memchr, region, same-file and walkdir use the MIT option.
+  Each crate's copyright and license are in `licenses/rust/<crate>-<version>-LICENSE.txt`.
+- foldhash uses Zlib. See `licenses/rust/foldhash-0.2.0-LICENSE.txt`.
+- unicode-ident uses Apache-2.0 and Unicode-3.0. See
+  `licenses/rust/unicode-ident-1.0.24-LICENSE-UNICODE.txt`.
+- The other listed crates use Apache-2.0, selected where a choice is available.
+
+The mod packages the Rust license files under `META-INF/licenses/rust/`.
 
 Crate sources and authorship metadata are available through
 <https://crates.io/> and the source URLs recorded in Cargo package metadata.

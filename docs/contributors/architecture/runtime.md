@@ -513,11 +513,15 @@ creates addon hosts lazily per program, closes only the exiting program's hosts,
 Suspended parents retain their resources. Computer shutdown resets every scope. This makes peripheral ownership
 follow the program lifetime without inferring it from terminal output or changing world/physics cadence.
 
-## Experimental baseline JIT
+## Baseline JIT
 
-The native `baseline-jit` Cargo feature adds private opt-in tier selection for experiments;
-normal sessions and the Minecraft carrier retain the prepared interpreter. It does not change
-Guest Kotlin, portable artifacts, Runtime/host ABI, logical accounting or checkpoint bytes.
+The game builds of both FFM and JNI enable `baseline-jit` through the FFI fleet feature.
+Computer admission enables the tier for root programs, child processes and restored frames.
+Execution starts in the prepared interpreter. After 64 shared visits an eligible entry can
+be compiled in the background. Subsequent visits can use published code. Standalone builds
+without the feature keep interpreting. The tier uses the existing artifact, host ABI,
+logical accounting and checkpoint format. Restoration takes its execution policy from
+the newly admitted session. Native code and hotness stay local to the prepared program.
 The current tier compiles bounded numeric/frame prefixes and connected same-function regions through
 Cranelift. Regions include branches and loops, with at most 16 blocks and 128 operations per plan.
 Admission requires a reachable native cycle or at least two removed dispatcher transitions on every
@@ -525,13 +529,14 @@ acyclic path to an exit. Short bridges before lifecycle operations retain the pr
 selection shares the existing prepared JIT lookup with prefixes; it adds no separate per-block probe.
 Machine pays the first block before entry, generated headers pay later entries including backedges,
 and invocation-local state is constructed only when a ready region is selected.
-Mixed prefixes can include non-allocating field and array operations through checked Rust callouts.
+Checked Rust callouts handle non-allocating field and array operations, including short storage
+accessors with fewer than four operations. Every access retains its ordinary validation and failure order.
 Calls, allocation, initialization, host requests and safepoints remain interpreter boundaries.
 
 Each prepared program lazily owns 256 fixed hot-entry slots. Hotness and finalized modules are
 shared by all admitted instances; direct-map collisions fall back. A process-wide single worker
-accepts at most eight queued jobs. Queue bursts retry after exponentially spaced visits, capped
-at 16384 visits per retry without permanently rejecting an entry.
+accepts at most eight queued jobs. A full queue defers another attempt until the queue
+releases capacity and the program visits the entry again.
 Jobs carry bounded copied plans and weak program owners, with no instance pointer or host binding.
 A process-wide 16 MiB budget charges finalized page-rounded code/readonly/data mappings and
 64 KiB worst-case reservations for queued or compiling modules. Lowering enforces that per-module
@@ -579,7 +584,7 @@ reference, type, bounds and null checks; each callout selects its verified opcod
 time, specializing that same implementation rather than defining separate heap semantics. Temporary frame reborrows and generated accesses run
 sequentially, and a failed callout immediately exits with its Rust-owned fault/trap. No frame resize,
 Guest allocation, collection or suspension can occur inside a native region.
-Hot hit/native-attempt counters are separately opt-in through `jit-telemetry`. Ordinary experimental
+Hot hit/native-attempt counters are separately opt-in through `jit-telemetry`. Ordinary
 JIT execution does not update those shared counters at native exits; the private statistics snapshot
 marks them disabled and reports zero. Cold module, mapping, compiler-time and pending-job observations
 remain available. This avoids serializing independent worker threads on one program's telemetry cache
@@ -608,7 +613,7 @@ calls or promise automatic SIMD.
 ## Managed memory
 
 The Rust VM owns verification, the Tier 0 interpreter, managed memory and collection, quotas, traps and faults,
-capability suspension, and host-neutral sessions. The experimental JIT and future execution tiers remain behind the same verified artifact
+capability suspension, and host-neutral sessions. The baseline JIT and future execution tiers remain behind the same verified artifact
 and session contract.
 
 Managed blocks normally use one eight-byte header with allocated/marked/live flags, aligned block size,

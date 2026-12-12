@@ -1488,6 +1488,14 @@ val verifyLicensePolicy =
                     "--offline",
                     "-p",
                     "compukter-ffi",
+                    "-p",
+                    "compukter-jni",
+                    "--features",
+                    "experimental-fleet-scheduler",
+                    "--target",
+                    "x86_64-unknown-linux-gnu",
+                    "--target",
+                    "x86_64-pc-windows-msvc",
                     "--edges",
                     "normal,build",
                     "--prefix",
@@ -1499,6 +1507,7 @@ val verifyLicensePolicy =
 
         inputs.files(eligibleFiles)
         inputs.files(rootLicense, canonicalLicense, modProperties, ffiManifest, ffiLock, vmManifest, componentInventory)
+        inputs.file(compukterVmRoot.resolve("jni/Cargo.toml"))
         val repositoryDirectory = rootDir
         doLast {
             val forbidden = listOf("GNU General " + "Public License", "GPL-" + "3.0", "GPL" + "v3")
@@ -1540,7 +1549,7 @@ val verifyLicensePolicy =
                     .filter(String::isNotEmpty)
                     .map { line -> line.substringBefore(" (*)").substringBefore(" (") }
                     .map { identity -> identity.substringBeforeLast(' ') to identity.substringAfterLast(' ').removePrefix("v") }
-                    .filterNot { (component, _) -> component == "compukter-ffi" || component == "compukter-vm" }
+                    .filterNot { (component, _) -> component in setOf("compukter-ffi", "compukter-jni", "compukter-vm") }
                     .distinct()
                     .sortedWith(compareBy<Pair<String, String>>({ it.first }, { it.second }))
                     .toList()
