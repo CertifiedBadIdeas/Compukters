@@ -50,6 +50,7 @@ internal object IdeClientBootstrap {
             GLFW.GLFW_KEY_I,
             "key.category.compukters.ide",
         )
+    private val startup = IdeStartup()
     private val openingFailureToast by lazy { SystemToast.SystemToastId() }
     private var services: IdeClientServices<IdeClientApplication>? = null
 
@@ -89,6 +90,7 @@ internal object IdeClientBootstrap {
     private fun onClientTick(event: ClientTickEvent.Post) {
         val minecraft = Minecraft.getInstance()
         while (openIde.consumeClick()) open(minecraft)
+        startup.tick(minecraft)
     }
 
     private fun onScreenKeyPressed(event: ScreenEvent.KeyPressed.Pre) {
