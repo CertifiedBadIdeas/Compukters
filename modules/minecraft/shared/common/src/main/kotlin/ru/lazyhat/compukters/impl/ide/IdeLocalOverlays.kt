@@ -42,7 +42,16 @@ internal class IdeLocalOverlays(
         }
         val workspace = (state.page as? IdePageState.Workspace)?.value
         quickOpen.synchronize(workspace)
-        details.synchronize(workspace?.project?.directoryName)
+        if (details.visible) {
+            if (workspace == null) {
+                details.close()
+            } else {
+                details.synchronize(
+                    workspace.project.directoryName,
+                    IdeStatusBar.messages(workspace, state.target, state.tooling, state.busy),
+                )
+            }
+        }
     }
 
     fun press(

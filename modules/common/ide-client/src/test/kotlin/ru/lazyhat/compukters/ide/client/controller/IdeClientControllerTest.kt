@@ -1808,6 +1808,10 @@ class IdeClientControllerTest {
 
         fixture.controller.tick()
         assertEquals(1, failures.size)
+        requests.publishFreshPresentation()
+        fixture.controller.tick()
+        assertIs<IdeAnalysisState.Active>(fixture.textEditor().analysis)
+        assertEquals(null, fixture.workspaceView().status)
     }
 
     @Test

@@ -51,6 +51,7 @@ enum class IdeProblemSeverity {
 data class IdeProblem(
     val message: String,
     val severity: IdeProblemSeverity,
+    val fromAnalysis: Boolean = false,
 )
 
 data class IdeBuildSummary(

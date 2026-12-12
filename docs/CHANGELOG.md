@@ -24,6 +24,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   Comments no longer show the enclosing function’s return type.
   Read-only library sources support semantic colors, hover and declaration navigation.
   Library diagnostics stay hidden.
+  Status details follow the current activity while open. Analysis warnings clear on recovery.
 
 - The Peripheral Configurator uses a four-icon mode wheel.
   The device and network windows show name feedback, member availability, duplicate names

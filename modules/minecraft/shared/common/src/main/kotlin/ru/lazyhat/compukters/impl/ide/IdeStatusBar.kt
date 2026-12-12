@@ -38,24 +38,13 @@ internal object IdeStatusBar {
         toolingState: IdeToolingState,
         busy: Set<IdeBusyOperation>,
     ): List<String> {
-        val parts = linkedSetOf<String>()
-        val errors = workspace.diagnostics.errors
-        val warnings = workspace.diagnostics.warnings
-        parts += "$errors ${if (errors == 1) "error" else "errors"} · $warnings ${if (warnings == 1) "warning" else "warnings"}"
-        (workspace.editor as? IdeEditorView.Text)?.let { editor ->
-            parts +=
-                if (editor.readOnly) {
-                    "Read-only"
-                } else if (editor.conflict) {
-                    "Conflict"
-                } else if (editor.dirty) {
-                    "Modified"
-                } else {
-                    "Saved"
-                }
+        val editor = workspace.editor as? IdeEditorView.Text
+        val parts = linkedSetOf(activity(workspace, targetState, toolingState, busy))
+        parts += metadata(workspace)
+        editor?.let {
             parts += "UTF-16 ${editor.caretUtf16}"
             val analysis = editor.analysis
-            if (analysis.projectAnalysisStarted != null) parts += ANALYZING_PROJECT
+            if (analyzing(editor)) parts += ANALYZING_PROJECT
             if (analysis is IdeAnalysisState.Unavailable) {
                 parts += analysis.status
                 parts += analysis.detail
@@ -75,7 +64,7 @@ internal object IdeStatusBar {
             is IdeToolingState.Unavailable -> parts += toolingState.detail
             IdeToolingState.Ready -> Unit
         }
-        workspace.status?.let { parts += it.message }
+        workspace.status?.takeUnless { it.fromAnalysis }?.let { parts += it.message }
         when (val transfer = workspace.computerTransfer) {
             IdeComputerTransferState.Idle -> {
                 Unit
@@ -97,6 +86,26 @@ internal object IdeStatusBar {
         return parts.toList()
     }
 
+    private fun metadata(workspace: IdeWorkspaceView): List<String> {
+        val parts = linkedSetOf<String>()
+        val errors = workspace.diagnostics.errors
+        val warnings = workspace.diagnostics.warnings
+        parts += "$errors ${if (errors == 1) "error" else "errors"} · $warnings ${if (warnings == 1) "warning" else "warnings"}"
+        (workspace.editor as? IdeEditorView.Text)?.let { editor ->
+            parts +=
+                if (editor.readOnly) {
+                    "Read-only"
+                } else if (editor.conflict) {
+                    "Conflict"
+                } else if (editor.dirty) {
+                    "Modified"
+                } else {
+                    "Saved"
+                }
+        }
+        return parts.toList()
+    }
+
     fun draw(
         output: IdeDrawBuilder,
         geometry: IdeRenderGeometry,
@@ -110,7 +119,7 @@ internal object IdeStatusBar {
         output.target(IdeHitAction.StatusDetails, details, true, "Full status details", style = IdeControlStyle.Ghost)
         output.buttonLabel(IdeTextKind.Status, "Details", details, IdeColors.ACCENT)
         val editor = workspace.editor as? IdeEditorView.Text
-        val parts = messages(workspace, target, tooling, busy).take(if (editor == null) 1 else 2)
+        val parts = metadata(workspace)
         val position = if (editor != null && bounds.width >= 580) caretPosition(editor) else null
         val metadata = (parts + listOfNotNull(position)).joinToString(" · ")
         val available = (details.left - bounds.left - 14).coerceAtLeast(0)
@@ -129,7 +138,7 @@ internal object IdeStatusBar {
             metadataBounds,
         )
         val activityBounds = IdeRect(metadataBounds.right + 8, bounds.top, details.left - 4, bounds.bottom)
-        val activity = output.fitUi(activity(workspace, target, tooling, busy), activityBounds.width)
+        val activity = output.fitUi(activity(workspace, target, tooling, busy).lineSequence().first(), activityBounds.width)
         output.ui(
             IdeTextKind.Status,
             activity,
@@ -150,6 +159,9 @@ internal object IdeStatusBar {
         return "Ln ${editor.firstVisibleLine + row + 1}, Col ${column + 1}"
     }
 
+    private fun analyzing(editor: IdeEditorView.Text?): Boolean =
+        editor?.analysis?.projectAnalysisStarted?.let { it.elapsedNow() >= 200.milliseconds } == true
+
     private fun activity(
         workspace: IdeWorkspaceView,
         target: IdeTargetState,
@@ -161,7 +173,11 @@ internal object IdeStatusBar {
                 "Building…"
             }
 
-            workspace.build is IdeBuildState.Saving -> {
+            IdeBusyOperation.Resolve in busy -> {
+                "Resolving dependencies…"
+            }
+
+            workspace.build is IdeBuildState.Saving || IdeBusyOperation.Save in busy -> {
                 "Saving…"
             }
 
@@ -171,6 +187,10 @@ internal object IdeStatusBar {
 
             workspace.computerTransfer is IdeComputerTransferState.Downloading -> {
                 "Copying files…"
+            }
+
+            workspace.computerTransfer is IdeComputerTransferState.ConfirmationRequired -> {
+                "Copy ready · confirmation required"
             }
 
             workspace.computerTransfer is IdeComputerTransferState.Failed -> {
@@ -193,9 +213,7 @@ internal object IdeStatusBar {
                 "Build failed"
             }
 
-            (workspace.editor as? IdeEditorView.Text)?.analysis?.projectAnalysisStarted?.let {
-                it.elapsedNow() >= 200.milliseconds
-            } == true -> {
+            analyzing(workspace.editor as? IdeEditorView.Text) -> {
                 ANALYZING_PROJECT
             }
 
@@ -203,12 +221,13 @@ internal object IdeStatusBar {
                 "Analysis unavailable"
             }
 
+            target is IdeTargetState.Attaching || target is IdeTargetState.Uploading ||
+                target is IdeTargetState.Observing || target is IdeTargetState.Deploying || target is IdeTargetState.Submitting -> {
+                checkNotNull(targetStatus(target))
+            }
+
             workspace.status != null -> {
-                checkNotNull(workspace.status)
-                    .message
-                    .lineSequence()
-                    .firstOrNull()
-                    .orEmpty()
+                checkNotNull(workspace.status).message
             }
 
             targetStatus(target) != null -> {

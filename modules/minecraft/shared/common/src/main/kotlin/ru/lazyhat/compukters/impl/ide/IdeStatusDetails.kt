@@ -33,7 +33,7 @@ data class IdeStatusDetailsView(
     val totalRows: Int,
 )
 
-/** Read-only UI state; its captured messages can be copied without truncation. */
+/** Live messages and local scroll state for the current project. */
 internal class IdeStatusDetails {
     private var messages = emptyList<String>()
     private var project: String? = null
@@ -49,8 +49,15 @@ internal class IdeStatusDetails {
         firstRow = 0
     }
 
-    fun synchronize(project: String?) {
-        if (this.project != project) close()
+    fun synchronize(
+        project: String?,
+        current: List<String> = messages,
+    ) {
+        if (this.project != project) {
+            close()
+        } else if (visible && current != messages) {
+            messages = current.toList()
+        }
     }
 
     fun close() {
@@ -172,7 +179,7 @@ internal object IdeStatusDetailsRenderer {
         ui(IdeTextKind.Dialog, "Status details", view.bounds.left + 12, view.bounds.top + 12, z = Z_DIALOG_TEXT)
         ui(
             IdeTextKind.Dialog,
-            "Captured on opening · scroll for more",
+            "Live status · scroll for more",
             view.bounds.left + 12,
             view.bounds.top + 24,
             IdeColors.MUTED,

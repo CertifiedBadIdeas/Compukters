@@ -351,10 +351,9 @@ Control styles share drawing and hit bounds through `IdeControls`. Text fitting 
 code-point budget rather than allocating an entire long status message.
 
 `IdeLocalOverlays` owns prompt, quick-open and status-details precedence and routes their input before workspace
-interaction. Domain dialogs and project transitions retire incompatible local details. `IdeStatusDetails` captures
-immutable messages on opening, owns only scrolling and closure, and copies the complete captured text. It never
-replicates compiler/editor state. Its renderer disables underlying controls; unsupported viewports defer its geometry
-without losing the captured contents.
+interaction. Domain dialogs and project transitions retire incompatible local details. `IdeStatusDetails` receives
+the current status bar activity and full messages on each synchronization. It owns scrolling and closure and
+copies the complete live text. Its renderer disables underlying controls while the window is open.
 
 `IdeSourceColumns` owns UTF-16/code-point/tab conversion; `IdeSourceGeometry` gives one admitted source view its
 shared gutter, row, caret, source anchor and pointer mapping. Its code bounds exclude line numbers; source text,

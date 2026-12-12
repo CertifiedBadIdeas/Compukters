@@ -2315,6 +2315,36 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `open details follow the status bar through saving failure and recovery`() {
+        val overlays = IdeLocalOverlays({}, { true }, { _, _, _ -> }, { "" }, {})
+        overlays.details.open("demo", listOf("Obsolete"))
+
+        fun show(
+            build: IdeBuildState,
+            expected: String,
+        ) {
+            val state = workspaceState(IdeEditorView.Empty, build)
+            overlays.synchronize(state)
+            val model = IdeRenderer.extract(state, geometry(), statusDetails = overlays.details.view(geometry().panel))
+            assertTrue(model.text.any { it.kind == IdeTextKind.Status && it.value == expected })
+            assertEquals(
+                expected,
+                overlays.details
+                    .text()
+                    .lineSequence()
+                    .first(),
+            )
+            assertTrue(model.text.any { it.kind == IdeTextKind.Dialog && it.value == expected })
+        }
+        show(IdeBuildState.Saving(1), "Saving…")
+        show(IdeBuildState.Failed(ru.lazyhat.compukters.ide.client.build.IdeBuildFailureKind.Platform, "Missing compiler"), "Build failed")
+        assertTrue("Missing compiler" in overlays.details.text())
+        show(IdeBuildState.Idle, "Ready")
+        assertFalse("Missing compiler" in overlays.details.text())
+        assertFalse("Obsolete" in overlays.details.text())
+    }
+
+    @Test
     fun `compact analysis status appears only after a sustained wait`() {
         val clock = TestTimeSource()
         val editor = semanticEditor("val x = 1", projectAnalysisStarted = clock.markNow()) { _, _ -> IdeSemanticInteraction.None }

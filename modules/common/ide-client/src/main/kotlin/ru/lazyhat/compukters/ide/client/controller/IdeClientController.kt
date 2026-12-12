@@ -3284,6 +3284,16 @@ class IdeClientController(
         val selectedTree = tree ?: return
         currentSource()?.revealCaret(editorColumns)
         val editorView = attachedSourcePreview?.toView() ?: computerPreview?.toView() ?: editor?.toView() ?: binary ?: IdeEditorView.Empty
+        val prior = (state.page as? IdePageState.Workspace)?.value
+        val status =
+            prior?.status?.takeUnless { problem ->
+                if (problem.fromAnalysis) {
+                    (editorView as? IdeEditorView.Text)?.analysis !is IdeAnalysisState.Unavailable
+                } else {
+                    (prior.editor as? IdeEditorView.Text)?.source != (editorView as? IdeEditorView.Text)?.source ||
+                        (prior.build !== buildState && buildState is IdeBuildState.Saving)
+                }
+            }
         state =
             state.copy(
                 page =
@@ -3293,7 +3303,7 @@ class IdeClientController(
                             selectedTree,
                             editor?.path ?: binary?.path,
                             editorView,
-                            (state.page as? IdePageState.Workspace)?.value?.status,
+                            status,
                             buildState,
                             computerFiles?.state() ?: IdeComputerTreeState.NoTarget,
                             computerFiles?.transfer() ?: IdeComputerTransferState.Idle,
@@ -4021,7 +4031,8 @@ class IdeClientController(
         }
         if (current is IdeAnalysisState.Unavailable) {
             val message = current.detail.takeIf(String::isNotBlank)?.let { "${current.status}: $it" } ?: current.status
-            publishStatus(message, IdeProblemSeverity.Warning)
+            val warning = IdeProblem(message.boundedUtf8(limits.statusUtf8Bytes), IdeProblemSeverity.Warning, fromAnalysis = true)
+            state = state.copy(page = pageWithProblem(warning))
             analysisFailureReporter.report(IdeAnalysisFailure(current.path, current.documentRevision, current.detail))
         }
         publishWorkspace()

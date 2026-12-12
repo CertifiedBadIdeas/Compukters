@@ -139,7 +139,7 @@ The status bar keeps diagnostic counts, save state and current activity in separ
 In the Project tree, click a computer directory to expand or collapse it. Reopening a loaded directory reuses its
 contents; **Refresh** reloads the attached computer's filesystem.
 
-Click **Details** in the status bar to read all messages captured when the window opens, including full failure
+Click **Details** to see the current activity from the status bar followed by live updates, including full failure
 messages and artifact information. Use the wheel, **Up/Down**, **Page Up/Down**, **Home** or **End** to scroll.
 **Copy all** or **Ctrl+C** copies the complete text, including messages outside the visible area. **Esc**, **Enter**
 or **Close** returns to the workspace. This window is read-only; typing and project shortcuts cannot edit the file
