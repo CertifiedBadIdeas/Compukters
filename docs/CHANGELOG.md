@@ -18,6 +18,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   Local projects are accessible from the title screen with Ctrl+I.
   The editor, project picker, search and dialogs share a dark palette with rounded controls,
   hover feedback and file type icons. Admin buttons use the same visual states.
+  The project picker aligns actions across rows. The editor keeps the start of the line visible
+  until the caret or search result extends past the right edge of the code area.
 
 - In-game computers can share compiled code for frequently executed arithmetic, loops and checked
   collection storage access. Programs retain their instruction budgets and can resume after unloading.

@@ -565,6 +565,41 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `project actions align across external and local rows and form two equal footer columns`() {
+        val projects =
+            listOf(
+                IdeProjectSummary("demo", "Demo", "/tmp/demo"),
+                IdeProjectSummary(".registered-other", "Outside", "/tmp/other", external = true),
+            )
+        for (width in listOf(300, 640, 960)) {
+            val layout = IdeRenderGeometry.compute(width, 360, 140, 80, true, true, IdeCodeFontProfile.DEFAULT)
+            val model =
+                IdeRenderer.extract(
+                    workspaceState(IdeEditorView.Empty, IdeBuildState.Idle, projects = projects),
+                    layout,
+                    projectSwitcherOpen = true,
+                )
+            val popup = model.panels.single { it.kind == IdePanelKind.ProjectSwitcher }.bounds
+            val controls = model.hitTargets.filter { it.focusGroup == IdeFocusGroup.ProjectSwitcher }
+            assertTrue(controls.all { popup.contains(it.bounds) })
+
+            fun bounds(action: IdeHitAction) = controls.single { it.action == action }.bounds
+            val delete = bounds(IdeHitAction.DeleteProjectFolder)
+            val forget = bounds(IdeHitAction.ForgetExternalProject)
+            assertEquals(delete.left, forget.left)
+            assertEquals(delete.right, forget.right)
+            assertEquals(delete.height, forget.height)
+            assertTrue(bounds(IdeHitAction.RenameProjectFolder).right < delete.left)
+            val footer = controls.filter { it.choiceIndex == null }.map { it.bounds }
+            assertEquals(4, footer.size)
+            assertEquals(2, footer.map { it.left }.distinct().size)
+            assertEquals(2, footer.map { it.top }.distinct().size)
+            assertEquals(1, footer.map { it.width }.distinct().size)
+            assertEquals(1, footer.map { it.height }.distinct().size)
+        }
+    }
+
+    @Test
     fun `project menu routes folder management controls instead of treating them as outside clicks`() {
         val projects =
             listOf(
@@ -2073,8 +2108,14 @@ class IdeRendererStateTest {
             assertTrue(panel.zIndex > popup.zIndex)
             assertTrue(panel.zIndex < IdeDrawLayers.Z_PROJECT_SWITCHER_TEXT)
             assertEquals(IdeMetrics.BUTTON_RADIUS, panel.radius)
-            assertEquals(if (target.selected) IdeColors.SELECTION else IdeColors.CLEAR, panel.color)
-            assertEquals(if (target.enabled) IdeColors.HOVER else null, panel.hoverColor)
+            val role =
+                when {
+                    target.action == IdeHitAction.CreateProject -> IdeControlStyle.Primary
+                    target.choiceIndex == null -> IdeControlStyle.Neutral
+                    else -> IdeControlStyle.Ghost
+                }
+            assertEquals(if (target.selected) IdeColors.SELECTION else role.idle, panel.color)
+            assertEquals(if (target.enabled) role.hover else null, panel.hoverColor)
         }
     }
 

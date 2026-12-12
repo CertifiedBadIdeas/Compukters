@@ -386,7 +386,7 @@ object IdeRenderer {
         ) {
             val availableHeight = (geometry.status.top - geometry.header.bottom - 4).coerceAtLeast(PROJECT_ROW_HEIGHT)
             val projectRows =
-                ((availableHeight - 4 * PROJECT_ACTION_HEIGHT - 2 * IdeWindowSurface.PADDING) / PROJECT_ROW_HEIGHT)
+                ((availableHeight - PROJECT_ACTIONS_HEIGHT - 2 * IdeWindowSurface.PADDING) / PROJECT_ROW_HEIGHT)
                     .coerceAtLeast(
                         0,
                     )
@@ -398,7 +398,7 @@ object IdeRenderer {
                     control.left,
                     geometry.header.bottom,
                     control.left + width,
-                    geometry.header.bottom + visibleProjects.size * PROJECT_ROW_HEIGHT + 4 * PROJECT_ACTION_HEIGHT +
+                    geometry.header.bottom + visibleProjects.size * PROJECT_ROW_HEIGHT + PROJECT_ACTIONS_HEIGHT +
                         2 * IdeWindowSurface.PADDING,
                 )
             panel(IdePanelKind.ProjectSwitcher, bounds, IdeColors.DIALOG, Z_PROJECT_SWITCHER)
@@ -433,24 +433,34 @@ object IdeRenderer {
                 IdeHitAction.CloneProject to "Clone HTTPS repository",
                 IdeHitAction.GitAuthenticate to "HTTPS token · session only",
             ).forEachIndexed { index, (action, label) ->
-                val top = bounds.top + IdeWindowSurface.PADDING + visibleProjects.size * PROJECT_ROW_HEIGHT + index * PROJECT_ACTION_HEIGHT
-                val row =
-                    IdeRect(
-                        bounds.left + IdeWindowSurface.PADDING,
-                        top,
-                        bounds.right - IdeWindowSurface.PADDING,
-                        top + PROJECT_ACTION_HEIGHT,
-                    )
+                val gap = IdeMetrics.GUTTER
+                val width = (bounds.width - 2 * IdeWindowSurface.PADDING - gap) / 2
+                val left = bounds.left + IdeWindowSurface.PADDING + (index % 2) * (width + gap)
+                val top =
+                    bounds.bottom - IdeWindowSurface.PADDING - PROJECT_ACTIONS_HEIGHT + gap + (index / 2) * (PROJECT_ACTION_HEIGHT + gap)
+                val row = IdeRect(left, top, left + width, top + PROJECT_ACTION_HEIGHT)
+                val role = if (action == IdeHitAction.CreateProject) IdeControlStyle.Primary else IdeControlStyle.Neutral
+                val caption =
+                    if (width >= 172) {
+                        label
+                    } else {
+                        when (action) {
+                            IdeHitAction.OpenExisting -> "Open folder"
+                            IdeHitAction.CloneProject -> "Clone HTTPS"
+                            IdeHitAction.GitAuthenticate -> "HTTPS token"
+                            else -> label
+                        }
+                    }
                 target(
                     action,
                     row,
                     true,
+                    tooltip = label.takeIf { it != caption },
                     focusGroup = IdeFocusGroup.ProjectSwitcher,
                     z = Z_PROJECT_SWITCHER_TARGET,
-                    style = IdeControlStyle.Ghost,
+                    style = role,
                 )
-                val color = if (action == IdeHitAction.CreateProject) IdeColors.ACCENT else IdeColors.TEXT
-                centeredUi(IdeTextKind.ProjectAction, fitUi(label, row.width - 12), row.left + 6, row, color, Z_PROJECT_SWITCHER_TEXT)
+                buttonLabel(IdeTextKind.ProjectAction, caption, row, role.label(true), Z_PROJECT_SWITCHER_TEXT)
             }
         }
 
@@ -464,8 +474,13 @@ object IdeRenderer {
             textZ: Int,
             focusGroup: IdeFocusGroup = IdeFocusGroup.Page,
         ) {
-            val actionsWidth = if (project.external) 112 else 158
-            val open = IdeRect(row.left, row.top, row.right - actionsWidth - 6, row.bottom - 2)
+            val compact = row.width < 310
+            val removeWidth = if (compact) 62 else 112
+            val renameWidth = if (compact) 54 else 66
+            val remove = IdeRect(row.right - removeWidth, row.top + 6, row.right, row.bottom - 8)
+            val renameRight = remove.left - IdeMetrics.GUTTER
+            val rename = remove.copy(left = renameRight - renameWidth, right = renameRight)
+            val open = IdeRect(row.left, row.top, rename.left - IdeMetrics.GUTTER, row.bottom - 2)
             target(
                 IdeHitAction.ProjectChoice,
                 open,
@@ -480,7 +495,11 @@ object IdeRenderer {
             ui(
                 IdeTextKind.ProjectChoice,
                 fitUi(
-                    if (project.external) "External · ${project.displayName}" else "${project.displayName} · IDE folder",
+                    when {
+                        compact -> project.displayName
+                        project.external -> "External · ${project.displayName}"
+                        else -> "${project.displayName} · IDE folder"
+                    },
                     open.width - 12,
                 ),
                 open.left + 5,
@@ -497,9 +516,7 @@ object IdeRenderer {
                 clip = open,
                 z = textZ,
             )
-            var left = open.right + 4
             if (!project.external) {
-                val rename = IdeRect(left, row.top + 4, left + 60, row.bottom - 6)
                 target(
                     IdeHitAction.RenameProjectFolder,
                     rename,
@@ -511,10 +528,14 @@ object IdeRenderer {
                     style = IdeControlStyle.Ghost,
                 )
                 buttonLabel(IdeTextKind.ProjectAction, "Rename…", rename, IdeColors.MUTED, textZ)
-                left = rename.right + 4
             }
-            val remove = IdeRect(left, row.top + 4, row.right, row.bottom - 6)
-            val label = if (project.external) "Remove from list" else "Delete folder…"
+            val label =
+                when {
+                    project.external && compact -> "Remove"
+                    project.external -> "Remove from list"
+                    compact -> "Delete…"
+                    else -> "Delete folder…"
+                }
             target(
                 if (project.external) IdeHitAction.ForgetExternalProject else IdeHitAction.DeleteProjectFolder,
                 remove,
@@ -1682,7 +1703,8 @@ object IdeRenderer {
     private const val UI_LINE_HEIGHT = 12
     private const val PROJECT_SWITCHER_WIDTH = 540
     private const val PROJECT_ROW_HEIGHT = 40
-    private const val PROJECT_ACTION_HEIGHT = 18
+    private const val PROJECT_ACTION_HEIGHT = 24
+    private const val PROJECT_ACTIONS_HEIGHT = 2 * (PROJECT_ACTION_HEIGHT + IdeMetrics.GUTTER)
     private const val TOOLTIP_MARGIN = 4
     private const val TOOLTIP_HORIZONTAL_PADDING = 5
     private const val TOOLTIP_POINTER_OFFSET = 12
