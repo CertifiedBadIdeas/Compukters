@@ -113,7 +113,12 @@ internal object VmActorServiceGameTestScenario {
             .startSequence()
             .thenWaitUntil {
                 pumpNative()
-                helper.assertTrue(observed.isDone && nativeObserved.isDone, "server tick did not deliver both backend replies")
+                // Both boots use one store. A busy reply needs a later carrier tick for admission to retry.
+                if (!observed.isDone) computer.serverTick(server.tickCount.toLong())
+                helper.assertTrue(
+                    observed.isDone && nativeObserved.isDone,
+                    "boot delivery pending (server=${observed.isDone}, single-slot=${nativeObserved.isDone})",
+                )
             }.thenExecute {
                 helper.assertTrue(deliveredOnServer && nativeDeliveredOnServer, "actor callback ran outside the server thread")
             }.thenWaitUntil {
