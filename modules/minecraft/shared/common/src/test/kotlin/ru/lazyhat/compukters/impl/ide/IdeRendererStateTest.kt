@@ -1968,6 +1968,8 @@ class IdeRendererStateTest {
             }
         val model = IdeRenderer.extract(workspaceState(editor, IdeBuildState.Idle), geometry())
         assertEquals(null, editor.path)
+        assertTrue(model.text.any { it.kind == IdeTextKind.Status && "Read-only" in it.value })
+        assertTrue(model.text.any { it.kind == IdeTextKind.Header && "stdlib:core" in it.value })
         assertEquals(IdeTextStyle.Semantic(SemanticCategory.Function), model.sourceStyle("count"))
         assertEquals(IdeColors.HYPERLINK, model.sourceDraw("count").color)
         assertTrue(model.fills.any { it.kind == IdeFillKind.HyperlinkUnderline })

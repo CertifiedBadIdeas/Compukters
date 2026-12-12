@@ -44,7 +44,9 @@ internal object IdeStatusBar {
         parts += "$errors ${if (errors == 1) "error" else "errors"} · $warnings ${if (warnings == 1) "warning" else "warnings"}"
         (workspace.editor as? IdeEditorView.Text)?.let { editor ->
             parts +=
-                if (editor.conflict) {
+                if (editor.readOnly) {
+                    "Read-only"
+                } else if (editor.conflict) {
                     "Conflict"
                 } else if (editor.dirty) {
                     "Modified"

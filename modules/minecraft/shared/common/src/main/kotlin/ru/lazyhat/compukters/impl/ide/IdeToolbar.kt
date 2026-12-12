@@ -155,7 +155,7 @@ internal object IdeToolbar {
         }
         if (actionsLeft - left >= 38) {
             val file = IdeRect(left, geometry.toolbar.top, actionsLeft - 4, geometry.toolbar.bottom)
-            val active = workspace.activeFile?.value ?: "No file"
+            val active = editor?.title ?: workspace.activeFile?.value ?: "No file"
             val colors = IdeGitFileColors(workspace.git.status ?: workspace.git.result?.status)
             output.centeredUi(IdeTextKind.Header, fitUi(active, file.width), left, file, colors.color(active))
         }

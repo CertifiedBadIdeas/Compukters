@@ -34,6 +34,34 @@ import kotlin.test.assertTrue
 
 class ExpressionInfoQueryTest {
     @Test
+    fun `attached console resolves the internal helper used by a public overload`() {
+        val project = "fun main() { println(\"hello\") }"
+        val (path, text) =
+            K2QueryFixture.sourceWithGuestApi(true, "main.kt" to project).use { fixture ->
+                val query = AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin("main.kt"), project.indexOf("println"))
+                val target = assertIs<AnalysisResult.Declaration>(fixture.execute(query)).locations.single()
+                val path = assertIs<DeclarationLocation.Source>(target).path
+                path to
+                    fixture.snapshot.platformSourceFiles
+                        .getValue(path)
+                        .text
+            }
+        K2QueryFixture.sourceWithGuestApi(true, path.value to text).use { fixture ->
+            val start = text.indexOf("fun println(value: String)")
+            assertTrue(start >= 0)
+            val offset = text.indexOf("stdoutPrintln", start)
+            val navigation = fixture.execute(AnalysisQuery.Declaration(fixture.identity, path, offset))
+            val helper = assertIs<DeclarationLocation.Source>(assertIs<AnalysisResult.Declaration>(navigation).locations.single())
+            assertTrue(helper.path != path)
+            val hover = fixture.execute(AnalysisQuery.ExpressionInfo(fixture.identity, path, offset))
+            val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(hover).value)
+            val signature = assertNotNull(info.signature)
+            assertTrue("stdoutPrintln" in signature && "String" in signature, signature)
+            assertEquals(helper.origin, info.origin)
+        }
+    }
+
+    @Test
     fun `attached standard library source supports semantic presentation hover and navigation without diagnostics`() {
         val project = "fun main() { \"hello\".trim() }"
         val (location, source) =

@@ -29,6 +29,7 @@ import org.jetbrains.kotlin.analysis.api.renderer.declarations.KaCallableReturnT
 import org.jetbrains.kotlin.analysis.api.renderer.declarations.impl.KaDeclarationRendererForSource
 import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaDeclarationSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
@@ -111,7 +112,16 @@ internal object ExpressionInfoQuery {
                             limits.detailTextBytes,
                             "rendered type",
                         )
-                    val symbol = expressions.filterIsInstance<KtNameReferenceExpression>().firstOrNull()?.resolveSymbol()
+                    val reference = expressions.filterIsInstance<KtNameReferenceExpression>().firstOrNull()
+                    // Internal calls in a library file can be invisible from the isolated analysis
+                    // module. Use navigation's candidate only for an exact attachment and an unambiguous call.
+                    val symbol =
+                        reference?.resolveSymbol()
+                            ?: if (reference != null && snapshot.platformSourceFiles[query.path]?.textMatches(file) == true) {
+                                resolveCursorSymbols(file, query.offsetUtf16).singleOrNull() as? KaDeclarationSymbol
+                            } else {
+                                null
+                            }
                     val signature =
                         symbol
                             ?.render(hoverDeclarationRenderer)
