@@ -165,7 +165,8 @@ internal class IdeEditorRenderer(
             }
             if (caretVisible && caretBelongsToLine) {
                 val local = (editor.caretUtf16 - lineStart).coerceAtMost(line.length)
-                val x = source.xAt(line, local)
+                val edge = source.xAt(line, local)
+                val x = if (edge == source.codeBounds.right) edge - 1 else edge
                 source.clipCode(IdeRect(x, rowTop, x + 1, rowTop + font.cellHeight))?.let { caret ->
                     output.fill(IdeFillDraw(IdeFillKind.Caret, caret, IdeColors.CARET, Z_CARET))
                 }
@@ -196,8 +197,8 @@ internal class IdeEditorRenderer(
                     geometry.editor.bottom,
                 ),
                 editor.firstVisibleColumn,
-                maxOf(editor.firstVisibleColumn, editor.maximumVisualWidth - (source.codeBounds.width / font.cellWidth).coerceAtLeast(1)),
-                (source.codeBounds.width / font.cellWidth).coerceAtLeast(1),
+                maxOf(editor.firstVisibleColumn, editor.maximumVisualWidth - source.visibleColumns),
+                source.visibleColumns,
             ),
             Z_TEXT + 1,
         )

@@ -180,6 +180,7 @@ class IdeClientController(
     private var pendingTabClose: ProjectPath? = null
     private val projectHistory = ProjectEditHistory()
     private val find = IdeFindSession()
+    private var editorColumns = 0
     private val selectionOccurrences = IdeSelectionOccurrences()
     private var binary: IdeEditorView.Binary? = null
     private var computerPreview: ComputerPreviewSession? = null
@@ -1255,7 +1256,18 @@ class IdeClientController(
         persistPreferences(editor?.path ?: binary?.path)
     }
 
-    private fun currentDocument(): EditorDocument? = attachedSourcePreview?.document ?: computerPreview?.document ?: editor?.document
+    private fun currentSource(): SourceSession? = attachedSourcePreview ?: computerPreview ?: editor
+
+    private fun currentDocument(): EditorDocument? = currentSource()?.document
+
+    /** Width in complete code cells, excluding the gutter and scrollbar. */
+    fun updateEditorColumns(columns: Int) {
+        checkOwner()
+        require(columns > 0)
+        if (columns == editorColumns) return
+        editorColumns = columns
+        if (currentSource()?.revealCaret(columns) == true) publishWorkspace()
+    }
 
     private fun activateDocument(
         session: EditorSession,
@@ -1318,35 +1330,15 @@ class IdeClientController(
         backwards: Boolean,
         includeCurrent: Boolean = false,
     ) {
-        val document = currentDocument() ?: return
+        val session = currentSource() ?: return
+        val document = session.document
         val match = find.navigate(document, backwards, includeCurrent)
         if (match != null) {
             document.setCaret(match.startUtf16, false)
-            val line = document.lineContaining(match.startUtf16)
-            val column = (document.caretVisualColumn - 4).coerceAtLeast(0)
+            session.firstVisibleLine = document.lineContaining(match.startUtf16)
+            val start = document.caretVisualColumn
             document.setCaret(match.endUtf16, true)
-            when {
-                attachedSourcePreview != null -> {
-                    attachedSourcePreview!!.let {
-                        it.firstVisibleLine = line
-                        it.firstVisibleColumn = column
-                    }
-                }
-
-                computerPreview != null -> {
-                    computerPreview!!.let {
-                        it.firstVisibleLine = line
-                        it.firstVisibleColumn = column
-                    }
-                }
-
-                else -> {
-                    editor?.let {
-                        it.firstVisibleLine = line
-                        it.firstVisibleColumn = column
-                    }
-                }
-            }
+            session.revealCaret(editorColumns, start)
             analysisCoordinator?.caretMoved(document.caretOffset)
             analysisCoordinator?.dismissCompletion()
             refreshAnalysisState()
@@ -1752,7 +1744,7 @@ class IdeClientController(
                     .toInt()
             preview.firstVisibleColumn =
                 (preview.firstVisibleColumn.toLong() + columns)
-                    .coerceIn(0, preview.document.maximumVisualWidth().toLong())
+                    .coerceIn(0, (preview.document.maximumVisualWidth() - editorColumns).coerceAtLeast(0).toLong())
                     .toInt()
             publishWorkspace()
             return
@@ -1764,7 +1756,7 @@ class IdeClientController(
                 .toInt()
         active.firstVisibleColumn =
             (active.firstVisibleColumn.toLong() + columns)
-                .coerceIn(0, active.document.maximumVisualWidth().toLong())
+                .coerceIn(0, (active.document.maximumVisualWidth() - editorColumns).coerceAtLeast(0).toLong())
                 .toInt()
         publishWorkspace()
         persistPreferences(active.path)
@@ -3290,6 +3282,7 @@ class IdeClientController(
         }
         val selected = project ?: return
         val selectedTree = tree ?: return
+        currentSource()?.revealCaret(editorColumns)
         val editorView = attachedSourcePreview?.toView() ?: computerPreview?.toView() ?: editor?.toView() ?: binary ?: IdeEditorView.Empty
         state =
             state.copy(
@@ -4288,7 +4281,7 @@ class IdeClientController(
                 .toInt()
         preview.firstVisibleColumn =
             (preview.firstVisibleColumn.toLong() + columns)
-                .coerceIn(0, preview.document.maximumVisualWidth().toLong())
+                .coerceIn(0, (preview.document.maximumVisualWidth() - editorColumns).coerceAtLeast(0).toLong())
                 .toInt()
         publishWorkspace()
     }
@@ -4456,11 +4449,48 @@ class IdeClientController(
         val diskRevisions: Map<ProjectPath, FileRevision?>,
     )
 
+    private abstract class SourceSession(
+        val document: EditorDocument,
+    ) {
+        var firstVisibleLine = 0
+        var firstVisibleColumn = 0
+        private var lastColumns = 0
+        private var lastCaret = -1
+        private var lastRevision = -1L
+
+        // Repainting, analysis responses and manual scrolling must not recenter the document.
+        fun revealCaret(
+            columns: Int,
+            matchStart: Int? = null,
+        ): Boolean {
+            if (columns == 0) return false
+            if (matchStart == null && lastColumns == columns && lastCaret == document.caretOffset &&
+                lastRevision == document.revision
+            ) {
+                return false
+            }
+            lastColumns = columns
+            lastCaret = document.caretOffset
+            lastRevision = document.revision
+            val end = document.caretVisualColumn
+            val start = matchStart ?: end
+            val next =
+                when {
+                    end <= columns -> 0
+                    end - start > columns -> start
+                    else -> firstVisibleColumn.coerceIn(end - columns, start)
+                }
+            if (next == firstVisibleColumn) return false
+            firstVisibleColumn = next
+            return true
+        }
+    }
+
     private class EditorSession(
         var path: ProjectPath,
-        val document: EditorDocument,
+        document: EditorDocument,
         var diskRevision: FileRevision,
-    ) {
+    ) : SourceSession(document) {
         val highlighter = IncrementalKotlinHighlighter(document)
         val smartTyping = KotlinSmartTyping(document, highlighter)
         var persistedRevision = document.revision
@@ -4468,8 +4498,6 @@ class IdeClientController(
         var formatInFlight: Long? = null
         var conflict = false
         var lastEditMillis = 0L
-        var firstVisibleLine = 0
-        var firstVisibleColumn = 0
         val dirty: Boolean get() = document.revision != persistedRevision
 
         fun close() {
@@ -4481,14 +4509,11 @@ class IdeClientController(
 
     private class ComputerPreviewSession(
         preview: IdeComputerPreviewState.Available,
-    ) {
+    ) : SourceSession(EditorDocument(preview.text)) {
         val path = preview.path
         val targetId = preview.targetId
         val generation = preview.generation
-        val document = EditorDocument(preview.text)
         val highlighter = IncrementalKotlinHighlighter(document)
-        var firstVisibleLine = 0
-        var firstVisibleColumn = 0
 
         fun close() {
             highlighter.close()
@@ -4500,11 +4525,8 @@ class IdeClientController(
         val module: AnalysisModuleIdentity,
         val path: VirtualSourcePath,
         text: String,
-    ) {
-        val document = EditorDocument(text)
+    ) : SourceSession(EditorDocument(text)) {
         val highlighter = IncrementalKotlinHighlighter(document)
-        var firstVisibleLine = 0
-        var firstVisibleColumn = 0
 
         fun close() {
             highlighter.close()

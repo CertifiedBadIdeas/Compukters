@@ -686,8 +686,13 @@ class IdeScreenController(
         pointerX: Int? = null,
         pointerY: Int? = null,
     ): IdePresentationSnapshot {
+        val initial = controller.viewState()
+        val geometry = geometryOverride ?: geometry(viewport, initial)
+        val source = (initial.page as? IdePageState.Workspace)?.value?.editor as? IdeEditorView.Text
+        if (source != null && geometry.supported && viewport.supported) {
+            controller.updateEditorColumns(IdeSourceGeometry(source, geometry).visibleColumns)
+        }
         val state = controller.viewState()
-        val geometry = geometryOverride ?: geometry(viewport, state)
         synchronizeQuickOpen(state)
         prompt.admitLayout(geometry.panel)
         admitFileTabScroll(geometry, state)

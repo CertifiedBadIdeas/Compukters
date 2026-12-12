@@ -101,6 +101,8 @@ internal class IdeSourceGeometry(
             ),
         )
 
+    val visibleColumns = (codeBounds.width / geometry.font.cellWidth).coerceAtLeast(1)
+
     fun clipCode(bounds: IdeRect): IdeRect? {
         val left = maxOf(bounds.left, codeBounds.left)
         val top = maxOf(bounds.top, codeBounds.top)

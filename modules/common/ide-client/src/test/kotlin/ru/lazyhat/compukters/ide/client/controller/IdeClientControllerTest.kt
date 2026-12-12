@@ -102,6 +102,7 @@ class IdeClientControllerTest {
     fun `word backspace deletes an empty generated pair or the preceding word`() {
         val fixture = ControllerFixture(preferences("demo", "src/main.kt"))
         fixture.startAndTick()
+
         fun edit(input: IdeEditorInput) = fixture.controller.dispatch(IdeCommand.Edit(input))
         edit(IdeEditorInput.SelectAll)
         edit(IdeEditorInput.Type("foo"))
@@ -1261,6 +1262,47 @@ class IdeClientControllerTest {
         assertEquals("demo", workspace.project.directoryName)
         assertEquals(ProjectPath.file("src/main.kt"), workspace.activeFile)
         assertIs<IdeEditorView.Text>(workspace.editor)
+    }
+
+    @Test
+    fun `search reveals only overflow cells and leaves visible hits at the left origin`() {
+        val fixture = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        fixture.startAndTick()
+        val controller = fixture.controller
+        controller.updateEditorColumns(32)
+        controller.dispatch(IdeCommand.Edit(IdeEditorInput.SelectAll))
+        val source =
+            "import aeronautics.servo.Servo\n" +
+                "x".repeat(27) + "Servo suffix\n" +
+                "x".repeat(28) + "Servo\n" +
+                "\t😀" + "x".repeat(35) + "Servo"
+        controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type(source)))
+        controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(0, false)))
+        controller.dispatch(IdeCommand.OpenFind)
+        controller.dispatch(IdeCommand.EditFind(IdeEditorInput.Type("Servo")))
+
+        fun column() = fixture.textEditor().firstVisibleColumn
+        assertEquals(0, column())
+        controller.dispatch(IdeCommand.NavigateFind(false))
+        assertEquals(0, column())
+        controller.dispatch(IdeCommand.NavigateFind(false))
+        assertEquals(1, column())
+        controller.dispatch(IdeCommand.NavigateFind(false))
+        assertEquals(13, column())
+        controller.updateEditorColumns(48)
+        assertEquals(0, column())
+        controller.updateEditorColumns(32)
+        assertEquals(13, column())
+        controller.dispatch(IdeCommand.NavigateFind(false))
+        assertEquals(0, column())
+        controller.dispatch(IdeCommand.CloseFind)
+        controller.dispatch(IdeCommand.ScrollEditor(0, 9))
+        controller.tick()
+        controller.updateEditorColumns(32)
+        assertEquals(9, column())
+        controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(0, false)))
+        assertEquals(0, column())
+        controller.close()
     }
 
     @Test

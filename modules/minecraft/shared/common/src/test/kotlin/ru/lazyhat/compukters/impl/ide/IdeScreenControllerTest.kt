@@ -23,6 +23,7 @@ import ru.lazyhat.compukters.ide.client.controller.IdeClientController
 import ru.lazyhat.compukters.ide.client.controller.IdeControllerClock
 import ru.lazyhat.compukters.ide.client.state.BoundedIdeEventQueue
 import ru.lazyhat.compukters.ide.client.state.IdeCommand
+import ru.lazyhat.compukters.ide.client.state.IdeEditorInput
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.client.state.IdePageState
 import ru.lazyhat.compukters.ide.client.target.IdeAttachResult
@@ -407,6 +408,37 @@ class IdeScreenControllerTest {
                     .model.panels
                     .any { it.kind == IdePanelKind.PeripheralSelection },
             )
+        }
+    }
+
+    @Test
+    fun `search follows the visible code width when switching between devices and focus`() {
+        Fixture().use { fixture ->
+            fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
+            fixture.awaitWorkspace()
+            val path =
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/wide.kt")
+            fixture.createFile(path, "a".repeat(110) + " Servo")
+            fixture.controller.dispatch(IdeCommand.OpenFile(path))
+            fixture.awaitFile(path)
+
+            fun editor() = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
+
+            fun columns() = IdeSourceGeometry(editor(), fixture.ui.frame(0, 0).geometry).visibleColumns
+            fixture.click(IdeHitAction.FocusMode)
+            assertTrue(columns() >= 116)
+            fixture.controller.dispatch(IdeCommand.OpenFind)
+            fixture.controller.dispatch(IdeCommand.EditFind(IdeEditorInput.Type("Servo")))
+            assertEquals(0, editor().firstVisibleColumn)
+            fixture.click(IdeHitAction.Peripherals)
+            val narrow = columns()
+            assertTrue(narrow < 116)
+            assertEquals(116 - narrow, editor().firstVisibleColumn)
+            fixture.click(IdeHitAction.FocusMode)
+            assertTrue(columns() >= 116)
+            assertEquals(0, editor().firstVisibleColumn)
+            assertEquals(116, editor().caretUtf16)
         }
     }
 
