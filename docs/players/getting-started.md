@@ -117,16 +117,17 @@ game tick between samples. Fuel includes work such as allocating an array. The i
 comes from calibration. A dash means no estimate or rate is available yet. The fuel and time
 limit counters are cumulative since the VM service started. Watch how quickly they rise under load.
 
-Use **−** and **+** to adjust the pending time per worker in 0.5 ms steps. **Apply** updates the
-running server. **Reset** immediately restores the value read when the VM service started.
-These changes last until the server restarts. If another operator changes the budget while you
-are editing, the screen shows the current value and discards the stale edit. Press Escape or ×
-to close the panel.
+Use **−** and **+** to adjust the pending time per worker in 0.5 ms steps. **Apply** saves
+`vm.worker_time_budget_us` to the active NeoForge server configuration and updates the running
+service. **Reset** saves zero to restore the percentage configured in `vm.host_share_percent`.
+Both changes survive a restart. NeoForge uses the server file for the current world if it has
+an override, otherwise the shared server file. A shared file also affects other worlds that use it.
+Wait for **Saved** before leaving. If another operator changed the setting, check the refreshed
+value before applying a new edit. Press Escape or × to close the panel.
 
-To persist a time budget, set `vm.worker_time_budget_us` in the server configuration. For example,
-10000 gives each worker 10 ms per game tick. Zero uses `vm.host_share_percent` of 50 ms.
-The time setting leaves the instruction and fuel limits unchanged. Raising it allows more CPU
-work and can increase contention with the rest of the server.
+A setting of 10000 gives each worker 10 ms per game tick. Zero uses the configured percentage
+of 50 ms. The time setting leaves the instruction and fuel limits unchanged. Raising it allows
+more CPU work and can increase contention with the rest of the server.
 
 ## Path 1: build and run a project in the IDE
 

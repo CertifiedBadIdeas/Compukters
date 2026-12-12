@@ -15,6 +15,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.neoforged.neoforge.network.PacketDistributor
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent
+import ru.lazyhat.compukters.core.LOGGER
 import ru.lazyhat.compukters.core.MOD_ID
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernor
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernorConfig
@@ -24,8 +25,9 @@ import ru.lazyhat.compukters.impl.compat.compuktersServer
 import ru.lazyhat.compukters.impl.computer.NeoForgeVmActorServices
 import ru.lazyhat.compukters.impl.config.CompuktersServerConfig
 import java.util.WeakHashMap
+import java.util.concurrent.CompletableFuture
 
-internal enum class AdminReply { OPEN, SAMPLE, APPLIED, CONFLICT }
+internal enum class AdminReply { OPEN, SAMPLE, APPLIED, CONFLICT, FAILED }
 
 internal data class AdminRequest(
     val expectedMicros: Int,
@@ -57,7 +59,7 @@ internal data class AdminSnapshot(
     val waiting: Int,
     val workers: Int,
     val micros: Int,
-    val configuredMicros: Int,
+    val overrideMicros: Int,
     val instructions: Int,
     val fuel: Int,
     val estimate: Long,
@@ -82,7 +84,7 @@ internal data class AdminSnapshot(
                     b.writeInt(value.waiting)
                     b.writeInt(value.workers)
                     b.writeInt(value.micros)
-                    b.writeInt(value.configuredMicros)
+                    b.writeInt(value.overrideMicros)
                     b.writeInt(value.instructions)
                     b.writeInt(value.fuel)
                     b.writeLong(value.estimate)
@@ -141,6 +143,7 @@ internal class AdminAccess {
 
 internal object VmAdminNetwork {
     private val operators = WeakHashMap<ServerPlayer, AdminAccess>()
+    private val saving = WeakHashMap<MinecraftServer, Boolean>()
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar("1")
@@ -153,13 +156,49 @@ internal object VmAdminNetwork {
             if (!authorized) operators.remove(player)
             val reply =
                 access.admit(authorized, server.tickCount, request) {
-                    NeoForgeVmActorServices.metrics(server)?.workerTimeMicros ?: configuredMicros()
+                    CompuktersServerConfig.capacityGovernorConfig().workerTimeBudgetMicros
                 } ?: return@playToServer
-            if (reply == AdminReply.APPLIED) {
-                NeoForgeVmActorServices.service(server).setWorkerTimeMicros(request.newMicros)
+            if (reply != AdminReply.APPLIED) {
+                context.reply(snapshot(server, reply))
+            } else if (saving.put(server, true) != null) {
+                context.reply(snapshot(server, AdminReply.CONFLICT))
+            } else {
+                save(server, player, access, request.newMicros)
             }
-            context.reply(snapshot(server, reply))
         }
+    }
+
+    private fun save(
+        server: MinecraftServer,
+        player: ServerPlayer,
+        access: AdminAccess,
+        micros: Int,
+    ) {
+        val write =
+            try {
+                CompuktersServerConfig.saveWorkerTime(micros)
+            } catch (error: Exception) {
+                CompletableFuture.failedFuture(error)
+            }
+        write.whenCompleteAsync({ _, failure ->
+            saving.remove(server)
+            CompuktersServerConfig.refreshWorkerTime()
+            val result =
+                if (failure != null) {
+                    LOGGER.warn(failure) { "Could not save VM worker time" }
+                    AdminReply.FAILED
+                } else if (CompuktersServerConfig.capacityGovernorConfig().workerTimeBudgetMicros != micros) {
+                    AdminReply.CONFLICT
+                } else {
+                    if (NeoForgeVmActorServices.metrics(server) != null) {
+                        NeoForgeVmActorServices.service(server).setWorkerTimeMicros(configuredMicros())
+                    }
+                    AdminReply.APPLIED
+                }
+            if (operators[player] === access && hasGameMasterPermission(player.createCommandSourceStack())) {
+                PacketDistributor.sendToPlayer(player, snapshot(server, result))
+            }
+        }, server)
     }
 
     fun open(player: ServerPlayer): Int {
@@ -181,7 +220,6 @@ internal object VmAdminNetwork {
         // Opening a dashboard on an idle server must not allocate a worker pool.
         val m = NeoForgeVmActorServices.metrics(server)
         val defaults = CompuktersServerConfig.capacityGovernorConfig()
-        val configured = m?.configuredTimeMicros ?: configuredMicros()
         return AdminSnapshot(
             reply,
             server.tickCount,
@@ -191,8 +229,8 @@ internal object VmAdminNetwork {
             m?.runnableComputersLastFrame ?: 0,
             m?.waitingComputersLastFrame ?: 0,
             m?.workerCount ?: CompuktersServerConfig.schedulerConfig().workerCount,
-            m?.workerTimeMicros ?: configured,
-            configured,
+            m?.workerTimeMicros ?: configuredMicros(),
+            defaults.workerTimeBudgetMicros,
             m?.instructionsPerComputer
                 ?: minOf(CompuktersServerConfig.instructionsPerComputerPerTick(), defaults.nominalInstructionsPerComputerPerTick),
             m?.fuelPerComputer ?: defaults.fuelPerComputerPerTick,

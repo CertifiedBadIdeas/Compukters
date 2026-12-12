@@ -18,10 +18,13 @@
 
 package ru.lazyhat.compukters.impl.config
 
+import net.neoforged.fml.config.ModConfig
+import net.neoforged.fml.event.config.ModConfigEvent
 import net.neoforged.neoforge.common.ModConfigSpec
 import ru.lazyhat.compukters.core.device.runtime.actor.NativeProgramRuntimeService
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSchedulerConfig
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernorConfig
+import java.util.concurrent.CompletableFuture
 
 object CompuktersServerConfig {
     private val builder = ModConfigSpec.Builder()
@@ -93,6 +96,33 @@ object CompuktersServerConfig {
     fun peripheralAccessRadius(): Int = peripheralRadius.get()
 
     val SPEC: ModConfigSpec = builder.build()
+
+    @Volatile
+    private var serverConfig: ModConfig? = null
+
+    fun onConfigLoading(event: ModConfigEvent.Loading) {
+        if (event.config.spec === SPEC) serverConfig = event.config
+    }
+
+    /** Capture the loaded file before dispatch. A later world must never receive this write. */
+    internal fun saveWorkerTime(micros: Int): CompletableFuture<Void> {
+        require(micros in 0..VmCapacityGovernorConfig.MAX_WORKER_MICROS)
+        val loaded = checkNotNull(serverConfig?.loadedConfig)
+        val path = workerTimeBudgetMicros.path
+        val before = workerTimeBudgetMicros.get()
+        return CompletableFuture.runAsync {
+            val config = loaded.config()
+            config.set<Any>(path, micros)
+            try {
+                loaded.save()
+            } catch (failure: Exception) {
+                config.set<Any>(path, before)
+                throw failure
+            }
+        }
+    }
+
+    internal fun refreshWorkerTime() = workerTimeBudgetMicros.clearCache()
 
     fun maximumActors(): Int = maximumActors.get()
 

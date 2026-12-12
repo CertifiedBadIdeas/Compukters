@@ -38,6 +38,8 @@ internal class AdminModel(
 ) {
     var sample = initial
         private set
+    var saving = false
+        private set
     var draft = initial.micros
         private set
     var notice: AdminReply? = null
@@ -48,18 +50,25 @@ internal class AdminModel(
         private set
     val changed get() = draft != sample.micros
 
+    fun submit(reset: Boolean): AdminRequest {
+        check(!saving)
+        saving = true
+        return AdminRequest(sample.overrideMicros, if (reset) 0 else draft)
+    }
+
     fun adjust(delta: Int) {
         draft = (draft + delta).coerceIn(500, VmCapacityGovernorConfig.MAX_WORKER_MICROS)
         notice = null
     }
 
     fun receive(next: AdminSnapshot) {
+        if (next.reply != AdminReply.SAMPLE) saving = false
         val ticks = next.tick - sample.tick
         if (ticks > 0) {
             instructionsPerTick = (next.retired - sample.retired).coerceAtLeast(0) / ticks
             fuelPerTick = (next.consumed - sample.consumed).coerceAtLeast(0) / ticks
         }
-        if (next.reply != AdminReply.SAMPLE || sample.micros != next.micros) {
+        if (next.reply != AdminReply.SAMPLE || sample.micros != next.micros || sample.overrideMicros != next.overrideMicros) {
             notice = if (next.reply == AdminReply.SAMPLE && changed) AdminReply.CONFLICT else next.reply
             draft = next.micros
         }
@@ -108,16 +117,21 @@ internal abstract class VmAdminBaseScreen(
         button(Component.literal("×"), right - 18, y + 7, 18, ::onClose)
         minus = button(Component.literal("−"), right - 106, y + 158, 20) { model.adjust(-500) }
         plus = button(Component.literal("+"), right - 20, y + 158, 20) { model.adjust(500) }
-        reset = button(label("reset"), right - 146, y + 195, 70) { send(AdminRequest(model.sample.micros, 0)) }
-        apply = button(label("apply"), right - 70, y + 195, 70) { send(AdminRequest(model.sample.micros, model.draft)) }
+        reset = button(label("reset"), right - 146, y + 195, 70) { submit(true) }
+        apply = button(label("apply"), right - 70, y + 195, 70) { submit(false) }
+        updateControls()
+    }
+
+    private fun submit(reset: Boolean) {
+        send(model.submit(reset))
         updateControls()
     }
 
     private fun updateControls() {
-        minus.active = model.draft > 500
-        plus.active = model.draft < VmCapacityGovernorConfig.MAX_WORKER_MICROS
-        apply.active = model.changed
-        reset.active = model.changed || model.sample.micros != model.sample.configuredMicros
+        minus.active = !model.saving && model.draft > 500
+        plus.active = !model.saving && model.draft < VmCapacityGovernorConfig.MAX_WORKER_MICROS
+        apply.active = !model.saving && model.changed
+        reset.active = !model.saving && (model.changed || model.sample.overrideMicros != 0)
     }
 
     fun receive(snapshot: AdminSnapshot) {
@@ -129,8 +143,8 @@ internal abstract class VmAdminBaseScreen(
     override fun tick() {
         if (++age >= 120) {
             onClose()
-        } else if (age % 20 == 0) {
-            send(AdminRequest(model.sample.micros, AdminRequest.REFRESH))
+        } else if (!model.saving && age % 20 == 0) {
+            send(AdminRequest(model.sample.overrideMicros, AdminRequest.REFRESH))
         }
     }
 
@@ -222,12 +236,14 @@ internal abstract class VmAdminBaseScreen(
         val value = decimal(model.draft / 1000.0) + " ms"
         line(value, right - 53 - font.width(value) / 2, 163, if (model.changed) accent else text)
         val status =
-            when (model.notice) {
-                AdminReply.CONFLICT -> "conflict"
-                AdminReply.APPLIED -> "applied"
-                else -> "temporary"
+            when {
+                model.saving -> "saving"
+                model.notice == AdminReply.CONFLICT -> "conflict"
+                model.notice == AdminReply.APPLIED -> "applied"
+                model.notice == AdminReply.FAILED -> "failed"
+                else -> "persistent"
             }
-        line(caption(status), x, 200, if (status == "conflict") IdeColors.WARNING else muted, w - 150)
+        line(caption(status), x, 200, if (status == "conflict" || status == "failed") IdeColors.WARNING else muted, w - 150)
         updateControls()
         for ((widget, bounds) in controls) {
             val hover = bounds.containsPoint(mouseX.toDouble(), mouseY.toDouble()) || widget.isFocused

@@ -51,4 +51,23 @@ class VmAdminTest {
         assertEquals(AdminReply.APPLIED, model.notice)
         assertFalse(model.changed)
     }
+
+    @Test
+    fun `saving compares the stored override and reset writes zero even if a percentage has the same value`() {
+        val sample = AdminSnapshot(AdminReply.OPEN, 1, 0.0, 0, 100, 0, 0, 4, 2500, 0, 65536, 65536, 0, 0, 0, 0, 0)
+        val model = AdminModel(sample)
+        model.adjust(500)
+        assertEquals(AdminRequest(0, 3000), model.submit(false))
+        model.receive(sample.copy(reply = AdminReply.SAMPLE))
+        assertTrue(model.saving)
+        model.receive(sample.copy(reply = AdminReply.FAILED))
+        assertFalse(model.saving)
+        assertEquals(AdminReply.FAILED, model.notice)
+        assertEquals(2500, model.draft)
+        model.receive(sample.copy(reply = AdminReply.APPLIED, overrideMicros = 2500))
+        assertEquals(AdminRequest(2500, 0), model.submit(true))
+        model.receive(sample.copy(reply = AdminReply.APPLIED))
+        assertFalse(model.saving)
+        assertEquals(0, model.sample.overrideMicros)
+    }
 }

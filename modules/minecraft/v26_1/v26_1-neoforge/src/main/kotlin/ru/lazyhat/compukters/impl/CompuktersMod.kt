@@ -73,6 +73,7 @@ class CompuktersMod(
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.display.AttachedDisplayNetwork::tick)
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.display.AttachedDisplayInteraction::click)
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.display.AttachedDisplayNetwork::stop)
+        eventBus.addListener(CompuktersServerConfig::onConfigLoading)
         eventBus.addListener(VmAdminNetwork::register)
         eventBus.addListener(PeripheralConfiguratorNetwork::register)
         eventBus.addListener(ru.lazyhat.compukters.impl.input.KeyboardControlNetwork::register)
