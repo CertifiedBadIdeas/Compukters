@@ -274,8 +274,15 @@ class ActorProgramComputer internal constructor(
         if (input != null) pendingRedstoneInputs.removeFirst()
     }
 
-    private fun prepareHostCompletions(): List<ProgramAddonCompletion> {
-        val completions = pendingHostCompletions.toList()
+    private fun prepareHostCompletions(hibernating: Boolean = false): List<ProgramAddonCompletion> {
+        if (pendingHostCompletions.isEmpty()) return emptyList()
+        // Confirm physical writes immediately. Keep the dependent Guest replies and their ordered
+        // tail until the next block tick. Hibernation drains the queue without another block tick.
+        val completions =
+            pendingHostCompletions.takeWhile {
+                val tick = (it as? ProgramRuntimeHostCompletion.Reply)?.resumeAfterTick
+                hibernating || tick == null || tick < lastObservedServerTick
+            }
         val accepted =
             service.submitHostCompletions(lease.endpoint, completions) ?: return completions.map {
                 val reply = it as ProgramRuntimeHostCompletion.Reply
@@ -390,7 +397,7 @@ class ActorProgramComputer internal constructor(
         closeResult?.let { return it.copy() }
         val addonCompletions =
             try {
-                prepareHostCompletions()
+                prepareHostCompletions(hibernating = true)
             } catch (failure: Exception) {
                 return CompletableFuture.failedFuture(failure)
             }
@@ -492,6 +499,7 @@ class ActorProgramComputer internal constructor(
         val queued = pendingHostCompletions.filterIsInstance<ProgramRuntimeHostCompletion.Reply>().mapTo(mutableSetOf()) { it.identity }
         check(request.identities.none { it in queued }) { "duplicate pending world request" }
         var confirmed: Int? = null
+        var resumeAfterTick: Long? = null
         val responses: List<HostResponse> =
             when (request) {
                 is ProgramWorldRequest.Redstone -> {
@@ -502,6 +510,7 @@ class ActorProgramComputer internal constructor(
                         when (result) {
                             RedstoneCommitResult.Committed -> {
                                 if (request.changed) {
+                                    resumeAfterTick = maxOf(lastObservedServerTick, service.currentFrameTick)
                                     pendingHostCompletions +=
                                         ProgramRuntimeHostCompletion.ConfirmRedstoneOutput(request.packed)
                                 }
@@ -545,7 +554,7 @@ class ActorProgramComputer internal constructor(
                 }
             }
         request.identities.forEachIndexed { index, identity ->
-            pendingHostCompletions += ProgramRuntimeHostCompletion.Reply(identity, responses[index], request.programId)
+            pendingHostCompletions += ProgramRuntimeHostCompletion.Reply(identity, responses[index], request.programId, resumeAfterTick)
         }
         hostCompletionTick = lastObservedServerTick
         return ProgramWorldResult(confirmed)

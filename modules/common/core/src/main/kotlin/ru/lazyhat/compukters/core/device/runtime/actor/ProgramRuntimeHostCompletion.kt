@@ -14,6 +14,7 @@ internal sealed interface ProgramRuntimeHostCompletion {
         val identity: VmHostRequestIdentity,
         val response: HostResponse,
         val programId: Long? = null,
+        val resumeAfterTick: Long? = null,
     ) : ProgramRuntimeHostCompletion
 
     data class ConfirmRedstoneOutput(

@@ -11,6 +11,9 @@ import java.util.concurrent.CompletableFuture
 internal interface ActorRuntimeService {
     val redstoneInputCapacity: Int
 
+    /** Owner tick during result delivery, which can precede the block entity tick. */
+    val currentFrameTick: Long get() = -1L
+
     fun request(
         endpoint: VmActorEndpoint,
         command: (ProgramRuntimeRequestId) -> ProgramRuntimeActorCommand,

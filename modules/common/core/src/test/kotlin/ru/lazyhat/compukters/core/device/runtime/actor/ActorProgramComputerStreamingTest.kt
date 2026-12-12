@@ -32,6 +32,34 @@ import kotlin.test.assertTrue
 
 class ActorProgramComputerStreamingTest {
     @Test
+    fun `physical redstone confirms immediately and releases ordered replies only on a later tick`() {
+        val service = Service()
+        val carrier = computer(service, TestAddon())
+        carrier.turnOn().join()
+        carrier.serverTick(1)
+        val observer = checkNotNull(service.completion)
+        val identities = (1L..2L).map { VmHostRequestIdentity(1, it) }
+        observer.worldRequest(ProgramWorldRequest.Redstone(identities, 0, 17))
+        observer.deliver(reply(), null)
+        carrier.serverTick(1)
+        assertEquals(listOf<ProgramRuntimeHostCompletion>(ProgramRuntimeHostCompletion.ConfirmRedstoneOutput(17)), service.hostCompletions)
+        carrier.serverTick(2)
+        assertEquals(identities, service.acceptedReplies)
+        // The owner can deliver more results before the next block tick.
+        service.currentFrameTick = 3
+        val next = VmHostRequestIdentity(1, 3)
+        observer.worldRequest(ProgramWorldRequest.Redstone(listOf(next), 0, 0))
+        carrier.serverTick(3)
+        assertEquals(identities, service.acceptedReplies)
+        carrier.serverTick(4)
+        assertEquals(identities + next, service.acceptedReplies)
+        val unchanged = VmHostRequestIdentity(1, 4)
+        observer.worldRequest(ProgramWorldRequest.Redstone(listOf(unchanged), 0, 0, changed = false))
+        assertEquals(identities + next + unchanged, service.acceptedReplies)
+        carrier.closeAsync().join()
+    }
+
+    @Test
     fun `power control waits for physical output confirmation admission without another Guest turn`() {
         for (reboot in listOf(false, true)) {
             val service = Service(1)
@@ -536,6 +564,7 @@ class ActorProgramComputerStreamingTest {
     private class Service(
         private val replyCapacity: Int = Int.MAX_VALUE,
     ) : ActorRuntimeService {
+        override var currentFrameTick = -1L
         var queued = 0
         var acceptedTurns = 0
         val acceptedReplies = mutableListOf<VmHostRequestIdentity>()

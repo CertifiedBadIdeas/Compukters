@@ -45,8 +45,9 @@ Minecraft owns the persistent 30-bit redstone output register and samples dirty 
 Rust owns the complete input snapshot, predicate waiters, and confirmed output mirror. Input crosses FFI as one scalar
 changed-mask-plus-levels packet; output requests are reduced in publication order and committed through one
 loader-independent host port at most once per computer per tick. A successful physical commit is confirmed to Rust
-before every original blocking request resumes. Completion and the next bounded advance share one actor command and
-one result without allowing multiple advances in a server tick. VM halt, fault, shutdown, reboot, and replacement never
+before every original blocking request resumes. A changed output holds the corresponding Guest replies in order
+until a later block tick, even when the owner pumps results several times per tick. Unchanged writes need no delay.
+Hibernation drains these replies in order before capture, since the block may never tick again. VM halt, fault, shutdown, reboot, and replacement never
 synthesize a zero output.
 
 ## Sound

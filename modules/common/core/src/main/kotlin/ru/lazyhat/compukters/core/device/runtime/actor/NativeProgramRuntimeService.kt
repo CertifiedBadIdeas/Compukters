@@ -113,6 +113,7 @@ class NativeProgramRuntimeService(
     internal override val carrierRuntime =
         object : ActorRuntimeService {
             override val redstoneInputCapacity: Int get() = runtime.redstoneInputCapacity
+            override val currentFrameTick: Long get() = latestTick
 
             override fun request(
                 endpoint: VmActorEndpoint,
