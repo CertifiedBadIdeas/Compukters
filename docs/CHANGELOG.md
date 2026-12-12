@@ -22,6 +22,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   until the caret or search result extends past the right edge of the code area.
   Hover cards highlight Kotlin signatures, separate documentation and origin, and fit short types.
   Comments no longer show the enclosing function’s return type.
+  Read-only library sources support semantic colors, hover and declaration navigation.
+  Library diagnostics stay hidden.
 
 - The Peripheral Configurator uses a four-icon mode wheel.
   The device and network windows show name feedback, member availability, duplicate names

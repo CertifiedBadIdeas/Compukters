@@ -34,6 +34,37 @@ import kotlin.test.assertTrue
 
 class ExpressionInfoQueryTest {
     @Test
+    fun `attached standard library source supports semantic presentation hover and navigation without diagnostics`() {
+        val project = "fun main() { \"hello\".trim() }"
+        val (location, source) =
+            K2QueryFixture.sourceWithGuestApi(true, "main.kt" to project).use { fixture ->
+                val query = AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin("main.kt"), project.indexOf("trim"))
+                val target =
+                    assertIs<DeclarationLocation.Source>(assertIs<AnalysisResult.Declaration>(fixture.execute(query)).locations.single())
+                assertIs<DeclarationOrigin.Platform>(target.origin)
+                target to
+                    fixture.snapshot.platformSourceFiles
+                        .getValue(target.path)
+                        .text
+            }
+        K2QueryFixture.sourceWithGuestApi(true, location.path.value to source).use { fixture ->
+            val offset = location.range.startUtf16
+            val result = fixture.execute(AnalysisQuery.Presentation(fixture.identity, location.path, includeDiagnostics = false))
+            val presentation = assertIs<AnalysisResult.Presentation>(result).value.accept(fixture.identity)
+            val active = assertIs<ru.lazyhat.compukters.ide.analysis.SnapshotPresentationAcceptance.Active>(presentation)
+            assertTrue(active.diagnostics.isEmpty())
+            assertTrue(active.semanticTokens.any { it.path == location.path && it.range == location.range })
+            val hover = fixture.execute(AnalysisQuery.ExpressionInfo(fixture.identity, location.path, offset))
+            val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(hover).value)
+            assertTrue("trim" in assertNotNull(info.signature))
+            assertTrue("leading and trailing" in assertNotNull(info.documentation))
+            val navigation = fixture.execute(AnalysisQuery.Declaration(fixture.identity, location.path, offset))
+            val local = assertIs<DeclarationLocation.Source>(assertIs<AnalysisResult.Declaration>(navigation).locations.single())
+            assertEquals(location.range, local.range)
+        }
+    }
+
+    @Test
     fun `hover ignores comments and whitespace but preserves Unit declarations and calls`() {
         val source =
             """

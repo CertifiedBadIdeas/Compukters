@@ -57,7 +57,8 @@ internal class IdeEditorPopups(
                     parameterInfo(parameterInfo)
                 }
                 if (editor.analysis.completion == null && active?.parameterInfo == null && interaction is IdeSemanticInteraction.Hover) {
-                    if (diagnostics.rows.none {
+                    if (editor.readOnly ||
+                        diagnostics.rows.none {
                             it.navigable && it.diagnostic.path?.value == interaction.anchor.path.value &&
                                 it.diagnostic.range?.intersects(interaction.anchor.tokenRange) == true
                         }

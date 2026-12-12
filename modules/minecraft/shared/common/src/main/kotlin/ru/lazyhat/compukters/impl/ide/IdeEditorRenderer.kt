@@ -22,6 +22,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisState
 import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
 import ru.lazyhat.compukters.ide.client.analysis.presentationOrNull
 import ru.lazyhat.compukters.ide.client.state.IdeDiagnostics
+import ru.lazyhat.compukters.ide.client.state.IdeEditorSource
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.editor.EditorRange
 import ru.lazyhat.compukters.impl.ide.IdeDrawLayers.Z_CARET
@@ -268,11 +269,11 @@ internal class IdeEditorRenderer(
         if (line.isEmpty()) return
         val lexical = editor.lexical.lines.getOrNull(lineIndex)
         val semantic = editor.analysis.presentationOrNull()
+        val sourcePath = (editor.source as? IdeEditorSource.AttachedApi)?.path?.value ?: editor.path?.value
         val link =
             ((editor.analysis as? IdeAnalysisState.Active)?.interaction as? IdeSemanticInteraction.Link)
-                ?.takeIf { it.anchor.path.value == editor.path?.value }
+                ?.takeIf { it.anchor.path.value == sourcePath }
                 ?.anchor
-        val projectPath = editor.path
         val boundaries = sortedSetOf(0, line.length)
         diagnostics.forEach {
             boundaries += it.range.startUtf16 - lineStart
@@ -285,7 +286,7 @@ internal class IdeEditorRenderer(
         (editor.analysis as? IdeAnalysisState.Active)
             ?.presentation
             ?.semanticTokens
-            ?.filter { projectPath != null && it.path.value == projectPath.value }
+            ?.filter { it.path.value == sourcePath }
             ?.forEach { token ->
                 boundaries += (token.range.startUtf16 - lineStart).coerceIn(0, line.length)
                 boundaries += (token.range.endUtf16 - lineStart).coerceIn(0, line.length)
@@ -301,8 +302,7 @@ internal class IdeEditorRenderer(
                 semantic
                     ?.semanticTokens
                     ?.firstOrNull { token ->
-                        projectPath != null &&
-                            token.path.value == projectPath.value &&
+                        token.path.value == sourcePath &&
                             token.category.contributesTextStyle() &&
                             lineStart + start in token.range.startUtf16 until token.range.endUtf16
                     }

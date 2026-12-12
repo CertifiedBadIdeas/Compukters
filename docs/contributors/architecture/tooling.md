@@ -108,6 +108,12 @@ K2 factory identities and compiler diagnostic codes classify unresolved referenc
 message text. Hover types and declarations use K2 short-name renderers, preserving generic, nullable and
 function-type structure without package prefixes. Qualified declaration identities remain available to
 navigation and binding checks.
+When reading an attached source, the coordinator uses a one-file analysis snapshot under the
+resolved platform profile. A declaration local to that snapshot retains the attachment’s module
+identity in hover and navigation. The project keeps its own buffers and build inputs. Library
+views omit diagnostics and completion and cannot apply edits. Returning to the project restores
+its analysis from the live buffers.
+
 The attached-source catalog uses separate packaged-platform and aggregate-addon file/byte pools, matching K2
 source admission. The module limit still applies to their combined identities; chained addon attachments cannot
 reset the addon pool. Switching target profiles starts from the packaged catalog.

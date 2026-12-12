@@ -56,6 +56,7 @@ import ru.lazyhat.compukters.ide.client.state.IdeCommand
 import ru.lazyhat.compukters.ide.client.state.IdeDiagnosticRow
 import ru.lazyhat.compukters.ide.client.state.IdeDiagnostics
 import ru.lazyhat.compukters.ide.client.state.IdeDialogState
+import ru.lazyhat.compukters.ide.client.state.IdeEditorSource
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.client.state.IdePageState
 import ru.lazyhat.compukters.ide.client.state.IdeProblem
@@ -1949,6 +1950,30 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `attached source uses its virtual path for semantic styles and links without a project path`() {
+        val module = AnalysisModuleIdentity("stdlib:core", Hash256.zero())
+        val range = EditorRange(0, 5)
+        val token =
+            ru.lazyhat.compukters.ide.analysis.SemanticToken(
+                VirtualSourcePath.kotlin("src/main.kt"),
+                range,
+                SemanticCategory.Function,
+            )
+        val editor =
+            semanticEditor("count", attached = module, semanticTokens = listOf(token)) { identity, path ->
+                IdeSemanticInteraction.Link(
+                    IdeSemanticAnchor(identity, path, 0, 1, range),
+                    listOf(DeclarationLocation.Source(DeclarationOrigin.Platform(module), path, range)),
+                )
+            }
+        val model = IdeRenderer.extract(workspaceState(editor, IdeBuildState.Idle), geometry())
+        assertEquals(null, editor.path)
+        assertEquals(IdeTextStyle.Semantic(SemanticCategory.Function), model.sourceStyle("count"))
+        assertEquals(IdeColors.HYPERLINK, model.sourceDraw("count").color)
+        assertTrue(model.fills.any { it.kind == IdeFillKind.HyperlinkUnderline })
+    }
+
+    @Test
     fun `confirmed declaration link has exact hyperlink draw and clipped underline`() {
         val source = "val answer = sample"
         val range = EditorRange(4, 10)
@@ -2884,6 +2909,7 @@ class IdeRendererStateTest {
     private fun semanticEditor(
         source: String,
         find: IdeFindView? = null,
+        attached: AnalysisModuleIdentity? = null,
         occurrences: List<EditorRange> = emptyList(),
         methodUsages: List<ru.lazyhat.compukters.ide.analysis.MethodUsageCount> = emptyList(),
         semanticTokens: List<ru.lazyhat.compukters.ide.analysis.SemanticToken> = emptyList(),
@@ -2904,7 +2930,9 @@ class IdeRendererStateTest {
         val path = ProjectPath.file("src/main.kt")
         val virtualPath = VirtualSourcePath.kotlin(path.value)
         return IdeEditorView.Text(
-            path = path,
+            path = path.takeIf { attached == null },
+            source = if (attached != null) IdeEditorSource.AttachedApi(attached, virtualPath) else IdeEditorSource.Project(path),
+            readOnly = attached != null,
             visibleLines = listOf(source),
             visibleLineStartsUtf16 = listOf(0),
             firstVisibleLine = 0,

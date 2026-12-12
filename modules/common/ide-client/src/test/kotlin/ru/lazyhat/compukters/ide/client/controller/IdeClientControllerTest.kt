@@ -30,6 +30,9 @@ import ru.lazyhat.compukters.ide.analysis.AnalysisResult
 import ru.lazyhat.compukters.ide.analysis.AnalysisSnapshotIdentity
 import ru.lazyhat.compukters.ide.analysis.DeclarationLocation
 import ru.lazyhat.compukters.ide.analysis.DeclarationOrigin
+import ru.lazyhat.compukters.ide.analysis.EditorExpressionInfo
+import ru.lazyhat.compukters.ide.analysis.SemanticCategory
+import ru.lazyhat.compukters.ide.analysis.SemanticToken
 import ru.lazyhat.compukters.ide.analysis.SnapshotPresentation
 import ru.lazyhat.compukters.ide.analysis.SourceSnapshotIdentity
 import ru.lazyhat.compukters.ide.analysis.controller.AdmittedAnalysisSnapshot
@@ -43,6 +46,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisCoordinator
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisInputLoader
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisRequestFactory
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisSnapshotFactory
+import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisState
 import ru.lazyhat.compukters.ide.client.analysis.IdeAttachedSourceCatalog
 import ru.lazyhat.compukters.ide.client.analysis.IdeDeclarationOutcome
 import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
@@ -1902,6 +1906,78 @@ class IdeClientControllerTest {
     }
 
     @Test
+    fun `attached analysis isolates matching paths tracks library origin and restores project diagnostics on back`() {
+        val module = AnalysisModuleIdentity("std.core", Hash256.of(ByteArray(32) { 9 }))
+        val path = VirtualSourcePath.kotlin("src/main.kt")
+        val second = VirtualSourcePath.kotlin("lib/Other.kt")
+        val text = "class Sample"
+        val range = EditorRange(6, 12)
+        val catalog = IdeAttachedSourceCatalog.of(mapOf(module to mapOf(path to text, second to "class Other")), 1, 2, 64, 128)
+        val requests = ControllerRecordingAnalysisRequests()
+        val fixture = navigationFixture(requests, catalog)
+        activateNavigation(fixture, requests)
+        val project = fixture.textEditor().visibleLines
+        val projectOffset = project.joinToString("\n").indexOf("main").coerceAtLeast(0)
+        fixture.controller.dispatch(IdeCommand.GoToDeclaration(projectOffset))
+        requests.completeNavigation(
+            listOf(DeclarationLocation.Source(DeclarationOrigin.Platform(module), path, range)),
+            bundleLengths = mapOf(module to mapOf(path to text.length)),
+        )
+        fixture.controller.tick()
+        assertFalse(requests.diagnosticsEnabled)
+        assertEquals(
+            text,
+            requests.snapshots
+                .last()
+                .sources.sources
+                .single()
+                .content
+                .toByteArray()
+                .decodeToString(),
+        )
+        val token = SemanticToken(path, range, SemanticCategory.Class)
+        val warning =
+            ru.lazyhat.compukters.ide.analysis.EditorDiagnostic(
+                ru.lazyhat.compukters.ide.analysis.EditorDiagnosticSeverity.Error,
+                "hidden",
+                path,
+                range,
+            )
+        requests.publishFreshPresentation(diagnostics = listOf(warning), semanticTokens = listOf(token))
+        fixture.controller.tick()
+
+        fun active() = assertIs<IdeAnalysisState.Active>(fixture.textEditor().analysis)
+        assertEquals(listOf(token), active().presentation.semanticTokens)
+        assertTrue(active().presentation.diagnostics.isEmpty())
+        requests.hover = EditorExpressionInfo(path, range, "Sample", "class Sample", DeclarationOrigin.Project)
+        fixture.controller.dispatch(IdeCommand.SourcePointer(7, false))
+        val hover = assertIs<IdeSemanticInteraction.Hover>(active().interaction)
+        assertEquals(DeclarationOrigin.Platform(module), hover.info.origin)
+        val snapshotsBeforeJump = requests.snapshots.size
+        fixture.controller.dispatch(IdeCommand.GoToDeclaration(7))
+        requests.completeNavigation(listOf(DeclarationLocation.Source(DeclarationOrigin.Project, path, range)))
+        fixture.controller.tick()
+        assertEquals(snapshotsBeforeJump, requests.snapshots.size)
+        assertEquals(IdeEditorSource.AttachedApi(module, path), fixture.textEditor().source)
+        fixture.controller.dispatch(IdeCommand.GoToDeclaration(7))
+        requests.completeNavigation(
+            listOf(DeclarationLocation.Source(DeclarationOrigin.Platform(module), second, EditorRange(6, 11))),
+            bundleLengths = mapOf(module to mapOf(second to 11)),
+        )
+        fixture.controller.tick()
+        assertEquals(IdeEditorSource.AttachedApi(module, second), fixture.textEditor().source)
+        assertTrue(fixture.textEditor().readOnly)
+        fixture.controller.dispatch(IdeCommand.NavigateBack)
+        assertEquals(IdeEditorSource.AttachedApi(module, path), fixture.textEditor().source)
+        fixture.controller.dispatch(IdeCommand.NavigateBack)
+        assertEquals(project, fixture.textEditor().visibleLines)
+        assertTrue(requests.diagnosticsEnabled)
+        assertFalse(fixture.textEditor().readOnly)
+        assertTrue(fixture.workspace.saveRequests.isEmpty())
+        fixture.controller.close()
+    }
+
+    @Test
     fun `attached declaration opens a read-only bundle-qualified preview`() {
         val bundle = AnalysisModuleIdentity("std.core", Hash256.of(ByteArray(32) { 9 }))
         val path = VirtualSourcePath.kotlin("compukter/api/Sample.kt")
@@ -2412,12 +2488,28 @@ internal class ControllerRecordingAnalysisRequests : AnalysisRequestCoordinator 
         occurrences.clear()
     }
 
+    var hover: EditorExpressionInfo? = null
+    var diagnosticsEnabled = true
+
+    override fun setDiagnosticsEnabled(
+        enabled: Boolean,
+        activePath: VirtualSourcePath,
+    ) {
+        diagnosticsEnabled = enabled
+    }
+
     override fun hoverInfo(
         path: VirtualSourcePath,
         offsetUtf16: Int,
     ): CompletableFuture<AnalysisClientResult> =
         CompletableFuture.completedFuture(
-            AnalysisClientResult.Success(AnalysisResult.ExpressionInfo.create(snapshots.last().identity, null, emptyMap())),
+            AnalysisClientResult.Success(
+                AnalysisResult.ExpressionInfo.create(
+                    snapshots.last().identity,
+                    hover,
+                    mapOf(path to (hover?.range?.endUtf16 ?: 0)),
+                ),
+            ),
         )
 
     override fun symbolOccurrences(
@@ -2472,6 +2564,7 @@ internal class ControllerRecordingAnalysisRequests : AnalysisRequestCoordinator 
     fun publishFreshPresentation(
         diagnostics: List<ru.lazyhat.compukters.ide.analysis.EditorDiagnostic> = emptyList(),
         peripheralLookups: List<ru.lazyhat.compukters.ide.analysis.PeripheralLookup> = emptyList(),
+        semanticTokens: List<SemanticToken> = emptyList(),
     ) {
         val snapshot = snapshots.last()
         val lengths =
@@ -2490,6 +2583,7 @@ internal class ControllerRecordingAnalysisRequests : AnalysisRequestCoordinator 
                         snapshot.identity,
                         lengths,
                         diagnostics = diagnostics,
+                        semanticTokens = semanticTokens,
                         peripheralLookups = peripheralLookups,
                     ),
                 ),

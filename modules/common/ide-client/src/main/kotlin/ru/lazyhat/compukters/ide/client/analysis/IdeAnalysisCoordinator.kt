@@ -23,6 +23,7 @@ import ru.lazyhat.compukters.compiler.project.ProjectSource
 import ru.lazyhat.compukters.compiler.worker.protocol.BinaryValue
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
 import ru.lazyhat.compukters.compiler.worker.protocol.WorkerLimits
+import ru.lazyhat.compukters.ide.analysis.AnalysisModuleIdentity
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
 import ru.lazyhat.compukters.ide.analysis.AnalysisSnapshotIdentity
 import ru.lazyhat.compukters.ide.analysis.DeclarationLocation
@@ -289,7 +290,7 @@ class IdeAnalysisCoordinator(
     fun state(): IdeAnalysisState = publishedState.get()
 
     fun attachedSource(
-        module: ru.lazyhat.compukters.ide.analysis.AnalysisModuleIdentity,
+        module: AnalysisModuleIdentity,
         path: VirtualSourcePath,
     ): String? = synchronized(lock) { activeAttachedSources.text(module, path) }
 
@@ -299,18 +300,33 @@ class IdeAnalysisCoordinator(
         text: String,
         documentRevision: Long,
         sourceOverlays: Map<VirtualSourcePath, String> = emptyMap(),
+        attachedModule: AnalysisModuleIdentity? = null,
     ) {
         require(documentRevision >= 0) { "document revision must not be negative" }
         val admittedPath = VirtualSourcePath.kotlin(path.value)
         val expectedVersion: Long
         synchronized(lock) {
             check(!closed) { "analysis coordinator is closed" }
+            if (attachedModule != null) {
+                require(sourceOverlays.isEmpty() && activeAttachedSources.text(attachedModule, admittedPath) == text)
+            }
             invalidateSemanticLocked()
             caretOccurrencesEnabled = false
             invalidateParameterInfoLocked(close = true)
             version = Math.incrementExact(version)
             expectedVersion = version
-            session = Session(project, admittedPath, text, documentRevision, text.length, null, null, overlays = sourceOverlays.toMap())
+            session =
+                Session(
+                    project,
+                    admittedPath,
+                    text,
+                    documentRevision,
+                    text.length,
+                    null,
+                    null,
+                    overlays = sourceOverlays.toMap(),
+                    attachedModule = attachedModule,
+                )
             publishedState.set(
                 IdeAnalysisState.Loading(admittedPath, documentRevision, projectAnalysisStarted = TimeSource.Monotonic.markNow()),
             )
@@ -347,7 +363,7 @@ class IdeAnalysisCoordinator(
             invalidateParameterInfoLocked(close = false)
             caretOccurrencesEnabled = false
             val current = session
-            if (current == null || current.project !== project || current.path != path) {
+            if (current == null || current.project !== project || current.path != path || current.attachedModule != null) {
                 open(project, path, text, documentRevision, sourceOverlays)
                 return
             }
@@ -520,6 +536,7 @@ class IdeAnalysisCoordinator(
         synchronized(lock) {
             check(!closed) { "analysis coordinator is closed" }
             val current = session ?: return
+            if (current.attachedModule != null) return
             request = current.snapshot?.let { CompletionRequest(current.path, current.caretOffsetUtf16) }
             session = current.copy(pendingCompletion = if (request == null) PendingCompletion.Manual else null, diagnosticsDeferred = true)
             requests.setDiagnosticsEnabled(false, current.path)
@@ -641,7 +658,7 @@ class IdeAnalysisCoordinator(
             val active = publishedState.get() as? IdeAnalysisState.Active
             if (active != null) publishedState.set(active.copy(completion = null, parameterInfo = null))
             session = current.copy(diagnosticsDeferred = false)
-            requests.setDiagnosticsEnabled(true, current.path)
+            requests.setDiagnosticsEnabled(current.attachedModule == null, current.path)
         }
         cancelPointerRequests()
         requests.cancelParameterInfo()
@@ -863,7 +880,7 @@ class IdeAnalysisCoordinator(
             updateCompletion { null }
             session?.let {
                 session = it.copy(emptyLookup = null, pendingCompletion = null, diagnosticsDeferred = false)
-                requests.setDiagnosticsEnabled(true, it.path)
+                requests.setDiagnosticsEnabled(it.attachedModule == null, it.path)
             }
         }
     }
@@ -914,6 +931,10 @@ class IdeAnalysisCoordinator(
             targetRevision = Math.incrementExact(targetRevision)
             requests.sourceInvalidated()
             val current = session
+            if (current?.attachedModule != null && activeAttachedSources.text(current.attachedModule, current.path) != current.text) {
+                closeFile()
+                return
+            }
             if (current?.input != null) version = Math.incrementExact(version)
             session =
                 current?.copy(
@@ -1071,7 +1092,7 @@ class IdeAnalysisCoordinator(
                     projectAnalysisStarted = publishedState.get().projectAnalysisStarted,
                 ),
             )
-            requests.setDiagnosticsEnabled(completion == null, current.path)
+            requests.setDiagnosticsEnabled(completion == null && current.attachedModule == null, current.path)
             requests.sourceChanged(snapshot, current.path)
             when (completion) {
                 PendingCompletion.Automatic -> requests.automaticCompletion(current.path, caret)
@@ -1098,7 +1119,7 @@ class IdeAnalysisCoordinator(
                     return
                 }
                 val prior = publishedState.get() as? IdeAnalysisState.Active
-                val freshDiagnostics = result.diagnosticsIncluded && !current.diagnosticsDeferred
+                val freshDiagnostics = current.attachedModule == null && result.diagnosticsIncluded && !current.diagnosticsDeferred
                 val next =
                     IdeAnalysisState.Active(
                         snapshot.identity,
@@ -1107,7 +1128,7 @@ class IdeAnalysisCoordinator(
                         IdeAnalysisPresentation.of(
                             if (freshDiagnostics) accepted.diagnostics else prior?.presentation?.diagnostics.orEmpty(),
                             accepted.semanticTokens,
-                            accepted.methodUsages,
+                            if (current.attachedModule == null) accepted.methodUsages else emptyList(),
                             if (freshDiagnostics) accepted.peripheralLookups else prior?.presentation?.peripheralLookups.orEmpty(),
                         ),
                         prior?.completion,
@@ -1126,7 +1147,7 @@ class IdeAnalysisCoordinator(
                 if (result.items.isEmpty() || !validRange(current.text, result.replacement.startUtf16, result.replacement.endUtf16)) {
                     session = current.copy(diagnosticsDeferred = false)
                     updateCompletion { null }
-                    requests.setDiagnosticsEnabled(true, current.path)
+                    requests.setDiagnosticsEnabled(current.attachedModule == null, current.path)
                     visibleLatency.resultUnavailable(IdeVisibleLatencyKind.AutomaticCompletion, current.documentRevision)
                     return
                 }
@@ -1147,7 +1168,7 @@ class IdeAnalysisCoordinator(
                 if (entries.isEmpty()) {
                     session = current.copy(diagnosticsDeferred = false)
                     updateCompletion { null }
-                    requests.setDiagnosticsEnabled(true, current.path)
+                    requests.setDiagnosticsEnabled(current.attachedModule == null, current.path)
                     visibleLatency.resultUnavailable(IdeVisibleLatencyKind.AutomaticCompletion, current.documentRevision)
                     return
                 }
@@ -1319,7 +1340,14 @@ class IdeAnalysisCoordinator(
             ) {
                 IdeSemanticInteraction.None
             } else {
-                IdeSemanticInteraction.Hover(expected.anchor, info)
+                val module = session?.attachedModule
+                val displayed =
+                    if (module != null && info.origin == DeclarationOrigin.Project) {
+                        info.copy(origin = DeclarationOrigin.Platform(module))
+                    } else {
+                        info
+                    }
+                IdeSemanticInteraction.Hover(expected.anchor, displayed)
             }
         }
     }
@@ -1376,7 +1404,14 @@ class IdeAnalysisCoordinator(
                         is DeclarationLocation.Source -> {
                             when (val origin = location.origin) {
                                 DeclarationOrigin.Project -> {
-                                    IdeDeclarationTarget.Project(ProjectPath.file(location.path.value), location.range)
+                                    val module = session?.attachedModule
+                                    if (module == null) {
+                                        IdeDeclarationTarget.Project(ProjectPath.file(location.path.value), location.range)
+                                    } else if (location.path == anchor.path) {
+                                        IdeDeclarationTarget.AttachedSource(module, location.path, location.range)
+                                    } else {
+                                        null
+                                    }
                                 }
 
                                 is DeclarationOrigin.Platform -> {
@@ -1583,16 +1618,24 @@ class IdeAnalysisCoordinator(
         snapshot: AdmittedAnalysisSnapshot,
         current: Session,
     ): AdmittedAnalysisSnapshot {
-        if (current.overlays.isEmpty()) return snapshot
-        require(current.overlays.keys.all { path -> snapshot.sources.sources.any { it.path == path } }) {
-            "unsaved source no longer belongs to the project"
-        }
-        val sources =
-            ProjectSnapshot.of(
+        // An attachment is the only source of its analysis snapshot. Keep the resolved platform
+        // profile, but never mix project declarations or unsaved buffers into library scope.
+        if (current.attachedModule == null && current.overlays.isEmpty()) return snapshot
+        val files =
+            if (current.attachedModule != null) {
+                listOf(ProjectSource(current.path, BinaryValue.of(current.text.encodeToByteArray())))
+            } else {
+                require(current.overlays.keys.all { path -> snapshot.sources.sources.any { it.path == path } }) {
+                    "unsaved source no longer belongs to the project"
+                }
                 snapshot.sources.sources.map { source ->
                     val text = current.overlays[source.path]?.takeUnless { source.path == current.path }
                     if (text == null) source else ProjectSource(source.path, BinaryValue.of(text.encodeToByteArray()))
-                },
+                }
+            }
+        val sources =
+            ProjectSnapshot.of(
+                files,
                 WorkerLimits(
                     sourceFiles = snapshot.limits.sourceFiles,
                     sourceFileBytes = snapshot.limits.sourceFileBytes,
@@ -1616,6 +1659,7 @@ class IdeAnalysisCoordinator(
         val provisionalPresentation: IdeAnalysisPresentation = IdeAnalysisPresentation.Empty,
         val diagnosticsDeferred: Boolean = false,
         val overlays: Map<VirtualSourcePath, String> = emptyMap(),
+        val attachedModule: AnalysisModuleIdentity? = null,
     )
 
     private data class ParameterInfoRequest(

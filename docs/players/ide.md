@@ -157,7 +157,12 @@ other tags into labeled sections, with readable lists, inline code and code exam
 long documentation and use the mouse wheel or drag its scrollbar to read the remaining content; scrolling there leaves the source
 in place. KDoc tags, parameter subjects, references and code examples are also highlighted in the editor.
 
-Unknown references color the complete identifier. Errors and warnings underline the exact affected source range;
+Use **Ctrl+Click** or **Ctrl+B** to follow a declaration into the attached Kotlin sources.
+Library files are read-only. You can inspect symbol types and documentation, follow further
+declarations and use **Alt+Left** or **Alt+Right** to move through your history. The IDE
+keeps semantic colors visible and hides library errors and warnings.
+
+In project files, unknown references color the complete identifier. Errors and warnings underline the exact affected source range;
 a mismatched property initializer marks its value. Hover a marked token to read the overlapping problems together.
 Clicking that token still places the caret normally. The Problems window and **F2**/**Shift+F2** retain problem navigation.
 

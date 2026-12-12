@@ -3329,10 +3329,9 @@ class IdeClientController(
 
             else -> {
                 val active = observedAnalysisState as? IdeAnalysisState.Active
-                val source = editor
-                if (active != null && source != null && attachedSourcePreview == null && computerPreview == null &&
-                    source.document === document &&
-                    active.documentRevision == document.revision && active.path.value == source.path.value
+                val path = attachedSourcePreview?.path?.value ?: editor?.path?.value
+                if (active != null && semanticDocument() === document &&
+                    active.documentRevision == document.revision && active.path.value == path
                 ) {
                     active.occurrenceRanges
                 } else {
@@ -3421,7 +3420,7 @@ class IdeClientController(
             dirty = false,
             conflict = false,
             lexical = highlighter.snapshot(),
-            analysis = IdeAnalysisState.Idle,
+            analysis = observedAnalysisState,
             source = IdeEditorSource.AttachedApi(module, path),
             readOnly = true,
             find = find.view(document),
@@ -3430,17 +3429,18 @@ class IdeClientController(
         )
     }
 
+    private fun semanticDocument(): EditorDocument? =
+        when {
+            binary != null || computerPreview != null -> null
+            attachedSourcePreview != null -> attachedSourcePreview?.document
+            else -> editor?.takeIf { it.path.isKotlinSource }?.document
+        }
+
     private fun sourcePointer(
         offsetUtf16: Int?,
         controlDown: Boolean,
     ) {
-        val active = editor
-        val source =
-            active
-                ?.takeIf {
-                    attachedSourcePreview == null && computerPreview == null && binary == null && it.path.isKotlinSource
-                }?.document
-                ?.materialize()
+        val source = if (offsetUtf16 != null) semanticDocument()?.materialize() else null
         val token = if (source != null && offsetUtf16 != null) KotlinSourceTokenRange.find(source, offsetUtf16) else null
         analysisCoordinator?.pointerMoved(token, offsetUtf16, controlDown)
         refreshAnalysisState()
@@ -3448,10 +3448,9 @@ class IdeClientController(
     }
 
     private fun goToDeclaration(offsetUtf16: Int?) {
-        if (attachedSourcePreview != null || computerPreview != null || binary != null) return
-        val active = editor?.takeIf { it.path.isKotlinSource } ?: return
-        val offset = offsetUtf16 ?: active.document.caretOffset
-        val token = KotlinSourceTokenRange.find(active.document.materialize(), offset) ?: return
+        val document = semanticDocument() ?: return
+        val offset = offsetUtf16 ?: document.caretOffset
+        val token = KotlinSourceTokenRange.find(document.materialize(), offset) ?: return
         val coordinator = analysisCoordinator ?: return
         val operationId = nextOperationId++
         latestDeclarationOperation = operationId
@@ -3832,10 +3831,12 @@ class IdeClientController(
         if (active != null && active.path == navigation.path) {
             if (navigation.expectedText != null && !admitNavigation(navigation, active.document.materialize())) return
             closeComputerPreview()
+            val fromAttachment = attachedSourcePreview != null
             closeAttachedSourcePreview()
             restoreCaret(active.document, navigation.caretUtf16)
             active.firstVisibleLine = navigation.firstVisibleLine ?: active.document.lineContaining(active.document.caretOffset)
             active.firstVisibleColumn = navigation.firstVisibleColumn
+            if (fromAttachment) openAnalysis(active)
             analysisCoordinator?.dismissSemanticInteraction()
             analysisCoordinator?.caretMoved(active.document.caretOffset)
             refreshAnalysisState()
@@ -3877,19 +3878,28 @@ class IdeClientController(
     private fun openAttached(navigation: PendingAttachedNavigation) {
         val module = navigation.module
         val path = navigation.path
-        val text = analysisCoordinator?.attachedSource(module, path)
+        val coordinator = analysisCoordinator ?: return
+        val text = coordinator.attachedSource(module, path)
         if (text == null) {
             publishStatus("Source for ${module.name} is unavailable", IdeProblemSeverity.Warning)
             return
         }
         closeComputerPreview()
-        closeAttachedSourcePreview()
-        val preview = AttachedSourcePreviewSession(module, path, text)
+        val existing = attachedSourcePreview?.takeIf { it.module == module && it.path == path }
+        val preview =
+            existing ?: run {
+                closeAttachedSourcePreview()
+                AttachedSourcePreviewSession(module, path, text).also {
+                    attachedSourcePreview = it
+                    coordinator.open(requireNotNull(project).handle, path, text, it.document.revision, attachedModule = module)
+                }
+            }
         restoreCaret(preview.document, navigation.caretUtf16)
         preview.firstVisibleLine = navigation.firstVisibleLine ?: preview.document.lineContaining(preview.document.caretOffset)
         preview.firstVisibleColumn = navigation.firstVisibleColumn
-        attachedSourcePreview = preview
-        analysisCoordinator?.dismissSemanticInteraction()
+        coordinator.dismissSemanticInteraction()
+        coordinator.caretMoved(preview.document.caretOffset)
+        refreshAnalysisState()
         completeNavigation(navigation.transition)
         publishWorkspace()
     }
@@ -3938,6 +3948,10 @@ class IdeClientController(
     }
 
     private fun openAnalysis(active: EditorSession) {
+        if (attachedSourcePreview != null) {
+            analysisCoordinator?.reload()
+            return
+        }
         val selected = project ?: return
         if (!active.path.isKotlinSource) {
             closeAnalysisFile()
@@ -4220,6 +4234,8 @@ class IdeClientController(
                 return
             }
         }
+        analysisCoordinator?.caretMoved(preview.document.caretOffset)
+        refreshAnalysisState()
         publishWorkspace()
     }
 
@@ -4292,8 +4308,11 @@ class IdeClientController(
     }
 
     private fun closeAttachedSourcePreview() {
-        attachedSourcePreview?.close()
+        val preview = attachedSourcePreview ?: return
+        latestDeclarationOperation = nextOperationId++
+        preview.close()
         attachedSourcePreview = null
+        closeAnalysisFile()
     }
 
     private fun admittedAnalysisState(active: EditorSession): IdeAnalysisState {
