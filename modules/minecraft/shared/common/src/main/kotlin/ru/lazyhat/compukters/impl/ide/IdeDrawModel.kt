@@ -76,7 +76,6 @@ enum class IdeTextKind {
 enum class IdeTextRotation { None, Clockwise90 }
 
 enum class IdeFillKind {
-    ControlBorder,
     CurrentLine,
     DiagnosticMarker,
     DiagnosticUnderline,
@@ -205,6 +204,8 @@ data class IdePanelDraw(
     val bounds: IdeRect,
     val color: Int,
     val zIndex: Int,
+    val radius: Int = 0,
+    val hoverColor: Int? = null,
 )
 
 data class IdeTextDraw(
@@ -226,6 +227,7 @@ data class IdeFillDraw(
     val bounds: IdeRect,
     val color: Int,
     val zIndex: Int,
+    val radius: Int = 0,
 )
 
 data class IdeScissorDraw(

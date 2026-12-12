@@ -60,21 +60,25 @@ internal object IdeToolbar {
             val width = label?.let { uiWidth(it) + 34 } ?: TOOLBAR_ICON_CONTROL_WIDTH
             val bounds = IdeRect(left, geometry.toolbar.top + 3, left + width, geometry.toolbar.bottom - 3)
             if (!geometry.toolbar.contains(bounds)) return
-            val style = if (action == IdeHitAction.Run) IdeControlStyle.Run else IdeControlStyle.Neutral
+            val style =
+                when (action) {
+                    IdeHitAction.Run -> IdeControlStyle.Run
+                    IdeHitAction.Cancel, IdeHitAction.GitCancel -> IdeControlStyle.Danger
+                    else -> IdeControlStyle.Ghost
+                }
             target(action, bounds, enabled, tooltip, selected = selected, style = style)
             val color =
-                if (!enabled) {
-                    IdeColors.DISABLED
-                } else if (selected) {
-                    IdeColors.ACCENT
-                } else {
-                    IdeColors.TEXT
+                when {
+                    enabled && action == IdeHitAction.Delete -> IdeColors.ERROR
+                    enabled && action == IdeHitAction.Build -> IdeColors.TEXT
+                    else -> style.label(enabled, selected)
                 }
-            val iconBounds = if (label == null) bounds else IdeRect(bounds.left + 2, bounds.top, bounds.left + 24, bounds.bottom)
-            output.icon(IdeIconDraw(icon, iconBounds, color, Z_TEXT))
-            if (label !=
-                null
-            ) {
+            val iconArea = if (label == null) bounds else IdeRect(bounds.left + 2, bounds.top, bounds.left + 24, bounds.bottom)
+            val size = minOf(IdeMetrics.ICON, iconArea.height)
+            val iconX = iconArea.left + (iconArea.width - size) / 2
+            val iconY = iconArea.top + (iconArea.height - size) / 2
+            output.icon(IdeIconDraw(icon, IdeRect(iconX, iconY, iconX + size, iconY + size), color, Z_TEXT))
+            if (label != null) {
                 ui(
                     IdeTextKind.Toolbar,
                     label,
@@ -88,7 +92,17 @@ internal object IdeToolbar {
         }
 
         fun groupGap() {
-            if (geometry.toolbar.width >= 260) left += TOOLBAR_GROUP_GAP
+            if (geometry.toolbar.width < 260) return
+            val x = left + 1
+            fill(
+                IdeFillDraw(
+                    IdeFillKind.Border,
+                    IdeRect(x, geometry.toolbar.top + 6, x + 1, geometry.toolbar.bottom - 6),
+                    IdeColors.BORDER,
+                    Z_TEXT,
+                ),
+            )
+            left += TOOLBAR_GROUP_GAP
         }
 
         val toolingReady = toolingState == IdeToolingState.Ready
@@ -134,8 +148,8 @@ internal object IdeToolbar {
         if (actionsLeft - left >= 96) {
             val bounds = IdeRect(left + 4, geometry.toolbar.top + 3, left + 88, geometry.toolbar.bottom - 3)
             if (geometry.toolbar.contains(bounds)) {
-                target(IdeHitAction.QuickOpen, bounds, busy.isEmpty(), "Open file (Ctrl+Shift+N)", style = IdeControlStyle.Neutral)
-                ui(IdeTextKind.Toolbar, "Open file…", bounds.left + 8, geometry.font.centeredCellTop(bounds))
+                target(IdeHitAction.QuickOpen, bounds, busy.isEmpty(), "Open file (Ctrl+Shift+N)", style = IdeControlStyle.Ghost)
+                buttonLabel(IdeTextKind.Toolbar, "Open file…", bounds, IdeControlStyle.Ghost.label(busy.isEmpty()))
             }
             left = bounds.right + 8
         }

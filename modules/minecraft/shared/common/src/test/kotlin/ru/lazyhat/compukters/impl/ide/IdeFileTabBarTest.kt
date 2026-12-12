@@ -38,7 +38,8 @@ class IdeFileTabBarTest {
         assertEquals(IdeColors.EDITOR, active.panel.color)
         assertTrue(draw.text.any { it.value == "main.kt •" && it.color == IdeColors.TEXT })
         assertTrue(draw.text.any { it.value == "other.kt !" })
-        val underline = draw.fills.single()
+        val underline = draw.fills.single { it.color == IdeColors.ACCENT }
+        assertTrue(draw.fills.any { it.color == IdeColors.TAB_KOTLIN && active.panel.bounds.contains(it.bounds) })
         assertEquals(IdeColors.ACCENT, underline.color)
         assertTrue(active.target.bounds.contains(underline.bounds))
         assertEquals(2, underline.bounds.height)

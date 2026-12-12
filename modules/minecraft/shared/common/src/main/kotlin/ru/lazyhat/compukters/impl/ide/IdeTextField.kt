@@ -303,12 +303,8 @@ object IdeTextFields {
         font: IdeCodeFontProfile = IdeCodeFontProfile.DEFAULT,
     ): IdeTextFieldDraw {
         val layout = IdeTextFieldLayout.compute(view, bounds, font)
-        val fills =
-            mutableListOf(
-                IdeFillDraw(IdeFillKind.Border, bounds, IdeColors.ACCENT, z),
-                IdeFillDraw(IdeFillKind.Background, layout.inside, IdeColors.EDITOR, z + 1),
-            )
-        layout.selection?.let { fills += IdeFillDraw(IdeFillKind.Selection, it, IdeColors.SELECTION, z + 2) }
+        val fills = IdeControls.field(bounds, layout.inside, true, z).toMutableList()
+        layout.selection?.let { fills += IdeFillDraw(IdeFillKind.Selection, it, IdeColors.TEXT_SELECTION, z + 2) }
         layout.caret?.let { fills += IdeFillDraw(IdeFillKind.Caret, it, IdeColors.CARET, z + 3) }
         return IdeTextFieldDraw(
             fills,

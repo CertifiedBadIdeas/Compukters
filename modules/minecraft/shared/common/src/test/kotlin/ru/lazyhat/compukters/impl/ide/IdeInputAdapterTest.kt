@@ -974,8 +974,8 @@ class IdeInputAdapterTest {
         val context = IdePointerContext(geometry, explorer = rows)
         val tree = geometry.tree!!
         val sourceX = tree.left + 8.0
-        val sourceY = tree.top + 4 + 12 + 2.0
-        val destinationY = tree.top + 4 + 2.0
+        val sourceY = tree.top + IdeMetrics.TREE_TOP + IdeMetrics.ROW + 2.0
+        val destinationY = tree.top + IdeMetrics.TREE_TOP + 2.0
 
         assertTrue(fixture.adapter.explorerPressed(sourceX, sourceY, 0, context))
         assertTrue(fixture.adapter.explorerDragged(sourceX + 3, sourceY, context))

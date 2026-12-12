@@ -341,7 +341,7 @@ state changes. Pointer projection is lazy within the snapshot so painting does n
 `IdeDrawBuilder` collects primitives and interaction metadata, while `IdeDrawLayers` defines shared painter ordering.
 `IdeWorkspaceHeader`, `IdeToolbar` and `IdeStatusBar` independently project workspace chrome. The toolbar retains domain
 availability rules and reserves bounded control rectangles; expanded labels fall back to icons at narrow widths.
-Neutral and primary control styles share drawing and hit bounds through `IdeControls`. Text fitting stops at the visible
+Control styles share drawing and hit bounds through `IdeControls`. Text fitting stops at the visible
 code-point budget rather than allocating an entire long status message.
 
 `IdeLocalOverlays` owns prompt, quick-open and status-details precedence and routes their input before workspace
@@ -396,6 +396,33 @@ interaction belong here; backend changes belong in the Minecraft version adapter
 viewport. `IdeTextFieldLayout` supplies the same code-point geometry to painting and pointer input; `IdePromptGeometry`
 keeps the field rectangle shared with the dialog. Closing or advancing a prompt releases its document and history.
 The component uses the existing editor engine without Minecraft types or version-specific widgets.
+
+### IDE design system
+
+Use `IdeColors` for surfaces, foregrounds, state colors and syntax. Keep text selection separate from
+row selection so that highlighting a tree entry leaves editor contrast unchanged. `IdeMetrics` defines
+the control and surface radii, icon size and explorer spacing in virtual pixels. The tree renderer,
+scroll limits, drag destinations and click handling must all use the same row height and top inset.
+
+| Role in `IdeControlStyle` | Use |
+| --- | --- |
+| `Ghost` | Toolbar actions, navigation, project rows and close buttons. The surface appears on hover or selection. |
+| `Neutral` | Secondary dialog actions and standalone buttons. |
+| `Primary` | The main step in a dialog, such as creating a project. |
+| `Danger` | Discarding changes, overwriting data or stopping a running operation. |
+| `Run` | Running a program on the attached computer. |
+| `Mode` | Mutually exclusive workspace modes and UI scales. |
+| `Standard` | Rectangular file tabs with an active underline. |
+
+Create the target once with `IdeDrawBuilder.target`. Use `buttonLabel` and the role's `label` color for
+centered text. Give controls in floating windows their containing layer's target and text indices.
+`IdeControls.field` draws a shared inset field with a focus outline. Keep the existing field layout for
+selection, caret and input mapping. The frame resolves hover after modal target suppression. Selected
+and disabled surfaces do not change on hover. The admin screen uses `IdeControls.paint` for its native
+widgets and passes pointer or keyboard focus to the same style resolver.
+
+Validate a new role at rest, selected, disabled and hovered with a recording canvas. Check corners,
+the label area and overlapping surfaces. The Guest terminal retains its own palette and cell geometry.
 
 ## Live named peripheral diagnostics
 

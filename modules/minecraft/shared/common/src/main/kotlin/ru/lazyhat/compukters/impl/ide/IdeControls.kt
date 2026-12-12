@@ -22,49 +22,90 @@ package ru.lazyhat.compukters.impl.ide
 data class IdeControlDraw(
     val panel: IdePanelDraw,
     val target: IdeHitTarget,
-    val fills: List<IdeFillDraw> = emptyList(),
 )
 
-enum class IdeControlStyle { Standard, Neutral, Primary, Mode, Run }
+/** Shared measurements are in virtual UI pixels. Hit rectangles keep their full size. */
+object IdeMetrics {
+    const val BUTTON_RADIUS = 3
+    const val PANEL_RADIUS = 5
+    const val FIELD_RADIUS = 3
+    const val GUTTER = 4
+    const val ROW = 18
+    const val TREE_TOP = 5
+    const val ICON = 13
+}
+
+/** A quiet action is transparent until hovered. Selected states always remain identifiable. */
+enum class IdeControlStyle(
+    val idle: Int,
+    val hover: Int,
+    val foreground: Int = IdeColors.TEXT,
+) {
+    Standard(IdeColors.TAB_BAR, IdeColors.HOVER),
+    Ghost(IdeColors.CLEAR, IdeColors.HOVER, IdeColors.MUTED),
+    Neutral(IdeColors.CONTROL, IdeColors.CONTROL_HOVER),
+    Primary(IdeColors.PRIMARY, IdeColors.PRIMARY_HOVER, IdeColors.EMPHASIS),
+    Mode(IdeColors.TAB_BAR, IdeColors.HOVER, IdeColors.MUTED),
+    Danger(IdeColors.DANGER, IdeColors.DANGER_HOVER, IdeColors.EMPHASIS),
+    Run(IdeColors.RUN, IdeColors.RUN_HOVER, IdeColors.RUN_TEXT),
+    ;
+
+    fun label(
+        enabled: Boolean,
+        selected: Boolean = false,
+    ): Int =
+        when {
+            selected -> IdeColors.EMPHASIS
+            !enabled -> IdeColors.DISABLED
+            else -> foreground
+        }
+}
 
 object IdeControls {
+    const val BACKGROUND_OFFSET = 20
+
     fun target(
         target: IdeHitTarget,
         style: IdeControlStyle = IdeControlStyle.Neutral,
-    ): IdeControlDraw =
-        IdeControlDraw(
+    ): IdeControlDraw {
+        val color =
+            when {
+                target.selected && style == IdeControlStyle.Mode -> IdeColors.MODE
+                target.selected -> IdeColors.SELECTION
+                !target.enabled && style != IdeControlStyle.Ghost -> IdeColors.PANEL_ALT
+                else -> style.idle
+            }
+        val panel =
             IdePanelDraw(
                 IdePanelKind.Control,
                 target.bounds,
-                when {
-                    style == IdeControlStyle.Mode -> if (target.selected) IdeColors.MODE else IdeColors.PANEL_ALT
-                    style == IdeControlStyle.Run && target.enabled -> IdeColors.RUN
-                    style == IdeControlStyle.Run -> IdeColors.PANEL_ALT
-                    style == IdeControlStyle.Primary && target.enabled -> IdeColors.SELECTION
-                    style == IdeControlStyle.Neutral && target.selected -> IdeColors.SELECTION
-                    style == IdeControlStyle.Neutral -> if (target.enabled) IdeColors.CONTROL else IdeColors.PANEL_ALT
-                    target.selected -> IdeColors.ACCENT
-                    target.enabled -> IdeColors.BORDER
-                    else -> IdeColors.PANEL_ALT
-                },
+                color,
                 target.zIndex - BACKGROUND_OFFSET,
-            ),
-            target,
-            if (style == IdeControlStyle.Standard || style == IdeControlStyle.Mode) emptyList() else border(target),
-        )
-
-    private fun border(target: IdeHitTarget): List<IdeFillDraw> {
-        val bounds = target.bounds
-        if (bounds.width <= 0 || bounds.height <= 0) return emptyList()
-        val color = if (target.enabled) IdeColors.CONTROL_BORDER else IdeColors.BORDER
-        val z = target.zIndex - BACKGROUND_OFFSET + 1
-        return listOf(
-            IdeRect(bounds.left, bounds.top, bounds.right, bounds.top + 1),
-            IdeRect(bounds.left, bounds.bottom - 1, bounds.right, bounds.bottom),
-            IdeRect(bounds.left, bounds.top, bounds.left + 1, bounds.bottom),
-            IdeRect(bounds.right - 1, bounds.top, bounds.right, bounds.bottom),
-        ).map { IdeFillDraw(IdeFillKind.ControlBorder, it, color, z) }
+                radius = if (style == IdeControlStyle.Standard) 0 else IdeMetrics.BUTTON_RADIUS,
+                hoverColor = style.hover.takeIf { target.enabled && !target.selected },
+            )
+        return IdeControlDraw(panel, target)
     }
 
-    const val BACKGROUND_OFFSET = 20
+    fun field(
+        bounds: IdeRect,
+        inside: IdeRect,
+        focused: Boolean,
+        z: Int,
+    ): List<IdeFillDraw> {
+        val border = if (focused) IdeColors.ACCENT else IdeColors.CONTROL_BORDER
+        return listOf(
+            IdeFillDraw(IdeFillKind.Border, bounds, border, z, IdeMetrics.FIELD_RADIUS),
+            IdeFillDraw(IdeFillKind.Background, inside, IdeColors.FIELD, z + 1, IdeMetrics.FIELD_RADIUS - 1),
+        )
+    }
+
+    fun paint(
+        canvas: IdeFillCanvas,
+        panel: IdePanelDraw,
+        hovered: Boolean = false,
+    ) {
+        val color = if (hovered) panel.hoverColor ?: panel.color else panel.color
+        if (color != IdeColors.CLEAR) IdeWindowSurface.roundedFill(canvas, panel.bounds, color, panel.radius)
+    }
 }

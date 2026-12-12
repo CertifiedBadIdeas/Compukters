@@ -168,7 +168,7 @@ internal object IdeStatusDetailsRenderer {
     ) = with(output) {
         disableTargets()
         fill(IdeFillDraw(IdeFillKind.DialogScrim, panel, IdeColors.DIM, Z_DIALOG_SCRIM))
-        output.panel(IdePanelKind.Dialog, view.bounds, IdeColors.PANEL_ALT, Z_DIALOG)
+        output.panel(IdePanelKind.Dialog, view.bounds, IdeColors.DIALOG, Z_DIALOG)
         ui(IdeTextKind.Dialog, "Status details", view.bounds.left + 12, view.bounds.top + 12, z = Z_DIALOG_TEXT)
         ui(
             IdeTextKind.Dialog,
@@ -188,11 +188,11 @@ internal object IdeStatusDetailsRenderer {
             true,
             "Copy all details (Ctrl+C)",
             z = Z_DIALOG_TARGET,
-            style = IdeControlStyle.Neutral,
+            style = IdeControlStyle.Primary,
         )
         target(IdeHitAction.Dismiss, view.close, true, "Close (Escape)", z = Z_DIALOG_TARGET, style = IdeControlStyle.Neutral)
-        centeredUi(IdeTextKind.Dialog, "Copy all", view.copy.left + 8, view.copy, z = Z_DIALOG_TARGET + 1)
-        centeredUi(IdeTextKind.Dialog, "Close", view.close.left + 8, view.close, z = Z_DIALOG_TARGET + 1)
+        buttonLabel(IdeTextKind.Dialog, "Copy all", view.copy, IdeColors.EMPHASIS, Z_DIALOG_TARGET + 1)
+        buttonLabel(IdeTextKind.Dialog, "Close", view.close, z = Z_DIALOG_TARGET + 1)
         val progress = "${view.firstRow + 1}–${view.firstRow + view.rows.size} / ${view.totalRows}"
         val progressBounds = IdeRect(view.copy.right + 8, view.close.top, view.close.left - 8, view.close.bottom)
         centeredUi(

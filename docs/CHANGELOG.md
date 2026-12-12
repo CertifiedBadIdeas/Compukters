@@ -16,6 +16,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - The IDE has Code, Devices and Focus layouts. The resizable device inspector shows live availability
   and navigates to resolved lookups in the active file. The terminal docks below the editor when its grid fits.
   Local projects are accessible from the title screen with Ctrl+I.
+  The editor, project picker, search and dialogs share a dark palette with rounded controls,
+  hover feedback and file type icons. Admin buttons use the same visual states.
 
 - In-game computers can share compiled code for frequently executed arithmetic, loops and checked
   collection storage access. Programs retain their instruction budgets and can resume after unloading.

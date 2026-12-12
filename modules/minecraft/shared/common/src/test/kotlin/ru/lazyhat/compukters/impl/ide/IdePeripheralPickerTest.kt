@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 
 class IdePeripheralPickerTest {
     @Test
-    fun `window painter keeps shared button surfaces and borders visible above picker background`() {
+    fun `window painter rounds actions and preserves selected and disabled surfaces above the inspector`() {
         val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)
         for (view in listOf(
             IdePeripheralPickerView(),
@@ -81,25 +81,18 @@ class IdePeripheralPickerTest {
                         y < bounds.bottom
                 }.second
             for (target in model.hitTargets) {
-                assertEquals(
-                    if (target.selected) {
-                        IdeColors.SELECTION
-                    } else if (target.enabled) {
-                        IdeColors.CONTROL
-                    } else {
-                        IdeColors.PANEL_ALT
-                    },
-                    pixel(
-                        target.bounds.left + 2,
-                        target.bounds.top + 2,
-                    ),
-                    target.action.name,
-                )
-                assertEquals(
-                    if (target.enabled) IdeColors.CONTROL_BORDER else IdeColors.BORDER,
-                    pixel(target.bounds.left, target.bounds.top),
-                    target.action.name,
-                )
+                val surface = model.panels.single { it.kind == IdePanelKind.Control && it.bounds == target.bounds }
+                val expected =
+                    when {
+                        target.action == IdeHitAction.PeripheralClose -> IdeColors.PANEL_ALT
+                        target.selected -> IdeColors.SELECTION
+                        !target.enabled -> IdeColors.PANEL_ALT
+                        target.action == IdeHitAction.PeripheralInsert -> IdeColors.PRIMARY
+                        else -> IdeColors.CONTROL
+                    }
+                assertEquals(IdeMetrics.BUTTON_RADIUS, surface.radius)
+                assertEquals(expected, pixel(target.bounds.left + 3, target.bounds.top + 3), target.action.name)
+                assertEquals(IdeColors.PANEL_ALT, pixel(target.bounds.left, target.bounds.top), target.action.name)
             }
         }
     }

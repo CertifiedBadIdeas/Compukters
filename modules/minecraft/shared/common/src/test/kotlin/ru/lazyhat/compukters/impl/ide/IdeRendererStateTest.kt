@@ -723,11 +723,11 @@ class IdeRendererStateTest {
         assertTrue(geometry.editor.contains(fill.bounds))
         val selectedRow = model.fills.single { it.kind == IdeFillKind.Selection && geometry.tree!!.contains(it.bounds) }
         val selectedLabel = model.text.single { it.kind == IdeTextKind.TreeRow && it.value.trim() == "main.kt" }
-        assertEquals(selectedRow.bounds.top + IdeCodeFontProfile.DEFAULT.glyphDrawOffsetY, selectedLabel.y)
-        assertEquals(IdeCodeFontProfile.DEFAULT.cellHeight, selectedRow.bounds.height)
+        assertEquals(geometry.font.centeredCellTop(selectedRow.bounds) + geometry.font.glyphDrawOffsetY, selectedLabel.y)
+        assertEquals(IdeMetrics.ROW - 1, selectedRow.bounds.height)
         val scrolled = IdeRenderer.extract(state, geometry, treeFirstRow = 1, selectedTreePath = path)
         val scrolledRow = scrolled.fills.single { it.kind == IdeFillKind.Selection && geometry.tree!!.contains(it.bounds) }
-        assertEquals(selectedRow.bounds.top - IdeCodeFontProfile.DEFAULT.cellHeight, scrolledRow.bounds.top)
+        assertEquals(selectedRow.bounds.top - IdeMetrics.ROW, scrolledRow.bounds.top)
         assertTrue(model.text.any { it.kind == IdeTextKind.Source && it.value == "val" && it.color == IdeColors.KEYWORD })
         val colors =
             IdeGitFileColors(
@@ -1008,7 +1008,7 @@ class IdeRendererStateTest {
             canvas,
             0,
         )
-        assertEquals(IdeColors.DISABLED, paintedBorder)
+        assertEquals(IdeColors.CONTROL_BORDER, paintedBorder)
         for (kind in listOf(IdePromptKind.GitRemoteUrl, IdePromptKind.GitToken("lazyhat"))) {
             val nested =
                 IdeRenderer.extract(
@@ -1040,7 +1040,7 @@ class IdeRendererStateTest {
                 0,
             )
             // The author-field border crosses the child prompt and must be covered by its opaque surface.
-            assertEquals(IdeColors.PANEL_ALT, paintedBorder)
+            assertEquals(IdeColors.DIALOG, paintedBorder)
             assertTrue(settings.text.all { it.zIndex < IdeDrawLayers.Z_DIALOG_SCRIM })
         }
         val shortGeometry = IdeRenderGeometry.compute(600, 240, 180, 64, true, true, IdeCodeFontProfile.DEFAULT)
@@ -1884,16 +1884,16 @@ class IdeRendererStateTest {
 
         val model = IdeRenderer.extract(workspaceState(editor, IdeBuildState.Idle), geometry(IdeCodeFontProfile.DEFAULT))
 
-        assertEquals(0xFF1E1F22.toInt(), model.panels.single { it.kind == IdePanelKind.Editor }.color)
-        assertEquals(0xFF4B5059.toInt(), model.text.single { it.kind == IdeTextKind.LineNumber }.color)
-        assertEquals(0xFFCF8E6D.toInt(), model.sourceDraw("val").color)
-        assertEquals(0xFFBCBEC4.toInt(), model.sourceDraw("Int").color)
-        assertEquals(0xFF2AACB8.toInt(), model.sourceDraw("7").color)
-        assertEquals(0xFF6AAB73.toInt(), model.sourceDraw("\"value: ").color)
-        assertEquals(0xFFCF8E6D.toInt(), model.sourceDraw("\${").color)
-        assertEquals(0xFFCF8E6D.toInt(), model.sourceDraw("}").color)
-        assertEquals(0xFFCF8E6D.toInt(), model.sourceDraw("\\n").color)
-        assertEquals(0xFF7A7E85.toInt(), model.sourceDraw("// note").color)
+        assertEquals(0xFF1B1D22.toInt(), model.panels.single { it.kind == IdePanelKind.Editor }.color)
+        assertEquals(0xFF748198.toInt(), model.text.single { it.kind == IdeTextKind.LineNumber }.color)
+        assertEquals(0xFFF09465.toInt(), model.sourceDraw("val").color)
+        assertEquals(0xFFC6CFF2.toInt(), model.sourceDraw("Int").color)
+        assertEquals(0xFF51C1BD.toInt(), model.sourceDraw("7").color)
+        assertEquals(0xFF95BE79.toInt(), model.sourceDraw("\"value: ").color)
+        assertEquals(0xFFF09465.toInt(), model.sourceDraw("\${").color)
+        assertEquals(0xFFF09465.toInt(), model.sourceDraw("}").color)
+        assertEquals(0xFFF09465.toInt(), model.sourceDraw("\\n").color)
+        assertEquals(0xFF8490A3.toInt(), model.sourceDraw("// note").color)
     }
 
     @Test
@@ -2049,13 +2049,10 @@ class IdeRendererStateTest {
         for (target in controls) {
             val panel = model.panels.single { it.kind == IdePanelKind.Control && it.bounds == target.bounds }
             assertTrue(panel.zIndex > popup.zIndex)
-            val borders =
-                model.fills.filter {
-                    it.kind == IdeFillKind.ControlBorder && it.zIndex > popup.zIndex &&
-                        target.bounds.contains(it.bounds)
-                }
-            assertEquals(4, borders.size)
-            assertTrue(borders.all { it.zIndex > panel.zIndex && it.zIndex < IdeDrawLayers.Z_PROJECT_SWITCHER_TEXT })
+            assertTrue(panel.zIndex < IdeDrawLayers.Z_PROJECT_SWITCHER_TEXT)
+            assertEquals(IdeMetrics.BUTTON_RADIUS, panel.radius)
+            assertEquals(if (target.selected) IdeColors.SELECTION else IdeColors.CLEAR, panel.color)
+            assertEquals(if (target.enabled) IdeColors.HOVER else null, panel.hoverColor)
         }
     }
 
@@ -2081,8 +2078,15 @@ class IdeRendererStateTest {
             val cellTop = label.y - geometry.font.glyphDrawOffsetY
             assertTrue(cellTop >= bounds.top && cellTop + geometry.font.cellHeight <= bounds.bottom)
             assertTrue(kotlin.math.abs((cellTop - bounds.top) - (bounds.bottom - cellTop - geometry.font.cellHeight)) <= 1)
-            assertEquals(IdeColors.CONTROL, model.panels.single { it.kind == IdePanelKind.Control && it.bounds == bounds }.color)
-            assertEquals(4, model.fills.count { it.kind == IdeFillKind.ControlBorder && bounds.contains(it.bounds) })
+            val panel = model.panels.single { it.kind == IdePanelKind.Control && it.bounds == bounds }
+            val color =
+                when (action) {
+                    IdeHitAction.Confirm -> IdeColors.PRIMARY
+                    IdeHitAction.Dismiss -> IdeColors.CONTROL
+                    else -> IdeColors.CLEAR
+                }
+            assertEquals(color, panel.color)
+            assertEquals(IdeMetrics.BUTTON_RADIUS, panel.radius)
         }
         val statusLabels = plain.text.filter { it.kind == IdeTextKind.Status && it.value != "Details" }
         assertTrue(statusLabels.isNotEmpty())
@@ -2090,7 +2094,7 @@ class IdeRendererStateTest {
     }
 
     @Test
-    fun `toolbar centers labels and keeps enabled run green with visible button edges`() {
+    fun `toolbar centers labels and keeps enabled run green with a distinct hover state`() {
         val geometry = geometry()
         val model =
             IdeRenderer.extract(
@@ -2113,12 +2117,15 @@ class IdeRendererStateTest {
                     }.bounds
             assertEquals(bounds.top + (bounds.height - geometry.font.cellHeight) / 2 + geometry.font.glyphDrawOffsetY, label.y)
         }
-        assertTrue(
-            model.fills.any {
-                it.kind == IdeFillKind.ControlBorder && it.color == IdeColors.CONTROL_BORDER &&
-                    run.bounds.contains(it.bounds)
-            },
-        )
+        val hovered =
+            IdeRenderer.extract(
+                workspaceState(IdeEditorView.Empty, IdeBuildState.Idle, target = IdeTargetState.Attached(target())),
+                geometry,
+                pointerX = run.bounds.left + 4,
+                pointerY = run.bounds.top + 4,
+            )
+        assertEquals(run.bounds, hovered.hitTargets.single { it.action == IdeHitAction.Run }.bounds)
+        assertEquals(IdeColors.RUN_HOVER, hovered.panels.single { it.kind == IdePanelKind.Control && it.bounds == run.bounds }.color)
     }
 
     @Test

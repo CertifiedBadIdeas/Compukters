@@ -23,8 +23,8 @@ import kotlin.math.sqrt
 
 /** Shared floating-window chrome; rectangular content stays inset from the rounded edge. */
 object IdeWindowSurface {
-    const val RADIUS = 4
-    const val PADDING = RADIUS
+    const val RADIUS = IdeMetrics.PANEL_RADIUS
+    const val PADDING = IdeMetrics.GUTTER
 
     fun isWindow(kind: IdePanelKind): Boolean =
         kind in

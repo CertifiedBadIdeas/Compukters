@@ -144,7 +144,7 @@ class IdeInputAdapter(
         entryCount: Int,
         treeHeight: Int,
     ): Int {
-        val visibleRows = ((treeHeight - TREE_ROWS_TOP).coerceAtLeast(0) / UI_LINE_HEIGHT).coerceAtLeast(1)
+        val visibleRows = ((treeHeight - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW).coerceAtLeast(1)
         treeFirstRow = treeFirstRow.coerceIn(0, (entryCount - visibleRows).coerceAtLeast(0))
         return treeFirstRow
     }
@@ -358,9 +358,9 @@ class IdeInputAdapter(
         if (context.gitVisible) return null
         val bounds = context.geometry.tree ?: return null
         if (!bounds.contains(x, y)) return null
-        val local = (y - bounds.top - TREE_ROWS_TOP).toInt()
+        val local = (y - bounds.top - IdeMetrics.TREE_TOP).toInt()
         if (local < 0) return null
-        val row = context.treeFirstRow + local / UI_LINE_HEIGHT
+        val row = context.treeFirstRow + local / IdeMetrics.ROW
         return context.explorer.getOrNull(row)
     }
 
@@ -508,7 +508,7 @@ class IdeInputAdapter(
         }
         val tree = geometry.tree
         if (tree != null && tree.contains(x, y)) {
-            val row = context.treeFirstRow + ((y - tree.top - TREE_ROWS_TOP).toInt() / UI_LINE_HEIGHT)
+            val row = context.treeFirstRow + ((y - tree.top - IdeMetrics.TREE_TOP).toInt() / IdeMetrics.ROW)
             val explorer = context.explorer.ifEmpty { context.tree.map(IdeExplorerRow::ProjectEntry) }
             when (val entry = explorer.getOrNull(row)) {
                 is IdeExplorerRow.ProjectEntry -> {
@@ -785,7 +785,7 @@ class IdeInputAdapter(
         entryCount: Int,
         treeHeight: Int,
     ): Int {
-        val visibleRows = ((treeHeight - TREE_ROWS_TOP).coerceAtLeast(0) / UI_LINE_HEIGHT).coerceAtLeast(1)
+        val visibleRows = ((treeHeight - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW).coerceAtLeast(1)
         return (entryCount - visibleRows).coerceAtLeast(0)
     }
 
@@ -837,7 +837,6 @@ class IdeInputAdapter(
     private companion object {
         const val UI_LINE_HEIGHT = 12
         const val START_ROWS_TOP = 6
-        const val TREE_ROWS_TOP = 4
         const val SCROLL_ROWS = 3
         const val SCROLL_COLUMNS = 4
         const val DRAG_THRESHOLD = 4.0

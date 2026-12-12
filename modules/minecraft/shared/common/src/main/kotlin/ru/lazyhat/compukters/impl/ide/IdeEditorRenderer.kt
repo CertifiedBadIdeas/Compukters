@@ -222,7 +222,7 @@ internal class IdeEditorRenderer(
             IdeFillDraw(
                 IdeFillKind.Selection,
                 selection,
-                IdeColors.SELECTION,
+                IdeColors.TEXT_SELECTION,
                 Z_SELECTION,
             ),
         )

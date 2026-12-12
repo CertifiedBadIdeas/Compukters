@@ -44,6 +44,9 @@ data class IdeFileTabDraw(
 )
 
 object IdeFileTabBar {
+    private const val GLYPH_MIN_WIDTH = 56
+    private const val TAB_PADDING = 54
+
     fun layout(
         bounds: IdeRect,
         files: List<IdeFileTab>,
@@ -57,7 +60,10 @@ object IdeFileTabBar {
                 if (names.count { it == names[i] } > 1) file.path.value else names[i]
             }
 
-        fun width(index: Int) = (labels[index].length.coerceAtMost(28) * IdeCodeFontProfile.DEFAULT.cellWidth + 48).coerceIn(84, 204)
+        fun width(index: Int): Int {
+            val textWidth = labels[index].codePointCount(0, labels[index].length).coerceAtMost(28) * IdeCodeFontProfile.DEFAULT.cellWidth
+            return (textWidth + TAB_PADDING).coerceIn(84, 222)
+        }
         val overflow = files.indices.sumOf(::width) > bounds.width
         val arrowWidth = if (overflow) 20 else 0
         val left = bounds.left + arrowWidth
@@ -73,8 +79,15 @@ object IdeFileTabBar {
                 val cellWidth = minOf(width(i), available)
                 val cell = IdeRect(x, bounds.top, x + cellWidth, bounds.bottom)
                 val close = IdeRect(cell.right - 20, cell.top + 2, cell.right - 2, cell.bottom - 2)
-                val maxChars = ((close.left - cell.left - 10) / IdeCodeFontProfile.DEFAULT.cellWidth - 2).coerceAtLeast(1)
-                val label = if (labels[i].length > maxChars) labels[i].take((maxChars - 1).coerceAtLeast(0)) + "…" else labels[i]
+                val inset = if (cell.width >= GLYPH_MIN_WIDTH) 18 else 4
+                val maxChars = ((close.left - cell.left - inset) / IdeCodeFontProfile.DEFAULT.cellWidth - 2).coerceAtLeast(1)
+                val text = labels[i]
+                val label =
+                    if (text.codePointCount(0, text.length) > maxChars) {
+                        text.take(text.offsetByCodePoints(0, maxChars - 1)) + "…"
+                    } else {
+                        text
+                    }
                 cells += IdeFileTabCell(files[i], cell, close, label)
                 x += cellWidth
             }
@@ -125,7 +138,8 @@ object IdeFileTabBar {
                     ""
                 }
             val color = if (selected) IdeColors.TEXT else IdeColors.MUTED
-            val labelBounds = IdeRect(cell.bounds.left + 4, cell.bounds.top, cell.close.left, cell.bounds.bottom)
+            val inset = if (cell.bounds.width >= GLYPH_MIN_WIDTH) 18 else 4
+            val labelBounds = IdeRect(cell.bounds.left + inset, cell.bounds.top, cell.close.left, cell.bounds.bottom)
             label(cell.label + suffix, labelBounds.left, font.centeredCellTop(cell.bounds), color, labelBounds)
             label("×", cell.close.left + 5, font.centeredCellTop(cell.close), IdeColors.MUTED, cell.close)
         }
@@ -137,9 +151,16 @@ object IdeFileTabBar {
         }
         val controls =
             controls(layout, active, enabled).map { control ->
-                val color = if (control.target.filePath == active) IdeColors.EDITOR else IdeColors.PANEL_ALT
+                val color = if (control.target.filePath == active) IdeColors.EDITOR else IdeColors.TAB_BAR
                 if (control.target.action in setOf(IdeHitAction.FileTab, IdeHitAction.CloseFileTab)) {
-                    control.copy(panel = control.panel.copy(color = color))
+                    val close = control.target.action == IdeHitAction.CloseFileTab
+                    control.copy(
+                        panel =
+                            control.panel.copy(
+                                color = if (close) IdeColors.CLEAR else color,
+                                radius = if (close) IdeMetrics.BUTTON_RADIUS else 0,
+                            ),
+                    )
                 } else {
                     control
                 }
@@ -153,7 +174,15 @@ object IdeFileTabBar {
                     31,
                 )
             }
-        return IdeFileTabDraw(controls, text, fills)
+        val markers =
+            layout.cells.flatMap { cell ->
+                if (cell.bounds.width >= GLYPH_MIN_WIDTH) {
+                    IdeFileGlyph.draw(cell.file.path.value, cell.bounds.left + 6, cell.bounds, IdeDrawLayers.Z_TEXT)
+                } else {
+                    emptyList()
+                }
+            }
+        return IdeFileTabDraw(controls, text, fills + markers)
     }
 
     fun controls(
@@ -216,6 +245,46 @@ object IdeFileTabBar {
                         IdeControlStyle.Standard,
                     ),
                 )
+            }
+        }
+}
+
+/** File markers share the same 8-pixel footprint in tabs and explorer rows. */
+internal object IdeFileGlyph {
+    fun draw(
+        path: String,
+        x: Int,
+        row: IdeRect,
+        z: Int,
+    ): List<IdeFillDraw> =
+        buildList {
+            val y = row.top + (row.height - 8) / 2
+
+            fun part(
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                color: Int = IdeColors.MUTED,
+            ) {
+                add(IdeFillDraw(IdeFillKind.Border, IdeRect(x + left, y + top, x + right, y + bottom), color, z))
+            }
+            if (path.endsWith(".kt")) {
+                for (i in 0..3) {
+                    part(0, i, 8 - i, i + 1, IdeColors.TAB_KOTLIN)
+                    part(0, 7 - i, 8 - i, 8 - i, IdeColors.TAB_KOTLIN)
+                }
+            } else if (path.endsWith(".toml")) {
+                part(0, 2, 8, 3)
+                part(0, 5, 8, 6)
+                part(2, 1, 4, 4)
+                part(5, 4, 7, 7)
+            } else {
+                part(1, 0, 7, 1)
+                part(1, 7, 7, 8)
+                part(1, 1, 2, 7)
+                part(6, 1, 7, 7)
+                part(3, 3, 5, 4)
             }
         }
 }

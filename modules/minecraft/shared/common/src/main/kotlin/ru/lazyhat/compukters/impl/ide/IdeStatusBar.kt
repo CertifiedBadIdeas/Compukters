@@ -105,8 +105,8 @@ internal object IdeStatusBar {
     ) {
         val bounds = geometry.status
         val details = IdeRect(bounds.right - 58, bounds.top + 1, bounds.right - 4, bounds.bottom - 1)
-        output.target(IdeHitAction.StatusDetails, details, true, "Full status details", style = IdeControlStyle.Neutral)
-        output.ui(IdeTextKind.Status, "Details", details.left + 6, geometry.font.centeredCellTop(details), IdeColors.MUTED, details)
+        output.target(IdeHitAction.StatusDetails, details, true, "Full status details", style = IdeControlStyle.Ghost)
+        output.buttonLabel(IdeTextKind.Status, "Details", details, IdeColors.ACCENT)
         val editor = workspace.editor as? IdeEditorView.Text
         val parts = messages(workspace, target, tooling, busy).take(if (editor == null) 1 else 2)
         val position = if (editor != null && bounds.width >= 580) caretPosition(editor) else null
@@ -119,7 +119,11 @@ internal object IdeStatusBar {
             output.fitUi(metadata, metadataWidth),
             metadataBounds.left,
             geometry.font.centeredCellTop(bounds),
-            IdeColors.MUTED,
+            when {
+                workspace.diagnostics.errors > 0 -> IdeColors.ERROR
+                workspace.diagnostics.warnings > 0 -> IdeColors.WARNING
+                else -> IdeColors.MUTED
+            },
             metadataBounds,
         )
         val activityBounds = IdeRect(metadataBounds.right + 8, bounds.top, details.left - 4, bounds.bottom)

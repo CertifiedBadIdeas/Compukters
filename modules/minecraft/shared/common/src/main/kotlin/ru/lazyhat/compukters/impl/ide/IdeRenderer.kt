@@ -157,6 +157,7 @@ object IdeRenderer {
         } else if (pointerX != null && pointerY != null) {
             output.tooltip(pointerX, pointerY)
         }
+        if (pointerX != null && pointerY != null) output.hoverControl(pointerX, pointerY)
         return output.build()
     }
 
@@ -190,9 +191,9 @@ object IdeRenderer {
             if (startPage) {
                 panel(IdePanelKind.Editor, geometry.content, IdeColors.EDITOR)
             } else {
-                geometry.tree?.let { panel(IdePanelKind.Tree, it, IdeColors.PANEL_ALT) }
-                panel(IdePanelKind.Editor, geometry.editor, IdeColors.EDITOR)
-                geometry.diagnostics?.let { panel(IdePanelKind.Diagnostics, it, IdeColors.PANEL_ALT) }
+                geometry.tree?.let { panel(IdePanelKind.Tree, it, IdeColors.PANEL_ALT, radius = IdeMetrics.PANEL_RADIUS) }
+                panel(IdePanelKind.Editor, geometry.editor, IdeColors.EDITOR, radius = IdeMetrics.PANEL_RADIUS)
+                geometry.diagnostics?.let { panel(IdePanelKind.Diagnostics, it, IdeColors.PANEL_ALT, radius = IdeMetrics.PANEL_RADIUS) }
                 geometry.treeSplitter?.let { fills += IdeFillDraw(IdeFillKind.Splitter, it, IdeColors.PANEL, Z_CONTENT) }
                 geometry.diagnosticsSplitter?.let { fills += IdeFillDraw(IdeFillKind.Splitter, it, IdeColors.PANEL, Z_CONTENT) }
             }
@@ -212,10 +213,18 @@ object IdeRenderer {
                     IdeColors.PANEL,
                     Z_POPUP - 1,
                 )
-            ui(IdeTextKind.Header, "Scale", first.left - 36, font.centeredCellTop(first), z = Z_POPUP_TEXT)
+            ui(IdeTextKind.Header, "Scale", first.left - 36, font.centeredCellTop(first), IdeColors.MUTED, z = Z_POPUP_TEXT)
             options.forEach { (mode, bounds) ->
-                target(mode.action, bounds, enabled, "IDE scale: ${mode.label}", z = Z_POPUP_TARGET, selected = mode == scale)
-                ui(IdeTextKind.Header, mode.label, bounds.left + 3, font.centeredCellTop(bounds), clip = bounds, z = Z_POPUP_TEXT)
+                target(
+                    mode.action,
+                    bounds,
+                    enabled,
+                    "IDE scale: ${mode.label}",
+                    z = Z_POPUP_TARGET,
+                    selected = mode == scale,
+                    style = IdeControlStyle.Mode,
+                )
+                buttonLabel(IdeTextKind.Header, mode.label, bounds, IdeControlStyle.Mode.label(enabled, mode == scale), Z_POPUP_TEXT)
             }
         }
 
@@ -256,8 +265,10 @@ object IdeRenderer {
                 val x = actionsLeft + if (sideActions) 0 else index % 2 * (actionsWidth + 4)
                 val y = actionsTop + if (sideActions) index * 30 else index / 2 * 20
                 val actionBounds = IdeRect(x, y, x + actionsWidth, y + if (sideActions) 24 else 18)
-                target(action, actionBounds, busy.isEmpty() || action == IdeHitAction.GitCancel, label)
-                ui(IdeTextKind.ProjectAction, label, actionBounds.left + 4, font.centeredCellTop(actionBounds), clip = actionBounds)
+                val role = if (action == IdeHitAction.CreateProject) IdeControlStyle.Primary else IdeControlStyle.Neutral
+                val enabled = busy.isEmpty() || action == IdeHitAction.GitCancel
+                target(action, actionBounds, enabled, label, style = role)
+                buttonLabel(IdeTextKind.ProjectAction, label, actionBounds, role.label(enabled))
             }
             val listTop = bounds.top + 24
             val listBottom = if (sideActions) bounds.bottom - 4 else actionsTop - 4
@@ -361,6 +372,7 @@ object IdeRenderer {
         ) {
             val bounds = geometry.fileTabs ?: return
             val active = workspace.activeFile.takeUnless { (workspace.editor as? IdeEditorView.Text)?.readOnly == true }
+            panel(IdePanelKind.Toolbar, bounds, IdeColors.TAB_BAR, radius = IdeMetrics.PANEL_RADIUS)
             val layout = IdeFileTabBar.layout(bounds, workspace.openFiles, fileTabFirstIndex)
             val component = IdeFileTabBar.draw(layout, active, IdeBusyOperation.Git !in busy && IdeBusyOperation.Project !in busy, font)
             component.controls.forEach(::control)
@@ -389,7 +401,7 @@ object IdeRenderer {
                     geometry.header.bottom + visibleProjects.size * PROJECT_ROW_HEIGHT + 4 * PROJECT_ACTION_HEIGHT +
                         2 * IdeWindowSurface.PADDING,
                 )
-            panel(IdePanelKind.ProjectSwitcher, bounds, IdeColors.PANEL_ALT, Z_PROJECT_SWITCHER)
+            panel(IdePanelKind.ProjectSwitcher, bounds, IdeColors.DIALOG, Z_PROJECT_SWITCHER)
             scissors += IdeScissorDraw(IdeScissorKind.ProjectSwitcher, bounds, Z_PROJECT_SWITCHER)
             visibleProjects.forEachIndexed { index, project ->
                 val row =
@@ -424,7 +436,14 @@ object IdeRenderer {
                         bounds.right - IdeWindowSurface.PADDING,
                         top + PROJECT_ACTION_HEIGHT,
                     )
-                target(action, row, true, focusGroup = IdeFocusGroup.ProjectSwitcher, z = Z_PROJECT_SWITCHER_TARGET)
+                target(
+                    action,
+                    row,
+                    true,
+                    focusGroup = IdeFocusGroup.ProjectSwitcher,
+                    z = Z_PROJECT_SWITCHER_TARGET,
+                    style = IdeControlStyle.Ghost,
+                )
                 ui(IdeTextKind.ProjectAction, label, row.left + 6, font.centeredCellTop(row), clip = bounds, z = Z_PROJECT_SWITCHER_TEXT)
             }
         }
@@ -449,11 +468,15 @@ object IdeRenderer {
                 focusGroup = focusGroup,
                 z = targetZ,
                 selected = selected,
+                style = IdeControlStyle.Ghost,
                 choiceIndex = index,
             )
             ui(
                 IdeTextKind.ProjectChoice,
-                if (project.external) "External · ${project.displayName}" else "${project.displayName} · IDE folder",
+                fitUi(
+                    if (project.external) "External · ${project.displayName}" else "${project.displayName} · IDE folder",
+                    open.width - 12,
+                ),
                 open.left + 5,
                 font.centeredCellTop(open, rows = 2),
                 clip = open,
@@ -461,7 +484,7 @@ object IdeRenderer {
             )
             ui(
                 IdeTextKind.ProjectChoice,
-                project.path,
+                fitUi(project.path, open.width - 12),
                 open.left + 5,
                 font.centeredCellTop(open, rows = 2) + font.cellHeight,
                 IdeColors.MUTED,
@@ -479,8 +502,9 @@ object IdeRenderer {
                     focusGroup = focusGroup,
                     z = targetZ,
                     choiceIndex = index,
+                    style = IdeControlStyle.Ghost,
                 )
-                ui(IdeTextKind.ProjectAction, "Rename…", rename.left + 4, font.centeredCellTop(rename), clip = rename, z = textZ)
+                buttonLabel(IdeTextKind.ProjectAction, "Rename…", rename, IdeColors.MUTED, textZ)
                 left = rename.right + 4
             }
             val remove = IdeRect(left, row.top + 4, row.right, row.bottom - 6)
@@ -493,8 +517,9 @@ object IdeRenderer {
                 focusGroup = focusGroup,
                 z = targetZ,
                 choiceIndex = index,
+                style = IdeControlStyle.Ghost,
             )
-            ui(IdeTextKind.ProjectAction, label, remove.left + 4, font.centeredCellTop(remove), clip = remove, z = textZ)
+            buttonLabel(IdeTextKind.ProjectAction, label, remove, if (project.external) IdeColors.MUTED else IdeColors.ERROR, textZ)
         }
 
         private fun gitPanel(
@@ -674,7 +699,7 @@ object IdeRenderer {
             val top = geometry.panel.top + (geometry.panel.height - height) / 2
             val popup = IdeRect(left, top, left + width, top + height)
             fills += IdeFillDraw(IdeFillKind.DialogScrim, geometry.panel, IdeColors.DIM, IdeDrawLayers.Z_TOOL_WINDOW_SCRIM)
-            panel(IdePanelKind.Dialog, popup, IdeColors.PANEL_ALT, IdeDrawLayers.Z_TOOL_WINDOW)
+            panel(IdePanelKind.Dialog, popup, IdeColors.DIALOG, IdeDrawLayers.Z_TOOL_WINDOW)
 
             val bodyBounds = IdeRect(popup.left, popup.top + 32, popup.right, popup.bottom - 6)
 
@@ -802,9 +827,8 @@ object IdeRenderer {
         ) {
             if (!container.contains(bounds)) return
             val offset = layer - Z_CONTENT
-            fills += IdeFillDraw(IdeFillKind.Border, bounds, if (field == focused) IdeColors.ACCENT else IdeColors.DISABLED, layer + 1)
             val inside = IdeRect(bounds.left + 1, bounds.top + 1, bounds.right - 1, bounds.bottom - 1)
-            fills += IdeFillDraw(IdeFillKind.Background, inside, IdeColors.EDITOR, layer + 2)
+            fills += IdeControls.field(bounds, inside, field == focused, layer + 1)
             val command = IdeCommand.GitFocusField(field)
             hitTargets +=
                 IdeHitTarget(
@@ -930,10 +954,11 @@ object IdeRenderer {
         private fun tree(workspace: ru.lazyhat.compukters.ide.client.state.IdeWorkspaceView) {
             val bounds = geometry.tree ?: return
             scissors += IdeScissorDraw(IdeScissorKind.Tree, bounds, Z_CLIP)
-            val rows = (bounds.height - 4).coerceAtLeast(0) / UI_LINE_HEIGHT
+            val rows = (bounds.height - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW
             val fileColors = IdeGitFileColors(workspace.git.status ?: workspace.git.result?.status)
             workspace.explorerRows().drop(treeFirstRow).take(rows).forEachIndexed { index, row ->
-                val y = bounds.top + 4 + index * UI_LINE_HEIGHT
+                val y = bounds.top + IdeMetrics.TREE_TOP + index * IdeMetrics.ROW
+                val cell = IdeRect(bounds.left + 3, y, bounds.right - 3, y + IdeMetrics.ROW - 1)
                 if (
                     row is IdeExplorerRow.ProjectEntry &&
                     row.entry.kind is ru.lazyhat.compukters.ide.project.tree.ProjectFileKind.Directory &&
@@ -942,7 +967,7 @@ object IdeRenderer {
                     fills +=
                         IdeFillDraw(
                             IdeFillKind.DropTarget,
-                            IdeRect(bounds.left, y, bounds.right, y + UI_LINE_HEIGHT),
+                            cell,
                             IdeColors.DROP_TARGET,
                             Z_SELECTION,
                         )
@@ -961,9 +986,10 @@ object IdeRenderer {
                                 fills +=
                                     IdeFillDraw(
                                         IdeFillKind.Selection,
-                                        IdeRect(bounds.left, y, bounds.right, y + UI_LINE_HEIGHT),
+                                        cell,
                                         IdeColors.SELECTION,
                                         Z_SELECTION,
+                                        IdeMetrics.BUTTON_RADIUS,
                                     )
                             }
                             Triple(
@@ -1000,15 +1026,20 @@ object IdeRenderer {
                         }
                     }
                 val refreshVisible = row is IdeExplorerRow.ComputerRoot && row.state !is IdeComputerTreeState.NoTarget
-                val x = bounds.left + 5 + depth * 8
+                val x = bounds.left + 7 + depth * 8
+                if (row is IdeExplorerRow.ProjectEntry &&
+                    row.entry.kind !is ru.lazyhat.compukters.ide.project.tree.ProjectFileKind.Directory && x + 8 < bounds.right
+                ) {
+                    fills += IdeFileGlyph.draw(row.entry.path.value, x, cell, Z_TEXT)
+                }
                 val right = bounds.right - if (refreshVisible) 52 else 5
                 if (right > x) {
-                    ui(IdeTextKind.TreeRow, fitUi(label, right - x), x, y, color, bounds)
+                    centeredUi(IdeTextKind.TreeRow, fitUi(label, right - x), x, cell, color)
                 }
                 if (refreshVisible && row is IdeExplorerRow.ComputerRoot) {
-                    val refresh = IdeRect(bounds.right - 48, y, bounds.right - 4, y + UI_LINE_HEIGHT)
+                    val refresh = IdeRect(bounds.right - 48, y, bounds.right - 4, y + IdeMetrics.ROW)
                     target(IdeHitAction.RefreshComputer, refresh, row.state !is IdeComputerTreeState.Loading, "Refresh target filesystem")
-                    ui(IdeTextKind.TreeRow, "Refresh", refresh.left + 3, y, IdeColors.MUTED, bounds)
+                    buttonLabel(IdeTextKind.TreeRow, "Refresh", refresh, IdeColors.MUTED)
                 }
             }
             explorerDrag?.let { drag ->
@@ -1050,7 +1081,7 @@ object IdeRenderer {
                     else -> terminalTooltip()
                 }
             val bounds = stripeButton(2)
-            target(IdeHitAction.Terminal, bounds, enabled, tooltip, selected = terminalVisible)
+            target(IdeHitAction.Terminal, bounds, enabled, tooltip, selected = terminalVisible, style = IdeControlStyle.Ghost)
             toolIcon(bounds, ToolIcon.Terminal, if (enabled) IdeColors.TEXT else IdeColors.DISABLED)
         }
 
@@ -1066,10 +1097,24 @@ object IdeRenderer {
 
         private fun toolWindows(workspace: ru.lazyhat.compukters.ide.client.state.IdeWorkspaceView) {
             val project = stripeButton(0)
-            target(IdeHitAction.ProjectTool, project, true, "Project", selected = geometry.treeVisible && !workspace.git.visible)
+            target(
+                IdeHitAction.ProjectTool,
+                project,
+                true,
+                "Project",
+                selected = geometry.treeVisible && !workspace.git.visible,
+                style = IdeControlStyle.Ghost,
+            )
             toolIcon(project, ToolIcon.Project)
             val commit = stripeButton(1)
-            target(IdeHitAction.GitToggle, commit, true, "Commit", selected = workspace.git.visible)
+            target(
+                IdeHitAction.GitToggle,
+                commit,
+                true,
+                "Commit",
+                selected = workspace.git.visible && geometry.treeVisible,
+                style = IdeControlStyle.Ghost,
+            )
             toolIcon(commit, ToolIcon.Commit)
             val problems = stripeButton(3)
             if (geometry.toolStripe.contains(problems) && problems.bottom + 2 <= geometry.status.top - 48) {
@@ -1078,7 +1123,8 @@ object IdeRenderer {
                     problems,
                     true,
                     "Problems",
-                    selected = workspace.bottom.tab == IdeBottomTab.Problems,
+                    selected = geometry.diagnosticsExpanded && workspace.bottom.tab == IdeBottomTab.Problems,
+                    style = IdeControlStyle.Ghost,
                     gitCommand = IdeCommand.BottomTab(if (workspace.bottom.tab == IdeBottomTab.Problems) null else IdeBottomTab.Problems),
                 )
                 toolIcon(problems, ToolIcon.Problems)
@@ -1089,12 +1135,20 @@ object IdeRenderer {
                 log,
                 true,
                 "Git Log",
-                selected = workspace.bottom.tab == IdeBottomTab.GitLog,
+                selected = geometry.diagnosticsExpanded && workspace.bottom.tab == IdeBottomTab.GitLog,
+                style = IdeControlStyle.Ghost,
                 gitCommand = IdeCommand.BottomTab(if (workspace.bottom.tab == IdeBottomTab.GitLog) null else IdeBottomTab.GitLog),
             )
             toolIcon(log, ToolIcon.GitLog)
             val settings = IdeRect(log.left, log.top - 24, log.right, log.top - 2)
-            target(IdeHitAction.GitOperation, settings, true, "Settings", gitCommand = IdeCommand.GitMenu(IdeGitMenu.Settings))
+            target(
+                IdeHitAction.GitOperation,
+                settings,
+                true,
+                "Settings",
+                gitCommand = IdeCommand.GitMenu(IdeGitMenu.Settings),
+                style = IdeControlStyle.Ghost,
+            )
             toolIcon(settings, ToolIcon.Settings)
         }
 
@@ -1102,7 +1156,7 @@ object IdeRenderer {
         private fun toolIcon(
             bounds: IdeRect,
             kind: ToolIcon,
-            color: Int = IdeColors.TEXT,
+            color: Int = IdeColors.MUTED,
         ) {
             val x = bounds.left + (bounds.width - 14) / 2
             val y = bounds.top + (bounds.height - 14) / 2
@@ -1193,13 +1247,24 @@ object IdeRenderer {
                     label,
                     selected = workspace.bottom.tab == value,
                     gitCommand = IdeCommand.BottomTab(value),
+                    style = IdeControlStyle.Ghost,
                 )
-                ui(IdeTextKind.ToolWindow, label, left + 6, font.centeredCellTop(rect), clip = rect)
+                if (workspace.bottom.tab == value) {
+                    fills += IdeFillDraw(IdeFillKind.Border, rect.copy(top = rect.bottom - 2), IdeColors.ACCENT, Z_SELECTION)
+                }
+                buttonLabel(IdeTextKind.ToolWindow, label, rect, IdeControlStyle.Ghost.label(true, workspace.bottom.tab == value))
             }
             tab("Problems", header.left, header.left + 74, IdeBottomTab.Problems)
             tab("Git Log", header.left + 74, header.left + 140, IdeBottomTab.GitLog)
             val close = IdeRect(header.right - 22, header.top, header.right, header.bottom)
-            target(IdeHitAction.GitOperation, close, true, "Hide tool window", gitCommand = IdeCommand.BottomTab(null))
+            target(
+                IdeHitAction.GitOperation,
+                close,
+                true,
+                "Hide tool window",
+                gitCommand = IdeCommand.BottomTab(null),
+                style = IdeControlStyle.Ghost,
+            )
             ui(IdeTextKind.ToolWindow, "×", close.left + 6, font.centeredCellTop(close))
             val bounds = IdeRect(panelBounds.left, header.bottom, panelBounds.right, panelBounds.bottom)
             scissors += IdeScissorDraw(IdeScissorKind.Diagnostics, bounds, Z_CLIP)
@@ -1374,7 +1439,7 @@ object IdeRenderer {
             val left = geometry.panel.left + (geometry.panel.width - width) / 2
             val top = geometry.panel.top + (geometry.panel.height - height) / 2
             val bounds = IdeRect(left, top, left + width, top + height)
-            panel(IdePanelKind.Dialog, bounds, IdeColors.PANEL_ALT, Z_DIALOG)
+            panel(IdePanelKind.Dialog, bounds, IdeColors.DIALOG, Z_DIALOG)
             val (title, message) =
                 when (dialog) {
                     is IdeDialogState.Confirmation -> {
@@ -1414,20 +1479,24 @@ object IdeRenderer {
             }
             val dismiss = IdeRect(bounds.right - 78, bounds.bottom - 26, bounds.right - 10, bounds.bottom - 8)
             val confirm = IdeRect(dismiss.left - 76, dismiss.top, dismiss.left - 8, dismiss.bottom)
-            target(IdeHitAction.Confirm, confirm, true, focusGroup = IdeFocusGroup.Dialog, z = Z_DIALOG_TARGET)
+            val role =
+                when (dialog) {
+                    is IdeDialogState.FileConflict -> IdeControlStyle.Danger
+                    is IdeDialogState.ComputerImport -> IdeControlStyle.Danger
+                    is IdeDialogState.TargetOverwrite -> IdeControlStyle.Danger
+                    is IdeDialogState.Confirmation -> IdeControlStyle.Danger
+                    is IdeDialogState.LockUpdate -> IdeControlStyle.Primary
+                }
+            target(IdeHitAction.Confirm, confirm, true, focusGroup = IdeFocusGroup.Dialog, z = Z_DIALOG_TARGET, style = role)
             target(IdeHitAction.Dismiss, dismiss, true, focusGroup = IdeFocusGroup.Dialog, z = Z_DIALOG_TARGET)
-            ui(
-                IdeTextKind.Dialog,
-                if (dialog is IdeDialogState.FileConflict) {
-                    if (dialog.closing) "Discard" else "Reload"
-                } else {
-                    "Confirm"
-                },
-                confirm.left + 9,
-                font.centeredCellTop(confirm),
-                z = Z_DIALOG_TEXT,
-            )
-            ui(IdeTextKind.Dialog, "Cancel", dismiss.left + 12, font.centeredCellTop(dismiss), z = Z_DIALOG_TEXT)
+            val label =
+                when {
+                    dialog !is IdeDialogState.FileConflict -> "Confirm"
+                    dialog.closing -> "Discard"
+                    else -> "Reload"
+                }
+            buttonLabel(IdeTextKind.Dialog, label, confirm, role.label(true), Z_DIALOG_TEXT)
+            buttonLabel(IdeTextKind.Dialog, "Cancel", dismiss, IdeColors.TEXT, Z_DIALOG_TEXT)
         }
 
         fun quickOpen(view: IdeQuickOpenView) {
@@ -1435,7 +1504,7 @@ object IdeRenderer {
             fills += IdeFillDraw(IdeFillKind.DialogScrim, geometry.panel, IdeColors.DIM, Z_DIALOG_SCRIM)
             val picker = IdeQuickOpenGeometry.compute(geometry.panel)
             val bounds = picker.bounds
-            panel(IdePanelKind.Dialog, bounds, IdeColors.PANEL_ALT, Z_DIALOG)
+            panel(IdePanelKind.Dialog, bounds, IdeColors.DIALOG, Z_DIALOG)
             ui(IdeTextKind.Dialog, "Open file", bounds.left + 12, bounds.top + 12, clip = bounds, z = Z_DIALOG_TEXT)
             val field = IdeTextFields.draw(view.field, picker.field, Z_DIALOG + 1, font)
             fills += field.fills
@@ -1507,7 +1576,7 @@ object IdeRenderer {
             fills += IdeFillDraw(IdeFillKind.DialogScrim, geometry.panel, IdeColors.DIM, Z_DIALOG_SCRIM)
             val promptGeometry = IdePromptGeometry.compute(geometry.panel)
             val bounds = promptGeometry.bounds
-            panel(IdePanelKind.Dialog, bounds, IdeColors.PANEL_ALT, Z_DIALOG)
+            panel(IdePanelKind.Dialog, bounds, IdeColors.DIALOG, Z_DIALOG)
             ui(IdeTextKind.Dialog, prompt.title, bounds.left + 10, bounds.top + 10, clip = bounds, z = Z_DIALOG_TEXT)
             ui(IdeTextKind.Dialog, prompt.fieldLabel + ":", bounds.left + 10, bounds.top + 30, clip = bounds, z = Z_DIALOG_TEXT)
             val field = IdeTextFields.draw(prompt.field, promptGeometry.field, Z_DIALOG + 1, font)
@@ -1528,7 +1597,14 @@ object IdeRenderer {
             }
             val dismiss = IdeRect(bounds.right - 78, bounds.bottom - 26, bounds.right - 10, bounds.bottom - 8)
             val confirm = IdeRect(dismiss.left - 76, dismiss.top, dismiss.left - 8, dismiss.bottom)
-            target(IdeHitAction.Confirm, confirm, !prompt.checkingToken, focusGroup = IdeFocusGroup.Dialog, z = Z_DIALOG_TARGET)
+            target(
+                IdeHitAction.Confirm,
+                confirm,
+                !prompt.checkingToken,
+                focusGroup = IdeFocusGroup.Dialog,
+                z = Z_DIALOG_TARGET,
+                style = IdeControlStyle.Primary,
+            )
             target(IdeHitAction.Dismiss, dismiss, true, focusGroup = IdeFocusGroup.Dialog, z = Z_DIALOG_TARGET)
             val confirmLabel =
                 if (prompt.kind !is IdePromptKind.GitToken) {
@@ -1540,14 +1616,8 @@ object IdeRenderer {
                 } else {
                     "Check"
                 }
-            ui(
-                IdeTextKind.Dialog,
-                fitUi(confirmLabel, confirm.width - 8),
-                confirm.left + 4,
-                font.centeredCellTop(confirm),
-                z = Z_DIALOG_TEXT,
-            )
-            ui(IdeTextKind.Dialog, "Cancel", dismiss.left + 12, font.centeredCellTop(dismiss), z = Z_DIALOG_TEXT)
+            buttonLabel(IdeTextKind.Dialog, confirmLabel, confirm, IdeControlStyle.Primary.label(!prompt.checkingToken), Z_DIALOG_TEXT)
+            buttonLabel(IdeTextKind.Dialog, "Cancel", dismiss, IdeColors.TEXT, Z_DIALOG_TEXT)
         }
 
         private fun checkbox(

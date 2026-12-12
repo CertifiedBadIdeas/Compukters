@@ -92,7 +92,7 @@ object IdeFramePainter {
                     if (IdeWindowSurface.isWindow(draw.kind)) {
                         IdeWindowSurface.paint(canvas, draw.bounds, draw.color)
                     } else {
-                        canvas.fill(draw.bounds, draw.color)
+                        IdeControls.paint(canvas, draw)
                     }
                 }
         }
@@ -102,7 +102,7 @@ object IdeFramePainter {
                     if (draw.kind == IdeFillKind.Shadow) {
                         IdeWindowSurface.roundedFill(canvas, draw.bounds, draw.color)
                     } else {
-                        canvas.fill(draw.bounds, draw.color)
+                        IdeWindowSurface.roundedFill(canvas, draw.bounds, draw.color, draw.radius)
                     }
                 }
         }

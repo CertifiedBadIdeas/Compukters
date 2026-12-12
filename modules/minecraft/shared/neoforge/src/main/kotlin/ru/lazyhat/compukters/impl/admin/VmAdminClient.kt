@@ -247,14 +247,13 @@ internal abstract class VmAdminBaseScreen(
         updateControls()
         for ((widget, bounds) in controls) {
             val hover = bounds.containsPoint(mouseX.toDouble(), mouseY.toDouble()) || widget.isFocused
-            val target = IdeHitTarget(IdeHitAction.Confirm, bounds, widget.active, null, IdeFocusGroup.Dialog, 30, hover && widget.active)
+            val target = IdeHitTarget(IdeHitAction.Confirm, bounds, widget.active, null, IdeFocusGroup.Dialog, 30)
             val role = if (widget === apply) IdeControlStyle.Primary else IdeControlStyle.Neutral
             val control = IdeControls.target(target, role)
-            canvas.fill(bounds, control.panel.color)
-            control.fills.forEach { canvas.fill(it.bounds, if (hover && widget.active) accent else it.color) }
+            IdeControls.paint(canvas, control.panel, hover)
             val name = font.plainSubstrByWidth(widget.message.string, bounds.width - 4)
             val left = bounds.left + (bounds.width - font.width(name)) / 2
-            draw(name, left, bounds.top + (bounds.height - font.lineHeight) / 2, if (widget.active) text else muted)
+            draw(name, left, bounds.top + (bounds.height - font.lineHeight) / 2, role.label(widget.active))
         }
     }
 }

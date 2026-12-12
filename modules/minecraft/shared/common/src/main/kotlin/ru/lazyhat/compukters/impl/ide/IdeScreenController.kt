@@ -1226,7 +1226,7 @@ class IdeScreenController(
         if (!treeBounds.contains(x, y)) return
         val workspace = (controller.viewState().page as? IdePageState.Workspace)?.value ?: return
         if (workspace.git.visible) return
-        val row = input.treeFirstRow + ((y - treeBounds.top - TREE_ROWS_TOP).toInt() / UI_LINE_HEIGHT)
+        val row = input.treeFirstRow + ((y - treeBounds.top - IdeMetrics.TREE_TOP).toInt() / IdeMetrics.ROW)
         selectedTreePath = (workspace.explorerRows().getOrNull(row) as? IdeExplorerRow.ProjectEntry)?.entry?.path
     }
 
@@ -1236,8 +1236,6 @@ class IdeScreenController(
     ): Boolean = x >= left && x < right && y >= top && y < bottom
 
     private companion object {
-        const val UI_LINE_HEIGHT = 12
-        const val TREE_ROWS_TOP = 4
     }
 }
 

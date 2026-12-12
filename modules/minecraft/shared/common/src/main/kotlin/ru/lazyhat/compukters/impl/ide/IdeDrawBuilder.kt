@@ -54,8 +54,8 @@ internal open class IdeDrawBuilder(
     ) {
         if (bar.maximum <= 0 || bar.track.width <= 4 || bar.track.height <= 4) return
         scrollbars += bar
-        fill(IdeFillDraw(IdeFillKind.Background, bar.track, IdeColors.PANEL, zIndex))
-        fill(IdeFillDraw(IdeFillKind.Background, bar.thumb, IdeColors.MUTED, zIndex + 1))
+        fill(IdeFillDraw(IdeFillKind.Background, bar.track, IdeColors.EDITOR, zIndex))
+        fill(IdeFillDraw(IdeFillKind.Background, bar.thumb, IdeColors.SCROLLBAR, zIndex + 1, IdeMetrics.BUTTON_RADIUS))
     }
 
     fun hoverViewport(
@@ -141,11 +141,12 @@ internal open class IdeDrawBuilder(
         bounds: IdeRect,
         color: Int,
         z: Int = Z_CONTENT,
+        radius: Int = 0,
     ) {
         if (z >= Z_POPUP) {
             fills += IdeWindowSurface.shadows(bounds, z - 1)
         }
-        panels += IdePanelDraw(kind, bounds, color, z)
+        panels += IdePanelDraw(kind, bounds, color, z, radius)
     }
 
     fun target(
@@ -182,8 +183,41 @@ internal open class IdeDrawBuilder(
 
     fun control(draw: IdeControlDraw) {
         panels += draw.panel
-        fills += draw.fills
         hitTargets += draw.target
+    }
+
+    /** Hover follows the topmost target after dialogs have disabled the controls underneath. */
+    fun hoverControl(
+        x: Int,
+        y: Int,
+    ) {
+        val target =
+            hitTargets.asReversed().firstOrNull {
+                it.bounds.containsPoint(x.toDouble(), y.toDouble())
+            } ?: return
+        if (!target.enabled) return
+        val z = target.zIndex - IdeControls.BACKGROUND_OFFSET
+        val index = panels.indexOfLast { it.hoverColor != null && it.zIndex == z && it.bounds == target.bounds }
+        if (index < 0 ||
+            panels.any {
+                it.zIndex > z && it.kind != IdePanelKind.Control && it.bounds.containsPoint(x.toDouble(), y.toDouble())
+            }
+        ) {
+            return
+        }
+        val panel = panels[index]
+        panels[index] = panel.copy(color = checkNotNull(panel.hoverColor))
+    }
+
+    fun buttonLabel(
+        kind: IdeTextKind,
+        value: String,
+        bounds: IdeRect,
+        color: Int = IdeColors.TEXT,
+        z: Int = Z_TEXT,
+    ) {
+        val text = fitUi(value, bounds.width - 2 * IdeMetrics.GUTTER)
+        centeredUi(kind, text, bounds.left + (bounds.width - uiWidth(text)) / 2, bounds, color, z)
     }
 
     fun build(): IdeDrawModel =

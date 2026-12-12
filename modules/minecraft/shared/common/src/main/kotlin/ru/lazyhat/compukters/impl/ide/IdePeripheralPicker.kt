@@ -152,7 +152,7 @@ internal object IdePeripheralPicker {
             panel(IdePanelKind.PeripheralSelection, bounds, IdeColors.PANEL_ALT, z)
             ui(IdeTextKind.Header, "Devices  ${view.entries.size}", bounds.left + 8, bounds.top + 8, z = textZ)
             val close = IdeRect(bounds.right - 24, bounds.top + 4, bounds.right - 4, bounds.top + 24)
-            target(IdeHitAction.PeripheralClose, close, true, "Close peripherals", z = controlZ, style = IdeControlStyle.Neutral)
+            target(IdeHitAction.PeripheralClose, close, true, "Close peripherals", z = controlZ, style = IdeControlStyle.Ghost)
             centeredUi(IdeTextKind.Toolbar, "×", close.left + (close.width - uiWidth("×")) / 2, close, z = textZ)
             val refresh = IdeRect(bounds.right - 90, bounds.top + 4, bounds.right - 28, bounds.top + 24)
             target(
@@ -250,13 +250,14 @@ internal object IdePeripheralPicker {
                 enabled: Boolean,
                 tooltip: String = label,
             ) {
-                target(action, rect, enabled && !view.loading, tooltip, z = controlZ, style = IdeControlStyle.Neutral)
+                val role = if (action == IdeHitAction.PeripheralInsert) IdeControlStyle.Primary else IdeControlStyle.Neutral
+                target(action, rect, enabled && !view.loading, tooltip, z = controlZ, style = role)
                 centeredUi(
                     IdeTextKind.Toolbar,
                     fitUi(label, rect.width - 8),
                     rect.left + (rect.width - uiWidth(fitUi(label, rect.width - 8))) / 2,
                     rect,
-                    if (enabled && !view.loading) IdeColors.TEXT else IdeColors.MUTED,
+                    role.label(enabled && !view.loading),
                     z = textZ,
                 )
             }

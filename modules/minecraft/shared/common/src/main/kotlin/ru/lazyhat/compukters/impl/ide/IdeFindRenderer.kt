@@ -33,10 +33,9 @@ internal class IdeFindRenderer(
         val bounds = geometry.findBar ?: return
         output.panel(IdePanelKind.Control, bounds, IdeColors.PANEL_ALT)
         val field = IdeRect(bounds.left + 4, bounds.top + 3, bounds.right - 166, bounds.bottom - 3)
-        output.fill(IdeFillDraw(IdeFillKind.Border, field, if (find.focused) IdeColors.ACCENT else IdeColors.BORDER, Z_CONTENT + 1))
         val inside = IdeRect(field.left + 1, field.top + 1, field.right - 1, field.bottom - 1)
-        output.fill(IdeFillDraw(IdeFillKind.Background, inside, IdeColors.EDITOR, Z_CONTENT + 2))
-        output.target(IdeHitAction.FindFocus, field, true, "Find in current file (Ctrl+F)")
+        IdeControls.field(field, inside, find.focused, Z_CONTENT + 1).forEach(output::fill)
+        output.target(IdeHitAction.FindFocus, field, true, "Find in current file (Ctrl+F)", style = IdeControlStyle.Ghost)
         val columns = ((inside.width - 6) / font.cellWidth).coerceAtLeast(1)
         val beforeCaret = visualColumns(find.query.substring(0, find.queryCaretUtf16))
         val scroll = (beforeCaret - columns + 1).coerceAtLeast(0)
@@ -55,7 +54,7 @@ internal class IdeFindRenderer(
                     IdeFillDraw(
                         IdeFillKind.Selection,
                         IdeRect(left, inside.top, right, inside.bottom),
-                        IdeColors.SELECTION,
+                        IdeColors.TEXT_SELECTION,
                         Z_SELECTION,
                     ),
                 )
@@ -87,12 +86,18 @@ internal class IdeFindRenderer(
         val previous = IdeRect(bounds.right - 72, bounds.top + 3, bounds.right - 50, bounds.bottom - 3)
         val next = IdeRect(bounds.right - 48, previous.top, bounds.right - 26, previous.bottom)
         val close = IdeRect(bounds.right - 24, previous.top, bounds.right - 2, previous.bottom)
-        output.target(IdeHitAction.FindPrevious, previous, find.matches.isNotEmpty(), "Previous match (Shift+Enter)")
-        output.target(IdeHitAction.FindNext, next, find.matches.isNotEmpty(), "Next match (Enter)")
-        output.target(IdeHitAction.FindClose, close, true, "Close search (Escape)")
-        output.ui(IdeTextKind.Find, "↑", previous.left + 7, font.centeredCellTop(previous))
-        output.ui(IdeTextKind.Find, "↓", next.left + 7, font.centeredCellTop(next))
-        output.ui(IdeTextKind.Find, "×", close.left + 7, font.centeredCellTop(close))
+        output.target(
+            IdeHitAction.FindPrevious,
+            previous,
+            find.matches.isNotEmpty(),
+            "Previous match (Shift+Enter)",
+            style = IdeControlStyle.Ghost,
+        )
+        output.target(IdeHitAction.FindNext, next, find.matches.isNotEmpty(), "Next match (Enter)", style = IdeControlStyle.Ghost)
+        output.target(IdeHitAction.FindClose, close, true, "Close search (Escape)", style = IdeControlStyle.Ghost)
+        output.buttonLabel(IdeTextKind.Find, "↑", previous, IdeControlStyle.Ghost.label(find.matches.isNotEmpty()))
+        output.buttonLabel(IdeTextKind.Find, "↓", next, IdeControlStyle.Ghost.label(find.matches.isNotEmpty()))
+        output.buttonLabel(IdeTextKind.Find, "×", close, IdeColors.MUTED)
     }
 
     private fun visualColumns(value: String): Int = IdeSourceColumns.columnAt(value)

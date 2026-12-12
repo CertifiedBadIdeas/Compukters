@@ -39,7 +39,7 @@ internal object IdeWorkspaceHeader {
         val projectLeft = header.left + if (brand) 88 else 4
         if (brand) {
             val badge = IdeRect(header.left + 2, header.top + 5, header.left + 16, header.bottom - 5)
-            output.panel(IdePanelKind.Header, badge, IdeColors.ACCENT)
+            output.panel(IdePanelKind.Header, badge, IdeColors.ACCENT, radius = IdeMetrics.BUTTON_RADIUS)
             output.centeredUi(IdeTextKind.Header, "C", badge.left + 4, badge, IdeColors.PANEL)
             output.ui(IdeTextKind.Header, "Compukters", badge.right + 5, geometry.font.centeredCellTop(header), IdeColors.TEXT)
         }
@@ -54,7 +54,7 @@ internal object IdeWorkspaceHeader {
             true,
             "Choose or manage projects",
             selected = projectSwitcherOpen,
-            style = IdeControlStyle.Neutral,
+            style = IdeControlStyle.Ghost,
         )
         output.ui(
             IdeTextKind.Header,
@@ -64,6 +64,8 @@ internal object IdeWorkspaceHeader {
             clip = project,
         )
         val modeLeft = ((header.left + header.right - modeWidth) / 2).coerceIn(project.right + 4, right - modeWidth)
+        val track = IdeRect(modeLeft - 2, project.top - 2, modeLeft + modeWidth + 2, project.bottom + 2)
+        output.panel(IdePanelKind.Header, track, IdeColors.TAB_BAR, radius = IdeMetrics.PANEL_RADIUS)
         var x = modeLeft
         val actions = listOf(IdeHitAction.CodeMode, IdeHitAction.Peripherals, IdeHitAction.FocusMode)
         for ((i, mode) in IdeWorkspaceMode.entries.withIndex()) {
