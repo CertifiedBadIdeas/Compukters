@@ -1,0 +1,239 @@
+/*
+ * The Compukters Developers
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ * Licensed under the Apache License, Version 2.0.
+ */
+
+package ru.lazyhat.compukters.impl.peripheral
+
+import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.screens.Screen
+import net.minecraft.network.chat.Component
+import net.minecraft.world.InteractionHand
+import ru.lazyhat.compukters.impl.ide.IdeColors
+import ru.lazyhat.compukters.impl.ide.IdeControlStyle
+import ru.lazyhat.compukters.impl.ide.IdeControls
+import ru.lazyhat.compukters.impl.ide.IdeFillCanvas
+import ru.lazyhat.compukters.impl.ide.IdeFocusGroup
+import ru.lazyhat.compukters.impl.ide.IdeHitAction
+import ru.lazyhat.compukters.impl.ide.IdeHitTarget
+import ru.lazyhat.compukters.impl.ide.IdeRect
+import ru.lazyhat.compukters.impl.ide.IdeWindowSurface
+import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorMode
+import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorSaveResult
+import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorSnapshot
+import ru.lazyhat.compukters.minecraft.peripheral.PeripheralNetworkAvailability
+
+private const val KEY = "screen.compukters.peripheral_configurator"
+private val namePattern = Regex("[a-z][a-z0-9_-]{0,31}")
+
+private fun label(
+    key: String,
+    vararg args: Any,
+) = Component.translatable("$KEY.$key", *args)
+
+internal abstract class ConfiguratorBaseScreen(
+    private val hand: InteractionHand,
+    private val snapshot: PeripheralConfiguratorSnapshot,
+) : Screen(Component.translatable(if (snapshot.mode == PeripheralConfiguratorMode.EDIT_DEVICE) KEY else "$KEY.network")) {
+    protected abstract fun sendName(payload: SavePayload)
+
+    protected abstract fun removeMember(payload: RemoveMemberPayload)
+
+    private val network = snapshot.mode == PeripheralConfiguratorMode.INSPECT_NETWORK
+    private val fieldLabel = label(if (network) "network_name" else "name")
+    protected lateinit var nameBox: EditBox
+        private set
+    private lateinit var layout: ConfiguratorLayout
+    private var saveResult: PeripheralConfiguratorSaveResult? = null
+    private var rowOffset = 0
+    private val buttons = mutableListOf<Control>()
+
+    private data class Control(
+        val widget: Button,
+        val bounds: IdeRect,
+        val style: IdeControlStyle,
+    )
+
+    override fun isPauseScreen() = false
+
+    override fun init() {
+        val value = if (::nameBox.isInitialized) nameBox.value else snapshot.configuredName
+        layout = ConfiguratorLayout(width, height, if (snapshot.topologyLimitExceeded) 0 else snapshot.entries.size, rowOffset)
+        rowOffset = layout.first
+        val field = layout.field
+        nameBox =
+            EditBox(
+                font,
+                field.left + 6,
+                field.top + (field.height - font.lineHeight) / 2,
+                field.width - 12,
+                font.lineHeight + 4,
+                fieldLabel,
+            )
+        nameBox.setBordered(false)
+        nameBox.setTextColor(IdeColors.TEXT)
+        nameBox.setMaxLength(32)
+        nameBox.value = value
+        nameBox.setResponder { saveResult = null }
+        addWidget(nameBox)
+        setInitialFocus(nameBox)
+        buttons.clear()
+
+        fun button(
+            bounds: IdeRect,
+            text: Component,
+            style: IdeControlStyle,
+            action: () -> Unit,
+        ) {
+            val widget = Button.builder(text) { action() }.bounds(bounds.left, bounds.top, bounds.width, bounds.height).build()
+            buttons += Control(addWidget(widget), bounds, style)
+        }
+        button(layout.cancel, Component.translatable("gui.cancel"), IdeControlStyle.Neutral, ::onClose)
+        button(layout.done, Component.translatable("gui.done"), IdeControlStyle.Primary, ::save)
+        if (network) {
+            for (index in layout.first until layout.end) {
+                val entry = snapshot.entries[index]
+                val instance = entry.instance ?: continue
+                button(layout.remove(index), label("remove", entry.name ?: entry.deviceKey), IdeControlStyle.Ghost) {
+                    removeMember(RemoveMemberPayload(hand, snapshot.context.toWire(), instance))
+                }
+            }
+        }
+    }
+
+    override fun mouseScrolled(
+        mouseX: Double,
+        mouseY: Double,
+        scrollX: Double,
+        scrollY: Double,
+    ): Boolean {
+        if (!layout.list.containsPoint(mouseX, mouseY) || snapshot.topologyLimitExceeded || scrollY == 0.0) {
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        }
+        val maximum = (snapshot.entries.size - layout.rows).coerceAtLeast(0)
+        val next = (rowOffset + if (scrollY > 0) -1 else 1).coerceIn(0, maximum)
+        if (next != rowOffset) {
+            rowOffset = next
+            rebuildWidgets()
+        }
+        return true
+    }
+
+    internal fun handleSave(result: PeripheralConfiguratorSaveResult) {
+        when (result) {
+            PeripheralConfiguratorSaveResult.NAMED_DEVICE,
+            PeripheralConfiguratorSaveResult.NAMED_NETWORK,
+            PeripheralConfiguratorSaveResult.MEMBER_REMOVED,
+            -> onClose()
+
+            else -> saveResult = result
+        }
+    }
+
+    protected fun save() {
+        sendName(SavePayload(hand, snapshot.context.toWire(), nameBox.value))
+    }
+
+    private fun status(): Pair<Component, Int> {
+        saveResult?.let { return label("result.${it.name.lowercase()}") to IdeColors.ERROR }
+        val normalized = nameBox.value.trim().lowercase()
+        val count = if (network) 0 else snapshot.nameCounts[normalized] ?: 0
+        return when {
+            normalized.isEmpty() -> label("hint") to IdeColors.MUTED
+            !namePattern.matches(normalized) -> label("invalid") to IdeColors.ERROR
+            count == 0 -> label("free") to IdeColors.ONLINE
+            snapshot.targetName == normalized && count == 1 -> label("current") to IdeColors.ACCENT
+            else -> label("conflict") to IdeColors.ERROR
+        }
+    }
+
+    protected fun drawPanel(
+        mouseX: Int,
+        mouseY: Int,
+        canvas: IdeFillCanvas,
+        draw: (String, Int, Int, Int) -> Unit,
+    ) {
+        val panel = layout.panel
+        val left = layout.left
+        val right = layout.right
+        val top = panel.top
+
+        fun hovered(rect: IdeRect) = rect.containsPoint(mouseX.toDouble(), mouseY.toDouble())
+
+        fun fit(
+            text: String,
+            available: Int,
+        ): String =
+            if (font.width(text) <= available) text else font.plainSubstrByWidth(text, (available - font.width("…")).coerceAtLeast(0)) + "…"
+
+        canvas.fill(IdeRect(0, 0, width, height), IdeColors.DIM)
+        IdeWindowSurface.shadows(panel, 0).forEach { canvas.fill(it.bounds, it.color) }
+        IdeWindowSurface.paint(canvas, panel, IdeColors.DIALOG)
+        draw(fit(title.string, right - left), left, top + 10, IdeColors.EMPHASIS)
+        canvas.fill(IdeRect(left, top + 24, right, top + 25), IdeColors.CONTROL_BORDER)
+        draw(fieldLabel.string, left, top + 30, IdeColors.TEXT)
+        val count = "${nameBox.value.length} / 32"
+        draw(count, right - font.width(count), top + 30, IdeColors.MUTED)
+        val f = layout.field
+        val inside = IdeRect(f.left + 1, f.top + 1, f.right - 1, f.bottom - 1)
+        IdeControls.field(f, inside, nameBox.isFocused, 0).forEach {
+            IdeWindowSurface.roundedFill(canvas, it.bounds, it.color, it.radius)
+        }
+        val (message, color) = status()
+        draw(fit(message.string, right - left), left, top + 69, color)
+        val summary = label("summary", snapshot.totalDevices, snapshot.nameCounts.values.sum()).string
+        val page =
+            if (layout.end > 0 && (snapshot.entries.size > layout.rows || snapshot.truncated)) {
+                "${layout.first + 1}–${layout.end} / ${snapshot.totalDevices}"
+            } else {
+                ""
+            }
+        val pageLeft = right - font.width(page)
+        draw(fit(summary, pageLeft - left - 6), left, top + 86, IdeColors.TEXT)
+        draw(page, pageLeft, top + 86, IdeColors.MUTED)
+        IdeWindowSurface.roundedFill(canvas, layout.list, IdeColors.PANEL_ALT)
+        if (layout.end == 0) {
+            val limit = snapshot.topologyLimitExceeded
+            val empty = label(if (limit) "limit" else "empty").string
+            draw(fit(empty, right - left - 16), left + 8, layout.list.top + 10, if (limit) IdeColors.WARNING else IdeColors.MUTED)
+        }
+        for (index in layout.first until layout.end) {
+            val row = layout.row(index)
+            val entry = snapshot.entries[index]
+            if (hovered(row)) IdeWindowSurface.roundedFill(canvas, row, IdeColors.HOVER)
+            if (index > layout.first) canvas.fill(IdeRect(left + 6, row.top, right - 6, row.top + 1), IdeColors.BORDER)
+            val stateColor =
+                when {
+                    entry.duplicate -> IdeColors.ERROR
+                    entry.availability == PeripheralNetworkAvailability.AVAILABLE -> IdeColors.ONLINE
+                    entry.availability == PeripheralNetworkAvailability.COMPUTER -> IdeColors.ACCENT
+                    else -> IdeColors.WARNING
+                }
+            val state = label(if (entry.duplicate) "duplicate" else "availability.${entry.availability.name.lowercase()}").string
+            val end = right - if (network) 30 else 8
+            val badge = fit(state, (end - left) / 2)
+            val badgeLeft = end - font.width(badge)
+            draw(badge, badgeLeft, row.top + 10, stateColor)
+            val available = badgeLeft - left - 18
+            draw(fit(entry.name ?: label("unnamed").string, available), left + 8, row.top + 4, IdeColors.TEXT)
+            draw(fit("${entry.providerId}:${entry.deviceKey.replace('_', ' ')}", available), left + 8, row.top + 16, IdeColors.MUTED)
+        }
+        for ((widget, bounds, style) in buttons) {
+            val hover = hovered(bounds) || widget.isFocused
+            val target = IdeHitTarget(IdeHitAction.Confirm, bounds, widget.active, null, IdeFocusGroup.Dialog, 30)
+            val remove = style == IdeControlStyle.Ghost
+            val role = if (remove && hover) IdeControlStyle.Danger else style
+            IdeControls.paint(canvas, IdeControls.target(target, role).panel, hover)
+            val text = if (remove) "×" else fit(widget.message.string, bounds.width - 6)
+            draw(
+                text,
+                bounds.left + (bounds.width - font.width(text)) / 2,
+                bounds.top + (bounds.height - font.lineHeight) / 2,
+                role.label(widget.active),
+            )
+            if (remove && hover) draw(fit(widget.message.string, layout.cancel.left - left - 6), left, layout.done.top + 6, IdeColors.ERROR)
+        }
+    }
+}

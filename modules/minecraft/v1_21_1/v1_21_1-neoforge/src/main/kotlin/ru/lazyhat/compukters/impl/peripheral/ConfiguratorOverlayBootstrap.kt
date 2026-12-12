@@ -54,29 +54,15 @@ internal object ConfiguratorOverlayBootstrap {
         val minecraft = Minecraft.getInstance()
         if (minecraft.screen != null || minecraft.options.hideGui) return
         val graphics = event.guiGraphics
-        ru.lazyhat.compukters.impl.input.KeyboardInputClient.caption()?.let { caption ->
-            val textWidth = minecraft.font.width(caption)
-            val left = (graphics.guiWidth() - textWidth) / 2
-            val top = 12
-            graphics.fill(
-                left - 8,
-                top - 4,
-                left + textWidth + 8,
-                top + minecraft.font.lineHeight + 4,
-                ru.lazyhat.compukters.impl.ide.IdeColors.PANEL,
-            )
-            graphics.drawString(minecraft.font, caption, left, top, ru.lazyhat.compukters.impl.ide.IdeColors.ACCENT)
-        }
-        val lines = ConfiguratorOverlayClient.labels().flatMap { minecraft.font.split(it, minOf(320, graphics.guiWidth() - 24)) }
-        if (lines.isEmpty()) return
-        val width = lines.maxOf(minecraft.font::width)
-        val x = minOf(graphics.guiWidth() / 2 + 14, graphics.guiWidth() - width - 12).coerceAtLeast(12)
-        var y = minOf(graphics.guiHeight() / 2 + 12, graphics.guiHeight() - lines.size * 12 - 12).coerceAtLeast(12)
-        graphics.fill(x - 6, y - 5, x + width + 6, y + lines.size * 12, 0xBB101820.toInt())
-        graphics.fill(x - 6, y - 5, x - 4, y + lines.size * 12, 0xFF6CDBFF.toInt())
-        lines.forEach { line ->
-            graphics.drawString(minecraft.font, line, x, y, 0xFFE0F3FF.toInt())
-            y += 12
-        }
+        ConfiguratorHud.draw(
+            graphics.guiWidth(),
+            graphics.guiHeight(),
+            minecraft.font,
+            ru.lazyhat.compukters.impl.input.KeyboardInputClient
+                .caption(),
+            ConfiguratorOverlayClient.labels(),
+            ru.lazyhat.compukters.impl.ide
+                .IdeFillCanvas { r, color -> graphics.fill(r.left, r.top, r.right, r.bottom, color) },
+        ) { line, x, y, color -> graphics.drawString(minecraft.font, line, x, y, color, false) }
     }
 }
