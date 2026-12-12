@@ -32,6 +32,15 @@ computer at 131072 retired Guest instructions per game tick by default. Busy fle
 under the shared capacity budget. Unused instructions expire at tick rollover.
 Increasing queue limits trades bounded memory for burst tolerance.
 
+After calibration, the governor measures retired instructions over four active ticks. When demand exceeds
+capacity and at least 90% of the grant is used in two or more of those ticks, the next shared budget can
+grow by half, up to current demand or eight times the calibrated baseline, whichever is smaller.
+When usage stays below half capacity for a window, the governor halves capacity without crossing the baseline.
+An idle tick or a worker exhausting its time allowance cancels the extra credit. Sustained exhaustion
+still reduces capacity below the baseline, with gradual recovery. Startup fallback and fixed calibration
+fleets cannot earn extra credit. Neither the per-computer limit nor the Rust worker time allowance set by
+`vm.host_share_percent` changes during adaptation.
+
 Minecraft supplies the computers whose blocks actually ticked. At the end of the game tick
 the server publishes one fleet clock with an aggregate capacity and an instruction ceiling per
 computer. An unchanged eligible roster uses only the clock header. Rust rotates the remainder of

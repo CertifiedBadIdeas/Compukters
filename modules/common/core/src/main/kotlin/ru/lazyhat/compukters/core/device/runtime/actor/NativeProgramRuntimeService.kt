@@ -53,6 +53,7 @@ class NativeProgramRuntimeService(
     private var publication: MutableList<Frame>? = null
     private var deadline = 0L
     private var previousTimeExhaustions = 0L
+    private var previousRetired = 0L
     private var collecting: MutableList<Frame>? = null
     private var latestTick = -1L
     private var closed = false
@@ -328,7 +329,16 @@ class NativeProgramRuntimeService(
         checkOwner()
         clockPacket.readUsage(fleet as ExperimentalFleetClockTransport)
         val exhausted = clockPacket.timeExhaustions
-        capacityGovernor.observeTick(previousDemand, exhausted > previousTimeExhaustions)
+        val retired = clockPacket.retired
+        if (safeInstructionCapacity == null) {
+            capacityGovernor.observeTick(
+                hadDemand = previousDemand,
+                deadlineOverrun = exhausted > previousTimeExhaustions,
+                requestedInstructions = requested,
+                retiredInstructions = (retired - previousRetired).coerceIn(0L, reserved),
+            )
+        }
+        previousRetired = retired
         previousTimeExhaustions = exhausted
         previousDemand = false
     }

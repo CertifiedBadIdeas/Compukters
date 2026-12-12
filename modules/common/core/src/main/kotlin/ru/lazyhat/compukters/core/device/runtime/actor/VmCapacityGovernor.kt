@@ -46,7 +46,10 @@ data class VmCapacityGovernorConfig(
     }
 }
 
-/** Uses measured concurrent throughput directly; the worker count is never multiplied into it. */
+/**
+ * Starts at the measured concurrent throughput scaled by the configured share and safety margin.
+ * Only instruction credit adapts. Rust enforces the same time allowance on each worker throughout.
+ */
 class VmCapacityGovernor(
     private val config: VmCapacityGovernorConfig = VmCapacityGovernorConfig(),
 ) {
@@ -69,6 +72,9 @@ class VmCapacityGovernor(
             .toLong()
     private var overrunStreak = 0
     private var headroomStreak = 0
+    private var saturatedTicks = 0
+    private var peakRetired = 0L
+    private var maximumCapacity = config.fallbackCapacity
 
     fun calibrated(measurement: VmCapacityCalibration) {
         val throughput = BigInteger.valueOf(measurement.retiredInstructions).multiply(BigInteger.valueOf(config.tickNanos))
@@ -79,48 +85,85 @@ class VmCapacityGovernor(
         val denominator = BigInteger.valueOf(measurement.elapsedNanos).multiply(BigInteger.valueOf(10_000))
         val result = numerator.divide(denominator).max(BigInteger.ONE).min(BigInteger.valueOf(Long.MAX_VALUE))
         calibratedCapacity = result.toLong()
+        maximumCapacity = result.multiply(BigInteger.valueOf(MAXIMUM_MULTIPLIER)).min(BigInteger.valueOf(Long.MAX_VALUE)).toLong()
         currentCapacity = calibratedCapacity
         measuredWorkers = measurement.concurrentWorkers
         fallbackReason = null
         overrunStreak = 0
-        headroomStreak = 0
+        resetWindow()
     }
 
     fun calibrationFailed(reason: String) {
         require(reason.isNotBlank()) { "calibration failure reason must not be blank" }
         calibratedCapacity = config.fallbackCapacity
+        maximumCapacity = calibratedCapacity
         currentCapacity = config.fallbackCapacity
         measuredWorkers = 0
         fallbackReason = reason
         overrunStreak = 0
-        headroomStreak = 0
+        resetWindow()
     }
 
+    // Keep the original entry point for callers without native retirement counters.
     fun observeTick(
         hadDemand: Boolean,
         deadlineOverrun: Boolean,
+    ) = observeTick(hadDemand, deadlineOverrun, 0, 0)
+
+    internal fun observeTick(
+        hadDemand: Boolean,
+        deadlineOverrun: Boolean,
+        requestedInstructions: Long,
+        retiredInstructions: Long,
     ) {
-        if (!hadDemand) {
-            overrunStreak = 0
-            headroomStreak = 0
-            return
-        }
-        if (deadlineOverrun) {
-            headroomStreak = 0
-            if (++overrunStreak >= OVERRUN_TICKS) {
+        if (!hadDemand || deadlineOverrun) {
+            // Extra credit is speculative. A single exhausted worker revokes it immediately.
+            currentCapacity = minOf(currentCapacity, calibratedCapacity)
+            resetWindow()
+            if (!hadDemand) {
+                overrunStreak = 0
+            } else if (++overrunStreak >= OVERRUN_TICKS) {
                 currentCapacity = (currentCapacity - maxOf(1, currentCapacity / 5)).coerceAtLeast(minimumCapacity)
                 overrunStreak = 0
             }
-        } else {
-            overrunStreak = 0
+            return
+        }
+
+        overrunStreak = 0
+        if (currentCapacity < calibratedCapacity) {
             if (++headroomStreak >= RECOVERY_TICKS) {
                 currentCapacity += minOf(maxOf(1, currentCapacity / 20), calibratedCapacity - currentCapacity)
-                headroomStreak = 0
+                resetWindow()
             }
+            return
         }
+        if (fallbackReason != null) return
+
+        // Periodic programs can alternate between spending the full grant and waiting for a timer.
+        // Count actual retirement, since every runnable computer requests its entire entitlement.
+        if (requestedInstructions > currentCapacity && retiredInstructions >= currentCapacity - currentCapacity / 10) {
+            saturatedTicks++
+        }
+        peakRetired = maxOf(peakRetired, retiredInstructions)
+        if (++headroomStreak < WINDOW_TICKS) return
+        val limit = minOf(requestedInstructions, maximumCapacity)
+        if (saturatedTicks >= WINDOW_TICKS / 2 && limit > currentCapacity) {
+            currentCapacity += minOf(maxOf(1, currentCapacity / 2), limit - currentCapacity)
+        } else if (peakRetired < currentCapacity / 2) {
+            currentCapacity = maxOf(calibratedCapacity, currentCapacity / 2)
+        }
+        resetWindow()
+    }
+
+    private fun resetWindow() {
+        headroomStreak = 0
+        saturatedTicks = 0
+        peakRetired = 0
     }
 
     private companion object {
+        const val WINDOW_TICKS = 4
+        const val MAXIMUM_MULTIPLIER = 8L
         const val OVERRUN_TICKS = 4
         const val RECOVERY_TICKS = 100
     }

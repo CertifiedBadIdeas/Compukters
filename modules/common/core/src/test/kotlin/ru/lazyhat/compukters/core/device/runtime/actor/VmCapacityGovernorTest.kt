@@ -70,4 +70,75 @@ class VmCapacityGovernorTest {
         repeat(200) { governor.observeTick(hadDemand = true, deadlineOverrun = true) }
         assertEquals(100, governor.currentCapacity)
     }
+
+    @Test
+    fun `growth requires actual retirements and contention across multiple ticks`() {
+        val governor = calibratedGovernor()
+        repeat(12) {
+            governor.observeTick(true, false, requestedInstructions = 1_000, retiredInstructions = 1_000)
+        }
+        repeat(12) {
+            governor.observeTick(true, false, requestedInstructions = 10_000, retiredInstructions = 200)
+        }
+        assertEquals(1_000, governor.currentCapacity)
+        repeat(3) { governor.observeTick(true, false, 10_000, 1_000) }
+        assertEquals(1_000, governor.currentCapacity)
+        governor.observeTick(true, false, 10_000, 0)
+        assertEquals(1_500, governor.currentCapacity)
+        assertEquals(1_000, governor.calibratedCapacity)
+        assertEquals(2_500_000, governor.hostTimeBudgetNanos)
+    }
+
+    @Test
+    fun `extra credit is bounded by demand and withdrawn on exhaustion or idle`() {
+        val governor = calibratedGovernor()
+        repeat(8) { governor.observeTick(true, false, 1_100, 1_000) }
+        assertEquals(1_100, governor.currentCapacity)
+        governor.observeTick(true, true, 1_100, 1_100)
+        assertEquals(1_000, governor.currentCapacity)
+        repeat(100) { governor.observeTick(true, false, 100_000, governor.currentCapacity) }
+        assertEquals(8_000, governor.currentCapacity)
+        repeat(4) { governor.observeTick(true, false, 100_000, 10) }
+        assertEquals(4_000, governor.currentCapacity)
+        governor.observeTick(false, false)
+        assertEquals(1_000, governor.currentCapacity)
+    }
+
+    @Test
+    fun `fallback and reduced budgets cannot be boosted by excess demand`() {
+        val governor = calibratedGovernor()
+        repeat(4) { governor.observeTick(true, true, 2_000, 1_000) }
+        repeat(20) { governor.observeTick(true, false, 2_000, 800) }
+        assertEquals(800, governor.currentCapacity)
+        governor.calibrationFailed("unavailable")
+        repeat(20) { governor.observeTick(true, false, 2_000, 1) }
+        assertEquals(1, governor.currentCapacity)
+    }
+
+    @Test
+    fun `alternating timer waits allow growth but stale pressure cannot survive recalibration`() {
+        val governor = calibratedGovernor()
+        repeat(2) {
+            governor.observeTick(true, false, 10_000, 900)
+            governor.observeTick(true, false, 10_000, 0)
+        }
+        assertEquals(1_500, governor.currentCapacity)
+        repeat(3) { governor.observeTick(true, false, 10_000, 1_500) }
+        governor.calibrated(VmCapacityCalibration(80_000, 50_000_000, 1))
+        governor.observeTick(true, false, 10_000, 2_000)
+        assertEquals(2_000, governor.currentCapacity)
+    }
+
+    @Test
+    fun `large calibrated capacities grow without overflowing`() {
+        val governor = VmCapacityGovernor(VmCapacityGovernorConfig(hostSharePercent = 100, safetyPercent = 100))
+        governor.calibrated(VmCapacityCalibration(Long.MAX_VALUE - 1, 50_000_000, 1))
+        repeat(8) { governor.observeTick(true, false, Long.MAX_VALUE, governor.currentCapacity) }
+        assertEquals(Long.MAX_VALUE, governor.currentCapacity)
+    }
+
+    private fun calibratedGovernor() =
+        VmCapacityGovernor(VmCapacityGovernorConfig(fallbackCapacity = 1)).apply {
+            calibrated(VmCapacityCalibration(40_000, 50_000_000, 1))
+        }
 }

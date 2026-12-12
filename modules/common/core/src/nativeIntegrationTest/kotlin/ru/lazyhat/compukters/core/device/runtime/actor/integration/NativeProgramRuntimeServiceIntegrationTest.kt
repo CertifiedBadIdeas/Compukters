@@ -14,6 +14,7 @@ import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeActorReply
 import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeActorValue
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorEndpoint
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSchedulerConfig
+import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityCalibration
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramStartResult
 import ru.lazyhat.compukters.core.device.runtime.program.RedstoneCommitResult
@@ -138,6 +139,27 @@ class NativeProgramRuntimeServiceIntegrationTest {
             assertEquals(1L, frame(service, endpoint, 101).retiredInstructions)
             assertTrue(service.frame(endpoint, 101).isCompletedExceptionally)
             assertEquals(2L, service.runtimeMetrics().retiredInstructionsTotal)
+        }
+    }
+
+    @Test
+    fun `sustained retirement grows a shared grant without raising the computer limit`() {
+        install()
+        NativeProgramRuntimeService(config(), perComputerEntitlement = 1).use { service ->
+            val endpoints = (1L..8L).map(::endpoint)
+            endpoints.forEach { start(service, it, "timer") }
+            service.acceptCapacityCalibration(VmCapacityCalibration(40, 50_000_000, 2))
+            assertEquals(1L, service.currentSafeCapacity())
+            for (tick in 1L..5L) {
+                service.beginCapacityFrame(tick)
+                service.observePreviousCapacityFrame()
+                val pending = endpoints.map { service.frame(it, tick) }
+                service.flushCapacityFrame()
+                val retired = pending.map { await(service, it).retiredInstructions }
+                assertTrue(retired.all { it in 0L..1L })
+                assertEquals(if (tick < 5) 1L else 2L, retired.sum())
+            }
+            assertEquals(1L, service.calibratedCapacity())
         }
     }
 
