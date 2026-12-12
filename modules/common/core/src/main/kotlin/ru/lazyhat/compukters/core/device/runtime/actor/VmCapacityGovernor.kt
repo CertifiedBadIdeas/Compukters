@@ -34,16 +34,23 @@ data class VmCapacityCalibration(
 
 data class VmCapacityGovernorConfig(
     val hostSharePercent: Int = 5,
+    val workerTimeBudgetMicros: Int = 0,
+    val fuelPerComputerPerTick: Int = DEFAULT_FUEL,
     val tickNanos: Long = 50_000_000,
     val nominalInstructionsPerComputerPerTick: Int = DEFAULT_NOMINAL_INSTRUCTIONS,
 ) {
     init {
         require(hostSharePercent in 1..100) { "host share must be 1..100 percent" }
+        require(workerTimeBudgetMicros in 0..MAX_WORKER_MICROS)
+        require(fuelPerComputerPerTick >= MIN_FUEL)
         require(tickNanos > 0) { "tick duration must be positive" }
         require(nominalInstructionsPerComputerPerTick > 0) { "nominal computer credit must be positive" }
     }
 
     companion object {
+        const val MAX_WORKER_MICROS = 50_000
+        const val MIN_FUEL = 4_096
+        const val DEFAULT_FUEL = 65_536
         const val DEFAULT_NOMINAL_INSTRUCTIONS = 65_536
     }
 }
@@ -58,17 +65,33 @@ class VmCapacityGovernor(
         private set
     var measuredWorkers: Int = 0
         private set
-    val hostTimeBudgetNanos: Long =
-        BigInteger
-            .valueOf(config.tickNanos)
-            .multiply(BigInteger.valueOf(config.hostSharePercent.toLong()))
-            .divide(BigInteger.valueOf(100))
-            .max(BigInteger.ONE)
-            .toLong()
+    private var measurement: VmCapacityCalibration? = null
+    val fuelPerComputer = config.fuelPerComputerPerTick
+    val configuredTimeNanos =
+        if (config.workerTimeBudgetMicros > 0) {
+            config.workerTimeBudgetMicros * 1_000L
+        } else {
+            BigInteger
+                .valueOf(config.tickNanos)
+                .multiply(BigInteger.valueOf(config.hostSharePercent.toLong()))
+                .divide(BigInteger.valueOf(100))
+                .max(BigInteger.ONE)
+                .toLong()
+        }
+    var hostTimeBudgetNanos = configuredTimeNanos
+        private set
+
+    /** Zero restores the setting selected when the server service opened. */
+    internal fun setWorkerTimeMicros(micros: Int) {
+        require(micros in 0..VmCapacityGovernorConfig.MAX_WORKER_MICROS)
+        hostTimeBudgetNanos = if (micros == 0) configuredTimeNanos else micros * 1_000L
+        measurement?.let(::calibrated)
+    }
 
     internal fun computerLimit(maximum: Int): Int = minOf(config.nominalInstructionsPerComputerPerTick, maximum)
 
     fun calibrated(measurement: VmCapacityCalibration) {
+        this.measurement = measurement
         // The sample already includes all workers. Scale it once for the configured time allowance.
         calibratedCapacity =
             BigInteger
@@ -83,6 +106,7 @@ class VmCapacityGovernor(
 
     fun calibrationFailed(reason: String) {
         require(reason.isNotBlank()) { "calibration failure reason must not be blank" }
+        measurement = null
         calibratedCapacity = 0
         measuredWorkers = 0
         fallbackReason = reason

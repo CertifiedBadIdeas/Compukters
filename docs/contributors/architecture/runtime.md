@@ -38,8 +38,16 @@ retired Guest instructions. Adding peers, running a long computation or changing
 result leaves the allowance unchanged. Unused credit expires at rollover. Computers cannot bank
 it or give it to another computer.
 
-The separate `vm.host_share_percent` setting gives each Rust worker a time allowance based on
-a 50 ms server tick. The default 5% gives each worker 2.5 ms. A slower host can execute fewer
+A second fixed ceiling, `vm.fuel_per_computer_per_tick` (65536 by default, minimum 4096),
+bounds the sum of fixed and dynamic Guest work across advances, processes and host continuations.
+Rust uses the same verified costs as the interpreter and JIT slice budgets. For example, continuing
+an array allocation can consume fuel even when no instruction retires. A remainder too small for
+the next verified slice expires. Interrupt handling and maintenance keep their separate limits.
+Only the world tick advances. A restored computer receives fresh credit on its next eligible tick.
+
+The separate `vm.worker_time_budget_us` setting gives each Rust worker up to 50000 microseconds
+per tick. Zero selects `vm.host_share_percent` of 50 ms. New configurations default to 20% (10 ms).
+An existing 5% configuration continues to give workers 2.5 ms each. A slower host can execute fewer
 instructions within that time. The server continues ticking while workers run. When a worker
 runs out of time, its computers may execute fewer instructions than granted. Each accepted
 fleet tick rotates the starting position within each worker's roster, so the same computer

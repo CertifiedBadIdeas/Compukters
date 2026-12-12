@@ -27,6 +27,16 @@ revokes eligibility. The maximum is 4096 unique native machine identities. JVM n
 fit their signed positive or nonnegative ranges. Repeated and stale ticks reject without refilling.
 A busy return leaves the previously accepted roster and quotas intact.
 
+An optional eight-byte trailer after the last roster entry contains the ASCII bytes `FUEL`
+and a little-endian u32 Guest budget per computer. A reused roster puts this trailer directly
+after the header. The value must fit a positive JVM Int and cover one configured Guest slice.
+A successful metered publication writes cumulative Guest work and exhausted fuel grants as
+two u64s into header bytes 24..40. The first 24 bytes retain their ordinary meaning. The largest
+packet is 65,584 bytes. Legacy packets without the trailer keep their original slice limits.
+Production game ticks use the metered extension and require the matching native library.
+Older implementations reject the extended length. The optional trailer leaves the session ABI
+and the checkpoint format unchanged.
+
 A 32-byte packet containing u64 machine, u64 tick and 16 zero bytes queues a gate release after
 the computer's earlier accepted effects. A 24-byte packet reads cumulative retired instructions,
 unused credits from settled frames and worker-time exhaustion count as three u64s. Successful tick

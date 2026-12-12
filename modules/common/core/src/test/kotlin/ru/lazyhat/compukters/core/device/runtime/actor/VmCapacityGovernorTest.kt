@@ -20,6 +20,7 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class VmCapacityGovernorTest {
     @Test
@@ -59,5 +60,23 @@ class VmCapacityGovernorTest {
         governor.calibrated(VmCapacityCalibration(Long.MAX_VALUE, 1, 8))
         assertEquals(Long.MAX_VALUE, governor.calibratedCapacity)
         assertEquals(Long.MAX_VALUE, governor.hostTimeBudgetNanos)
+    }
+
+    @Test
+    fun `explicit worker budget overrides legacy percentage and a live reset restores the configured value`() {
+        val governor = VmCapacityGovernor(VmCapacityGovernorConfig(hostSharePercent = 5, workerTimeBudgetMicros = 10_000))
+        governor.calibrated(VmCapacityCalibration(100_000, 100_000_000, 2))
+        assertEquals(10_000L, governor.calibratedCapacity)
+        governor.setWorkerTimeMicros(40_000)
+        assertEquals(40_000L, governor.calibratedCapacity)
+        assertEquals(65_536, governor.computerLimit(131_072))
+        assertEquals(65_536, governor.fuelPerComputer)
+        assertFailsWith<IllegalArgumentException> { governor.setWorkerTimeMicros(50_001) }
+        assertFailsWith<IllegalArgumentException> { governor.setWorkerTimeMicros(-1) }
+        assertEquals(40_000_000L, governor.hostTimeBudgetNanos)
+        governor.setWorkerTimeMicros(0)
+        assertEquals(10_000_000L, governor.hostTimeBudgetNanos)
+        assertEquals(10_000L, governor.calibratedCapacity)
+        assertFailsWith<IllegalArgumentException> { VmCapacityGovernorConfig(fuelPerComputerPerTick = 4_095) }
     }
 }

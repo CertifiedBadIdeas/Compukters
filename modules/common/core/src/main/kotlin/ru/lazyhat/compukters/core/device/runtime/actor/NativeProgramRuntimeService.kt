@@ -77,6 +77,7 @@ class NativeProgramRuntimeService(
 
     init {
         require(perComputerEntitlement > 0)
+        require(safeInstructionCapacity != null || capacityGovernor.fuelPerComputer >= tickBudget.guestBudgetPerAdvance)
         require(safeInstructionCapacity == null || safeInstructionCapacity >= 0)
         val fleetConfig =
             ExperimentalFleetConfig(
@@ -296,6 +297,7 @@ class NativeProgramRuntimeService(
                 capacity,
                 if (safeInstructionCapacity == null) capacityGovernor.hostTimeBudgetNanos else Long.MAX_VALUE,
                 (deadline - System.nanoTime()).coerceAtLeast(0),
+                fuel = if (safeInstructionCapacity == null) capacityGovernor.fuelPerComputer else null,
             )
         if (!accepted) return
         publication = null
@@ -431,6 +433,12 @@ class NativeProgramRuntimeService(
         return events
     }
 
+    override fun setWorkerTimeMicros(micros: Int) {
+        checkOwner()
+        check(!closed)
+        capacityGovernor.setWorkerTimeMicros(micros)
+    }
+
     override fun calibratedCapacity(): Long = capacityGovernor.calibratedCapacity
 
     override fun capacityFallbackReason(): String? = capacityGovernor.fallbackReason
@@ -461,6 +469,12 @@ class NativeProgramRuntimeService(
             lastPumpNanos = lastPumpNanos,
             calibratedInstructionCapacity = calibratedCapacity(),
             instructionsPerComputer = computerLimit,
+            workerCount = config.workerCount,
+            workerTimeMicros = (capacityGovernor.hostTimeBudgetNanos / 1_000L).toInt(),
+            configuredTimeMicros = (capacityGovernor.configuredTimeNanos / 1_000L).toInt(),
+            fuelPerComputer = if (safeInstructionCapacity == null) capacityGovernor.fuelPerComputer else 0,
+            fuelConsumedTotal = clockPacket.fuelConsumed,
+            fuelExhaustionsTotal = clockPacket.fuelExhaustions,
             workerTimeExhaustionsTotal = clockPacket.timeExhaustions,
             measuredCapacityWorkers = capacityGovernor.measuredWorkers,
             capacityFallbackReason = capacityFallbackReason(),

@@ -162,6 +162,8 @@ class NativeProgramRuntimeServiceIntegrationTest {
                 assertEquals(List(active.size) { 1L }, retired, "tick $tick")
                 val metrics = service.runtimeMetrics()
                 assertEquals(active.size.toLong(), metrics.reservedInstructionsLastFrame)
+                if (tick > 1) assertTrue(metrics.fuelConsumedTotal > 0)
+                assertEquals(65_536, metrics.fuelPerComputer)
                 assertEquals(0, metrics.throttledComputersLastFrame)
             }
         }

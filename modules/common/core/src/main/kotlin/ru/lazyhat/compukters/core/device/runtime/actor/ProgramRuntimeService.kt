@@ -17,6 +17,8 @@ import java.util.concurrent.CompletableFuture
 abstract class ProgramRuntimeService : ProgramRuntimeLifecycle {
     internal abstract val carrierRuntime: ActorRuntimeService
 
+    abstract fun setWorkerTimeMicros(micros: Int)
+
     abstract fun attachStandalone(
         endpoint: VmActorEndpoint,
         tickBudget: ProgramTickBudget = ProgramTickBudget(),

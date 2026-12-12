@@ -21,7 +21,7 @@ class ExperimentalFleetClockPacket(
     maximumActors: Int,
 ) {
     private val slots = maximumActors.coerceIn(1, MAXIMUM_ACTORS)
-    val storage: ByteBuffer = ByteBuffer.allocateDirect(HEADER + slots * RECORD).order(ByteOrder.LITTLE_ENDIAN)
+    val storage: ByteBuffer = ByteBuffer.allocateDirect(HEADER + slots * RECORD + FUEL_BYTES).order(ByteOrder.LITTLE_ENDIAN)
     private var acceptedSize = -1
     private var dirty = true
     private var size = 0
@@ -31,6 +31,11 @@ class ExperimentalFleetClockPacket(
     var unused = 0L
         private set
     var timeExhaustions = 0L
+        private set
+
+    var fuelConsumed = 0L
+        private set
+    var fuelExhaustions = 0L
         private set
 
     fun invalidateRoster() {
@@ -70,6 +75,7 @@ class ExperimentalFleetClockPacket(
         capacity: Long,
         executionNanos: Long,
         authorizationRemainingNanos: Long,
+        fuel: Int? = null,
     ): Boolean {
         require(tick >= 0 && cap > 0 && capacity >= 0 && executionNanos >= 0 && authorizationRemainingNanos >= 0)
         val replace = dirty || acceptedSize != size
@@ -79,7 +85,22 @@ class ExperimentalFleetClockPacket(
             .putLong(16, executionNanos)
             .putLong(24, authorizationRemainingNanos)
         storage.putInt(32, cap).putInt(36, if (replace) size else -1)
-        if (!transport.exchangeClock(this, if (replace) HEADER + size * RECORD else HEADER)) return false
+        val end = if (replace) HEADER + size * RECORD else HEADER
+        if (fuel == null) {
+            if (!transport.exchangeClock(this, end)) return false
+        } else {
+            require(fuel > 0)
+            // A header-only publication borrows the first cached machine word for its trailer.
+            val cached = storage.getLong(end)
+            try {
+                storage.putInt(end, FUEL_TAG).putInt(end + 4, fuel)
+                if (!transport.exchangeClock(this, end + FUEL_BYTES)) return false
+                fuelConsumed = storage.getLong(24)
+                fuelExhaustions = storage.getLong(32)
+            } finally {
+                storage.putLong(end, cached)
+            }
+        }
         readCounters()
         acceptedSize = size
         dirty = false
@@ -107,6 +128,8 @@ class ExperimentalFleetClockPacket(
     companion object {
         const val VERSION = 1
         const val MAXIMUM_ACTORS = 4096
+        private const val FUEL_TAG = 0x4C455546 // FUEL in little-endian order
+        private const val FUEL_BYTES = 8
         private const val HEADER = 40
         private const val RECORD = 16
     }

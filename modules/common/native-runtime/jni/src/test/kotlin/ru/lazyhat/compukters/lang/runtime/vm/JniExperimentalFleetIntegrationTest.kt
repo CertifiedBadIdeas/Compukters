@@ -69,7 +69,7 @@ class JniExperimentalFleetIntegrationTest {
                 packet.beginRoster()
                 packet.member(machine, demand = true, receipt = true, gated = true)
                 val transport = fleet as ExperimentalFleetClockTransport
-                assertTrue(packet.publish(transport, 1, 256, 1024, 1_000_000_000L, deadline - System.nanoTime()))
+                assertTrue(packet.publish(transport, 1, 256, 1024, 1_000_000_000L, deadline - System.nanoTime(), fuel = 512))
                 packet.release(transport, machine, 1)
             } else {
                 fleet.grantFrame(machine, 1, 256, 1_000_000_000L, deadline)

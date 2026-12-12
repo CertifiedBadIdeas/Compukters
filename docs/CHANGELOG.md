@@ -54,6 +54,11 @@ headings so this page has one stable URL that can be shared outside the reposito
   and other computers. The default is 65536, set by `vm.nominal_instructions_per_computer_per_tick`
   and capped by `vm.instructions_per_computer_per_tick`. Workers rotate the first computer served
   each tick. The VM reports how often workers exhaust their time allowance.
+- Each computer also receives 65536 Guest work units (Fuel) by default. Allocation and other
+  variable-cost operations spend the same per-tick allowance across execution slices. Servers
+  can set `vm.fuel_per_computer_per_tick` and `vm.worker_time_budget_us` independently.
+  New configurations allow 10 ms per worker. Existing percentage settings remain effective
+  when the explicit time budget is zero.
 - The server can deliver up to 4096 VM results per tick within the existing 2 ms delivery budget.
 
 - Guest execution uses the Rust worker pool on both supported Minecraft versions. The JVM execution scheduler

@@ -66,10 +66,23 @@ object CompuktersServerConfig {
                 1,
                 Int.MAX_VALUE,
             )
+    private val workerTimeBudgetMicros =
+        builder
+            .comment("Microseconds per VM worker per tick. Zero uses host_share_percent.")
+            .defineInRange("vm.worker_time_budget_us", 0, 0, VmCapacityGovernorConfig.MAX_WORKER_MICROS)
+    private val fuelPerComputer =
+        builder
+            .comment("Fixed plus dynamic Guest work units per active computer per tick")
+            .defineInRange(
+                "vm.fuel_per_computer_per_tick",
+                VmCapacityGovernorConfig.DEFAULT_FUEL,
+                VmCapacityGovernorConfig.MIN_FUEL,
+                Int.MAX_VALUE,
+            )
     private val hostSharePercent =
         builder
             .comment("Execution time per VM worker as a percentage of 50 ms, independent of instruction credit")
-            .defineInRange("vm.host_share_percent", 5, 1, 50)
+            .defineInRange("vm.host_share_percent", 20, 1, 50)
 
     private val peripheralRadius =
         builder
@@ -88,6 +101,8 @@ object CompuktersServerConfig {
     fun capacityGovernorConfig(): VmCapacityGovernorConfig =
         VmCapacityGovernorConfig(
             hostSharePercent = hostSharePercent.get(),
+            workerTimeBudgetMicros = workerTimeBudgetMicros.get(),
+            fuelPerComputerPerTick = fuelPerComputer.get(),
             nominalInstructionsPerComputerPerTick = nominalInstructionsPerComputerPerTick.get(),
         )
 
