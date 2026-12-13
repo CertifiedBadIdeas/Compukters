@@ -20,9 +20,9 @@ package ru.lazyhat.compukters.impl.ide
 
 import kotlin.math.roundToInt
 
-internal const val IDE_SCROLLBAR_SIZE = 8
+const val IDE_SCROLLBAR_SIZE = 8
 
-enum class IdeScrollTarget { Hover, EditorLines, EditorColumns }
+enum class IdeScrollTarget { Hover, EditorLines, EditorColumns, ListRows }
 
 data class IdeScrollbar(
     val target: IdeScrollTarget,
@@ -56,7 +56,7 @@ data class IdeScrollbar(
 }
 
 /** Keeps pointer capture until release, including outside the original track. */
-internal class IdeScrollbarInteraction {
+class IdeScrollbarInteraction {
     private var dragging: IdeScrollbar? = null
     private var grabOffset = 0.0
     val active: Boolean get() = dragging != null

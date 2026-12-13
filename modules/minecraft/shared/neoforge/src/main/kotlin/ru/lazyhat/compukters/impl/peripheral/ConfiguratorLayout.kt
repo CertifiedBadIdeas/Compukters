@@ -6,7 +6,10 @@
 
 package ru.lazyhat.compukters.impl.peripheral
 
+import ru.lazyhat.compukters.impl.ide.IDE_SCROLLBAR_SIZE
 import ru.lazyhat.compukters.impl.ide.IdeRect
+import ru.lazyhat.compukters.impl.ide.IdeScrollTarget
+import ru.lazyhat.compukters.impl.ide.IdeScrollbar
 
 /** Geometry shared by native widgets, painting and member selection. */
 internal class ConfiguratorLayout(
@@ -28,18 +31,26 @@ internal class ConfiguratorLayout(
     val right = x + w - 12
     val field = IdeRect(left, y + 42, right, y + 64)
     val list = IdeRect(left, y + 99, right, y + 99 + rows * ROW)
+    val scrollbar =
+        if (entries > rows) {
+            val track = IdeRect(right - IDE_SCROLLBAR_SIZE - 2, list.top + 3, right - 2, list.bottom - 3)
+            IdeScrollbar(IdeScrollTarget.ListRows, track, first, entries - rows, rows)
+        } else {
+            null
+        }
+    private val rowRight = scrollbar?.track?.left ?: right
     val done = IdeRect(right - 76, panel.bottom - 30, right, panel.bottom - 10)
     val cancel = IdeRect(done.left - 82, done.top, done.left - 6, done.bottom)
 
     fun row(index: Int): IdeRect {
         require(index in first until end)
         val top = list.top + (index - first) * ROW
-        return IdeRect(left, top, right, top + ROW)
+        return IdeRect(left, top, rowRight, top + ROW)
     }
 
     fun remove(index: Int): IdeRect {
         val top = row(index).top + 5
-        return IdeRect(right - 24, top, right - 6, top + 18)
+        return IdeRect(rowRight - 24, top, rowRight - 6, top + 18)
     }
 
     private companion object {

@@ -18,7 +18,9 @@ import ru.lazyhat.compukters.impl.ide.IdeFillCanvas
 import ru.lazyhat.compukters.impl.ide.IdeFocusGroup
 import ru.lazyhat.compukters.impl.ide.IdeHitAction
 import ru.lazyhat.compukters.impl.ide.IdeHitTarget
+import ru.lazyhat.compukters.impl.ide.IdeMetrics
 import ru.lazyhat.compukters.impl.ide.IdeRect
+import ru.lazyhat.compukters.impl.ide.IdeScrollbarInteraction
 import ru.lazyhat.compukters.impl.ide.IdeWindowSurface
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorMode
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorSaveResult
@@ -47,7 +49,8 @@ internal abstract class ConfiguratorBaseScreen(
         private set
     private lateinit var layout: ConfiguratorLayout
     private var saveResult: PeripheralConfiguratorSaveResult? = null
-    private var rowOffset = 0
+    protected val scroll = IdeScrollbarInteraction()
+    private val removals = mutableListOf<Button>()
     private val buttons = mutableListOf<Control>()
 
     private data class Control(
@@ -60,8 +63,9 @@ internal abstract class ConfiguratorBaseScreen(
 
     override fun init() {
         val value = if (::nameBox.isInitialized) nameBox.value else snapshot.configuredName
-        layout = ConfiguratorLayout(width, height, if (snapshot.topologyLimitExceeded) 0 else snapshot.entries.size, rowOffset)
-        rowOffset = layout.first
+        scroll.release()
+        val offset = if (::layout.isInitialized) layout.first else 0
+        layout = ConfiguratorLayout(width, height, if (snapshot.topologyLimitExceeded) 0 else snapshot.entries.size, offset)
         val field = layout.field
         nameBox =
             EditBox(
@@ -80,28 +84,61 @@ internal abstract class ConfiguratorBaseScreen(
         addWidget(nameBox)
         setInitialFocus(nameBox)
         buttons.clear()
+        removals.clear()
 
         fun button(
             bounds: IdeRect,
             text: Component,
             style: IdeControlStyle,
             action: () -> Unit,
-        ) {
+        ): Button {
             val widget = Button.builder(text) { action() }.bounds(bounds.left, bounds.top, bounds.width, bounds.height).build()
             buttons += Control(addWidget(widget), bounds, style)
+            return widget
         }
         button(layout.cancel, Component.translatable("gui.cancel"), IdeControlStyle.Neutral, ::onClose)
         button(layout.done, Component.translatable("gui.done"), IdeControlStyle.Primary, ::save)
         if (network) {
             for (index in layout.first until layout.end) {
-                val entry = snapshot.entries[index]
-                val instance = entry.instance ?: continue
-                button(layout.remove(index), label("remove", entry.name ?: entry.deviceKey), IdeControlStyle.Ghost) {
-                    removeMember(RemoveMemberPayload(hand, snapshot.context.toWire(), instance))
-                }
+                val slot = index - layout.first
+                removals +=
+                    button(layout.remove(index), Component.empty(), IdeControlStyle.Ghost) {
+                        val instance = snapshot.entries[layout.first + slot].instance ?: return@button
+                        removeMember(RemoveMemberPayload(hand, snapshot.context.toWire(), instance))
+                    }
             }
+            updateRemovals()
         }
     }
+
+    private fun updateRemovals() {
+        removals.forEachIndexed { slot, widget ->
+            val entry = snapshot.entries[layout.first + slot]
+            widget.visible = entry.instance != null
+            widget.active = widget.visible
+            widget.message = label("remove", entry.name ?: entry.deviceKey)
+        }
+    }
+
+    private fun scrollTo(position: Int) {
+        val next = position.coerceIn(0, layout.scrollbar?.maximum ?: return)
+        if (next == layout.first) return
+        layout = ConfiguratorLayout(width, height, snapshot.entries.size, next)
+        updateRemovals()
+    }
+
+    protected fun pressScrollbar(
+        x: Double,
+        y: Double,
+    ): Boolean {
+        val bar = layout.scrollbar ?: return false
+        return scroll.press(listOf(bar), x, y) { _, position -> scrollTo(position) }
+    }
+
+    protected fun dragScrollbar(
+        x: Double,
+        y: Double,
+    ): Boolean = scroll.drag(x, y) { _, position -> scrollTo(position) }
 
     override fun mouseScrolled(
         mouseX: Double,
@@ -112,12 +149,7 @@ internal abstract class ConfiguratorBaseScreen(
         if (!layout.list.containsPoint(mouseX, mouseY) || snapshot.topologyLimitExceeded || scrollY == 0.0) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
         }
-        val maximum = (snapshot.entries.size - layout.rows).coerceAtLeast(0)
-        val next = (rowOffset + if (scrollY > 0) -1 else 1).coerceIn(0, maximum)
-        if (next != rowOffset) {
-            rowOffset = next
-            rebuildWidgets()
-        }
+        if (!scroll.active) scrollTo(layout.first + if (scrollY > 0) -1 else 1)
         return true
     }
 
@@ -203,7 +235,7 @@ internal abstract class ConfiguratorBaseScreen(
             val row = layout.row(index)
             val entry = snapshot.entries[index]
             if (hovered(row)) IdeWindowSurface.roundedFill(canvas, row, IdeColors.HOVER)
-            if (index > layout.first) canvas.fill(IdeRect(left + 6, row.top, right - 6, row.top + 1), IdeColors.BORDER)
+            if (index > layout.first) canvas.fill(IdeRect(left + 6, row.top, row.right - 6, row.top + 1), IdeColors.BORDER)
             val stateColor =
                 when {
                     entry.duplicate -> IdeColors.ERROR
@@ -212,7 +244,7 @@ internal abstract class ConfiguratorBaseScreen(
                     else -> IdeColors.WARNING
                 }
             val state = label(if (entry.duplicate) "duplicate" else "availability.${entry.availability.name.lowercase()}").string
-            val end = right - if (network) 30 else 8
+            val end = row.right - if (network) 30 else 8
             val badge = fit(state, (end - left) / 2)
             val badgeLeft = end - font.width(badge)
             draw(badge, badgeLeft, row.top + 10, stateColor)
@@ -220,7 +252,18 @@ internal abstract class ConfiguratorBaseScreen(
             draw(fit(entry.name ?: label("unnamed").string, available), left + 8, row.top + 4, IdeColors.TEXT)
             draw(fit("${entry.providerId}:${entry.deviceKey.replace('_', ' ')}", available), left + 8, row.top + 16, IdeColors.MUTED)
         }
+        layout.scrollbar?.let { bar ->
+            val color =
+                when {
+                    scroll.active -> IdeColors.ACCENT
+                    hovered(bar.track) -> IdeColors.TEXT
+                    else -> IdeColors.MUTED
+                }
+            IdeWindowSurface.roundedFill(canvas, bar.track, IdeColors.FIELD, IdeMetrics.BUTTON_RADIUS)
+            IdeWindowSurface.roundedFill(canvas, bar.thumb, color, IdeMetrics.BUTTON_RADIUS)
+        }
         for ((widget, bounds, style) in buttons) {
+            if (!widget.visible) continue
             val hover = hovered(bounds) || widget.isFocused
             val target = IdeHitTarget(IdeHitAction.Confirm, bounds, widget.active, null, IdeFocusGroup.Dialog, 30)
             val remove = style == IdeControlStyle.Ghost

@@ -7,11 +7,64 @@
 package ru.lazyhat.compukters.impl.peripheral
 
 import ru.lazyhat.compukters.impl.ide.IdeColors
+import ru.lazyhat.compukters.impl.ide.IdeScrollbarInteraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ConfiguratorLayoutTest {
+    @Test
+    fun `device scrollbar is separate from row actions and disappears when all rows fit`() {
+        for (size in listOf(0, 1, 4)) assertNull(ConfiguratorLayout(400, 270, size, 1).scrollbar)
+        val resized = ConfiguratorLayout(400, 540, 7, 3)
+        assertNull(resized.scrollbar)
+        assertEquals(0, resized.first)
+        for (offset in 0..3) {
+            val layout = ConfiguratorLayout(400, 270, 7, offset)
+            val bar = assertNotNull(layout.scrollbar)
+            assertEquals(4, bar.page)
+            assertEquals(3, bar.maximum)
+            assertEquals(offset, bar.position)
+            assertTrue(layout.list.contains(bar.track))
+            assertTrue(bar.track.contains(bar.thumb))
+            for (index in layout.first until layout.end) {
+                assertTrue(layout.row(index).right <= bar.track.left)
+                assertTrue(layout.remove(index).right < bar.track.left)
+            }
+        }
+    }
+
+    @Test
+    fun `device thumb follows a drag outside the track and track clicks move a page`() {
+        var layout = ConfiguratorLayout(400, 270, 7, 1)
+        val scroll = IdeScrollbarInteraction()
+        val bar = assertNotNull(layout.scrollbar)
+        val x = bar.thumb.left + 1.0
+
+        fun move(position: Int) {
+            layout = ConfiguratorLayout(400, 270, 7, position)
+        }
+
+        fun press(y: Double) = scroll.press(listOf(assertNotNull(layout.scrollbar)), x, y) { _, pos -> move(pos) }
+
+        assertTrue(press(bar.thumb.top + 2.0))
+        assertTrue(scroll.drag(x - 100, layout.list.bottom + 5.0) { _, pos -> move(pos) })
+        assertEquals(3, layout.first)
+        assertEquals(7, layout.end)
+        assertEquals(bar.track.bottom, assertNotNull(layout.scrollbar).thumb.bottom)
+        assertTrue(scroll.release())
+        assertFalse(scroll.drag(x, 0.0) { _, pos -> move(pos) })
+        assertTrue(press(bar.track.top + 1.0))
+        assertEquals(0, layout.first)
+        assertEquals(bar.track.top, assertNotNull(layout.scrollbar).thumb.top)
+        assertFalse(scroll.active)
+        assertTrue(press(bar.track.bottom - 1.0))
+        assertEquals(3, layout.first)
+    }
+
     @Test
     fun `small and large screens keep controls inside their own rows after scrolling and resizing`() {
         for ((width, height) in listOf(320 to 240, 460 to 280, 960 to 540)) {

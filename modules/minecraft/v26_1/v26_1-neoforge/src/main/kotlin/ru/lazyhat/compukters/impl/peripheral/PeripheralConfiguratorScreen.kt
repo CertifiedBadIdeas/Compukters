@@ -14,6 +14,7 @@ package ru.lazyhat.compukters.impl.peripheral
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.input.KeyEvent
+import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.world.InteractionHand
 import net.neoforged.neoforge.client.network.ClientPacketDistributor
 import org.lwjgl.glfw.GLFW
@@ -27,6 +28,19 @@ internal class PeripheralConfiguratorScreen(
     override fun sendName(payload: SavePayload) = ClientPacketDistributor.sendToServer(payload)
 
     override fun removeMember(payload: RemoveMemberPayload) = ClientPacketDistributor.sendToServer(payload)
+
+    override fun mouseClicked(
+        event: MouseButtonEvent,
+        doubleClick: Boolean,
+    ): Boolean = (event.button() == 0 && pressScrollbar(event.x(), event.y())) || super.mouseClicked(event, doubleClick)
+
+    override fun mouseDragged(
+        event: MouseButtonEvent,
+        dragX: Double,
+        dragY: Double,
+    ): Boolean = (event.button() == 0 && dragScrollbar(event.x(), event.y())) || super.mouseDragged(event, dragX, dragY)
+
+    override fun mouseReleased(event: MouseButtonEvent): Boolean = (event.button() == 0 && scroll.release()) || super.mouseReleased(event)
 
     override fun keyPressed(event: KeyEvent): Boolean {
         if (nameBox.isFocused && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {

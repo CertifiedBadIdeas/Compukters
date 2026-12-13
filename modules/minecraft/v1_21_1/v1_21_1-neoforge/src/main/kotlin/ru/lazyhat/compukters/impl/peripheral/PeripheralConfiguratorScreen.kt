@@ -27,6 +27,26 @@ internal class PeripheralConfiguratorScreen(
 
     override fun removeMember(payload: RemoveMemberPayload) = PacketDistributor.sendToServer(payload)
 
+    override fun mouseClicked(
+        mouseX: Double,
+        mouseY: Double,
+        button: Int,
+    ): Boolean = (button == 0 && pressScrollbar(mouseX, mouseY)) || super.mouseClicked(mouseX, mouseY, button)
+
+    override fun mouseDragged(
+        mouseX: Double,
+        mouseY: Double,
+        button: Int,
+        dragX: Double,
+        dragY: Double,
+    ): Boolean = (button == 0 && dragScrollbar(mouseX, mouseY)) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
+
+    override fun mouseReleased(
+        mouseX: Double,
+        mouseY: Double,
+        button: Int,
+    ): Boolean = (button == 0 && scroll.release()) || super.mouseReleased(mouseX, mouseY, button)
+
     override fun keyPressed(
         keyCode: Int,
         scanCode: Int,
