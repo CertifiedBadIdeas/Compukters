@@ -11,18 +11,28 @@ import org.lwjgl.glfw.GLFW
 internal class KeyboardCaptureEscape {
     private var consumed = false
 
-    fun consume(action: Int, releaseCapture: () -> Boolean): Boolean =
+    fun consume(
+        action: Int,
+        releaseCapture: () -> Boolean,
+    ): Boolean =
         when (action) {
             GLFW.GLFW_PRESS -> {
                 consumed = releaseCapture()
                 consumed
             }
-            GLFW.GLFW_REPEAT -> consumed
+
+            GLFW.GLFW_REPEAT -> {
+                consumed
+            }
+
             GLFW.GLFW_RELEASE -> {
                 val handled = consumed
                 consumed = false
                 handled
             }
-            else -> false
+
+            else -> {
+                false
+            }
         }
 }
