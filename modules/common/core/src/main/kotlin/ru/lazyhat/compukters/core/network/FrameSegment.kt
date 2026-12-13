@@ -50,20 +50,27 @@ internal class FrameSegment(
         source: Port,
         destination: Long?,
         data: ByteArray,
+        offset: Int = 0,
+        count: Int = 1,
     ): SendResult {
+        require(offset in 0..data.size && count > 0 && (data.size - offset) % count == 0)
         if (!source.attached) return SendResult.DETACHED
-        if (data.size > engine.limits.maxFrameBytes || data.size > capacity.bytesPerTick) return SendResult.OVERSIZE
-        if (source.outbox.size >= engine.limits.queueDepth) return SendResult.QUEUE_FULL
+        val size = (data.size - offset) / count
+        if (size > engine.limits.maxFrameBytes || size > capacity.bytesPerTick) return SendResult.OVERSIZE
+        if (count > engine.limits.queueDepth - source.outbox.size) return SendResult.QUEUE_FULL
         val target = destination?.let { members[it] ?: return SendResult.NO_PEER }
         if (target === source || members.size < 2) return SendResult.NO_PEER
-        val copies = if (target == null) members.size - 1 else 1
-        val admission = engine.reserve(copies, data.size)
+        val copies = if (target == null) members.size - 1 else count
+        val admission = engine.reserve(copies, size)
         if (admission != SendResult.ACCEPTED) return admission
 
         // Hold the original attachment identities. Replacing a device cannot redirect queued frames.
         val targets = if (target == null) members.values.filter { it !== source } else listOf(target)
         if (source.outbox.isEmpty()) senders.addLast(source)
-        source.outbox.addLast(Transmission(targets, data.copyOf()))
+        repeat(count) { index ->
+            val start = offset + size * index
+            source.outbox.addLast(Transmission(targets, data.copyOfRange(start, start + size)))
+        }
         if (!scheduled) {
             scheduled = true
             engine.activate(this)
@@ -136,6 +143,30 @@ internal class FrameSegment(
             data: ByteArray,
         ): SendResult = submit(this, destination, data)
 
+        override fun sendBatch(
+            destination: Long,
+            data: ByteArray,
+            offset: Int,
+            count: Int,
+        ): SendResult = submit(this, destination, data, offset, count)
+
+        override fun receiveBatch(
+            maxFrames: Int,
+            maxBytes: Int,
+        ): List<ReceivedFrame> {
+            require(maxFrames > 0 && maxBytes >= 0)
+            val first = inbox.firstOrNull() ?: return emptyList()
+            val frames = mutableListOf<ReceivedFrame>()
+            var bytes = 0
+            while (frames.size < maxFrames) {
+                val next = inbox.firstOrNull() ?: break
+                if (next.source != first.source || next.data.size != first.data.size || next.data.size > maxBytes - bytes) break
+                frames += checkNotNull(receive())
+                bytes += next.data.size
+            }
+            return frames
+        }
+
         override fun broadcast(data: ByteArray): SendResult = submit(this, null, data)
 
         fun offer(frame: ReceivedFrame) {
@@ -174,6 +205,20 @@ internal interface FramePort {
         destination: Long,
         data: ByteArray,
     ): SendResult
+
+    /** Atomically enqueue count equal-sized unicast frames from the given offset. */
+    fun sendBatch(
+        destination: Long,
+        data: ByteArray,
+        offset: Int,
+        count: Int,
+    ): SendResult
+
+    /** Drain a contiguous run of equal-sized frames from a single sender. */
+    fun receiveBatch(
+        maxFrames: Int,
+        maxBytes: Int,
+    ): List<ReceivedFrame>
 
     fun broadcast(data: ByteArray): SendResult
 
