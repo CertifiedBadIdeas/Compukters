@@ -2972,6 +2972,54 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `isolated frame transport programs lower with a Guest relay`() =
+        withAdapter { adapter ->
+            val programs =
+                mapOf(
+                    "source" to
+                        """
+                        import compukter.network.Network
+                        fun main() {
+                            val frames = ByteArray(18)
+                            frames[0] = 1
+                            frames[1] = 2
+                            frames[9] = 2
+                            frames[10] = 20
+                            frames[14] = 40
+                            Network.send(frames)
+                            frames[10] = 0
+                        }
+                        """.trimIndent(),
+                    "relay" to
+                        """
+                        import compukter.network.Network
+                        fun main() {
+                            val frames = Network.receive()
+                            require(frames.size == 18 && frames[1].toInt() == 2 && frames[9].toInt() == 1)
+                            frames[9] = 3
+                            frames[10] = (frames[10].toInt() + 1).toByte()
+                            frames[14] = (frames[14].toInt() + 1).toByte()
+                            Network.send(frames)
+                        }
+                        """.trimIndent(),
+                    "sink" to
+                        """
+                        import compukter.network.Network
+                        fun main() {
+                            val frames = Network.receive()
+                            require(frames.size == 18 && frames[1].toInt() == 2 && frames[9].toInt() == 2)
+                            require(frames[10].toInt() == 21 && frames[14].toInt() == 41)
+                        }
+                        """.trimIndent(),
+                )
+            programs.forEach { (name, source) ->
+                val result = adapter.compile(request(source))
+                val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+                System.getProperty("compukter.vm.frameArtifacts")?.let { Path.of(it, "$name.cpkt").writeBytes(bytes) }
+            }
+        }
+
+    @Test
     fun `binary computer network programs lower for GameTest`() =
         withAdapter { adapter ->
             val programs =

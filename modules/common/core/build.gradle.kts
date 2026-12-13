@@ -81,11 +81,14 @@ tasks.test {
     useJUnitPlatform()
 }
 
+val frameArtifacts = project(":compiler-k2").layout.buildDirectory.dir("generated/conformance/frames")
+
 val programRuntimeIntegrationTest =
     tasks.register<Test>("programRuntimeIntegrationTest") {
         description = "Runs a compiler-produced Kotlin artifact through the server runtime host and native VM."
         group = "verification"
         dependsOn(
+            ":compiler-k2:generateFrameTransportArtifacts",
             ":compiler-k2:generateBootArtifact",
             ":compiler-k2:generateKotlincArtifact",
             ":compiler-k2:generateShellArtifact",
@@ -109,6 +112,8 @@ val programRuntimeIntegrationTest =
                 languageVersion.set(JavaLanguageVersion.of(25))
             },
         )
+        inputs.dir(frameArtifacts)
+        systemProperty("compukters.frame.artifacts", frameArtifacts.get().asFile.absolutePath)
         inputs.file(compukterFfiLibrary)
         inputs.file(programRuntimeArtifact)
         inputs.file(bootRuntimeArtifact)

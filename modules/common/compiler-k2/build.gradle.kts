@@ -2039,6 +2039,25 @@ val generateNetworkConformanceArtifacts = tasks.register<Test>("generateNetworkC
     }
 }
 
+val frameTransportDirectory = layout.buildDirectory.dir("generated/conformance/frames")
+tasks.register<Test>("generateFrameTransportArtifacts") {
+    description = "Compiles the isolated VM frame transport fixtures."
+    group = "verification"
+    dependsOn(tasks.jar)
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("*isolated frame transport programs*")
+    inputs.file(workerJar)
+    outputs.dir(frameTransportDirectory)
+    val networkOutput = frameTransportDirectory.get().asFile
+    systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
+    systemProperty("compukter.vm.frameArtifacts", networkOutput.absolutePath)
+    doFirst {
+        check(networkOutput.isDirectory || networkOutput.mkdirs()) { "Cannot create $networkOutput" }
+    }
+}
+
 val geometryConformanceArtifact = layout.buildDirectory.file("generated/conformance/kotlin-geometry.cpkt")
 tasks.register<Test>("generateGeometryConformanceArtifact") {
     description = "Compiles reusable Guest vectors, aliases and rectangles for VM conformance."
