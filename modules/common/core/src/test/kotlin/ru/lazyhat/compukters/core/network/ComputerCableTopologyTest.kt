@@ -73,6 +73,35 @@ class ComputerCableTopologyTest {
         )
     }
 
+    @Test fun `bus branches connect all peers and a cut isolates the two components`() {
+        val nodes = mapOf(0 to cable, 1 to pc, 2 to pc, 3 to pc, 4 to cable)
+        val joined = graph(nodes, 0 to 1, 0 to 2, 0 to 4, 4 to 3)
+        val engine = FrameEngine()
+
+        fun connect(
+            topology: ComputerCableTopology<Int>,
+            start: Int,
+        ): Map<Int, FramePort> {
+            val bus = engine.segment()
+            val line = assertIs<ComputerCableResult.Line<Int>>(topology.inspectBus(start, engine.limits.maxSegmentPorts))
+            return line.computers.associateWith { bus.attach(it.toLong()) }
+        }
+        val ports = connect(joined, 0)
+        assertEquals(3, ports.size)
+        assertEquals(SendResult.ACCEPTED, ports.getValue(1).send(3, byteArrayOf(1)))
+        engine.advance()
+        assertEquals(1L, ports.getValue(3).receive()?.source)
+        ports.values.forEach(FramePort::detach)
+        val split = graph(nodes, 0 to 1, 0 to 2, 4 to 3)
+        val left = connect(split, 0)
+        val right = connect(split, 4)
+        assertEquals(SendResult.NO_PEER, left.getValue(1).send(3, ByteArray(0)))
+        assertEquals(SendResult.NO_PEER, right.getValue(3).send(1, ByteArray(0)))
+        assertEquals(ComputerCableResult.Rejected(CableRejection.TOO_MANY_COMPUTERS), joined.inspectBus(0, 2))
+        val loop = graph(nodes + (5 to cable), 0 to 4, 4 to 5, 5 to 0)
+        assertEquals(ComputerCableResult.Rejected(CableRejection.LOOP), loop.inspectBus(0, 3))
+    }
+
     @Test fun `loop is rejected`() {
         assertEquals(
             ComputerCableResult.Rejected(CableRejection.LOOP),

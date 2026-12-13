@@ -43,13 +43,28 @@ class ComputerCableTopology<N>(
         require(maximumCables > 0)
     }
 
-    fun inspect(start: N): ComputerCableResult<N> {
+    fun inspect(start: N): ComputerCableResult<N> = inspect(start, 2, false)
+
+    /** Opt-in shared bus. Keep the two-peer game adapter on the stricter placement rules. */
+    internal fun inspectBus(
+        start: N,
+        maximumPorts: Int,
+    ): ComputerCableResult<N> {
+        require(maximumPorts > 0)
+        return inspect(start, maximumPorts, true)
+    }
+
+    private fun inspect(
+        start: N,
+        maximumPorts: Int,
+        branches: Boolean,
+    ): ComputerCableResult<N> {
         val seen = linkedSetOf<N>()
         val parents = hashMapOf<N, N>()
         val pending = ArrayDeque<N>()
         val computers = mutableListOf<N>()
         var cables = 0
-        var visits = 0
+        var visits = 0L
         var unloaded = false
         seen += start
         pending += start
@@ -60,13 +75,17 @@ class ComputerCableTopology<N>(
             if (type == CableNode.EMPTY) return ComputerCableResult.Line(emptySet(), emptyList())
             if (type == CableNode.COMPUTER) {
                 computers += node
-                if (computers.size > 2) return ComputerCableResult.Rejected(CableRejection.TOO_MANY_COMPUTERS)
+                if (computers.size > maximumPorts) return ComputerCableResult.Rejected(CableRejection.TOO_MANY_COMPUTERS)
             } else if (++cables > maximumCables) {
                 return ComputerCableResult.Rejected(CableRejection.LIMIT_REACHED)
             }
             var degree = 0
             for (neighbor in neighbors(node)) {
-                if (++visits > (maximumCables + 2).toLong() * 6) return ComputerCableResult.Rejected(CableRejection.LIMIT_REACHED)
+                if (++visits >
+                    (maximumCables.toLong() + maximumPorts) * 6
+                ) {
+                    return ComputerCableResult.Rejected(CableRejection.LIMIT_REACHED)
+                }
                 val other = kind(neighbor)
                 if (other == CableNode.UNLOADED) {
                     unloaded = true
@@ -74,17 +93,8 @@ class ComputerCableTopology<N>(
                 }
                 if (other == CableNode.EMPTY || (type == CableNode.COMPUTER && other == CableNode.COMPUTER)) continue
                 degree++
-                if (degree > if (type == CableNode.COMPUTER) 1 else 2) {
-                    return ComputerCableResult.Rejected(
-                        if (type ==
-                            CableNode.COMPUTER
-                        ) {
-                            CableRejection.PORT_OCCUPIED
-                        } else {
-                            CableRejection.BRANCH
-                        },
-                    )
-                }
+                if (type == CableNode.COMPUTER && degree > 1) return ComputerCableResult.Rejected(CableRejection.PORT_OCCUPIED)
+                if (!branches && degree > 2) return ComputerCableResult.Rejected(CableRejection.BRANCH)
                 if (neighbor == parents[node]) continue
                 if (!seen.add(neighbor)) return ComputerCableResult.Rejected(CableRejection.LOOP)
                 parents[neighbor] = node
