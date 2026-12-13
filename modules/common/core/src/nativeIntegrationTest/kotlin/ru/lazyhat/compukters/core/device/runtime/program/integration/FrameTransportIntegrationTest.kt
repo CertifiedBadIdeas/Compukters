@@ -20,12 +20,22 @@ package ru.lazyhat.compukters.core.device.runtime.program.integration
 
 import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
+import ru.lazyhat.compukters.core.network.AntennaPattern
+import ru.lazyhat.compukters.core.network.ComputerNetworkProgramHost
 import ru.lazyhat.compukters.core.network.FrameEngine
 import ru.lazyhat.compukters.core.network.FramePort
 import ru.lazyhat.compukters.core.network.FrameProgramHost
+import ru.lazyhat.compukters.core.network.RadioMedium
+import ru.lazyhat.compukters.core.network.RadioTerminal
+import ru.lazyhat.compukters.core.network.RadioVector
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetwork
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkLink
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
+import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import ru.lazyhat.compukters.lang.runtime.vm.VmSession
@@ -123,6 +133,104 @@ class FrameTransportIntegrationTest {
                     if (event is ExperimentalFleetEvent.Stopped) stopped += event.machine
                 }
                 assertEquals(nodes.size, stopped.size)
+            }
+        }
+    }
+
+    @Test
+    fun `native delivery wakes other workers without JVM requests or extra host credit`() = nativeRelay(false)
+
+    @Test
+    fun `station can aim the return beam after the first native transmission`() = nativeRelay(true)
+
+    private fun nativeRelay(radio: Boolean) {
+        installFfmRuntime()
+        VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
+        val root = Path.of(requireNotNull(System.getProperty("compukters.frame.artifacts")))
+        val config = ExperimentalFleetConfig(3, 64, 64, 131072, 131072, 1, 64, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        VmRuntime.openExperimentalFleet(config).use { fleet ->
+            val machines =
+                listOf("source", "relay", "sink").map { name ->
+                    VmSession.open(root.resolve(name + ".cpkt").readBytes(), listOf(ComputerNetworkProgramHost.SCHEMA)).use {
+                        it.transferToFleet(fleet)
+                    }
+                }
+            val network = ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport)
+            val deadline = System.nanoTime() + 10_000_000_000L
+            val halted = mutableSetOf<Long>()
+            var exhausted = false
+
+            fun await(condition: () -> Boolean) {
+                while (!condition()) {
+                    check(System.nanoTime() < deadline) { "Timed out waiting for native network ${network.status()}" }
+                    when (val event = fleet.poll() ?: continue) {
+                        is ExperimentalFleetEvent.Quiescent -> {
+                            if (event.frame?.reason == FleetWaitReason.REQUESTS) {
+                                assertEquals(machines[1], event.machine)
+                                exhausted = true
+                            }
+                        }
+
+                        is ExperimentalFleetEvent.Outcome -> {
+                            assertIs<VmOutcome.Halted>(event.outcome)
+                            halted += event.machine
+                        }
+
+                        else -> {
+                            error("Unexpected fleet event $event")
+                        }
+                    }
+                }
+            }
+
+            val ports = machines.mapIndexed { index, machine -> FleetNetworkPort(machine, 1, index + 1L, directional = radio) }
+
+            fun aimStation(aimed: Boolean) {
+                val ship = RadioVector(0.0, 0.0, 0.0)
+                val station = RadioVector(5000.0, 0.0, 0.0)
+                val beam = AntennaPattern.beam(station - ship, 5.0, 20.0)
+                val reply = if (aimed) AntennaPattern.beam(ship - station, 5.0, 20.0) else AntennaPattern.OMNI
+                val terminals =
+                    mapOf(
+                        machines[0] to RadioTerminal(ship, beam, null),
+                        machines[1] to RadioTerminal(station, reply, AntennaPattern.OMNI),
+                        machines[2] to RadioTerminal(ship, null, AntennaPattern.OMNI),
+                    )
+                val medium = RadioMedium(1000.0, terminals::get)
+                val links =
+                    machines.flatMap { from ->
+                        machines.filter { to -> medium.reaches(from, to) }.map { to -> FleetNetworkLink(from, to) }
+                    }
+                assertEquals(if (aimed) 2 else 1, links.size)
+                network.configure(ports, links)
+            }
+
+            try {
+                if (radio) aimStation(false) else network.configure(ports)
+                machines.forEach { fleet.grantFrame(it, 1, 131072, 1_000_000_000L, deadline) }
+                await { network.status().let { it.sending == 1L && it.receiving == 2L } }
+                assertEquals(2L, network.advance().delivered)
+                await { exhausted }
+                assertEquals(0L, network.status().sending)
+                fleet.grantFrame(machines[1], 2, 131072, 1_000_000_000L, deadline)
+                await { network.status().sending == 1L }
+                if (radio) aimStation(true)
+                val status = network.advance()
+                assertEquals(4L, status.nativeRequests)
+                assertEquals(4L, status.delivered)
+                assertEquals(0L, status.pendingCopies)
+                assertEquals(0L, status.backloggedReplies)
+                await { halted.size == machines.size }
+                assertEquals(machines.toSet(), halted)
+            } finally {
+                machines.forEach { fleet.stop(it) }
+                val stopped = mutableSetOf<Long>()
+                val cleanup = System.nanoTime() + 5_000_000_000L
+                while (stopped.size < machines.size && System.nanoTime() < cleanup) {
+                    val event = fleet.poll()
+                    if (event is ExperimentalFleetEvent.Stopped) stopped += event.machine
+                }
+                assertEquals(machines.size, stopped.size)
             }
         }
     }
