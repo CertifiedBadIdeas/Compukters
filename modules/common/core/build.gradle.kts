@@ -81,6 +81,7 @@ tasks.test {
     useJUnitPlatform()
 }
 
+val serviceArtifacts = project(":compiler-k2").layout.buildDirectory.dir("generated/conformance/services")
 val frameArtifacts = project(":compiler-k2").layout.buildDirectory.dir("generated/conformance/frames")
 
 val programRuntimeIntegrationTest =
@@ -90,6 +91,7 @@ val programRuntimeIntegrationTest =
         dependsOn(
             ":compiler-k2:generateFrameTransportArtifacts",
             ":compiler-k2:generateBootArtifact",
+            ":compiler-k2:generateServiceTestArtifacts",
             ":compiler-k2:generateKotlincArtifact",
             ":compiler-k2:generateShellArtifact",
             ":compiler-k2:generateEditArtifact",
@@ -112,6 +114,8 @@ val programRuntimeIntegrationTest =
                 languageVersion.set(JavaLanguageVersion.of(25))
             },
         )
+        inputs.dir(serviceArtifacts)
+        systemProperty("compukters.services.directory", serviceArtifacts.get().asFile.absolutePath)
         inputs.dir(frameArtifacts)
         systemProperty("compukters.frame.artifacts", frameArtifacts.get().asFile.absolutePath)
         inputs.file(compukterFfiLibrary)

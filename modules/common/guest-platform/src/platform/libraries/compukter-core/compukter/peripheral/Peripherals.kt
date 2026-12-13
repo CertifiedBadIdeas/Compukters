@@ -129,3 +129,22 @@ private object PeripheralBindings {
     external fun at(contract: String, side: Int): Int
     external fun named(contract: String, name: String): Int
 }
+
+/** Typed access keeps all existing provider reachability and lease checks. */
+public fun <T : Peripheral> PeripheralProvider<T>.open(path: String): T {
+    if (path.startsWith("/dev/by-name/")) {
+        val name = path.removePrefix("/dev/by-name/")
+        require(name.isNotEmpty() && name.indexOf('/') < 0 && name != "." && name != "..")
+        return named(name)
+    }
+    val side = when (path) {
+        "/dev/by-side/front" -> Side.front
+        "/dev/by-side/back" -> Side.back
+        "/dev/by-side/left" -> Side.left
+        "/dev/by-side/right" -> Side.right
+        "/dev/by-side/top" -> Side.top
+        "/dev/by-side/bottom" -> Side.bottom
+        else -> throw IllegalArgumentException("Invalid device path")
+    }
+    return at(side)
+}

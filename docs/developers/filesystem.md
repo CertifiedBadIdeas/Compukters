@@ -11,7 +11,7 @@ permalink: /FILESYSTEM/
 Guest programs pass `compukter.filesystem.Path` values to `compukter.filesystem.FileSystem`. Path is an
 immutable lexical `value class` backed by a String. Constructing it, comparing it, or resolving a child
 never accesses storage or submits a native request. FileSystem owns access to the current computer's virtual storage. Rust owns the files,
-permissions and persistence. The complete root tree is private persistent storage: `/boot/init` starts the computer, `/bin` contains writable system utilities, and `/home` holds user files.
+permissions and persistence. The disk is private persistent storage: `/boot/init` starts the computer, `/bin` contains writable system utilities, and `/home` holds user files.
 The API uses its own types and has no JVM filesystem classes, host paths, working directory, symlinks or
 platform-dependent separators.
 
@@ -322,3 +322,57 @@ Only failed launch returns `ProcessResult.Failed`. A successful replacement rele
 process-owned resource of the caller, keeps its filesystem and terminal, and runs at the same process
 depth. Its eventual completion reaches any parent waiting in `Process.run`. A failed replacement leaves
 the caller running. Path/argument bounds match `Process.run`; the lifetime process-start limit still applies.
+
+## Local processes and devices
+
+`Process.spawn(Path, args)` returns a positive PID or a negative launch error. Use `Process.status(pid)`
+to distinguish running (-1), unknown (-2), exit codes (0 through 255), and VM failures (above 255).
+`Process.pid` and `Process.parentPid` identify the caller and its launcher. Use `Process.terminate(pid)`
+to request shutdown and `Process.kill(pid)` to force it. Init and the launcher control independent children.
+`Process.isStopping` exposes the request to the program. Blocking IPC wakes on shutdown. A program
+waiting on another device should use bounded waits if it needs time to clean up.
+
+Each process has an isolated heap and one local mailbox. `Ipc.bind(name)` publishes an endpoint,
+`Ipc.lookup(name)` resolves its PID or returns zero, and `Ipc.unbind()` removes the name.
+`Ipc.send(pid, bytes)` copies 1 through 4092 bytes. False indicates an absent or terminating target,
+invalid size or a full queue. The receiver can queue eight messages and at most 16384 bytes including
+four bytes of VM-supplied sender metadata per message. `Ipc.receive()` waits and `Ipc.receive(false)`
+polls. A null result can signal a child exit, a stop request, an empty poll or another active reader.
+Use one reader per process. Check `message.sender` and read `message.payload()` or access the payload
+directly from offset four in `message.data`. Delivery is local to this computer.
+
+The following service publishes `/dev/virtual/echo`. It can be installed with the
+[shell service command](../players/getting-started.md#background-services).
+
+```kotlin
+import compukter.process.Ipc
+import compukter.process.Process
+import compukter.process.VirtualDevice
+
+fun main() {
+    check(VirtualDevice.register("echo"))
+    while (!Process.isStopping) {
+        val message = Ipc.receive()
+        if (message != null) Ipc.send(message.sender, message.payload())
+    }
+}
+```
+
+A client can call `VirtualDevice.open("/dev/virtual/echo")` and `write(byteArrayOf(42))`, then receive
+the reply through its own mailbox. A replacement process gets another PID. Reopen the descriptor after
+a restart. Successful hibernation preserves queues, ownership and endpoint names.
+
+The Guest filesystem mounts a read-only device directory at `/dev`. Listing a directory takes a snapshot.
+Reading a leaf returns metadata without consuming input. Use typed operations for actual I/O.
+
+| Path | Access |
+| --- | --- |
+| `/dev/tty0` | Foreground terminal |
+| `/dev/redstone` | Local redstone API |
+| `/dev/net/eth0`, `/dev/net/eth1` | Interface slots via `Network.interfaceIndex(path)`. Check link state separately. |
+| `/dev/by-side/front` and the other relative sides | Typed peripheral lookup using the `compukter.peripheral.open` extension |
+| `/dev/by-name/panel` | Lookup by configured name, for example `TextDisplay.open("/dev/by-name/panel")`. This directory does not enumerate world names. |
+| `/dev/virtual/NAME` | Live service endpoints registered through `VirtualDevice` |
+
+Opening a typed peripheral still uses provider checks, range limits and exclusive leases.
+Access to the shared filesystem and local messaging assumes cooperating programs on one computer.

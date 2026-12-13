@@ -13,6 +13,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- The bundled system runs background services under a resident Guest init. Use `ps`, `service` and
+  `ls /dev` to inspect processes, control autostart and discover local devices. Guest applications can
+  exchange bounded messages and publish virtual devices. Older execution snapshots cold boot with
+  saved files intact. Existing disks need an explicit system update to install the new shell and init.
+
 - Guest Kotlin arrays can contain other arrays, including nullable rows and primitive buffers.
   Collections such as `ArrayList<ByteArray>` preserve the identity of stored buffers.
 

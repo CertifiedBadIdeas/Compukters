@@ -622,7 +622,7 @@ private fun utf8Width(first: Int): Int =
         4
     }
 
-private fun decodeUtf8(
+internal fun decodeUtf8(
     bytes: ByteArray,
     path: String,
 ): String = decodeUtf8(bytes, path, bytes.size, "readText")
@@ -672,7 +672,7 @@ private fun textCodePoint(
     return first
 }
 
-private fun encodeUtf8(
+internal fun encodeUtf8(
     text: String,
     path: String,
 ): ByteArray {

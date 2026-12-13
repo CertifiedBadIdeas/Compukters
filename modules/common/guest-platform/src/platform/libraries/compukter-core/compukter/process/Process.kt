@@ -7,8 +7,32 @@
 package compukter.process
 
 import compukter.filesystem.Path
+import compukter.filesystem.decodeUtf8
+import compukter.filesystem.encodeUtf8
 
 public object Process {
+    public val pid: Int get() = ProcessBindings.pid()
+    public val parentPid: Int get() = ProcessBindings.parent()
+    public val isStopping: Boolean get() = ProcessBindings.stopping()
+    public fun list(): String = ProcessBindings.processes()
+
+    /** Returns the new PID or a negative launch error. The caller continues running. */
+    public fun spawn(path: Path): Int = spawn(path, arrayOf<String>())
+    public fun spawn(path: Path, args: Array<String>): Int {
+        val name = path.normalize().value
+        val encoded = encodeArgs(args, 4096 - name.length) ?: return -7
+        return ProcessBindings.spawn(name, encoded)
+    }
+
+    /** Only init can attach a new interactive process to the console. */
+    public fun foreground(path: Path): Int = ProcessBindings.foreground(path.normalize().value, String(CharArray(2), 0, 2))
+
+    /** -1 running, -2 unknown or expired, 0..255 exit code, higher codes for runtime failures. */
+    public fun status(pid: Int): Int = ProcessBindings.status(pid)
+    public fun kill(pid: Int): Boolean = ProcessBindings.kill(pid)
+    public fun terminate(pid: Int): Boolean = ProcessBindings.terminate(pid)
+    public fun log(pid: Int): String = ProcessBindings.log(pid)
+
     public fun run(path: Path): ProcessResult = run(path, arrayOf<String>())
 
     public fun run(
@@ -74,6 +98,22 @@ public enum class ProcessFailureReason {
 }
 
 private object ProcessBindings {
+    external fun spawn(arg0: String, arg1: String): Int
+    external fun foreground(arg0: String, arg1: String): Int
+    external fun pid(): Int
+    external fun status(arg0: Int): Int
+    external fun kill(arg0: Int): Boolean
+    external fun log(arg0: Int): String
+    external fun bind(arg0: String): Boolean
+    external fun lookup(arg0: String): Int
+    external fun send(arg0: Int, arg1: ByteArray): Boolean
+    external fun receive(arg0: Boolean): ByteArray
+    external fun parent(): Int
+    external fun endpoints(): String
+    external fun processes(): String
+    external fun terminate(arg0: Int): Boolean
+    external fun stopping(): Boolean
+
     external fun run(
         path: String,
         encodedArgs: String,
@@ -138,4 +178,67 @@ private fun encodeArgs(
         index = index + 1
     }
     return String(encoded, 0, encoded.size)
+}
+
+/** A single bounded mailbox per process. Names resolve to stable process identities. */
+public object Ipc {
+    public fun bind(name: String): Boolean = ProcessBindings.bind(name)
+    public fun unbind() { ProcessBindings.bind("") }
+    public fun lookup(name: String): Int = ProcessBindings.lookup(name)
+    public fun endpoints(): String = ProcessBindings.endpoints()
+    public fun send(pid: Int, bytes: ByteArray): Boolean {
+        if (bytes.size == 0 || bytes.size > 4092) return false
+        return ProcessBindings.send(pid, bytes)
+    }
+
+    public fun sendText(pid: Int, text: String): Boolean {
+        if (text.length > 4092) return false
+        return send(pid, encodeUtf8(text, "ipc"))
+    }
+
+    /** Returns null on an empty poll, a child exit, a second reader or a stop request. */
+    public fun receive(): Message? = receive(true)
+    public fun receive(block: Boolean): Message? {
+        val data = ProcessBindings.receive(block)
+        if (data.size < 4) return null
+        return Message(data)
+    }
+}
+
+public class Message internal constructor(public val data: ByteArray) {
+    public val sender: Int get() {
+        var result = 0
+        for (i in 0 until 4) result = result * 256 + (data[i].toInt() and 255)
+        return result
+    }
+
+    public fun payload(): ByteArray {
+        val bytes = ByteArray(data.size - 4)
+        data.copyInto(bytes, 0, 4, data.size)
+        return bytes
+    }
+
+    public fun text(): String = decodeUtf8(payload(), "ipc")
+}
+
+/** Resolve once. A replacement process cannot silently inherit a client's descriptor. */
+public class VirtualDevice private constructor(public val pid: Int, private val endpoint: String) {
+    public fun write(bytes: ByteArray): Boolean = Ipc.lookup(endpoint) == pid && Ipc.send(pid, bytes)
+
+    public companion object {
+        public fun register(name: String): Boolean {
+            if (name.length == 0 || name.length > 60) return false
+            val c = name[0]
+            if (c !in '0'..'9' && c !in 'a'..'z' && c !in 'A'..'Z') return false
+            return Ipc.bind("dev." + name)
+        }
+
+        public fun open(path: String): VirtualDevice {
+            require(path.startsWith("/dev/virtual/"))
+            val endpoint = "dev." + path.removePrefix("/dev/virtual/")
+            val pid = Ipc.lookup(endpoint)
+            if (pid == 0) throw NoSuchElementException("Missing virtual device")
+            return VirtualDevice(pid, endpoint)
+        }
+    }
 }

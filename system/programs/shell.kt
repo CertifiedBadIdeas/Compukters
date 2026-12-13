@@ -25,6 +25,7 @@ import compukter.filesystem.Path
 import compukter.io.Stderr
 import compukter.io.use
 import compukter.process.Process
+import compukter.process.Ipc
 import compukter.process.ProcessFailureReason
 import compukter.process.ProcessResult
 import compukter.terminal.Terminal
@@ -51,6 +52,13 @@ private fun dispatchWords(words: Array<String>) {
         "help" -> {
             writeHelp(words)
         }
+
+        "ps" -> {
+            println("PID PPID MODE PATH")
+            print(Process.list())
+        }
+
+        "service" -> service(words)
 
         "echo" -> {
             for (index in 1 until words.size) {
@@ -144,6 +152,7 @@ private fun writeHelp(words: Array<String>) {
     if (words.size == 1) {
         println("help echo clear pwd ls stat cat mkdir mv rm")
         println("kotlinc edit vmbench cmatrix")
+        println("service ps")
         println("help <command> for usage")
         println("Relative paths start at /home; quote spaces.")
         println("Arrows: edit/history; Ctrl+U: clear line")
@@ -165,6 +174,8 @@ private fun writeHelp(words: Array<String>) {
 private fun commandUsage(command: String): String =
     when (command) {
         "help" -> "help [command]"
+        "ps" -> "ps"
+        "service" -> "service list | add NAME /path | start|stop|restart|status|logs NAME | enable|disable [--now] NAME"
         "echo" -> "echo [words...]"
         "clear" -> "clear"
         "pwd" -> "pwd"
@@ -278,4 +289,33 @@ fun shellProcessDiagnostic(
         return "I/O error: " + path
     }
     return "process failed"
+}
+
+private fun service(words: Array<String>) {
+    val action = if (words.size > 1) words[1] else "list"
+    val toggle = action == "enable" || action == "disable"
+    val simple = action == "start" || action == "stop" || action == "restart" || action == "status" || action == "logs"
+    val request =
+        when {
+            action == "list" && words.size <= 2 -> "list"
+            (simple || toggle) && words.size == 3 -> action + "\n" + words[2]
+            toggle && words.size == 4 && words[2] == "--now" -> action + "\n" + words[3] + "\n--now"
+            toggle && words.size == 4 && words[3] == "--now" -> action + "\n" + words[2] + "\n--now"
+            action == "add" && words.size == 4 -> "add\n" + words[2] + "\n" + words[3]
+            else -> {
+                println(commandUsage("service"))
+                return
+            }
+        }
+    if (Ipc.lookup("system.init") != 1 || !Ipc.sendText(1, request)) {
+        println("init unavailable or busy")
+        return
+    }
+    while (true) {
+        val response = Ipc.receive()
+        if (response != null && response.sender == 1) {
+            println(response.text())
+            return
+        }
+    }
 }

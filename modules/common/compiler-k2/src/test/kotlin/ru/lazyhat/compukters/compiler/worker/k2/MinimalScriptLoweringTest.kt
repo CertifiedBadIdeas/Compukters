@@ -11488,11 +11488,56 @@ class MinimalScriptLoweringTest {
             val decoded = ArtifactReader.read(artifact)
             val strings = decoded.modules.first().strings
             val process = decoded.capabilities.single { strings[it.name.value.toInt()].toString() == "process" }
-            assertEquals(AbiVersion(3u, 0u), process.abi)
-            assertEquals(4u, process.operationCount)
+            assertEquals(AbiVersion(4u, 0u), process.abi)
+            assertEquals(19u, process.operationCount)
             assertTrue(first.diagnostics.none { it.severity.name == "ERROR" }, first.diagnostics.toString())
             System.getProperty("compukters.boot.artifact")?.let { output ->
                 Path.of(output).also { it.parent.createDirectories() }.writeBytes(artifact)
+            }
+        }
+
+    @Test
+    fun `service and virtual device client run as independent processes`() =
+        withAdapter { adapter ->
+            val programs =
+                mapOf(
+                    "echo" to
+                        """
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+                        import compukter.process.VirtualDevice
+                        fun main() {
+                            check(VirtualDevice.register("echo"))
+                            println("ready")
+                            while (!Process.isStopping) {
+                                val message = Ipc.receive()
+                                if (message != null) check(Ipc.send(message.sender, message.payload()))
+                            }
+                        }
+                        """.trimIndent(),
+                    "probe" to
+                        """
+                        import compukter.process.Ipc
+                        import compukter.process.VirtualDevice
+                        fun main() {
+                            val device = VirtualDevice.open("/dev/virtual/echo")
+                            val buffer = byteArrayOf(42, -1, 0)
+                            check(device.write(buffer))
+                            buffer[0] = 0
+                            val response = Ipc.receive()!!
+                            check(response.sender == device.pid && response.payload()[0].toInt() == 42)
+                            println("received exact echo")
+                        }
+                        """.trimIndent(),
+                )
+            for ((name, source) in programs) {
+                val result = adapter.compile(request(source))
+                val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+                System.getProperty("compukters.services.directory")?.let { output ->
+                    val directory = Path.of(output)
+                    directory.createDirectories()
+                    directory.resolve("$name.cpkt").writeBytes(bytes)
+                }
             }
         }
 
@@ -11947,6 +11992,8 @@ class MinimalScriptLoweringTest {
                     require(!typedIterator.hasNext())
                     require(provider.atOrNull(Side.back) == null)
                     require(provider.named("front").value() == 3)
+                    require(provider.open("/dev/by-name/front").value() == 3)
+                    require(provider.open("/dev/by-side/front").value() == 3)
                     require(provider.namedOrNull("missing") == null)
                     var visits = 0
                     provider.first { visits += 1; true }

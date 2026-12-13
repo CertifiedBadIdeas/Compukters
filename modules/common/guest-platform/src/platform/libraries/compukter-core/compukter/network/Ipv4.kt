@@ -57,7 +57,7 @@ public object Ipv4 {
         val ttl = frame[18].toInt() and 255
         if (ttl == 0 || checksum(frame, 10) != 0) return null
         val payload = ByteArray(frame.size - 30)
-        for (i in 0 until payload.size) payload[i] = frame[30 + i]
+        frame.copyInto(payload, 0, 30, frame.size)
         return Ipv4Packet(Network.source(frame), readAddress(frame, 22), readAddress(frame, 26), frame[19].toInt() and 255, ttl, payload)
     }
 
@@ -77,7 +77,7 @@ public object Ipv4 {
         val sum = checksum(packet, 0)
         packet[10] = (sum ushr 8).toByte()
         packet[11] = sum.toByte()
-        for (i in 0 until payload.size) packet[20 + i] = payload[i]
+        payload.copyInto(packet, 20)
         return packet
     }
 

@@ -262,7 +262,7 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
         if (queue.size >= 8) return
         val b = packet.payload
         val payload = ByteArray(b.size - 8)
-        for (i in 0 until payload.size) payload[i] = b[8 + i]
+        b.copyInto(payload, 0, 8, b.size)
         queue.add(Datagram(packet.source, Wire.get16(b, 0), payload, packet.peer))
     }
 
@@ -273,7 +273,7 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
         Wire.put16(b, 0, port)
         Wire.put16(b, 2, remotePort)
         Wire.put16(b, 4, b.size)
-        for (i in 0 until payload.size) b[8 + i] = payload[i]
+        payload.copyInto(b, 8)
         stack.send(destination, 17, b)
     }
 

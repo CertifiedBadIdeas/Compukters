@@ -86,6 +86,55 @@ rm "notes folder/archive/message.txt"
 directory; it does not delete a directory tree. Paths may contain `.` and `..`; filesystem access normalizes them,
 including paths in the writable system directories. Executable paths also normalize before the shell starts a child program.
 
+## Background services
+
+The bundled `/boot/init` stays alive as PID 1 and starts the shell. Run `ps` to see the process tree as a table.
+The `service` command sends requests to init. Closing the terminal leaves the computer running.
+Existing computers need a [system update](#explicit-system-update-and-recovery) to install the new boot program and shell.
+
+Deploy a long-running program as `/home/telemetry`, then try these shell commands.
+
+```text
+service add telemetry /home/telemetry
+service enable --now telemetry
+service list
+service status telemetry
+service logs telemetry
+service restart telemetry
+service stop telemetry
+service disable telemetry
+```
+
+`start` and `stop` affect the current session. `enable` and `disable` persist the cold-start choice.
+Add `--now` to do both. A stopped enabled service stays stopped across a successful chunk restore.
+A reboot starts it again. Ctrl+C targets the foreground program. To stop a service, use its name.
+
+`service add` writes a small file under `/etc/services`. You can edit it with
+`edit /etc/services/telemetry.toml`. A minimal definition contains only the executable path.
+
+```toml
+exec = "/home/telemetry"
+args = ["station"]
+restart = "on-failure"
+restart_delay = 100
+```
+
+This is a restricted configuration format. Use one setting per line, double quotes for strings,
+simple comma-separated arrays of strings and whole-line comments beginning with `#`.
+Embedded commas, escapes, nested tables and multiline strings are unsupported.
+Omit `args` for programs with a no-argument entry point.
+Optional `requires` starts listed services first. `after` orders services enabled at boot.
+Starting a process does not guarantee its endpoint is ready. Restart a service to reload its definition.
+
+Restart policies are `never` (default), `on-failure` and `always`. Init allows three automatic retries
+per manual start, delayed by 1 through 12000 active computer ticks (default 100). A manual stop cancels
+retries and allows three ticks for cooperative shutdown before forced termination.
+Autostart markers live under `/etc/autostart`. The catalog holds 32 names. Definitions are limited to
+2048 bytes. The default VM allows eight simultaneous processes including init and the shell.
+Background launches leave one slot for foreground work. Service logs are bounded and temporary.
+
+Use `ls /dev` and `ls /dev/virtual` for [device paths and local messaging](../developers/filesystem.md#local-processes-and-devices).
+
 ## Unload, resume and restart
 
 Running computers hibernate when their carrier unloads and during orderly server shutdown. Loading them again continues

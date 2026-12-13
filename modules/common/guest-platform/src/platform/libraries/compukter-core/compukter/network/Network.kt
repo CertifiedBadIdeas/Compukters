@@ -20,6 +20,11 @@ package compukter.network
 
 /** One shared cable interface. Addresses are opaque 64-bit values, independent of IP. */
 public object Network {
+    public fun interfaceIndex(path: String): Int = when (path) {
+        "/dev/net/eth0" -> 0
+        "/dev/net/eth1" -> 1
+        else -> throw IllegalArgumentException("Invalid network device")
+    }
     public val connected: Boolean get() = NetworkBindings.connected()
     public val address: Long get() = NetworkBindings.address()
 
@@ -72,7 +77,7 @@ public object Network {
         frame[0] = kind.toByte()
         frame[1] = 1
         for (i in 0 until 8) frame[9 - i] = (peer ushr (8 * i)).toByte()
-        for (i in 0 until payload.size) frame[10 + i] = payload[i]
+        payload.copyInto(frame, 10)
         return frame
     }
 }

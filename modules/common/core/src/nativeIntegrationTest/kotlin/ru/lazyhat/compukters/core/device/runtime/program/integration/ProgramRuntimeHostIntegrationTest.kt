@@ -493,6 +493,36 @@ class ProgramRuntimeHostIntegrationTest {
         }
     }
 
+    @Test
+    fun `init isolates service state and IPC from foreground programs`() =
+        withShell { host ->
+            fun expect(
+                command: String,
+                result: String,
+            ) {
+                val output = shellCommand(host, command)
+                assertTrue(output.contains(result), output)
+            }
+            expect("ps", "1 0 fg /boot/init")
+            expect("service add echo /bin/echo-service", "echo stopped no")
+            expect("service enable echo", "echo stopped yes")
+            expect("service start echo", "echo running yes")
+            expect("service logs echo", "ready")
+            expect("ls /dev/virtual", "\necho\n")
+            expect("probe", "received exact echo")
+            assertTrue(host.submitCanonicalLine("cmatrix 1".toCharArray()))
+            repeat(30) { host.serverTick() }
+            assertEquals(ProgramRuntimeState.Running, host.state)
+            press(host, TerminalKey.C, setOf(TerminalModifier.CONTROL))
+            expect("probe", "received exact echo")
+            expect("service restart echo", "echo running yes")
+            expect("service disable echo", "echo running no")
+            expect("probe", "received exact echo")
+            expect("service stop echo", "echo stopped no")
+            assertFalse(shellCommand(host, "ls /dev/virtual").contains("\necho\n"))
+            expect("echo alive", "alive\n>")
+        }
+
     private fun shellCommand(
         host: ProgramRuntimeHost,
         command: String,
@@ -587,7 +617,7 @@ class ProgramRuntimeHostIntegrationTest {
                                 assertIs<ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot.Available>(
                                     computer.resourceSnapshot(),
                                 )
-                            assertEquals(256L * 1024L, resources.heapCapacityBytes, "boot must release its process heap")
+                            assertEquals(512L * 1024L, resources.heapCapacityBytes, "init and shell have isolated heaps")
 
                             submit(computer, "hello")
                             pressEnter(computer)
@@ -915,6 +945,8 @@ class ProgramRuntimeHostIntegrationTest {
                 "/bin/cmatrix" to Path.of(requiredProperty("compukters.cmatrixRuntime.artifact")).readBytes(),
                 "/bin/edit" to edit,
                 "/bin/hello" to child,
+                "/bin/echo-service" to Path.of(requiredProperty("compukters.services.directory"), "echo.cpkt").readBytes(),
+                "/bin/probe" to Path.of(requiredProperty("compukters.services.directory"), "probe.cpkt").readBytes(),
                 "/bin/kotlinc" to kotlinc,
                 "/bin/shell" to shell,
             ).sortedBy { it.first }

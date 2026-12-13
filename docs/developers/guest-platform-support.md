@@ -417,7 +417,10 @@ program and all its cooperative tasks. Success never returns; failure returns a 
 `ProcessResult.Failed` with the same path, argument and diagnostic bounds as `Process.run`.
 The current directory model, filesystem and terminal stay with the computer. Replacement does not
 add a process level. A parent waiting in `Process.run` receives the replacement's eventual result.
-The initial boot uses this operation to release its heap when the shell starts. Native/host tests
+Guest init starts an independent foreground shell. [Process and IPC APIs](filesystem.md#local-processes-and-devices)
+support background execution, bounded mailboxes, logs, status, signals and process-owned virtual devices.
+The `init isolates service state and IPC from foreground programs` integration test runs the real
+shell, a daemon and a client through the native host. Native/host tests
 cover root and nested scope replacement, failure rollback, resource cleanup and checkpoint restoration.
 
 **Evidence:**
@@ -469,7 +472,7 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 12.0.0 exposes `compukter.network.Network` over capability ABI 3.0.
+`compukter:core` 13.0.0 exposes `compukter.network.Network` over capability ABI 3.0.
 See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the packet
 layout, two interface selectors, deadlines and observation behavior. All higher protocols use
 ordinary metered Guest Kotlin and have no access to the operating system network.

@@ -27,7 +27,7 @@ import ru.lazyhat.compukters.platform.bundle.PlatformModuleId
 object CanonicalTrustedIntrinsics {
     val terminal = PlatformCapabilityId("compukter", "terminal", 2)
     val stdio = PlatformCapabilityId("compukter", "stdio", 1)
-    val process = PlatformCapabilityId("compukter", "process", 3)
+    val process = PlatformCapabilityId("compukter", "process", 4)
     val filesystem = PlatformCapabilityId("compukter", "filesystem", 2)
     val compiler = PlatformCapabilityId("compukter", "compiler", 2)
     val redstone = PlatformCapabilityId("compukter", "redstone", 1)
@@ -303,6 +303,35 @@ object CanonicalTrustedIntrinsics {
                 2u,
                 terminalCall = true,
             )
+
+            listOf(
+                Triple("spawn", "fun(String,String):Int", true),
+                Triple("foreground", "fun(String,String):Int", true),
+                Triple("pid", "fun():Int", false),
+                Triple("status", "fun(Int):Int", false),
+                Triple("kill", "fun(Int):Boolean", false),
+                Triple("log", "fun(Int):String", false),
+                Triple("bind", "fun(String):Boolean", false),
+                Triple("lookup", "fun(String):Int", false),
+                Triple("send", "fun(Int,ByteArray):Boolean", false),
+                Triple("receive", "fun(Boolean):ByteArray", true),
+                Triple("parent", "fun():Int", false),
+                Triple("endpoints", "fun():String", false),
+                Triple("processes", "fun():String", false),
+                Triple("terminate", "fun(Int):Boolean", false),
+                Triple("stopping", "fun():Boolean", false),
+            ).forEachIndexed { index, (name, signature, blocking) ->
+                capability(
+                    "compukter",
+                    "core",
+                    "compukter.process",
+                    "ProcessBindings.$name",
+                    signature,
+                    process,
+                    index.toUInt() + 4u,
+                    blocking,
+                )
+            }
 
             listOf(
                 Triple("input", "fun(Int):Int", false),

@@ -1634,6 +1634,21 @@ val generateBootArtifact = tasks.register<Test>("generateBootArtifact") {
     systemProperty("compukters.boot.artifact", bootArtifact.get().asFile.absolutePath)
 }
 
+val generateServiceTestArtifacts = tasks.register<Test>("generateServiceTestArtifacts") {
+    description = "Compiles the isolated IPC service fixtures."
+    group = "build"
+    dependsOn(tasks.jar)
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("*service and virtual device client run as independent processes*")
+    val services = layout.buildDirectory.dir("generated/conformance/services")
+    inputs.file(workerJar)
+    outputs.dir(services)
+    systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
+    systemProperty("compukters.services.directory", services.get().asFile.absolutePath)
+}
+
 val generateKotlincArtifact = tasks.register<Test>("generateKotlincArtifact") {
     description = "Compiles the checked-in no-std Kotlin compiler CLI into a deterministic Compukter Artifact."
     group = "build"
