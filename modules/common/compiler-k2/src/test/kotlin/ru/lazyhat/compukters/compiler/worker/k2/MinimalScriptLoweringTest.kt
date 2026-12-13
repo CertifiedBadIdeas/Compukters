@@ -8450,7 +8450,6 @@ class MinimalScriptLoweringTest {
             listOf(
                 "fun main() { val values = intArrayOf(1); values.iterator() }",
                 "fun main() { val values = intArrayOf(1); values.indices }",
-                "fun main() { val values = intArrayOf(1); intArrayOf(*values) }",
             ).forEach { source ->
                 val result = adapter.compile(request(source))
 

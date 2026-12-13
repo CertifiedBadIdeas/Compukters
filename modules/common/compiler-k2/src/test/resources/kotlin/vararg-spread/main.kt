@@ -37,6 +37,9 @@ fun main() {
     check(sum == 12) { "binary operands yielded $sum instead of 12" }
     val trace = Trace()
     val xs = intArrayOf(5, 6)
+    val copied = intArrayOf(*xs)
+    copied[0] = 9
+    check(copied.size == 2 && copied[1] == 6 && xs[0] == 5)
     val result = intArrayOf(trace.mark(1), *trace.take(xs), trace.mark(3), *intArrayOf(), *xs)
     check(trace.order == 123 && result.size == 6)
     check(result[0] == 1 && result[1] == 5 && result[2] == 6 && result[3] == 3 && result[5] == 6)
