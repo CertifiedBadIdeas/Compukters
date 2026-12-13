@@ -13,6 +13,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Computer Cables support branched networks with a shared transmission budget. The native VM delivers
+  addressed and broadcast frames. Guest Kotlin adds local IPv4 datagrams through `compukter.network.Ipv4`.
+  Network ABI 2 replaces the original two-computer message API. Update and recompile existing network programs.
+
 - The IDE has Code, Devices and Focus layouts. The resizable device inspector shows live availability
   and navigates to resolved lookups in the active file. The terminal docks below the editor when its grid fits.
   Local projects are accessible from the title screen with Ctrl+I.

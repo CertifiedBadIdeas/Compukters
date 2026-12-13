@@ -38,7 +38,7 @@ class FrameProgramHostTest {
     private fun request(
         operation: Int,
         vararg args: VmValue,
-    ) = ProgramAddonRequest(id, ComputerNetworkProgramHost.SCHEMA.identity, operation, args.toList())
+    ) = ProgramAddonRequest(id, WiredNetworkHost.SCHEMA.identity, operation, args.toList())
 
     private fun batch(
         peer: Long,

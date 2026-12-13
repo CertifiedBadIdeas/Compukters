@@ -77,7 +77,10 @@ internal object ComputerCableGameTestScenario {
             ComputerCableLinks.peer(helper.level, helper.absolutePos(first)) == helper.absolutePos(second),
             "turning vertical line did not connect two PCs",
         )
-        place(BlockPos(4, 2, 3), cable, false)
+        place(BlockPos(4, 2, 3), cable)
+        place(BlockPos(4, 2, 4), computer)
+        helper.assertTrue(ComputerCableLinks.peer(helper.level, helper.absolutePos(first)) == null, "bus selected an arbitrary peer")
+        helper.setBlock(BlockPos(4, 2, 4), Blocks.AIR)
         place(BlockPos(2, 2, 1), cable, false)
         place(BlockPos(5, 4, 3), computer, false)
         helper.setBlock(BlockPos(4, 3, 2), Blocks.AIR)

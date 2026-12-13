@@ -3027,31 +3027,51 @@ class MinimalScriptLoweringTest {
                     "network-sender" to
                         """
                         import compukter.network.Network
+                        import compukter.network.Ipv4
                         fun main() {
                             require(Network.connected)
+                            val invalid = ByteArray(20)
+                            invalid[0] = 69
+                            invalid[3] = 20
+                            invalid[8] = 1
+                            for (i in 16 until 20) invalid[i] = -1
+                            Network.broadcast(invalid)
                             val bytes = ByteArray(256) { it.toByte() }
-                            Network.send(bytes)
+                            Ipv4.broadcast(253, bytes)
                             bytes[0] = 42
-                            val reply = Network.receive()
-                            require(reply.size == 256)
-                            for (i in 0 until reply.size) require(reply[i] == i.toByte())
-                            Network.send(byteArrayOf())
-                            require(Network.receive().size == 0)
+                            val reply = Ipv4.receive()
+                            require(reply.destination == Ipv4.address && reply.protocol == 253 && reply.ttl == 64)
+                            require(reply.payload.size == 256)
+                            for (i in 0 until 256) require(reply.payload[i] == i.toByte())
+                            Ipv4.send(reply.source, 254, byteArrayOf())
+                            require(Ipv4.receive().protocol == 252)
                             println("NETWORK-SENDER-OK")
                         }
                         """.trimIndent(),
                     "network-receiver" to
                         """
                         import compukter.network.Network
+                        import compukter.network.Ipv4
                         fun main() {
                             require(Network.connected)
-                            val bytes = Network.receive()
-                            require(bytes.size == 256)
-                            for (i in 0 until bytes.size) require(bytes[i] == i.toByte())
-                            Network.send(bytes)
-                            require(Network.receive().size == 0)
-                            Network.send(byteArrayOf())
+                            val request = Ipv4.receive()
+                            require(request.destination == -1 && request.protocol == 253)
+                            require(request.payload.size == 256 && request.source ushr 16 == 43518)
+                            for (i in 0 until 256) require(request.payload[i] == i.toByte())
+                            Ipv4.sendTo(request.peer, request.source, 253, request.payload)
+                            val ack = Ipv4.receive()
+                            require(ack.protocol == 254 && ack.destination == Ipv4.address && ack.payload.size == 0)
+                            Ipv4.broadcast(252, byteArrayOf())
                             println("NETWORK-RECEIVER-OK")
+                        }
+                        """.trimIndent(),
+                    "network-observer" to
+                        """
+                        import compukter.network.Ipv4
+                        fun main() {
+                            require(Ipv4.receive().protocol == 253)
+                            require(Ipv4.receive().protocol == 252)
+                            println("NETWORK-OBSERVER-OK")
                         }
                         """.trimIndent(),
                     "network-disconnect" to

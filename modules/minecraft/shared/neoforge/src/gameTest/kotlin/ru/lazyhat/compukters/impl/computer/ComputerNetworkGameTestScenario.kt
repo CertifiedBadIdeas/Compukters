@@ -22,7 +22,6 @@ import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.level.block.Blocks
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
-import ru.lazyhat.compukters.core.network.ComputerNetworkFailure
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -30,27 +29,30 @@ import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import java.util.concurrent.CompletableFuture
 
-/** Real Guest -> native VM -> server host -> peer VM round trip, on both native transports. */
+/** Three real Guest programs on a branched cable, on both native transports. */
 internal object ComputerNetworkGameTestScenario {
     fun run(helper: GameTestHelper) {
         val first = BlockPos(2, 2, 2)
         val second = BlockPos(6, 2, 2)
-        val cables = (3..5).map { BlockPos(it, 2, 2) }
+        val third = BlockPos(4, 2, 4)
+        val cables = (3..5).map { BlockPos(it, 2, 2) } + BlockPos(4, 2, 3)
         helper.setBlock(first, CompuktersRegistry.COMPUTER.get())
         helper.setBlock(second, CompuktersRegistry.COMPUTER.get())
+        helper.setBlock(third, CompuktersRegistry.COMPUTER.get())
         cables.forEach {
             helper.setBlock(it.below(), Blocks.STONE)
             helper.setBlock(it, CompuktersRegistry.PERIPHERAL_CABLE.get())
         }
         val a = helper.compuktersComputerBlockEntity(first)
         val b = helper.compuktersComputerBlockEntity(second)
-        a.prepareTerminalAsync()
-        b.prepareTerminalAsync()
+        val c = helper.compuktersComputerBlockEntity(third)
+        val computers = listOf(a, b, c)
+        computers.forEach { it.prepareTerminalAsync() }
         var setup: CompletableFuture<Void>? = null
-        var snapshots = arrayOfNulls<CompletableFuture<TerminalState?>>(2)
+        val snapshots = arrayOfNulls<CompletableFuture<TerminalState?>>(computers.size)
 
         fun output(index: Int): String {
-            val computer = if (index == 0) a else b
+            val computer = computers[index]
             if (snapshots[index] == null) snapshots[index] = computer.terminalFullStateAsync()
             val future = snapshots[index]!!
             helper.assertTrue(future.isDone, "network terminal snapshot is pending")
@@ -82,49 +84,40 @@ internal object ComputerNetworkGameTestScenario {
             .startSequence()
             .thenWaitUntil {
                 helper.assertTrue(
-                    a.runtimeState == ProgramComputerState.WaitingForInput && b.runtimeState == ProgramComputerState.WaitingForInput,
+                    computers.all { it.runtimeState == ProgramComputerState.WaitingForInput },
                     "network computer shells are not ready",
                 )
             }.thenExecute {
-                setup = CompletableFuture.allOf(launch(b, "network-receiver"), launch(a, "network-sender"))
+                setup =
+                    CompletableFuture.allOf(
+                        launch(c, "network-observer"),
+                        launch(b, "network-receiver"),
+                        launch(a, "network-sender"),
+                    )
             }.thenWaitUntil {
                 helper.assertTrue(setup?.isDone == true, "network setup is pending")
                 setup!!.getNow(null)
             }.thenWaitUntil {
-                val firstOutput = output(0)
-                val secondOutput = output(1)
-                helper.assertTrue(
-                    firstOutput.contains("NETWORK-SENDER-OK") && secondOutput.contains("NETWORK-RECEIVER-OK"),
-                    "binary network round trip failed: first=$firstOutput second=$secondOutput",
-                )
+                val text = output(0)
+                helper.assertTrue(text.contains("NETWORK-SENDER-OK"), "IPv4 sender failed: $text")
+            }.thenWaitUntil {
+                val text = output(1)
+                helper.assertTrue(text.contains("NETWORK-RECEIVER-OK"), "IPv4 receiver failed: $text")
+            }.thenWaitUntil {
+                val text = output(2)
+                helper.assertTrue(text.contains("NETWORK-OBSERVER-OK"), "IPv4 filtering failed: $text")
             }.thenWaitUntil {
                 helper.assertTrue(
-                    a.runtimeState == ProgramComputerState.WaitingForInput && b.runtimeState == ProgramComputerState.WaitingForInput,
+                    computers.all { it.runtimeState == ProgramComputerState.WaitingForInput },
                     "network programs have not exited",
                 )
             }.thenExecute {
-                val old = requireNotNull(ComputerCableMessages.endpoint(helper.level, helper.absolutePos(first)).connection())
-                old.send(byteArrayOf(19))
-                // A disconnected queued message must not survive a cut-and-repair in the same tick.
-                helper.setBlock(cables[1], Blocks.AIR)
-                helper.setBlock(cables[1], CompuktersRegistry.PERIPHERAL_CABLE.get())
-                helper.assertTrue(!old.connected, "old connection survived cut and repair")
-                val fresh = requireNotNull(ComputerCableMessages.endpoint(helper.level, helper.absolutePos(second)).connection())
-                helper.assertTrue(fresh.receive() == null, "cut cable leaked queued bytes into new connection")
-                // Neighbor updates and an unrelated cable must leave this connection alive.
-                helper.setBlock(BlockPos(3, 2, 4).below(), Blocks.STONE)
-                helper.setBlock(BlockPos(3, 2, 4), CompuktersRegistry.PERIPHERAL_CABLE.get())
-                helper.assertTrue(fresh.connected, "unrelated cable interrupted connection")
-                repeat(16) { fresh.send(byteArrayOf()) }
-                var rejected = false
-                try {
-                    fresh.send(byteArrayOf())
-                } catch (_: ComputerNetworkFailure) {
-                    rejected = true
-                }
-                helper.assertTrue(rejected, "computer inbox did not enforce its message bound")
-                val inbox = requireNotNull(ComputerCableMessages.endpoint(helper.level, helper.absolutePos(first)).connection())
-                repeat(16) { helper.assertTrue(inbox.receive()?.size == 0, "empty message lost") }
+                val level = helper.level
+                val port = helper.absolutePos(first)
+                val old = requireNotNull(ComputerCableMessages.segment(level, port))
+                helper.setBlock(BlockPos(3, 2, 5).below(), Blocks.STONE)
+                helper.setBlock(BlockPos(3, 2, 5), CompuktersRegistry.PERIPHERAL_CABLE.get())
+                helper.assertTrue(old == ComputerCableMessages.segment(level, port), "unrelated cable interrupted the bus")
                 setup = launch(a, "network-disconnect")
             }.thenWaitUntil {
                 helper.assertTrue(setup?.isDone == true, "network disconnect setup is pending")

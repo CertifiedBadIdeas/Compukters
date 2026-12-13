@@ -45,8 +45,8 @@ class ComputerCableTopology<N>(
 
     fun inspect(start: N): ComputerCableResult<N> = inspect(start, 2, false)
 
-    /** Opt-in shared bus. Keep the two-peer game adapter on the stricter placement rules. */
-    internal fun inspectBus(
+    /** Shared cable tree with one physical connector per computer. */
+    fun inspectBus(
         start: N,
         maximumPorts: Int,
     ): ComputerCableResult<N> {

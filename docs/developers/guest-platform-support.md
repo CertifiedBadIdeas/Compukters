@@ -469,19 +469,22 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 2.2.0 exposes `compukter.network.Network.connected: Boolean`, `send(ByteArray)` and
-`receive(): ByteArray`. Ordinary Guest calls lower to the trusted asynchronous `compukters:network` capability ABI 1.0:
-operations 0 (connection status), 1 (send) and 2 (receive). The physical cable selects exactly one peer, so the API has no
-addresses. A receive retains its task/request identity while waiting and completes through bounded server-thread polling.
-The compiler fixture task `:compiler-k2:generateNetworkConformanceArtifacts` and both Minecraft versions' real
-`computer_network` GameTests cover all 256 byte values, empty messages and catchable interruption.
+`compukter:core` 11.0.0 exposes `compukter.network.Network` over capability ABI 2.0. Calls 0–3
+read connection status, submit an envelope, wait for an envelope and read the 64-bit address.
+See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the byte format.
+The runtime owns bounded queues and wakes waiting VM tasks directly. A successful send confirms
+admission only. On the cable, sending to an unknown address consumes bandwidth without a reply.
 
-Runtime native ABI 23 transports byte arrays directly through JNI and FFM. The outbound call has an aggregate 4096-byte
-array limit and the returned array has the same limit. Buffers are owned snapshots; a sender's later writes cannot alter
-queued data. Each computer's inbox is shared by its program scopes and holds up to 16 messages. Queues are volatile;
-cable mutation, endpoint replacement/reboot and participating chunk unload retire the connection and discard its data.
-Restoring a pending receive completes it with `compukter.io.IOException` rather than rebinding it to a new connection.
-See the [player network guide]({{ '/PERIPHERALS/' | relative_url }}) for setup and a two-computer echo example.
+`Ipv4` implements a local subset in ordinary Guest Kotlin. It uses signed Int bit patterns for
+addresses, network byte order, a fixed 20-byte header, TTL 64 and a header checksum. Receive skips
+malformed packets, options, fragments, expired packets and destinations other than the local address
+or limited broadcast. One datagram occupies one frame. Raw batches and IPv4 should use separate
+receivers on separate machines. No UDP or TCP headers are generated.
+
+`MinimalScriptLoweringTest` compiles the programs in `binary computer network programs lower for GameTest`.
+Both NeoForge `computer_network` scenarios exercise IPv4, all 256 byte values, an empty datagram,
+a bad checksum, third-party address filtering and catchable interruption. See the
+[player network guide]({{ '/PERIPHERALS/' | relative_url }}) for setup and an echo example.
 
 ## Interactive control panels
 

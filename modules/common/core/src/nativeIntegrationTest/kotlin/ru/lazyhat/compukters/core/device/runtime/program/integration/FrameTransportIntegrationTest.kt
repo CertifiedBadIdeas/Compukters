@@ -21,13 +21,13 @@ package ru.lazyhat.compukters.core.device.runtime.program.integration
 import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
 import ru.lazyhat.compukters.core.network.AntennaPattern
-import ru.lazyhat.compukters.core.network.ComputerNetworkProgramHost
 import ru.lazyhat.compukters.core.network.FrameEngine
 import ru.lazyhat.compukters.core.network.FramePort
 import ru.lazyhat.compukters.core.network.FrameProgramHost
 import ru.lazyhat.compukters.core.network.RadioMedium
 import ru.lazyhat.compukters.core.network.RadioTerminal
 import ru.lazyhat.compukters.core.network.RadioVector
+import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetwork
@@ -151,7 +151,7 @@ class FrameTransportIntegrationTest {
         VmRuntime.openExperimentalFleet(config).use { fleet ->
             val machines =
                 listOf("source", "relay", "sink").map { name ->
-                    VmSession.open(root.resolve(name + ".cpkt").readBytes(), listOf(ComputerNetworkProgramHost.SCHEMA)).use {
+                    VmSession.open(root.resolve(name + ".cpkt").readBytes(), listOf(WiredNetworkHost.SCHEMA)).use {
                         it.transferToFleet(fleet)
                     }
                 }

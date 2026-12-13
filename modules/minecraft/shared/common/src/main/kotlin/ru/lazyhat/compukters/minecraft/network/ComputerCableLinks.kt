@@ -101,5 +101,5 @@ object ComputerCableLinks {
                 }
             },
             neighbors = { position -> Direction.entries.map { position.relative(it).immutable() } },
-        ).inspect(start)
+        ).inspectBus(start, 1024)
 }

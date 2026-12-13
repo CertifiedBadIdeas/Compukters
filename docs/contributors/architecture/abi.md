@@ -35,11 +35,11 @@ topology changes before the affected step. The network has no access to world st
   individual frames. Drops include unreachable peers, flight invalidation and full inboxes.
   Rejected submissions are separate from drops.
 
-Only configured machines use native `compukters:network` 1.0. Operation 0 checks attachment,
-1 sends a ByteArray and 2 waits for one. The 10-byte Guest header has a kind byte, count byte
+Configured machines use native `compukters:network` 2.0. Operation 0 checks for another active interface,
+1 sends a ByteArray, 2 waits for one and 3 returns the interface address as I64. The 10-byte Guest header has a kind byte, count byte
 and **big-endian** u64 peer address. Kind 1 carries 1–16 equal-sized frames addressed to a peer.
 Kind 2 broadcasts one frame with address field zero. Receive returns kind 1 with the true source
-and coalesces adjacent frames of equal size from that source. The whole envelope fits 4096 bytes.
+and groups frames only within one submitted envelope. The whole envelope fits 4096 bytes.
 
 A port stages one send batch and one receive. Each request consumes normal host credit. A step
 admits whole batches in rotating machine order, up to 64 frames and 16384 payload bytes per
@@ -834,16 +834,13 @@ metadata and is excluded from canonical device identity. See [world integration]
 
 ## Computer network capability
 
-`compukter:core` 2.2.0 adds `compukters:network` ABI 1.0, with three asynchronous operations: 0 returns connection status,
-1 accepts a `ByteArray` and returns Unit, and 2 waits for and returns one `ByteArray`. The host keeps waiting request IDs
-in each program scope; the physical computer owns its shared volatile inbox. Mailboxes hold 16 messages per endpoint,
-with a 4096-byte message limit and a 1 MiB world queued-byte cap. The loaded-world adapter bounds active derived
-connections to 256 and indexed cable/endpoint positions to 65,536. It never forces chunks.
-
-The dependency index retires only affected connections on cable/computer mutation and participating chunk events;
-ordinary neighbor updates do not retire a link. Exact block-entity identity and VM epoch prevent replacement or reboot
-from inheriting queued data. A repaired cable creates a new generation. Resource checkpoint version 1 stores waiting
-receive identities only; restoration completes them with input/output failure because inboxes are transient.
+`compukter:core` 11.0.0 replaces the two-peer capability with the [native frame ABI](#native-fleet-frame-network).
+The server samples the loaded cable generation before granting the next fleet clock. Positive
+segment IDs identify cable trees across levels. Each unattached machine gets a separate negative
+ID. The first eight bytes of SHA-256 over the persisted big-endian computer ID form the interface
+address. Duplicate addresses on the same segment are isolated. A topology change retires affected
+ports even when a cable is repaired within a tick. The topology index tracks up to 65,536 positions
+per level. The native network owns all queues. IP is a Guest library and adds no host operations.
 
 ## Guest math module identity
 

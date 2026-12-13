@@ -36,7 +36,7 @@ object CanonicalTrustedIntrinsics {
     val redstonePort = PlatformCapabilityId("compukters", "redstone-port", 1)
     val peripheral = PlatformCapabilityId("compukters", "peripheral", 1)
     val keyboard = PlatformCapabilityId("compukters", "keyboard", 1)
-    val network = PlatformCapabilityId("compukters", "network", 1)
+    val network = PlatformCapabilityId("compukters", "network", 2)
     val commands = PlatformCapabilityId("compukters", "commands", 2)
     val timer = PlatformCapabilityId("compukter", "timer", 1)
 
@@ -408,6 +408,7 @@ object CanonicalTrustedIntrinsics {
                 Triple("connected", "fun():Boolean", 0u),
                 Triple("send", "fun(ByteArray):Unit", 1u),
                 Triple("receive", "fun():ByteArray", 2u),
+                Triple("address", "fun():Long", 3u),
             ).forEach { (name, signature, operation) ->
                 capability("compukter", "core", "compukter.network", "NetworkBindings.$name", signature, network, operation, true)
             }

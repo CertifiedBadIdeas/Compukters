@@ -13,6 +13,7 @@ import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramTickBudget
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramWorldRequest
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramWorldResult
+import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
@@ -20,9 +21,14 @@ import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockPacket
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockTransport
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetwork
+import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
@@ -48,6 +54,8 @@ class NativeProgramRuntimeService(
     private val memberBuffer = ArrayList<Frame>()
     private var frameCount = 0
     private val waiting = ArrayDeque<Frame>()
+    private var network: ExperimentalFleetNetwork? = null
+    private var networkDirty = false
     private val clockPacket = ExperimentalFleetClockPacket(config.maximumActors)
     private val gates = ArrayDeque<Frame>()
     private var publication: MutableList<Frame>? = null
@@ -208,7 +216,15 @@ class NativeProgramRuntimeService(
         val lease =
             runtime.attachBootable(endpoint, store, systemImage, tickBudget, initialRedstoneOutput, addonHost, compilerRouter)
                 ?: return null
-        registered[endpoint] = Registration(lease)
+        val cable = addonHost as? WiredNetworkHost
+        val address =
+            if (cable == null) {
+                0L
+            } else {
+                val digest = MessageDigest.getInstance("SHA-256").digest(endpoint.computerId.toByteArray())
+                ByteBuffer.wrap(digest).long
+            }
+        registered[endpoint] = Registration(lease, cable, address)
         return lease
     }
 
@@ -264,10 +280,51 @@ class NativeProgramRuntimeService(
         checkOwner()
         val frame = collecting ?: return
         collecting = null
+        advanceNetwork()
         deadline = nanoTime() + 50_000_000L
         frame.sort()
         publication = frame
         publishFrame()
+    }
+
+    // Idle shells still own an interface. Sample all attached machines once per world tick,
+    // independently of CPU demand, clock retries and the number of registered dimensions.
+    private fun advanceNetwork() {
+        var active = false
+        for ((endpoint, registration) in registered) {
+            val cable = registration.cable ?: continue
+            val machine = runtime.clockMachine(endpoint)
+            val previous = registration.port
+            if (machine == null) {
+                if (previous != null) {
+                    registration.port = null
+                    networkDirty = true
+                }
+                continue
+            }
+            active = true
+            // Positive segment generations come from the server. An isolated NIC still
+            // exposes its hardware address and never falls through to the JVM dispatcher.
+            val segment = cable.segment() ?: machine.inv()
+            if (previous == null || previous.machine != machine || previous.segment != segment) {
+                registration.port = FleetNetworkPort(machine, segment, registration.address)
+                networkDirty = true
+            }
+        }
+        if (!active && network == null) return
+        val control = network ?: ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport).also { network = it }
+        if (networkDirty) {
+            val ports = registered.values.mapNotNull { it.port }
+            val counts = ports.groupingBy { it.segment to it.address }.eachCount()
+            // Isolate both conflicting interfaces rather than misdirecting traffic.
+            control.configure(
+                ports.map {
+                    if (counts.getValue(it.segment to it.address) > 1) it.copy(segment = it.machine.inv()) else it
+                },
+            )
+            networkDirty = false
+        }
+        if (active) control.advance()
     }
 
     private fun publishFrame() {
@@ -387,6 +444,7 @@ class NativeProgramRuntimeService(
     }
 
     private fun actorClosing(endpoint: VmActorEndpoint) {
+        if (registered[endpoint]?.port != null) networkDirty = true
         clockPacket.invalidateRoster()
         val failure = CancellationException("native actor fenced")
         registered[endpoint]?.frame?.takeIf(::finishFrame)?.let { frame ->
@@ -525,9 +583,12 @@ class NativeProgramRuntimeService(
 
     private class Registration(
         val lease: ProgramRuntimeActorLease,
+        val cable: WiredNetworkHost? = null,
+        val address: Long = 0,
         var state: ProgramRuntimeState = ProgramRuntimeState.Idle,
         var lastSubmittedTick: Long = -1,
     ) {
+        var port: FleetNetworkPort? = null
         var frame: Frame? = null
         var pending = false
         var receiptTick: Long? = null

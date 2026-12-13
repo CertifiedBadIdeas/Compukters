@@ -33,7 +33,7 @@ import ru.lazyhat.compukters.core.device.runtime.peripheral.PeripheralProgramHos
 import ru.lazyhat.compukters.core.device.runtime.program.programAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.programScopedAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.withCommandBatches
-import ru.lazyhat.compukters.core.network.ComputerNetworkProgramHost
+import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordField
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordSchema
@@ -209,32 +209,33 @@ object ComputerAddonHosts {
     ): ProgramAddonHost {
         // Capture registrations for this computer; each program owns fresh host state for the same context.
         val factories = registrations.toList()
-        return programScopedAddonHostOf {
-            val peripherals =
-                ComputerPeripheralRuntime(level, position, state.getValue(ComputerBlock.FACING), factories.flatMap { it.contracts })
-            val hosts =
-                mutableListOf<ProgramAddonHost>(
-                    PeripheralProgramHost(peripherals.session),
-                    ru.lazyhat.compukters.core.input.KeyboardProgramHost(
-                        ru.lazyhat.compukters.minecraft.input.ComputerKeyboard.endpoint(
-                            level.getBlockEntity(position) as ComputerBlockEntity,
+        val delegate =
+            programScopedAddonHostOf {
+                val peripherals =
+                    ComputerPeripheralRuntime(level, position, state.getValue(ComputerBlock.FACING), factories.flatMap { it.contracts })
+                val hosts =
+                    mutableListOf<ProgramAddonHost>(
+                        PeripheralProgramHost(peripherals.session),
+                        ru.lazyhat.compukters.core.input.KeyboardProgramHost(
+                            ru.lazyhat.compukters.minecraft.input.ComputerKeyboard.endpoint(
+                                level.getBlockEntity(position) as ComputerBlockEntity,
+                            ),
                         ),
-                    ),
-                    ComputerNetworkProgramHost(ComputerCableMessages.endpoint(level, position)),
-                )
-            try {
-                factories.forEach { registration ->
-                    registration.factory.create(level, position, state, peripherals)?.let { host ->
-                        hosts += host
-                        requireAddonCapabilitySchemas(registration.guestApiBundles, host.capabilitySchemas)
+                    )
+                try {
+                    factories.forEach { registration ->
+                        registration.factory.create(level, position, state, peripherals)?.let { host ->
+                            hosts += host
+                            requireAddonCapabilitySchemas(registration.guestApiBundles, host.capabilitySchemas)
+                        }
                     }
+                    withCommandBatches(programAddonHostOf(hosts))
+                } catch (failure: Throwable) {
+                    hosts.asReversed().forEach { host -> runCatching(host::close).onFailure(failure::addSuppressed) }
+                    throw failure
                 }
-                withCommandBatches(programAddonHostOf(hosts))
-            } catch (failure: Throwable) {
-                hosts.asReversed().forEach { host -> runCatching(host::close).onFailure(failure::addSuppressed) }
-                throw failure
             }
-        }
+        return WiredNetworkHost(delegate) { ComputerCableMessages.segment(level, position) }
     }
 
     private data class Registration(

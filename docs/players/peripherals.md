@@ -48,10 +48,10 @@ With [Compukters: Sable]({{ '/SABLE/' | relative_url }}), distance follows the c
 and scale. The same network can connect devices on shore and on separate constructions. Assembly and return retain
 bindings and names; no special Guest API is needed.
 
-Cable blocks are now Computer Cables, reserved for physical connections between computers. Place a continuous line
-between two computers; the line can turn or run vertically, but cannot branch or loop. A computer accepts one adjacent
-cable. Invalid placement is rejected with a message and keeps the item in your hand. Old branched constructions remain
-in the world but provide no computer link. Links require the entire line and both computers to be loaded.
+Computer Cables form a shared network. Connect computers with a continuous line and add branches to
+reach more computers. Each computer takes one adjacent cable. Lines may turn and run vertically.
+Loops and connections to an occupied port are rejected without consuming the item. Keep the whole
+cable tree and neighboring chunks loaded. One segment supports up to 4096 cable blocks and 1024 computers.
 
 Cables do not participate in peripheral discovery. Bind peripherals with the configurator; old cable connections are
 not migrated automatically. Direct adjacent access still works without binding.
@@ -72,43 +72,45 @@ The published image remains visible after the program exits. An adjacent display
 
 ## Send messages between computers
 
-Connect two powered-on computers with one Computer Cable line. The cable determines the peer; no name, address,
-modem or configurator binding is required. Both computers and the entire cable must be loaded in the same world.
-
-On the first computer:
+Connect two powered computers by cable. Start this listener on one computer. It replies directly to
+the sender of the first IPv4 datagram.
 
 ```kotlin
-import compukter.network.Network
+import compukter.network.Ipv4
 
 fun main() {
-    if (!Network.connected) return
-    Network.send(byteArrayOf(0, -128, -1))
-    val reply = Network.receive()
-    println(reply.size)
+    val request = Ipv4.receive()
+    Ipv4.sendTo(request.peer, request.source, request.protocol, request.payload)
 }
 ```
 
-On the second computer:
+On the other computer, send a broadcast with experimental protocol number 253.
 
 ```kotlin
-import compukter.network.Network
+import compukter.network.Ipv4
 
 fun main() {
-    val message = Network.receive()
-    Network.send(message)
+    Ipv4.broadcast(253, byteArrayOf(0, -128, -1))
+    val reply = Ipv4.receive()
+    println(reply.payload.size)
 }
 ```
 
-`send` copies one complete message into the peer's inbox. `receive` waits for one message without blocking the server.
-Each inbox holds up to 16 messages, each at most 4096 bytes; empty messages are valid. The world also has a shared
-1 MiB queued-byte budget. A full inbox or unavailable connection throws `compukter.io.IOException`; applications can
-catch it and retry later. Oversized Guest arguments are rejected by the VM's host-request quota before dispatch.
-Programs on one computer share its inbox and consume messages in arrival order.
+The sender prints `3`. A third computer on a branch can receive the broadcast too. The direct reply
+goes only to the sender's interface under normal address filtering. A shared cable provides no
+confidentiality. Peripheral access still requires proximity or a separate binding.
 
-Cutting the cable, replacing or powering off a computer, or unloading a participating chunk discards queued messages
-and interrupts waiting receives. Repairing the cable creates a fresh connection. Queues are transient and are not saved
-across hibernation or server restarts; a restored waiting receive reports interruption. Messages already accepted by
-`send` are queued, without a delivery acknowledgment. Peripheral bindings remain separate from this cable connection.
+Each computer derives a stable 169.254.x.y address from its interface. No DHCP service is needed.
+`Ipv4.send(destination, protocol, payload)` works with an IP address alone by broadcasting on the
+cable and checking the destination in Guest code. `sendTo` also takes the 64-bit next-hop address.
+This initial local stack supports payloads up to 4066 bytes. It has no address conflict negotiation,
+routing, fragmentation or delivery acknowledgments. Use one receiver per interface.
+
+The raw `Network.send` and `Network.receive` methods now use frame envelopes. For plain bytes use
+`Network.broadcast(bytes)` or `Network.sendTo(peer, bytes)`. Recompile old programs for network ABI 2.
+Reads suspend while the inbox is empty. A cable change can interrupt a pending operation with
+`compukter.io.IOException`. Reacquire peers after reconnecting. Inboxes are volatile and hold 16 frames.
+Slow readers may lose packets. Cable repair, chunk unloading and hibernation do not preserve old queues.
 
 ## Typed discovery
 

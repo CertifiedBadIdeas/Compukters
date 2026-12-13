@@ -38,7 +38,7 @@ import java.nio.ByteBuffer
 internal class FrameProgramHost(
     private val port: FramePort,
 ) : ProgramAddonHost {
-    override val capabilitySchemas = listOf(ComputerNetworkProgramHost.SCHEMA)
+    override val capabilitySchemas = listOf(WiredNetworkHost.SCHEMA)
     private var waiting: VmHostRequestIdentity? = null
 
     override fun dispatch(request: ProgramAddonRequest): ProgramAddonDispatch {
@@ -49,6 +49,10 @@ internal class FrameProgramHost(
         }
         val response =
             when (request.operation) {
+                3 -> {
+                    HostResponse.LongSuccess(port.id)
+                }
+
                 0 -> {
                     HostResponse.BoolSuccess(port.attached)
                 }

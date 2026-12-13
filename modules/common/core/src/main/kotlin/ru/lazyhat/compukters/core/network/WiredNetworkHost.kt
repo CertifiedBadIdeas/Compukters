@@ -1,0 +1,46 @@
+/*
+ * The Compukters Developers
+ *
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package ru.lazyhat.compukters.core.network
+
+import ru.lazyhat.compukters.api.addon.ProgramAddonHost
+import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
+import ru.lazyhat.compukters.lang.runtime.capability.HostOperationSchema
+import ru.lazyhat.compukters.lang.runtime.capability.HostValueType
+import ru.lazyhat.compukters.lang.runtime.vm.CapabilityIdentity
+
+/** The server samples the loaded segment. Only the native worker handles network operations. */
+class WiredNetworkHost(
+    delegate: ProgramAddonHost,
+    val segment: () -> Long?,
+) : ProgramAddonHost by delegate {
+    override val capabilitySchemas = delegate.capabilitySchemas + SCHEMA
+
+    companion object {
+        val SCHEMA =
+            HostCapabilitySchema(
+                CapabilityIdentity("compukters", "network", 2, 0),
+                listOf(
+                    HostOperationSchema(emptyList(), HostValueType.BOOL, true),
+                    HostOperationSchema(listOf(HostValueType.BYTE_ARRAY), HostValueType.UNIT, true),
+                    HostOperationSchema(emptyList(), HostValueType.BYTE_ARRAY, true),
+                    HostOperationSchema(emptyList(), HostValueType.I64, true),
+                ),
+            )
+    }
+}

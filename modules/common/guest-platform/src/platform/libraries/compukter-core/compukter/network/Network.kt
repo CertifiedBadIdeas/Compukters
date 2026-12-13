@@ -18,19 +18,46 @@
 
 package compukter.network
 
-/** The second computer on this computer's cable. No addresses or peripheral binding are needed. */
+/** One shared cable interface. Addresses are opaque 64-bit values, independent of IP. */
 public object Network {
     public val connected: Boolean get() = NetworkBindings.connected()
+    public val address: Long get() = NetworkBindings.address()
 
-    /** Copies one message of at most 4096 bytes into the peer's bounded inbox. Throws IOException on failure. */
-    public fun send(message: ByteArray) { NetworkBindings.send(message) }
+    /** Submit a raw envelope with up to 16 equal-sized frames. Success means admission only. */
+    public fun send(envelope: ByteArray) { NetworkBindings.send(envelope) }
 
-    /** Waits for one message without blocking the server; throws IOException if the connection is interrupted. */
+    /** Returns a raw envelope with the physical source in bytes 2 through 9. */
     public fun receive(): ByteArray = NetworkBindings.receive()
+
+    public fun sendTo(peer: Long, payload: ByteArray) {
+        send(envelope(1, peer, payload))
+    }
+
+    public fun broadcast(payload: ByteArray) {
+        send(envelope(2, 0L, payload))
+    }
+
+    public fun source(envelope: ByteArray): Long {
+        require(envelope.size >= 10)
+        var value = 0L
+        for (i in 2 until 10) value = (value shl 8) or (envelope[i].toInt() and 255).toLong()
+        return value
+    }
+
+    private fun envelope(kind: Int, peer: Long, payload: ByteArray): ByteArray {
+        require(payload.size <= 4086)
+        val frame = ByteArray(10 + payload.size)
+        frame[0] = kind.toByte()
+        frame[1] = 1
+        for (i in 0 until 8) frame[9 - i] = (peer ushr (8 * i)).toByte()
+        for (i in 0 until payload.size) frame[10 + i] = payload[i]
+        return frame
+    }
 }
 
 private object NetworkBindings {
     external fun connected(): Boolean
     external fun send(message: ByteArray)
     external fun receive(): ByteArray
+    external fun address(): Long
 }
