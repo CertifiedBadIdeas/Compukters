@@ -26,7 +26,9 @@ For a remote connection, use the Peripheral Configurator:
    this network; existing names are preserved. Names use the technical device kind and are independent of game language.
 4. Hold RMB and select **Naming** to return to naming mode. Click a peripheral to give it a name, or click a computer to
    rename the network and inspect its members. The inspector shows unavailable devices and lets you remove members.
-   In either window, scroll long lists with the mouse wheel, drag the scrollbar or click above or below the thumb
+   In either window, enter a different valid name unused by devices in this network. Click **Save** next to the
+   field or press Enter to apply it. **Close** discards your edit.
+   Scroll long lists with the mouse wheel, drag the scrollbar or click above or below the thumb
    to move one page. Your name edit stays in place.
 
 Shift-use in the air clears the selected network. In network mode, Shift-click a member to unbind it;

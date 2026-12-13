@@ -29,7 +29,8 @@ internal class ConfiguratorLayout(
     val panel = IdeRect(x, y, x + w, y + h)
     val left = x + 12
     val right = x + w - 12
-    val field = IdeRect(left, y + 42, right, y + 64)
+    val save = IdeRect(right - 76, y + 42, right, y + 64)
+    val field = IdeRect(left, save.top, save.left - 6, save.bottom)
     val list = IdeRect(left, y + 99, right, y + 99 + rows * ROW)
     val scrollbar =
         if (entries > rows) {
@@ -39,8 +40,7 @@ internal class ConfiguratorLayout(
             null
         }
     private val rowRight = scrollbar?.track?.left ?: right
-    val done = IdeRect(right - 76, panel.bottom - 30, right, panel.bottom - 10)
-    val cancel = IdeRect(done.left - 82, done.top, done.left - 6, done.bottom)
+    val close = IdeRect(left, panel.bottom - 30, right, panel.bottom - 10)
 
     fun row(index: Int): IdeRect {
         require(index in first until end)

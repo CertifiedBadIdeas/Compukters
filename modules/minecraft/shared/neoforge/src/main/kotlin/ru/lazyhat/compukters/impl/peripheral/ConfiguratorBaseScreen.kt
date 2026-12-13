@@ -28,7 +28,6 @@ import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorSnapshot
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralNetworkAvailability
 
 private const val KEY = "screen.compukters.peripheral_configurator"
-private val namePattern = Regex("[a-z][a-z0-9_-]{0,31}")
 
 private fun label(
     key: String,
@@ -48,6 +47,8 @@ internal abstract class ConfiguratorBaseScreen(
     protected lateinit var nameBox: EditBox
         private set
     private lateinit var layout: ConfiguratorLayout
+    private val nameEdit = ConfiguratorName(snapshot.configuredName, snapshot.nameCounts.keys, snapshot.topologyLimitExceeded)
+    private lateinit var saveButton: Button
     private var saveResult: PeripheralConfiguratorSaveResult? = null
     protected val scroll = IdeScrollbarInteraction()
     private val removals = mutableListOf<Button>()
@@ -80,7 +81,6 @@ internal abstract class ConfiguratorBaseScreen(
         nameBox.setTextColor(IdeColors.TEXT)
         nameBox.setMaxLength(32)
         nameBox.value = value
-        nameBox.setResponder { saveResult = null }
         addWidget(nameBox)
         setInitialFocus(nameBox)
         buttons.clear()
@@ -96,8 +96,13 @@ internal abstract class ConfiguratorBaseScreen(
             buttons += Control(addWidget(widget), bounds, style)
             return widget
         }
-        button(layout.cancel, Component.translatable("gui.cancel"), IdeControlStyle.Neutral, ::onClose)
-        button(layout.done, Component.translatable("gui.done"), IdeControlStyle.Primary, ::save)
+        saveButton = button(layout.save, label("save"), IdeControlStyle.Primary, ::save)
+        button(layout.close, label("close"), IdeControlStyle.Neutral, ::onClose)
+        updateSave()
+        nameBox.setResponder {
+            saveResult = null
+            updateSave()
+        }
         if (network) {
             for (index in layout.first until layout.end) {
                 val slot = index - layout.first
@@ -158,26 +163,41 @@ internal abstract class ConfiguratorBaseScreen(
             PeripheralConfiguratorSaveResult.NAMED_DEVICE,
             PeripheralConfiguratorSaveResult.NAMED_NETWORK,
             PeripheralConfiguratorSaveResult.MEMBER_REMOVED,
-            -> onClose()
+            -> {
+                onClose()
+            }
 
-            else -> saveResult = result
+            else -> {
+                val conflict = result == PeripheralConfiguratorSaveResult.CONFLICT
+                nameEdit.failed(conflict)
+                saveResult = result.takeUnless { conflict }
+                updateSave()
+            }
         }
     }
 
+    private fun updateSave() {
+        nameEdit.edit(nameBox.value)
+        saveButton.active = saveResult == null && nameEdit.status == NameStatus.FREE
+    }
+
     protected fun save() {
-        sendName(SavePayload(hand, snapshot.context.toWire(), nameBox.value))
+        if (!saveButton.active) return
+        val name = nameEdit.beginSave() ?: return
+        updateSave()
+        sendName(SavePayload(hand, snapshot.context.toWire(), name))
     }
 
     private fun status(): Pair<Component, Int> {
         saveResult?.let { return label("result.${it.name.lowercase()}") to IdeColors.ERROR }
-        val normalized = nameBox.value.trim().lowercase()
-        val count = if (network) 0 else snapshot.nameCounts[normalized] ?: 0
-        return when {
-            normalized.isEmpty() -> label("hint") to IdeColors.MUTED
-            !namePattern.matches(normalized) -> label("invalid") to IdeColors.ERROR
-            count == 0 -> label("free") to IdeColors.ONLINE
-            snapshot.targetName == normalized && count == 1 -> label("current") to IdeColors.ACCENT
-            else -> label("conflict") to IdeColors.ERROR
+        return when (nameEdit.status) {
+            NameStatus.EMPTY -> label("hint") to IdeColors.MUTED
+            NameStatus.INVALID -> label("invalid") to IdeColors.ERROR
+            NameStatus.FREE -> label("free") to IdeColors.ONLINE
+            NameStatus.CURRENT -> label("current") to IdeColors.ACCENT
+            NameStatus.CONFLICT -> label("conflict") to IdeColors.ERROR
+            NameStatus.LIMIT -> label("limit") to IdeColors.WARNING
+            NameStatus.SAVING -> label("saving") to IdeColors.MUTED
         }
     }
 
@@ -207,7 +227,7 @@ internal abstract class ConfiguratorBaseScreen(
         canvas.fill(IdeRect(left, top + 24, right, top + 25), IdeColors.CONTROL_BORDER)
         draw(fieldLabel.string, left, top + 30, IdeColors.TEXT)
         val count = "${nameBox.value.length} / 32"
-        draw(count, right - font.width(count), top + 30, IdeColors.MUTED)
+        draw(count, layout.field.right - font.width(count), top + 30, IdeColors.MUTED)
         val f = layout.field
         val inside = IdeRect(f.left + 1, f.top + 1, f.right - 1, f.bottom - 1)
         IdeControls.field(f, inside, nameBox.isFocused, 0).forEach {
@@ -215,7 +235,6 @@ internal abstract class ConfiguratorBaseScreen(
         }
         val (message, color) = status()
         draw(fit(message.string, right - left), left, top + 69, color)
-        val summary = label("summary", snapshot.totalDevices, snapshot.nameCounts.values.sum()).string
         val page =
             if (layout.end > 0 && (snapshot.entries.size > layout.rows || snapshot.truncated)) {
                 "${layout.first + 1}–${layout.end} / ${snapshot.totalDevices}"
@@ -223,7 +242,13 @@ internal abstract class ConfiguratorBaseScreen(
                 ""
             }
         val pageLeft = right - font.width(page)
-        draw(fit(summary, pageLeft - left - 6), left, top + 86, IdeColors.TEXT)
+        val removal =
+            buttons.firstOrNull { (widget, bounds, style) ->
+                style == IdeControlStyle.Ghost && widget.visible && (hovered(bounds) || widget.isFocused)
+            }
+        val summary = if (page.isEmpty()) label("summary", snapshot.totalDevices) else label("devices")
+        val info = removal?.widget?.message?.string ?: summary.string
+        draw(fit(info, pageLeft - left - 6), left, top + 86, if (removal == null) IdeColors.TEXT else IdeColors.ERROR)
         draw(page, pageLeft, top + 86, IdeColors.MUTED)
         IdeWindowSurface.roundedFill(canvas, layout.list, IdeColors.PANEL_ALT)
         if (layout.end == 0) {
@@ -276,7 +301,6 @@ internal abstract class ConfiguratorBaseScreen(
                 bounds.top + (bounds.height - font.lineHeight) / 2,
                 role.label(widget.active),
             )
-            if (remove && hover) draw(fit(widget.message.string, layout.cancel.left - left - 6), left, layout.done.top + 6, IdeColors.ERROR)
         }
     }
 }
