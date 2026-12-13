@@ -38,8 +38,8 @@ internal object GuestSmallFunctionInlining {
     fun lower(
         files: List<IrFile>,
         pluginContext: IrPluginContext,
+        budget: GuestIrOptimizations.ExpansionBudget,
         maximumBodyNodes: Int = 48,
-        maximumExpansionNodes: Long = 65_536,
     ) {
         val candidates = linkedMapOf<IrFunctionSymbol, Pair<IrSimpleFunction, Int>>()
         val declarations =
@@ -69,17 +69,13 @@ internal object GuestSmallFunctionInlining {
                 }
             }
         files.forEach { it.accept(calls, null) }
-        var remaining = maximumExpansionNodes.coerceAtLeast(0)
         val selected = mutableMapOf<IrFunctionSymbol, IrSimpleFunction>()
         candidates.forEach { (symbol, candidate) ->
             val (function, size) = candidate
             val count = sites[symbol] ?: return@forEach
             // Charge body copies and argument/result scaffolding before optional expansion.
             val perSite = size.toLong() + function.parameters.size * 8L + 16L
-            if (count <= remaining / perSite) {
-                selected[symbol] = function
-                remaining -= count * perSite
-            }
+            if (budget.reserve(perSite, count)) selected[symbol] = function
         }
         if (selected.isEmpty()) return
         val resolver =

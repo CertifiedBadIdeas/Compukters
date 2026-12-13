@@ -15,8 +15,10 @@ import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
+import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
+import org.jetbrains.kotlin.ir.expressions.IrContainerExpression
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
@@ -36,12 +38,31 @@ import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 /** Refine immutable reference views; only proven final-class implementations become direct calls. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal object GuestConcreteReceivers {
-    fun lower(files: List<IrFile>) {
+    fun lower(
+        files: List<IrFile>,
+        budget: GuestIrOptimizations.ExpansionBudget,
+    ) {
+        val choices = GuestReceiverChoices(budget)
         val variables = mutableSetOf<IrVariable>()
         files.forEach { file ->
             file.accept(
                 object : IrVisitorVoid() {
                     override fun visitElement(element: IrElement) = element.acceptChildren(this, null)
+
+                    override fun visitBlockBody(body: IrBlockBody) {
+                        choices.collect(body.statements)
+                        super.visitBlockBody(body)
+                    }
+
+                    override fun visitContainerExpression(expression: IrContainerExpression) {
+                        choices.collect(expression.statements)
+                        super.visitContainerExpression(expression)
+                    }
+
+                    override fun visitGetValue(expression: IrGetValue) {
+                        choices.read(expression)
+                        super.visitGetValue(expression)
+                    }
 
                     override fun visitVariable(declaration: IrVariable) {
                         if (!declaration.isVar) variables += declaration
@@ -52,6 +73,10 @@ internal object GuestConcreteReceivers {
             )
         }
         val facts = Proof(variables)
+        choices.lower { call, receiver ->
+            val exact = facts.exact(receiver)
+            exact != null && facts.sameView(exact, requireNotNull(call.dispatchReceiver).type) && directTarget(call, exact) != null
+        }
         val refined = mutableMapOf<IrValueSymbol, Pair<IrType, IrType>>()
         val calls = mutableListOf<Triple<IrCall, IrSimpleFunction, IrExpression>>()
         files.forEach { file ->
@@ -62,26 +87,8 @@ internal object GuestConcreteReceivers {
                     override fun visitCall(expression: IrCall) {
                         super.visitCall(expression)
                         val receiver = expression.dispatchReceiver ?: return
-                        if (expression.superQualifierSymbol != null || expression.typeArguments.isNotEmpty() ||
-                            expression.arguments.any { it == null }
-                        ) {
-                            return
-                        }
-                        val original = expression.symbol.owner
-                        if (original.name.asString() in setOf("equals", "hashCode", "toString")) return
-                        val dispatch = original.resolveFakeOverrideMaybeAbstract() ?: original
                         val exact = facts.exact(receiver) ?: return
-                        val instance = exact.instance() ?: return
-                        if (instance.declaration.modality != Modality.FINAL) return
-                        val candidates =
-                            members(instance.declaration)
-                                .filter { candidate ->
-                                    !candidate.isFakeOverride && candidate.modality != Modality.ABSTRACT && !candidate.isSuspend &&
-                                        !candidate.isInline && candidate.typeParameters.isEmpty() && candidate.symbol != original.symbol &&
-                                        candidate.name == original.name && overrides(candidate, dispatch.symbol) &&
-                                        sameSignature(instance, original, candidate, expression.type)
-                                }.toList()
-                        val target = candidates.singleOrNull() ?: return
+                        val target = directTarget(expression, exact) ?: return
                         var argument = receiver
                         while (argument is IrTypeOperatorCall && argument.operator == IrTypeOperator.IMPLICIT_CAST &&
                             facts.exact(argument.argument) == exact
@@ -123,6 +130,31 @@ internal object GuestConcreteReceivers {
             call.symbol = target.symbol
             call.dispatchReceiver = receiver
         }
+    }
+
+    private fun directTarget(
+        expression: IrCall,
+        exact: IrType,
+    ): IrSimpleFunction? {
+        if (expression.superQualifierSymbol != null || expression.typeArguments.isNotEmpty() ||
+            expression.arguments.any { it == null }
+        ) {
+            return null
+        }
+        val original = expression.symbol.owner
+        if (original.name.asString() in setOf("equals", "hashCode", "toString")) return null
+        val dispatch = original.resolveFakeOverrideMaybeAbstract() ?: original
+        val instance = exact.instance() ?: return null
+        if (instance.declaration.modality != Modality.FINAL) return null
+        val candidates =
+            members(instance.declaration)
+                .filter { candidate ->
+                    !candidate.isFakeOverride && candidate.modality != Modality.ABSTRACT && !candidate.isSuspend &&
+                        !candidate.isInline && candidate.typeParameters.isEmpty() && candidate.symbol != original.symbol &&
+                        candidate.name == original.name && overrides(candidate, dispatch.symbol) &&
+                        sameSignature(instance, original, candidate, expression.type)
+                }.toList()
+        return candidates.singleOrNull()
     }
 
     private class Proof(

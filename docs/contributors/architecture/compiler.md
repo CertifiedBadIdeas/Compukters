@@ -458,8 +458,13 @@ lists expose `Any?` bridges for reads, iteration, and searches.
 
 ## Small-function optimization
 
-Before VM instruction generation, optional small-function inlining reuses Kotlin's common IR inliner after
-mandatory source `inline` normalization. It selects project-defined top-level functions and methods of
+After mandatory inline normalization, `GuestIrOptimizations` runs project-only passes in a fixed order.
+Small-function inlining and receiver choice expansion share one deterministic growth budget. The compiler
+derives instruction costs, debug locations and live roots from the resulting program before serialization.
+A new compilation may use fewer guest units. Interpreter and JIT accounting still use the same artifact.
+
+Optional small-function inlining reuses Kotlin's common IR inliner and
+selects project-defined top-level functions and methods of
 non-generic value classes with a single leaf return expression, at most four parameters including receivers,
 and non-null scalar/value-class inputs and results. Bodies admit constants, parameter reads, canonical external
 primitive operations, default value-class getters and value-class construction. Ordinary reference-class and
@@ -491,6 +496,16 @@ bounded to 256 symbols. Redundant implicit receiver upcasts can disappear; initi
 argument effects remain. Existing final-class lowering emits the direct call, with the same artifact verification,
 prepared calls, exception handling and GC protocol. This pass does not expand reference-method bodies or change
 the executable format.
+
+### Two-way receiver choices
+
+Before refining aliases, `GuestReceiverChoices` can move a call into both arms of an immutable local
+initialized by a two-way choice. Its only use must be the receiver of the entire expression in the next
+local initializer, local assignment or return. Each arm must read a value with a proven direct target.
+The original condition runs once. Only the selected arm evaluates the arguments and invokes its target.
+The pass copies at most 48 nodes per site and only admits simple trees of reads, constants and
+non-suspending calls. Missing proofs, multiple uses and exhausted budgets preserve the original call.
+The existing receiver pass resolves the two resulting sites before specialization and capture layout.
 
 ## Reference arrays and register allocation
 

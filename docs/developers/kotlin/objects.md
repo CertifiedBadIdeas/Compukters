@@ -68,6 +68,8 @@ exceptions from reading an uninitialized non-null field still precede method exe
 Final ordinary class/object methods with their own type parameters support direct and inherited calls.
 The compiler also retains proven concrete types through immutable local reference aliases. Calls through a
 matching interface view can select an implementation declared in that final class without runtime lookup.
+A single immediate call on a local selected by `if` can use a direct call in each branch when both
+implementations are proven. Only the chosen branch evaluates the arguments.
 Uncertain receivers and generic views requiring value adaptation retain normal dispatch. This preserves
 object identity, mutation and captures; it does not inline ordinary reference-class method bodies.
 Ordinary generic class inheritance uses concrete superclass type
@@ -86,8 +88,10 @@ execution gate, and test `interface defaults lower to methods and computed acces
 `testKotlinInterfaceDefaultsVmConformance`, and test `qualified interface super calls use direct default
 bodies` paired with `testKotlinInterfaceSuperVmConformance`.
 `testKotlinConcreteReceiversVmConformance` additionally executes immutable aliases, captured identity,
-receiver/argument effects, generic covariant views, defaults, mutable/unknown/inherited fallbacks and failed casts;
-the ordinary task conformance keeps a proven receiver live across a blocking call.
+branch selection, receiver and argument effects, generic covariant views, defaults, mutable, unknown and
+inherited fallbacks and failed casts. The `GuestInlineIntegrationTest` case
+`receiver choices specialize exact branches within the expansion budget` checks call targets and
+deterministic output. The ordinary task conformance keeps a proven receiver live across a blocking call.
 
 **Related work:** [#626](https://github.com/CertifiedBadIdeas/Compukters/issues/626)
 [#641](https://github.com/CertifiedBadIdeas/Compukters/issues/641), and

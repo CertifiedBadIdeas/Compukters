@@ -95,8 +95,7 @@ internal object GuestInlineNormalization {
             )
         }
         if (!needed) {
-            GuestSmallFunctionInlining.lower(automaticFiles, pluginContext, maximumExpansionNodes = maximumAutomaticExpansionNodes)
-            GuestConcreteReceivers.lower(automaticFiles)
+            GuestIrOptimizations.lower(automaticFiles, pluginContext, maximumAutomaticExpansionNodes)
             session.normalizedGuestModules += module
             return
         }
@@ -259,8 +258,7 @@ internal object GuestInlineNormalization {
             file.declarations.removeAll { it is IrSimpleFunction && it.isInline && it.symbol !in required }
             file.accept(removeTemplates, null)
         }
-        GuestSmallFunctionInlining.lower(automaticFiles, pluginContext, maximumExpansionNodes = maximumAutomaticExpansionNodes)
-        GuestConcreteReceivers.lower(automaticFiles)
+        GuestIrOptimizations.lower(automaticFiles, pluginContext, maximumAutomaticExpansionNodes)
         session.normalizedGuestModules += module
     }
 

@@ -141,6 +141,47 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
+    fun `receiver choices specialize exact branches within the expansion budget`() {
+        val source =
+            """
+            interface Step { fun apply(x: Int): Int }
+            class A: Step { override fun apply(x: Int): Int = x + 1 }
+            class B: Step { override fun apply(x: Int): Int = x * 2 }
+            fun main() {
+                val a: Step = A()
+                val b: Step = B()
+                var v = 1
+                var i = 0
+                while (i < 10) {
+                    val selected = if (i % 2 == 0) a else b
+                    v = selected.apply(v xor i)
+                    i++
+                }
+            }
+            """.trimIndent()
+        var previous: ByteArray? = null
+        for (budget in listOf(0L, 65_536L, 65_536L)) {
+            probe(source, maximumAutomaticExpansionNodes = budget) { main, _, diagnostics, artifact ->
+                assertTrue(diagnostics.isEmpty(), diagnostics.toString())
+                val targets = dispatchCalls(main, "apply").map { (it.symbol.owner.parent as IrClass).name.asString() }
+                val linked = LibraryModuleLinker.link(assertNotNull(artifact), emptyMap<String, Module>())
+                val instructions = linked.modules.flatMap { it.blocks }.flatMap { it.instructions }
+                if (budget == 0L) {
+                    assertEquals(listOf("Step"), targets)
+                    assertTrue(instructions.any { it is Instruction.CallInterface })
+                } else {
+                    assertEquals(listOf("A", "B"), targets)
+                    assertTrue(instructions.none { it is Instruction.CallInterface || it is Instruction.CallVirtual })
+                    val encoded = ArtifactWriter.write(linked)
+                    assertTrue(encoded is ArtifactWriteResult.Success, encoded.toString())
+                    previous?.let { assertTrue(it.contentEquals(encoded.bytes)) }
+                    previous = encoded.bytes
+                }
+            }
+        }
+    }
+
+    @Test
     fun `concrete immutable receiver aliases retain effects state and captured identity`() {
         probe(
             """
@@ -169,6 +210,22 @@ class GuestInlineIntegrationTest {
             class Inherited: Parent()
             fun choose(): Boolean = true
             fun factory(): Source = Other(30)
+            fun selectedAdd(first: Source, second: Source, pick: Boolean): Int {
+                val selected = if (pick) first else second
+                return selected.add(1)
+            }
+            fun branchEffects() {
+                val counter = Counter(0)
+                val first: Source = counter
+                val second: Source = Other(20)
+                val selected = if (next(counter) == 1) first else second
+                val value = selected.add(next(counter))
+                verify(value == 4 && counter.value == 4)
+                val alternate = if (next(counter) == 0) first else second
+                val result = alternate.add(next(counter))
+                verify(result == 26 && counter.value == 6)
+                verify(selectedAdd(first, second, false) == 21)
+            }
             fun fallbackScopes() {
                 var mutable: Source = Counter(1)
                 val snapshot = mutable
@@ -213,6 +270,7 @@ class GuestInlineIntegrationTest {
                 try { retained.fail(0) } catch (failure: Throwable) { caught = true }
                 verify(caught && counter.value == 11)
                 verify((exactReceiver(counter) as Source).add(next(counter)) == 26 && counter.value == 26)
+                branchEffects()
                 fallbackScopes()
                 genericViews()
                 var allocation = 0
@@ -275,6 +333,15 @@ class GuestInlineIntegrationTest {
                 val third = factory().read()
                 val inherited: Source = Inherited()
                 val fourth = inherited.read()
+                val a: Source = First()
+                val b: Source = Second()
+                val external = factory()
+                val uncertain = if (choose()) a else external
+                val fifth = uncertain.read()
+                val reused = if (choose()) a else b
+                val sixth = reused.read()
+                val capture = { reused.read() }
+                val last = capture()
             }
             """.trimIndent(),
             throughSharedEntry = true,
