@@ -23,7 +23,8 @@ class ExperimentalFfmFleet private constructor(
     private var handle: Long,
     private val calls: Calls,
     override val executionMode: FleetExecutionMode,
-) : ExperimentalFleetClockTransport {
+) : ExperimentalFleetClockTransport,
+    ExperimentalFleetNetworkTransport {
     override val coordinatedTurns: Boolean get() = executionMode == FleetExecutionMode.COORDINATED_TURNS
     private val output = arena.allocate(1_048_576)
     private val eventInput = output.asByteBuffer()
@@ -91,6 +92,17 @@ class ExperimentalFfmFleet private constructor(
         if (status == 7) return false
         success("fleet clock v1", status)
         return true
+    }
+
+    @Synchronized
+    override fun exchangeNetwork(
+        packet: ExperimentalFleetNetwork,
+        length: Int,
+    ) {
+        require(length in 72..packet.storage.capacity())
+        val network = checkNotNull(calls.network) { "fleet network v1 required" }
+        val status = network.invokeExact(active(), MemorySegment.ofBuffer(packet.storage.clear()), length.toLong()) as Int
+        success("fleet network v1", status)
     }
 
     @Synchronized
@@ -580,6 +592,7 @@ class ExperimentalFfmFleet private constructor(
     private class Calls(
         val commands: MethodHandle,
         val clock: MethodHandle,
+        val network: MethodHandle?,
         val attach: MethodHandle,
         val attachTimers: MethodHandle,
         val recover: MethodHandle,
@@ -660,6 +673,7 @@ class ExperimentalFfmFleet private constructor(
                     Calls(
                         call("commands_v1", l, p, l, p, l),
                         call("clock_v1", l, p, l),
+                        if (lookup.find("compukter_experimental_fleet_network_v1").isPresent) call("network_v1", l, p, l) else null,
                         call("attach", l, l, p),
                         call("attach_timers", l, l, l, p, l, p),
                         call("recover", l, l, p),

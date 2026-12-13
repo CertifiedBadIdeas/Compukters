@@ -26,6 +26,20 @@ import kotlin.test.assertTrue
 
 class JniExperimentalFleetIntegrationTest {
     @Test
+    fun `native network rejects unknown members without advancing its clock`() {
+        val library = Path.of(requireNotNull(System.getProperty("compukter.jni.library")))
+        val config = ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        JniBridge.open(library).openExperimentalFleet(config).use { fleet ->
+            val network = ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport)
+            val initial = network.configure(emptyList())
+            assertEquals(0L, initial.tick)
+            kotlin.test.assertFails { network.configure(listOf(FleetNetworkPort(42, 1, 1))) }
+            assertEquals(initial, network.status())
+            assertEquals(initial.copy(tick = 1), network.advance())
+        }
+    }
+
+    @Test
     fun `autonomous frame resumes inspection and host reply without another grant`() = resumeHostReply(false)
 
     @Test

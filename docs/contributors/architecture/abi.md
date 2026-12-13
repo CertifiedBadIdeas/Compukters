@@ -11,6 +11,51 @@ permalink: /ARCHITECTURE/abi/
 
 This reference groups versioned representation boundaries by the version that introduced them. Those versions are minimum feature requirements, not a claim that older Runtime distributions implement today’s platform. The source owners below define the active contract. Before changing a wire format, inspect each producer, consumer and verifier. Runtime release pins in `build-scripts/src/main/kotlin/RuntimeBundleSupport.kt` describe published bundles separately from the local VM checkout.
 
+## Native fleet frame network
+
+The optional source-matched extension `compukter_experimental_fleet_network_v1(handle, packet, length)`
+and JNI `networkV1` synchronously borrow a writable little-endian buffer. Only autonomous fleets
+accept configuration and link steps. A single host owner serializes these operations and supplies
+topology changes before the affected step. The network has no access to world state.
+
+* The 72-byte header starts with a u32 operation. Operation 0 reads counters and 1 advances one
+  link tick. Both use exactly 72 bytes. A step takes the requests staged at that boundary, grants
+  no CPU time and never waits for a Guest barrier.
+* Operation 2 replaces the whole topology without advancing time. Two u32 counts at offsets 4
+  and 8 give the number of ports and directed links. Unused header bytes are ignored. Starting at
+  byte 72, each 32-byte port has u64 machine, segment and address, u32 delay (1–65535 ticks) and
+  u32 directional flag (0 or 1). Each following 16-byte link names two machine IDs in transmission
+  order. The packet must end exactly after the records. Limits are 4096 ports, 1024 per segment
+  and 65536 unique directed links. A machine has one port. Addresses are unique per segment.
+  Delay and directionality agree within each segment. Wired segments connect every distinct pair.
+  Directional segments use only listed links, sampled on emission. A link change preserves waits.
+* Success overwrites the header with nine u64 fields in order. These give the tick, staged sends,
+  waiting receives, replies awaiting mailbox space, retained copies, retained payload bytes,
+  cumulative inbox deliveries, dropped copies and native network requests. Delivery counts
+  individual frames. Drops include unreachable peers, flight invalidation and full inboxes.
+  Rejected submissions are separate from drops.
+
+Only configured machines use native `compukters:network` 1.0. Operation 0 checks attachment,
+1 sends a ByteArray and 2 waits for one. The 10-byte Guest header has a kind byte, count byte
+and **big-endian** u64 peer address. Kind 1 carries 1–16 equal-sized frames addressed to a peer.
+Kind 2 broadcasts one frame with address field zero. Receive returns kind 1 with the true source
+and coalesces adjacent frames of equal size from that source. The whole envelope fits 4096 bytes.
+
+A port stages one send batch and one receive. Each request consumes normal host credit. A step
+admits whole batches in rotating machine order, up to 64 frames and 16384 payload bytes per
+segment. Segment contention defers a batch. Shared limits reject an excess batch with an I/O
+failure. The fleet admits up to 4096 copies per step and holds up to 16384 copies and 1 MiB
+across flights and inboxes. Each inbox holds 16 frames. Staged requests and mailbox replies
+have separate bounds. Send completion means admission, including when a radio direction is
+unreachable. Delay one delivers during that step. Full worker mailboxes retry on later control
+updates. Internal waits alone produce no host event. Quota exhaustion stays visible.
+
+Omitting or replacing a port interrupts its pending operations, purges its inbox and invalidates
+flights involving that attachment. Omitted machines stay disconnected until rebound. Unconfigured
+machines keep the external host path. Stop and detach remove native membership. Checkpoint
+settlement interrupts network waits. Topology, queues and flights are transient and the world
+owner must configure restored machines before granting execution.
+
 ## Native fleet tick clock
 
 The source-matched fleet extension `compukter_experimental_fleet_clock_v1(handle, packet, length)`

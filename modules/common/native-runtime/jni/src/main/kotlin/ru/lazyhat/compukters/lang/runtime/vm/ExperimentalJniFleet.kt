@@ -16,7 +16,8 @@ class ExperimentalJniFleet private constructor(
     private val bridge: JniBridge,
     @Volatile private var handle: Long,
     override val executionMode: FleetExecutionMode,
-) : ExperimentalFleetClockTransport {
+) : ExperimentalFleetClockTransport,
+    ExperimentalFleetNetworkTransport {
     override val coordinatedTurns: Boolean get() = executionMode == FleetExecutionMode.COORDINATED_TURNS
     private val output = ByteArray(1_048_576)
     private val eventInput = ByteBuffer.wrap(output)
@@ -78,6 +79,16 @@ class ExperimentalJniFleet private constructor(
         if (status == 7) return false
         success("fleet clock v1", status)
         return true
+    }
+
+    @Synchronized
+    override fun exchangeNetwork(
+        packet: ExperimentalFleetNetwork,
+        length: Int,
+    ) {
+        require(length in 72..packet.storage.capacity())
+        val status = JniExperimentalFleet.networkV1(active(), packet.storage, length)
+        success("fleet network v1", status)
     }
 
     @Synchronized

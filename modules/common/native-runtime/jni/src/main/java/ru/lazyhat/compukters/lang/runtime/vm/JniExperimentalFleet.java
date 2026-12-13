@@ -15,6 +15,8 @@ final class JniExperimentalFleet {
         int major, int minor, int operation, long[] handle);
     static native int clockVersion();
     static native int clockV1(long handle, java.nio.ByteBuffer packet, int length);
+
+    static native int networkV1(long handle, java.nio.ByteBuffer packet, int length);
     static native int commandBatchVersion();
     static native int commandsV1(long handle, java.nio.ByteBuffer buffer, int length);
     static native int grantFrame(long handle, long machine, long tick, int retirements, long executionNanos, long authorizationNanos);
