@@ -7630,6 +7630,8 @@ class MinimalScriptLoweringTest {
                         class Box(val text: String)
                         class Cell<T>(val value: T)
 
+                        fun <T> getMaybe(values: Array<T?>): T? = values[0]
+                        fun <T> putMaybe(values: Array<T?>, item: T?) { values[0] = item }
                         fun <T> single(value: T): Array<T> = arrayOf(value)
                         fun <T> readFirst(values: Array<T>): T = values[0]
                         fun <T> replaceFirst(values: Array<T>, value: T) { values[0] = value }
@@ -7643,6 +7645,32 @@ class MinimalScriptLoweringTest {
                         }
 
                         fun main() {
+                            val rows = Array(2) { row -> Array(3) { col -> row * 10 + col } }
+                            val optional = arrayOfNulls<Array<Int>>(3)
+                            putMaybe(optional, rows[1])
+                            val shared = getMaybe(optional)!!
+                            shared[2] = 77
+                            require(rows[1][2] == 77 && optional[1] == null)
+                            val tree = arrayOf(optional, arrayOfNulls<Array<Int>>(1))
+                            require(tree[0] === optional && tree[1][0] == null)
+                            val bytes = byteArrayOf(1, 2, 3)
+                            val blobs = arrayOfNulls<ByteArray>(3)
+                            putMaybe(blobs, bytes)
+                            val copy = blobs.copyOf(5)
+                            require(copy[0] === bytes && copy[4] == null)
+                            putMaybe(blobs, null)
+                            require(getMaybe(blobs) == null)
+                            val list = ArrayList<ByteArray>()
+                            for (i in 0 until 24) list.add(byteArrayOf(i.toByte()))
+                            require(list.removeAt(1)[0].toInt() == 1)
+                            val stringRows = arrayOfNulls<Array<String>>(2)
+                            stringRows[0] = arrayOf("ok")
+                            require(stringRows[0]!![0] == "ok")
+                            val points2d = Array(2) { arrayOf(Node(it)) }
+                            val maybeNodes = arrayOfNulls<Array<Node?>>(1)
+                            maybeNodes[0] = arrayOf(points2d[1][0], null)
+                            val primitives = arrayOf(intArrayOf(12), intArrayOf(19))
+                            require(primitives[1][0] == 19)
                             val first = Node(1)
                             val nodes = arrayOf(first, Node(2))
                             val alias = nodes
@@ -7755,6 +7783,9 @@ class MinimalScriptLoweringTest {
                                 Node(allocation)
                                 allocation = allocation + 1
                             }
+                            require(tree[0][0]!![2] == 77)
+                            require(copy[0]!![1].toInt() == 2 && list[22][0].toInt() == 23)
+                            require(maybeNodes[0]!![0]!!.value == 1)
                             require(nodes[0].value == 1)
                             require(points[0] == Vector3f(9f, 8f, 7f) && points[7].x == 7f)
                             require(initializedNodes[2].value == 12 && labels[1].value == "label1")
@@ -8069,12 +8100,11 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
-    fun `guest arrays reject stored iterators and nested storage`() =
+    fun `guest arrays reject stored iterators`() =
         withAdapter { adapter ->
             listOf(
                 "fun main() { val iterator = arrayOf(1).iterator(); check(iterator.hasNext()) }",
                 "fun main() { val iterator = arrayOf(\"a\").iterator(); check(iterator.hasNext()) }",
-                "fun main() { Array(2) { arrayOf(it) } }",
             ).forEach { source ->
                 val result = adapter.compile(request(source))
                 assertNull(result.artifact, source)

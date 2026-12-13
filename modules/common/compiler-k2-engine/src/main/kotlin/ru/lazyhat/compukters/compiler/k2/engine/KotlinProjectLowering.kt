@@ -1364,6 +1364,11 @@ private fun mapGuestValueType(
     ) {
         return ValueType.Ref(type.isNullable(), RuntimeImports.charSequence.imported)
     }
+    if (type.isNullable() && (type as? IrSimpleType)?.classifier == guestTypes.arrayClass) {
+        val array = type.makeNotNull()
+        if (guestTypes.isStringArray(array)) return (stringArrayType as ValueType.Ref).copy(nullable = true)
+        guestTypes.guestArrayType(array)?.let { return it.copy(nullable = true) }
+    }
     if (type.isNullable()) {
         val stringClass = (pluginContext.irBuiltIns.stringType as IrSimpleType).classifier
         val guestClass = (type as? IrSimpleType)?.classifier as? IrClassSymbol
@@ -1860,7 +1865,7 @@ internal object KotlinProjectLowering {
         val stringArrayUsage = StringArrayUsageCollector(guestTypes)
         userFunctions.forEach { function -> function.accept(stringArrayUsage, null) }
         concreteExecutableRoots.forEach { it.accept(stringArrayUsage, null) }
-        val usesStringArray =
+        val usesDirectStringArray =
             stringArrayUsage.used ||
                 userFunctions.any { function ->
                     guestTypes.isStringArray(function.returnType) ||
@@ -1998,6 +2003,7 @@ internal object KotlinProjectLowering {
         }
         concreteExecutableRoots.forEach { guestArrayUsage.scan(it) }
         topLevelProperties.forEach { guestArrayUsage.scan(it.declaration) }
+        val usesStringArray = usesDirectStringArray || guestArrayUsage.usesStringArray
         val guestArrays = guestArrayUsage.arrays.toSortedMap()
         val functionArtifactNames =
             functionInstances.associateWith { instance ->
@@ -3883,6 +3889,14 @@ internal object KotlinProjectLowering {
                                                             element.runtimeType.imported
                                                         }
 
+                                                        is GuestArrayElement.Nested -> {
+                                                            if (guestTypes.isStringArray(element.type)) {
+                                                                stringArrayType.type
+                                                            } else {
+                                                                requireNotNull(guestTypes.guestArrayType(element.type)).type
+                                                            }
+                                                        }
+
                                                         is GuestArrayElement.PlatformClass -> {
                                                             requireNotNull(externalClassTypes[element.symbol])
                                                         }
@@ -4401,6 +4415,10 @@ internal object KotlinProjectLowering {
             }
             if (((type as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner?.runtimeExceptionType() != null) return true
             val stringClass = (pluginContext.irBuiltIns.stringType as IrSimpleType).classifier
+            if (type.isNullable() && (type as? IrSimpleType)?.classifier == guestTypes.arrayClass) {
+                val array = type.makeNotNull()
+                return guestTypes.isStringArray(array) || guestTypes.guestArrayType(array) != null
+            }
             if (type.isNullable()) {
                 return guestTypes.valueClassBox(type) != null || type.isNullableScalar() || type.isKotlinAny() ||
                     (type as? IrSimpleType)?.classifier == stringClass ||
@@ -10904,6 +10922,11 @@ private sealed interface GuestArrayElement {
         override val nullable: Boolean,
     ) : GuestArrayElement
 
+    data class Nested(
+        val type: IrType,
+        override val nullable: Boolean,
+    ) : GuestArrayElement
+
     data class PlatformClass(
         val symbol: IrClassSymbol,
         override val nullable: Boolean,
@@ -10921,22 +10944,46 @@ private class GuestArrayUsageCollector(
     private val instances: Set<GuestClassInstance>,
     private val importedClasses: Set<IrClassSymbol>,
 ) {
+    var usesStringArray = false
+        private set
     val arrays = linkedMapOf<String, GuestArrayElement>()
 
     fun consider(
         type: IrType,
         substitute: (IrType) -> IrType = { it },
     ) {
-        val resolved = substitute(type)
+        val source = substitute(type)
+        if ((source as? IrSimpleType)?.classifier != guestTypes.arrayClass) return
+        // Nullability belongs to the reference, not the nominal backing array. Resolve
+        // the complete inner shape even when no expression constructs that array.
+        val resolved = source.makeNotNull()
+        if (guestTypes.isStringArray(resolved)) {
+            usesStringArray = true
+            return
+        }
+        val name = resolved.specializationTypeIdentity()
+        if (name in arrays) return
         val element = guestTypes.arrayElement(resolved) ?: return
+        GuestPrimitive.array(element)?.let { primitive ->
+            arrays[name] = GuestArrayElement.Runtime(primitive.array, element.isNullable())
+            return
+        }
+        if ((element as? IrSimpleType)?.classifier == guestTypes.arrayClass) {
+            val nested = element.makeNotNull()
+            consider(nested)
+            if (guestTypes.isStringArray(nested) || nested.specializationTypeIdentity() in arrays) {
+                arrays[name] = GuestArrayElement.Nested(nested, element.isNullable())
+            }
+            return
+        }
         if (!element.isNullable()) {
             GuestPrimitive.scalar(element)?.let { primitive ->
-                arrays[resolved.specializationTypeIdentity()] = GuestArrayElement.Primitive(primitive)
+                arrays[name] = GuestArrayElement.Primitive(primitive)
                 return
             }
         }
         guestTypes.valueClassBox(element)?.let { box ->
-            arrays[resolved.specializationTypeIdentity()] = GuestArrayElement.ValueClass(box, element.isNullable())
+            arrays[name] = GuestArrayElement.ValueClass(box, element.isNullable())
             return
         }
         val runtimeType =
@@ -10959,18 +11006,18 @@ private class GuestArrayUsageCollector(
                 else -> null
             }
         if (runtimeType != null) {
-            arrays[resolved.specializationTypeIdentity()] = GuestArrayElement.Runtime(runtimeType, element.isNullable())
+            arrays[name] = GuestArrayElement.Runtime(runtimeType, element.isNullable())
             return
         }
         val symbol = (element as? IrSimpleType)?.classifier as? IrClassSymbol
         if (symbol in importedClasses && symbol?.owner?.typeParameters.isNullOrEmpty()) {
-            arrays[resolved.specializationTypeIdentity()] =
+            arrays[name] =
                 GuestArrayElement.PlatformClass(requireNotNull(symbol), element.isNullable())
             return
         }
         val instance = element.classInstance(classes) ?: return
         if (instance in instances) {
-            arrays[resolved.specializationTypeIdentity()] = GuestArrayElement.GuestClass(instance, element.isNullable())
+            arrays[name] = GuestArrayElement.GuestClass(instance, element.isNullable())
         }
     }
 

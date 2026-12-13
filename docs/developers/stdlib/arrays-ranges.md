@@ -66,14 +66,22 @@ boxes, including generic specializations; negative sizes throw catchable `Negati
 
 **Evidence:** `testKotlinMutableListVmConformance`. `copyOfRange` is available only for `Array<String>`.
 Non-null primitive elements use dense specialized storage, described below. Array factories accept [spread arguments](../kotlin/functions.md#named-and-vararg-arguments). Stored
-iterators, nested-array element storage, and higher-order operations remain unavailable.
+iterators and general higher-order array operations remain unavailable.
+
+Nested arrays store typed references to their inner arrays. Both `Array<T>` and `Array<T?>`
+admit concrete array elements, including primitive arrays such as `ByteArray`, dense arrays such
+as `Array<Int>`, `Array<String>` and arrays of Guest references. Each level keeps its own nullability.
+A shallow copy shares the inner arrays. For example, `arrayOfNulls<ByteArray>(2)` starts with
+two null slots and can hold a non-null byte array without copying it. The same representation
+backs `ArrayList<ByteArray>` in the Guest DNS service. Generic functions use concrete specialization.
+The ordinary Kotlin restrictions on constructing arrays with non-reified type parameters still apply.
 
 **Evidence:**
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
 tests `string arrays can be constructed read and written` and `string arrays support copyOfRange and supported
 default arguments`, plus `nullable Int and collection elements preserve values and nulls`
 (`testKotlinNullableCollectionsVmConformance`), `reference arrays preserve Guest class elements and aliases`
-and `guest arrays reject stored iterators and nested storage`, paired with
+and `guest arrays reject stored iterators`, paired with
 `testKotlinReferenceArrayVmConformance` and
 [`gc_tests.rs`](https://github.com/CertifiedBadIdeas/Compukter-VM/blob/main/src/execution/gc_tests.rs), test
 `collector_scans_reference_arrays`.
@@ -109,8 +117,7 @@ boxes. General array covariance remains outside the admitted subset.
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
 executed by `testKotlinReferenceArrayVmConformance` under small execution budgets and allocation pressure.
 The `primitive generic arrays specialize dense storage and reference boundary copies for vm execution`
-case covers all twelve primitive constructor results; `guest arrays reject stored iterators and nested
-storage` protects the remaining unsupported forms. IDE test `array initializer constructors resolve with source and metadata
+case covers all twelve primitive constructor results; `guest arrays reject stored iterators` protects the remaining unsupported forms. IDE test `array initializer constructors resolve with source and metadata
 inputs` checks both source-attached and metadata-only sessions.
 
 **Related work:** [#730](https://github.com/CertifiedBadIdeas/Compukters/issues/730)

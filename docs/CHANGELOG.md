@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Guest Kotlin arrays can contain other arrays, including nullable rows and primitive buffers.
+  Collections such as `ArrayList<ByteArray>` preserve the identity of stored buffers.
+
 - Computer Cables support branched networks with a shared transmission budget. The native VM delivers
   addressed and broadcast frames. Guest Kotlin adds local IPv4 datagrams through `compukter.network.Ipv4`.
   Network ABI 2 replaces the original two-computer message API. Update and recompile existing network programs.
