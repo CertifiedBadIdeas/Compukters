@@ -467,7 +467,7 @@ class ProgramRuntimeHostTest {
                     listOf(
                         VmOutcome.HostRequestBatch(listOf(parent)),
                         VmOutcome.ProcessEntered(1),
-                        VmOutcome.HostRequestBatch(listOf(child)),
+                        VmOutcome.HostRequestBatch(listOf(child.copy(scope = 1))),
                         VmOutcome.ProcessExited(1),
                         VmOutcome.SliceExhausted,
                     ),
@@ -515,9 +515,9 @@ class ProgramRuntimeHostTest {
                         add(VmOutcome.HostRequestBatch(listOf(parent)))
                         add(VmOutcome.ProcessEntered(previous))
                     }
-                    add(VmOutcome.HostRequestBatch(listOf(old, timer(51, 20))))
+                    add(VmOutcome.HostRequestBatch(listOf(old.copy(scope = previous), timer(51, 20).copy(scope = previous))))
                     add(VmOutcome.ProcessReplaced(previous, 2))
-                    add(VmOutcome.HostRequestBatch(listOf(replacement)))
+                    add(VmOutcome.HostRequestBatch(listOf(replacement.copy(scope = 2))))
                     add(VmOutcome.WaitingForTerminalEvent)
                 }
             val session = ScriptedSession(outcomes)

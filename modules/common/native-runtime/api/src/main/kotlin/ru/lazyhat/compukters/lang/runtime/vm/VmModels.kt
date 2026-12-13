@@ -80,6 +80,7 @@ data class VmHostRequest(
     val arguments: List<VmValue>,
     val taskId: Int = 1,
     val merge: VmHostMerge = VmHostMerge.Ordinary,
+    val scope: Long = 0,
 ) {
     val identity: VmHostRequestIdentity
         get() = VmHostRequestIdentity(taskId, id)

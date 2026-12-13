@@ -251,6 +251,7 @@ class ProgramRuntimeHost internal constructor(
                         0,
                         listOf(VmValue.I32(timer.durationTicks)),
                         timer.identity.taskId,
+                        scope = timer.programId,
                     )
                 pendingTimerRequests[timer.identity] =
                     PendingTimerRequest(
@@ -380,6 +381,7 @@ class ProgramRuntimeHost internal constructor(
                         0,
                         listOf(VmValue.I32(timer.duration)),
                         timer.identity.taskId,
+                        scope = timer.scope,
                     )
                 timer.identity to PendingTimerRequest(active, request, worldTick.saturatingAdd(timer.remaining), timer.scope)
             }
@@ -511,10 +513,9 @@ class ProgramRuntimeHost internal constructor(
                 return
             }
             val retiredBeforeAdvance = retiredInstructionsLastTick
-            val programId = programScopes.last()
             val outstanding =
-                pendingAddonRequests.values.count { it.session === activeSession && it.programId == programId } +
-                    pendingTimerRequests.values.count { it.session === activeSession && it.programId == programId }
+                pendingAddonRequests.values.count { it.session === activeSession } +
+                    pendingTimerRequests.values.count { it.session === activeSession }
             val requestAllowance = remainingHostRequests + outstanding
             remainingAdvances--
             val outcome =
@@ -583,9 +584,9 @@ class ProgramRuntimeHost internal constructor(
                     check(outcome.requests.size <= requestAllowance) { "native VM exceeded supplied host request batch allowance" }
                     val newlyReported =
                         outcome.requests.count { request ->
-                            HostCharge(activeVmEpoch, programId, request.identity) !in chargedHostRequests &&
-                                pendingAddonRequests[request.identity]?.programId != programId &&
-                                pendingTimerRequests[request.identity]?.programId != programId
+                            HostCharge(activeVmEpoch, request.scope, request.identity) !in chargedHostRequests &&
+                                pendingAddonRequests[request.identity]?.programId != request.scope &&
+                                pendingTimerRequests[request.identity]?.programId != request.scope
                         }
                     check(newlyReported <= remainingHostRequests) { "native VM exceeded supplied new host request budget" }
                     val deliverable = ArrayList<VmHostRequest>()
@@ -593,16 +594,16 @@ class ProgramRuntimeHost internal constructor(
                     var fresh = 0
                     var deferredGroup = false
                     for (request in outcome.requests) {
-                        val charge = HostCharge(activeVmEpoch, programId, request.identity)
+                        val charge = HostCharge(activeVmEpoch, request.scope, request.identity)
                         val uncharged =
                             charge !in chargedHostRequests &&
-                                pendingAddonRequests[request.identity]?.programId != programId &&
-                                pendingTimerRequests[request.identity]?.programId != programId
+                                pendingAddonRequests[request.identity]?.programId != request.scope &&
+                                pendingTimerRequests[request.identity]?.programId != request.scope
                         if (!uncharged) {
                             deliverable += request
                             continue
                         }
-                        val prepared = prepareCommandRequest(request, programId)
+                        val prepared = prepareCommandRequest(request, request.scope)
                         val cost = commandRequestCost(prepared)
                         if (cost > tickBudget.hostRequestsPerTick) {
                             if (remainingHostRequests == 0) {
@@ -761,7 +762,7 @@ class ProgramRuntimeHost internal constructor(
         requireFleetOwnership(fleet, machine)
         val routes = HostRequestRoutes.partition(requests, emptyList())
         val identities = requests.map(VmHostRequest::identity)
-        val scope = programScopes.last()
+        val scope = requests.first().scope
         return when {
             routes.redstone.size == requests.size -> {
                 val batch = RedstoneOutputBatch.reduce(confirmedRedstoneOutput, requests)
@@ -820,12 +821,12 @@ class ProgramRuntimeHost internal constructor(
         if (prepared != null) {
             check(
                 prepared.identity == request.identity && prepared.capability == request.capability &&
-                    prepared.operation == request.operation && prepared.programId == programScopes.last(),
+                    prepared.operation == request.operation && prepared.programId == request.scope,
             )
             return prepared
         }
-        return prepareCommandRequest(request, programScopes.last())
-            ?: ProgramAddonRequest(request.identity, request.capability, request.operation, request.arguments, programScopes.last())
+        return prepareCommandRequest(request, request.scope)
+            ?: ProgramAddonRequest(request.identity, request.capability, request.operation, request.arguments, request.scope)
     }
 
     internal fun observeFleetQuiescent(
@@ -861,8 +862,9 @@ class ProgramRuntimeHost internal constructor(
 
             is VmOutcome.ProcessExited -> {
                 cancelCompilation()
-                check(programScopes.size > 1 && programScopes.last() == outcome.programId) { "native program scope mismatch" }
-                programScopes.removeLast()
+                check(programScopes.first() != outcome.programId && programScopes.remove(outcome.programId)) {
+                    "native program scope mismatch"
+                }
                 pendingAddonRequests.entries.removeAll { it.value.programId == outcome.programId }
                 pendingTimerRequests.entries.removeAll { it.value.programId == outcome.programId }
                 check(lifecyclePort.submit(ProgramAddonAction.Stopped(outcome.programId))) { "addon lifecycle action limit exceeded" }
@@ -870,9 +872,9 @@ class ProgramRuntimeHost internal constructor(
 
             is VmOutcome.ProcessReplaced -> {
                 cancelCompilation()
-                check(programScopes.last() == outcome.previousProgramId) { "native replacement scope mismatch" }
+                check(programScopes.contains(outcome.previousProgramId)) { "native replacement scope mismatch" }
                 check(outcome.programId > programScopes.last()) { "native replacement identity must increase" }
-                programScopes.removeLast()
+                programScopes.remove(outcome.previousProgramId)
                 programScopes.addLast(outcome.programId)
                 pendingAddonRequests.entries.removeAll { it.value.programId == outcome.previousProgramId }
                 pendingTimerRequests.entries.removeAll { it.value.programId == outcome.previousProgramId }
@@ -1368,11 +1370,11 @@ class ProgramRuntimeHost internal constructor(
                         request.capability,
                         request.operation,
                         request.arguments,
-                        programScopes.last(),
+                        request.scope,
                     ),
             )
         if (!submitted) return resume(request, HostResponse.Failure(HostFailureKind.UNAVAILABLE, "Addon request was not accepted"))
-        pendingAddonRequests[request.identity] = PendingAddonRequest(activeSession, request, programScopes.last())
+        pendingAddonRequests[request.identity] = PendingAddonRequest(activeSession, request, request.scope)
         return true
     }
 
@@ -1397,7 +1399,7 @@ class ProgramRuntimeHost internal constructor(
         }
         val delay = maxOf(1L, duration.toLong())
         pendingTimerRequests[request.identity] =
-            PendingTimerRequest(activeSession, request, requestTick.saturatingAdd(delay), programScopes.last())
+            PendingTimerRequest(activeSession, request, requestTick.saturatingAdd(delay), request.scope)
         return true
     }
 

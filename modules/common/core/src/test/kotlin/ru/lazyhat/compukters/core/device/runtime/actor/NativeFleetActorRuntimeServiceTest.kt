@@ -80,6 +80,7 @@ class NativeFleetActorRuntimeServiceTest {
                             CommandBatchCodec.encode(listOf(CommandBatchCodec.Command("fixture.Binding.write", emptyList()))),
                         ),
                     ),
+                    scope = 1,
                 )
             h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.ProcessEntered(1))
             h.events += ExperimentalFleetEvent.Inspection(1, 1, request)
@@ -1135,11 +1136,11 @@ class NativeFleetActorRuntimeServiceTest {
                 }
             assertTrue(h.configureFrame(endpoint, 4, 20))
             assertEquals(VmActorSubmission.ACCEPTED, h.submitFrame(endpoint, 4, emptyList(), observer))
-            val request = VmHostRequest(1, capability, 0, emptyList())
+            val request = VmHostRequest(1, capability, 0, emptyList(), scope = 1)
             h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.ProcessEntered(1))
             h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(listOf(request)))
             h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.ProcessReplaced(1, 2))
-            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(listOf(request.copy(id = 2))))
+            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(listOf(request.copy(id = 2, scope = 2))))
             h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.ProcessExited(2))
             h.service.pump(10, 10)
             assertTrue(replies.isEmpty())

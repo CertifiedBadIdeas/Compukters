@@ -336,6 +336,23 @@ class VmSessionTest {
     }
 
     @Test
+    fun `request routing retains its owner across sibling dispatch and rejects invalid extended identities`() {
+        val bridge = FakeBridge(createResult = bytes(0, long(11)))
+        val session = VmSession.open(byteArrayOf(1), bridge)
+        val original = request()
+        val header = original.copyOfRange(0, 5)
+        val body = original.copyOfRange(5, original.size)
+        bridge.outcomes += bytes(header, int(0), long(7), body)
+        val batch = session.advance(64, 64, Int.MAX_VALUE) as VmOutcome.HostRequestBatch
+        assertEquals(7L, batch.requests.single().scope)
+        assertEquals(2, batch.requests.single().taskId)
+        for (invalid in listOf(long(0), long(-1), byteArrayOf())) {
+            bridge.outcomes += bytes(header, int(0), invalid, body)
+            assertFailsWith<VmBridgeException> { session.advance(64, 64, Int.MAX_VALUE) }
+        }
+    }
+
+    @Test
     fun `process lifecycle decodes identities and rejects malformed scopes`() {
         val bridge = FakeBridge(createResult = bytes(0, long(11)))
         val session = VmSession.open(byteArrayOf(1), bridge)

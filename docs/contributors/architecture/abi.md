@@ -657,18 +657,45 @@ already retains its result representation in checkpoints. ABI 2 requires the upd
 Runtime pins do not imply support for this new capability. Library consumers rebuild against the changed
 core module identity. Imported value-class fields are loaded through their nominal storage box before unboxing.
 
+## Guest supervision and local IPC
+
+`compukter:core` 13.0.0 emits `compukter:process` ABI 4.0 with 19 operations. Native sessions still
+accept process ABI 2 and 3. Selectors 0 through 3 retain their existing signatures.
+
+| Selector | Arguments | Result |
+| --- | --- | --- |
+| 4 spawn, 5 foreground | path and encoded argument strings | asynchronous i32 PID or negative launch failure |
+| 6 PID, 14 parent PID | none | i32 |
+| 7 status | i32 PID | i32 |
+| 8 kill, 17 terminate | i32 PID | boolean |
+| 9 log | i32 PID | UTF-16 string |
+| 10 bind, 11 lookup | endpoint string | boolean for bind, i32 PID for lookup |
+| 12 send | i32 PID, byte array | boolean |
+| 13 receive | boolean wait | asynchronous byte array |
+| 15 endpoints, 16 processes | none | UTF-16 string |
+| 18 stopping | none | boolean |
+
+Receive returns an empty buffer on interruption or an empty poll. Otherwise four big-endian bytes
+identify the sender PID followed by 1 through 4092 data bytes. The message and byte bounds are enforced
+by the receiving computer. The mailbox owner is the only reader.
+
+C ABI 30 preserves the positive u32 task prefix of a root request. For nonzero scopes the prefix
+is zero u32, nonzero u64 scope, positive u32 task, all little endian. The u64 external request ID and
+remaining fields follow unchanged. The reserved zero marker allows the decoder to reject malformed scopes.
+A sibling exit retires only that resource scope. CPKT remains format 3.
+
 ## Explicit process replacement
 
 `compukter:core` 9.6.0 adds `Process.exec(Path)` and `Process.exec(Path, Array<String>)`, returning
 `ProcessResult.Failed` only when launch fails. Successful replacement never resumes the old program.
-Path and argument transport limits match `Process.run`. New compilation emits `compukter:process`
+Path and argument transport limits match `Process.run`. The original replacement interface uses `compukter:process`
 ABI 3.0 with four operations: existing run/diagnostic/exit selectors 0..2 and asynchronous selector 3
 `(String, String) -> I32` for replacement. ABI 2 remains admitted for existing executables.
 
 Native C ABI 26 adds outcome tag 15 followed by previous and current u64 little-endian execution
 scope IDs; previous may be zero, current must be larger. Consumers retire the old scope and enter
 the new scope at unchanged depth before further execution or capture. Current logical checkpoint envelope
-and schema 9 intentionally reject older execution. Host descriptor version 2 permits a nonzero
+and schema 10 intentionally reject older execution. Host descriptor version 2 permits a nonzero
 root scope. CPKT 3.0 and filesystem namespace/journal version 2 remain unchanged. Source Runtime
 0.28.0 is distinct from the separately published/pinned Runtime release.
 
@@ -747,7 +774,7 @@ Protocol 17 workers are rejected at handshake; compiler, platform, artifact and 
 | Boundary | Current representation | Owner |
 | --- | --- | --- |
 | Executable container | Format 3; covariant method results require Runtime ABI 1.18 | `modules/common/compiler-artifact` and `host/compukter-vm/src/artifact/format.rs` |
-| Native session transport | C ABI 29, checked by both FFM and JNI | `host/compukter-vm/ffi/src/lib.rs` and `modules/common/native-runtime` |
+| Native session transport | C ABI 30, checked by both FFM and JNI | `host/compukter-vm/ffi/src/lib.rs` and `modules/common/native-runtime` |
 | Base platform | Bundle format 10, standalone module format 6, platform ABI 3 | `PlatformBundleCodec` in `modules/common/platform-bundle` |
 | Kotlin metadata carrier | Private format 6 | `platform-k2` |
 | Compiler worker | Protocol 5; explicit source-free library preparation | `compiler-client` and `compiler-k2` |
@@ -878,10 +905,10 @@ checkpoint restore in both directions, filesystem state, executable admission an
 contract or codec changes require an ABI increment; a revision must preserve those contracts. The earlier
 unpublished development identity based on the full version is rejected without a fallback. CI exchanges a
 full-computer checkpoint between two real builds of adjacent revisions in both directions.
-FFM/JNI admission checks native ABI 29 without a package-revision constraint. Release selection is
+FFM/JNI admission checks native ABI 30 without a package-revision constraint. Release selection is
 separate: `config/runtime-release.properties` selects one compatible published revision and its exact
 release commit, independently of the development VM submodule. Alternate descriptors may select any
-`0.29.x`; packaging still verifies the selected archive identity, formats and hashes. Both mod archives
+`0.30.x`; packaging still verifies the selected archive identity, formats and hashes. Both mod archives
 and the release inventory record the actual selected native component for future external delivery.
 Production version preparation queries the latest complete stable GitHub Release. Revision and ABI requests
 are idempotent within a release cycle; an ABI request updates the native constant and version together.
@@ -890,14 +917,13 @@ marks incompatible development; semantic breaking changes are not inferred from 
 Rust exposes contextual capture/restore and bounded atomic store methods through C ABI 21, JNI and FFM. Minecraft carriers use this boundary for unload and orderly shutdown; failed restoration cold boots from installed system files while retaining ComputerId and `/home`.
 The native reference is `host/compukter-vm/docs/architecture/computer-checkpoints.md`.
 
-The current source Runtime is 0.29.0 / C ABI 29. It deliberately breaks prior ROM and persisted filesystem
-contracts: system installation images are `CPKTSYS\0` version 1; root namespace journals/checkpoints are
-version 2; logical execution envelope/schema is 9. `compukter_store_install_system(store, id, image, length)`
+The current source Runtime is 0.30.0 / C ABI 30. It retains the ABI 29 disk formats. System installation images are `CPKTSYS\0` version 1; root namespace journals/checkpoints are
+version 2; logical execution envelope/schema is 10. `compukter_store_install_system(store, id, image, length)`
 is a status-returning operation with caller-owned inputs and no retained pointers. Close that computer's
 active session first; run it away from the server thread. Both JVM transports expose it through the existing
 serialized world-store owner. Checkpoint restoration no longer takes a boot-mode flag: direct and booted
 programs use the same private root authority, and the saved program determines execution. Source builds use this VM; the published Runtime descriptor still selects
-ABI 24 and cannot be used for a release until a compatible ABI 29 Runtime is published and pinned separately.
+ABI 24 and cannot be used for a release until a compatible ABI 30 Runtime is published and pinned separately.
 
 Runtime 0.28.0 uses C ABI 28 and logical checkpoint envelope/schema 9. Managed heaps retain
 initialized prefixes and logical quotas. Frame arenas also retain only their backed prefix;

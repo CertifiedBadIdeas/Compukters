@@ -766,15 +766,20 @@ private class WireDecoder(
         return VmOutcome.HostRequestBatch(requests)
     }
 
-    private fun request(): VmHostRequest =
-        VmHostRequest(
-            taskId = i32().also { require(it > 0) { "invalid native task id" } },
+    private fun request(): VmHostRequest {
+        // Zero cannot be a task id. It prefixes a non-root owner on a scoped request.
+        val first = i32()
+        val scope = if (first == 0) i64().also { require(it > 0) } else 0L
+        return VmHostRequest(
+            scope = scope,
+            taskId = (if (first == 0) i32() else first).also { require(it > 0) { "invalid native task id" } },
             id = i64().also { require(it > 0) { "invalid native request id" } },
             capability = CapabilityIdentity(text(), text(), u16(), u16()),
             operation = i32(),
             arguments = List(i32().boundedCount()) { value() },
             merge = merge(),
         )
+    }
 
     private fun merge(): VmHostMerge =
         when (u8()) {

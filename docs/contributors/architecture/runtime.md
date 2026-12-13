@@ -515,9 +515,25 @@ stack slot. The actor removes old addon completions and timers and emits stop/st
 Filesystem, terminal and confirmed world output remain computer-owned. A suspended parent retains its
 pending `Process.run` and receives the replacement's completion. Failure before publication leaves
 the caller usable. Replacement consumes the lifetime start budget without another steady heap/frame
-reservation; admission temporarily holds both sessions so it can roll back. Boot uses replacement,
-so an idle shell retains one process heap. Checkpoint schema 9 and host descriptor version 2 permit
-a nonzero root scope and retain only the currently executing root artifact.
+reservation; admission temporarily holds both sessions so it can roll back. The bundled init remains resident alongside the shell. Checkpoint schema 10 and host descriptor
+version 2 permit a nonzero root scope and retain the executing artifacts.
+
+### Independent processes
+
+A process owns its Session, heap and frame limit. A synchronous run suspends only that caller.
+The supervised scheduler rotates among runnable sessions in deterministic order after each boundary
+or 4096 retirements, within the caller's remaining allowance. Existing foreground operations retain
+their blocking contract. A foreground compilation can still stall the machine while the worker runs.
+Program scopes are resource identities and can exit out of order. Every external request carries
+its issuing scope. Timers, redstone waiters and add-on leases follow that scope. Input stays with
+the interactive branch. Background raw terminal and compiler operations are unavailable.
+
+Guest PID 1 implements service policy. Native state contains the scheduler cursor, pending receives,
+bounded mailbox contents, exit records and logs. A PID survives exec, while resource scopes and named
+mailboxes are released on replacement. IPC never crosses the JVM boundary. Pending reads park until
+a message, a child exit or shutdown. Unloading preserves these waits and the current service policy.
+The default admission limit is eight concurrent sessions with one slot reserved against background
+launches for interactive work. Each session still reserves its full logical heap and frame limits.
 
 The actor carries ordered lifecycle actions alongside addon requests and ordinary world effects. The server carrier
 creates addon hosts lazily per program, closes only the exiting program's hosts, and rejects its queued completions.

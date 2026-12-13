@@ -733,7 +733,7 @@ internal class NativeFleetActorRuntimeService(
                 val actor = machines[event.machine] ?: return
                 actor.host.requireFleetOwnership(fleet, actor.machine)
                 NativeRuntimePerformanceTrace.request("inspect", event.machine, event.tick, event.request)
-                val prepared = prepareCommandRequest(event.request, actor.host.currentProgramScope)
+                val prepared = prepareCommandRequest(event.request, event.request.scope)
                 if (prepared != null) commandRequests.inspect(actor.machine, prepared) else onExternalEvent(actor.endpoint, event)
             }
 
@@ -814,7 +814,7 @@ internal class NativeFleetActorRuntimeService(
                                 fleet,
                                 actor.machine,
                                 request,
-                                commandRequests.take(actor.machine, request.identity, actor.host.currentProgramScope),
+                                commandRequests.take(actor.machine, request.identity, request.scope),
                             )
                         if (prepared != null) {
                             handled = true

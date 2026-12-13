@@ -60,7 +60,7 @@ class FfmAbiParityIntegrationTest {
                 }.toMutableList()
         return when (function) {
             FfmAbiFunction.ABI_VERSION -> {
-                Probe(arguments, 29)
+                Probe(arguments, 30)
             }
 
             FfmAbiFunction.MAXIMUM_OUTCOME_BYTES -> {
