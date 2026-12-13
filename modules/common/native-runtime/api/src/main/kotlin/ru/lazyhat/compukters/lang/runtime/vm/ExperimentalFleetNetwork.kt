@@ -21,6 +21,8 @@ data class FleetNetworkPort(
     val address: Long,
     val delayTicks: Int = 1,
     val directional: Boolean = false,
+    val index: Int = 0,
+    val branch: Int = 0,
 )
 
 data class FleetNetworkLink(
@@ -52,15 +54,16 @@ class ExperimentalFleetNetwork(
         ports: List<FleetNetworkPort>,
         links: List<FleetNetworkLink> = emptyList(),
     ): FleetNetworkStatus {
-        require(ports.size <= 4096 && links.size <= 65536)
-        val length = HEADER + ports.size * 32 + links.size * 16
+        require(ports.size <= 8192 && links.size <= 65536)
+        val length = HEADER + ports.size * 40 + links.size * 16
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear()
-        storage.putInt(2).putInt(ports.size).putInt(links.size)
+        storage.putInt(3).putInt(ports.size).putInt(links.size)
         storage.position(HEADER)
         for (port in ports) {
             storage.putLong(port.machine).putLong(port.segment).putLong(port.address)
             storage.putInt(port.delayTicks).putInt(if (port.directional) 1 else 0)
+            storage.putInt(port.index).putInt(port.branch)
         }
         for (link in links) storage.putLong(link.fromMachine).putLong(link.toMachine)
         return exchange(length)
@@ -69,6 +72,21 @@ class ExperimentalFleetNetwork(
     fun advance(): FleetNetworkStatus {
         storage.putInt(0, 1)
         return exchange(HEADER)
+    }
+
+    /** Advance once and read switch activity in the same native call. */
+    fun advanceWithActivity(
+        segments: Set<Long>,
+        observe: (Long, Int) -> Unit,
+    ) {
+        require(segments.size <= 8192)
+        val length = HEADER + segments.size * 8
+        if (storage.capacity() < length) storage = allocate(length)
+        storage.clear().putInt(4).position(HEADER)
+        for (id in segments) storage.putLong(id)
+        transport.exchangeNetwork(this, length)
+        storage.position(HEADER)
+        for (id in segments) observe(id, storage.long.toInt())
     }
 
     fun status(): FleetNetworkStatus {

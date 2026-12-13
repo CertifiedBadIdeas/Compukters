@@ -13,7 +13,7 @@ This reference groups versioned representation boundaries by the version that in
 
 ## Native fleet frame network
 
-The optional source-matched extension `compukter_experimental_fleet_network_v1(handle, packet, length)`
+The source-matched extension `compukter_experimental_fleet_network_v1(handle, packet, length)`
 and JNI `networkV1` synchronously borrow a writable little-endian buffer. Only autonomous fleets
 accept configuration and link steps. A single host owner serializes these operations and supplies
 topology changes before the affected step. The network has no access to world state.
@@ -29,21 +29,39 @@ topology changes before the affected step. The network has no access to world st
   and 65536 unique directed links. A machine has one port. Addresses are unique per segment.
   Delay and directionality agree within each segment. Wired segments connect every distinct pair.
   Directional segments use only listed links, sampled on emission. A link change preserves waits.
+* Operation 3 adds two u32 fields per port, increasing the stride to 40 and the port limit to
+  8192. Interface indices 0 and 1 belong to the same worker. Index 1 requires a primary record.
+  The last field is zero on a bus or 1–4 for north, east, south and west switch faces. A segment
+  has one consistent medium. The high bit of the internal endpoint key distinguishes the secondary
+  NIC and is removed before dispatch to the worker. Hosts supply nonnegative machine IDs.
+* Operation 4 advances one link tick and returns activity for up to 8192 switches. Each u64
+  segment ID following the header is replaced by a mask of the active faces in bits 0–3.
+  Broadcasts and unknown unicast flood all branches. A learned unicast marks ingress and destination.
+  The forwarding table learns only on emission and ages entries after 600 ticks.
 * Success overwrites the header with nine u64 fields in order. These give the tick, staged sends,
   waiting receives, replies awaiting mailbox space, retained copies, retained payload bytes,
   cumulative inbox deliveries, dropped copies and native network requests. Delivery counts
   individual frames. Drops include unreachable peers, flight invalidation and full inboxes.
   Rejected submissions are separate from drops.
 
-Configured machines use native `compukters:network` 2.0. Operation 0 checks for another active interface,
-1 sends a ByteArray, 2 waits for one and 3 returns the interface address as I64. The 10-byte Guest header has a kind byte, count byte
+Configured machines use native `compukters:network` 3.0. Operation 0 checks for another active interface,
+1 sends a ByteArray, 2 waits for one and 3 returns the interface address as I64. These calls use NIC 0.
+Operation 4 reads (NIC index, timeout in link ticks, monitor flag) and returns bytes. Zero polls
+once and 65535 is the largest timeout. An empty array indicates timeout. A frame delivered on the
+deadline wins. A monitor waits for a new wired emission and leaves the inbox intact. A captured
+envelope has the original kind and count, big-endian source and destination, and up to 4078 bytes
+of data. Larger envelopes are omitted from monitoring. Operation 5 reads an indexed MAC, 6 reads
+the link clock, 7 reads an indexed generation (zero when disconnected), and 8 sends an envelope
+through an indexed NIC. These calls use I32 interface indices and I64 addresses, clocks and generations.
+
+The 10-byte Guest header has a kind byte, count byte
 and **big-endian** u64 peer address. Kind 1 carries 1–16 equal-sized frames addressed to a peer.
 Kind 2 broadcasts one frame with address field zero. Receive returns kind 1 with the true source
 and groups frames only within one submitted envelope. The whole envelope fits 4096 bytes.
 
 A port stages one send batch and one receive. Each request consumes normal host credit. A step
 admits whole batches in rotating machine order, up to 64 frames and 16384 payload bytes per
-segment. Segment contention defers a batch. Shared limits reject an excess batch with an I/O
+ingress branch. Branch contention defers a batch. Shared limits reject an excess batch with an I/O
 failure. The fleet admits up to 4096 copies per step and holds up to 16384 copies and 1 MiB
 across flights and inboxes. Each inbox holds 16 frames. Staged requests and mailbox replies
 have separate bounds. Send completion means admission, including when a radio direction is
@@ -834,11 +852,11 @@ metadata and is excluded from canonical device identity. See [world integration]
 
 ## Computer network capability
 
-`compukter:core` 11.0.0 replaces the two-peer capability with the [native frame ABI](#native-fleet-frame-network).
+`compukter:core` 12.0.0 replaces the two-peer capability with the [native frame ABI](#native-fleet-frame-network).
 The server samples the loaded cable generation before granting the next fleet clock. Positive
 segment IDs identify cable trees across levels. Each unattached machine gets a separate negative
 ID. The first eight bytes of SHA-256 over the persisted big-endian computer ID form the interface
-address. Duplicate addresses on the same segment are isolated. A topology change retires affected
+address. The second interface toggles the high bit. Duplicate addresses on the same segment are isolated. A topology change retires affected
 ports even when a cable is repaired within a tick. The topology index tracks up to 65,536 positions
 per level. The native network owns all queues. IP is a Guest library and adds no host operations.
 

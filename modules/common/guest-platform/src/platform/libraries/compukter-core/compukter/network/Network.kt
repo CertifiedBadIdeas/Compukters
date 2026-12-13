@@ -44,6 +44,28 @@ public object Network {
         return value
     }
 
+    /** Monotonic link ticks for protocol deadlines. */
+    public val tick: Long get() = NetworkBindings.tick()
+
+    public fun mac(nic: Int): Long = NetworkBindings.mac(nic)
+
+    /** Changes on reconnect. Zero means no active neighbor. */
+    public fun generation(nic: Int): Long = NetworkBindings.generation(nic)
+
+    /** Zero ticks polls once. An empty array indicates timeout. */
+    public fun read(nic: Int, ticks: Int): ByteArray = NetworkBindings.read(nic, ticks, false)
+
+    /** Observe the next emission on this cable. Source at 2, destination at 10, payload at 18. */
+    public fun observe(nic: Int, ticks: Int): ByteArray = NetworkBindings.read(nic, ticks, true)
+
+    public fun unicast(nic: Int, peer: Long, payload: ByteArray) {
+        NetworkBindings.write(nic, envelope(1, peer, payload))
+    }
+
+    public fun flood(nic: Int, payload: ByteArray) {
+        NetworkBindings.write(nic, envelope(2, 0L, payload))
+    }
+
     private fun envelope(kind: Int, peer: Long, payload: ByteArray): ByteArray {
         require(payload.size <= 4086)
         val frame = ByteArray(10 + payload.size)
@@ -60,4 +82,9 @@ private object NetworkBindings {
     external fun send(message: ByteArray)
     external fun receive(): ByteArray
     external fun address(): Long
+    external fun read(nic: Int, ticks: Int, monitor: Boolean): ByteArray
+    external fun mac(nic: Int): Long
+    external fun tick(): Long
+    external fun generation(nic: Int): Long
+    external fun write(nic: Int, envelope: ByteArray)
 }

@@ -42,6 +42,7 @@ import ru.lazyhat.compukters.impl.terminal.TerminalNetwork
 import ru.lazyhat.compukters.minecraft.computer.ComputerAddonCreativeItems
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.display.DisplayBlock
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableBlock
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableBlocks
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorItem
@@ -113,6 +114,20 @@ object CompuktersRegistry {
         )
 
     val PERIPHERAL_CABLE_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(PERIPHERAL_CABLE)
+    val NETWORK_SWITCH: DeferredBlock<NetworkSwitchBlock> =
+        blocks.register(
+            "network_switch",
+            Supplier {
+                NetworkSwitchBlock(
+                    BlockBehaviour.Properties
+                        .of()
+                        .strength(1.0f)
+                        .noOcclusion(),
+                )
+            },
+        )
+
+    val NETWORK_SWITCH_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(NETWORK_SWITCH)
     val PERIPHERAL_CONFIGURATOR_ITEM: DeferredItem<PeripheralConfiguratorItem> =
         items.registerItem(
             "peripheral_configurator",
@@ -137,6 +152,7 @@ object CompuktersRegistry {
                         output.accept(DISPLAY_ITEM.get())
                         output.accept(REDSTONE_PORT_ITEM.get())
                         output.accept(PERIPHERAL_CABLE_ITEM.get())
+                        output.accept(NETWORK_SWITCH_ITEM.get())
                         output.accept(PERIPHERAL_CONFIGURATOR_ITEM.get())
                         ComputerAddonCreativeItems.items().forEach { output.accept(it) }
                     }.build()

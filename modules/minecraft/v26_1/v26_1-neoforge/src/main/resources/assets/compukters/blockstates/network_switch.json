@@ -1,0 +1,17 @@
+{
+  "multipart": [
+    {"apply":{"model":"compukters:block/network_switch"}},
+    {"when":{"north":"0"},"apply":{"model":"compukters:block/network_switch_led_0","y":0}},
+    {"when":{"east":"0"},"apply":{"model":"compukters:block/network_switch_led_0","y":90}},
+    {"when":{"south":"0"},"apply":{"model":"compukters:block/network_switch_led_0","y":180}},
+    {"when":{"west":"0"},"apply":{"model":"compukters:block/network_switch_led_0","y":270}},
+    {"when":{"north":"1"},"apply":{"model":"compukters:block/network_switch_led_1","y":0}},
+    {"when":{"east":"1"},"apply":{"model":"compukters:block/network_switch_led_1","y":90}},
+    {"when":{"south":"1"},"apply":{"model":"compukters:block/network_switch_led_1","y":180}},
+    {"when":{"west":"1"},"apply":{"model":"compukters:block/network_switch_led_1","y":270}},
+    {"when":{"north":"2"},"apply":{"model":"compukters:block/network_switch_led_2","y":0}},
+    {"when":{"east":"2"},"apply":{"model":"compukters:block/network_switch_led_2","y":90}},
+    {"when":{"south":"2"},"apply":{"model":"compukters:block/network_switch_led_2","y":180}},
+    {"when":{"west":"2"},"apply":{"model":"compukters:block/network_switch_led_2","y":270}}
+  ]
+}

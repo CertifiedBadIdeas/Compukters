@@ -48,7 +48,17 @@ object ComputerCableLinks {
         val level = context.level as? ServerLevel ?: return true
         check(level.server.isSameThread)
         val position = context.clickedPos.immutable()
-        val result = inspect(level, position, type)
+        val result =
+            if (type == CableNode.COMPUTER) {
+                val adjacent = cables(level, position)
+                if (adjacent.size > 2) {
+                    ComputerCableResult.Rejected(ru.lazyhat.compukters.core.network.CableRejection.PORT_OCCUPIED)
+                } else {
+                    adjacent.firstNotNullOfOrNull { inspect(level, it, type, position) as? ComputerCableResult.Rejected }
+                }
+            } else {
+                inspect(level, position, type)
+            }
         if (result is ComputerCableResult.Rejected) {
             (context.player as? net.minecraft.server.level.ServerPlayer)?.sendSystemMessage(
                 Component.translatable("message.compukters.cable.${result.reason.name.lowercase(Locale.ROOT)}"),
@@ -61,20 +71,33 @@ object ComputerCableLinks {
     fun peer(
         level: ServerLevel,
         computer: BlockPos,
-    ): BlockPos? = line(level, computer)?.computers?.takeIf { it.size == 2 }?.firstOrNull { it != computer }
+    ): BlockPos? {
+        val cable = cables(level, computer).singleOrNull() ?: return null
+        return line(level, cable)?.computers?.takeIf { it.size == 2 }?.firstOrNull { it != computer }
+    }
+
+    internal fun cables(
+        level: ServerLevel,
+        computer: BlockPos,
+    ): List<BlockPos> =
+        Direction.entries.mapNotNull { face ->
+            val pos = computer.relative(face)
+            if (!level.hasChunkAt(pos)) return@mapNotNull null
+            val state = level.getBlockState(pos)
+            pos.takeIf { PeripheralCableBlocks.contains(state) || (state.block is NetworkSwitchBlock && face in NetworkSwitchBlock.FACES) }
+        }
 
     internal fun line(
         level: ServerLevel,
-        computer: BlockPos,
+        cable: BlockPos,
     ): ComputerCableResult.Line<BlockPos>? {
-        check(level.server.isSameThread)
-        if (!level.hasChunkAt(computer) || level.getBlockState(computer).block !is ComputerBlock) return null
         val cache = caches.getOrPut(level) { hashMapOf() }
         val result =
-            cache[computer] ?: inspect(level, computer).also { result ->
+            cache[cable] ?: inspect(level, cable).also { result ->
                 if (result is ComputerCableResult.Line) {
                     if (cache.size + result.nodes.size > MAXIMUM_CACHED_POSITIONS) cache.clear()
-                    result.nodes.forEach { cache[it] = result }
+                    val terminals = result.computers.toSet()
+                    result.nodes.forEach { if (it !in terminals) cache[it] = result }
                 }
             }
         return result as? ComputerCableResult.Line
@@ -84,22 +107,35 @@ object ComputerCableLinks {
         level: ServerLevel,
         start: BlockPos,
         proposed: CableNode? = null,
+        proposal: BlockPos = start,
     ): ComputerCableResult<BlockPos> =
         ComputerCableTopology<BlockPos>(
             kind = { position ->
-                if (position == start && proposed != null) {
+                if (position == proposal && proposed != null) {
                     proposed
                 } else if (!level.hasChunkAt(position)) {
                     CableNode.UNLOADED
                 } else {
                     val state = level.getBlockState(position)
                     when {
+                        state.block is NetworkSwitchBlock -> CableNode.SWITCH
                         state.block is ComputerBlock -> CableNode.COMPUTER
                         PeripheralCableBlocks.contains(state) -> CableNode.CABLE
                         else -> CableNode.EMPTY
                     }
                 }
             },
-            neighbors = { position -> Direction.entries.map { position.relative(it).immutable() } },
-        ).inspectBus(start, 1024)
+            neighbors = { position ->
+                fun hub(pos: BlockPos): Boolean =
+                    if (pos == proposal && proposed != null) {
+                        proposed == CableNode.SWITCH
+                    } else {
+                        level.hasChunkAt(pos) && level.getBlockState(pos).block is NetworkSwitchBlock
+                    }
+                Direction.entries.mapNotNull { face ->
+                    val other = position.relative(face).immutable()
+                    other.takeIf { face in NetworkSwitchBlock.FACES || (!hub(position) && !hub(other)) }
+                }
+            },
+        ).inspectWiring(start)
 }

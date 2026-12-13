@@ -46,6 +46,19 @@ class ComputerCableTopologyTest {
     private val cable = CableNode.CABLE
     private val pc = CableNode.COMPUTER
 
+    @Test fun `two interfaces terminate independent cable trees`() {
+        val types = mapOf(0 to pc, 1 to cable, 2 to pc, 3 to cable, 4 to pc, 5 to CableNode.SWITCH)
+        val links = graph(types, 0 to 1, 1 to 2, 2 to 3, 3 to 4, 1 to 5)
+        val left = assertIs<ComputerCableResult.Line<Int>>(links.inspectWiring(1))
+        assertEquals(5, left.switch)
+        assertEquals(listOf(0, 2), left.computers)
+        assertEquals(listOf(2, 4), assertIs<ComputerCableResult.Line<Int>>(links.inspectWiring(3)).computers)
+        val chain = graph(types + (6 to CableNode.SWITCH), 1 to 5, 1 to 6)
+        assertEquals(ComputerCableResult.Rejected(CableRejection.MULTIPLE_SWITCHES), chain.inspectWiring(1))
+        val crowded = graph(types, 2 to 1, 2 to 3, 2 to 5)
+        assertEquals(ComputerCableResult.Rejected(CableRejection.PORT_OCCUPIED), crowded.inspectWiring(1))
+    }
+
     @Test fun `complete line has exactly two endpoint computers`() {
         val result = graph(mapOf(0 to pc, 1 to cable, 2 to cable, 3 to pc), 0 to 1, 1 to 2, 2 to 3).inspect(0)
         assertEquals(listOf(0, 3), assertIs<ComputerCableResult.Line<Int>>(result).computers)

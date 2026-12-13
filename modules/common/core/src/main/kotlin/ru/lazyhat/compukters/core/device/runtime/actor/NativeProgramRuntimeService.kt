@@ -56,6 +56,13 @@ class NativeProgramRuntimeService(
     private val waiting = ArrayDeque<Frame>()
     private var network: ExperimentalFleetNetwork? = null
     private var networkDirty = false
+    private val switches = mutableMapOf<Long, Switch>()
+
+    private class Switch(
+        val lamps: (Int, Int) -> Unit,
+        var links: Int = 0,
+    )
+
     private val clockPacket = ExperimentalFleetClockPacket(config.maximumActors)
     private val gates = ArrayDeque<Frame>()
     private var publication: MutableList<Frame>? = null
@@ -294,37 +301,66 @@ class NativeProgramRuntimeService(
         for ((endpoint, registration) in registered) {
             val cable = registration.cable ?: continue
             val machine = runtime.clockMachine(endpoint)
-            val previous = registration.port
-            if (machine == null) {
-                if (previous != null) {
-                    registration.port = null
+            val wires = if (machine == null) emptyList() else cable.interfaces()
+            for (index in 0..1) {
+                val previous = registration.ports[index]
+                val wire = wires.getOrNull(index)
+                if (machine == null || (index == 1 && wire == null)) {
+                    if (previous != null) {
+                        registration.ports[index] = null
+                        networkDirty = true
+                    }
+                    continue
+                }
+                active = true
+                val segment = wire?.segment ?: (machine * 2).inv()
+                val branch = wire?.branch ?: 0
+                if (previous == null || previous.machine != machine || previous.segment != segment || previous.branch != branch) {
+                    val address = if (index == 0) registration.address else registration.address xor Long.MIN_VALUE
+                    registration.lights[index] = wire?.lights
+                    registration.ports[index] = FleetNetworkPort(machine, segment, address, index = index, branch = branch)
                     networkDirty = true
                 }
-                continue
-            }
-            active = true
-            // Positive segment generations come from the server. An isolated NIC still
-            // exposes its hardware address and never falls through to the JVM dispatcher.
-            val segment = cable.segment() ?: machine.inv()
-            if (previous == null || previous.machine != machine || previous.segment != segment) {
-                registration.port = FleetNetworkPort(machine, segment, registration.address)
-                networkDirty = true
             }
         }
         if (!active && network == null) return
         val control = network ?: ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport).also { network = it }
         if (networkDirty) {
-            val ports = registered.values.mapNotNull { it.port }
+            val ports = registered.values.flatMap { it.ports.filterNotNull() }
             val counts = ports.groupingBy { it.segment to it.address }.eachCount()
             // Isolate both conflicting interfaces rather than misdirecting traffic.
-            control.configure(
+            val actual =
                 ports.map {
-                    if (counts.getValue(it.segment to it.address) > 1) it.copy(segment = it.machine.inv()) else it
-                },
-            )
+                    if (counts.getValue(it.segment to it.address) > 1) {
+                        it.copy(segment = (it.machine * 2 + it.index).inv(), branch = 0)
+                    } else {
+                        it
+                    }
+                }
+            control.configure(actual)
+            val previous = switches.toMap()
+            switches.clear()
+            for (registration in registered.values) {
+                for (port in registration.ports) {
+                    if (port == null || port.branch == 0 || counts[port.segment to port.address] != 1) continue
+                    val lamps = registration.lights[port.index] ?: continue
+                    val panel = switches.getOrPut(port.segment) { Switch(lamps) }
+                    panel.links = panel.links or (1 shl (port.branch - 1))
+                }
+            }
+            for ((key, panel) in previous) if (key !in switches) panel.lamps(0, 0)
             networkDirty = false
         }
-        if (active) control.advance()
+        if (active) {
+            if (switches.isEmpty()) {
+                control.advance()
+            } else {
+                control.advanceWithActivity(switches.keys) { key, mask ->
+                    val panel = switches.getValue(key)
+                    panel.lamps(panel.links, mask)
+                }
+            }
+        }
     }
 
     private fun publishFrame() {
@@ -444,7 +480,7 @@ class NativeProgramRuntimeService(
     }
 
     private fun actorClosing(endpoint: VmActorEndpoint) {
-        if (registered[endpoint]?.port != null) networkDirty = true
+        if (registered[endpoint]?.cable != null) networkDirty = true
         clockPacket.invalidateRoster()
         val failure = CancellationException("native actor fenced")
         registered[endpoint]?.frame?.takeIf(::finishFrame)?.let { frame ->
@@ -588,7 +624,8 @@ class NativeProgramRuntimeService(
         var state: ProgramRuntimeState = ProgramRuntimeState.Idle,
         var lastSubmittedTick: Long = -1,
     ) {
-        var port: FleetNetworkPort? = null
+        val ports = arrayOfNulls<FleetNetworkPort>(2)
+        val lights = arrayOfNulls<(Int, Int) -> Unit>(2)
         var frame: Frame? = null
         var pending = false
         var receiptTick: Long? = null

@@ -39,6 +39,7 @@ import ru.lazyhat.compukters.core.network.CableNode
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 
 class PeripheralCableBlock(
     properties: BlockBehaviour.Properties,
@@ -77,7 +78,7 @@ class PeripheralCableBlock(
     ): BlockState =
         state.setValue(
             PROPERTY_BY_DIRECTION.getValue(direction),
-            connectsTo(neighborState),
+            connectsTo(neighborState, direction),
         )
 
     override fun getShape(
@@ -146,12 +147,16 @@ class PeripheralCableBlock(
             val neighborPosition = position.relative(direction)
             state.setValue(
                 PROPERTY_BY_DIRECTION.getValue(direction),
-                connectsTo(level.getBlockState(neighborPosition)),
+                connectsTo(level.getBlockState(neighborPosition), direction),
             )
         }
 
-    private fun connectsTo(neighborState: BlockState): Boolean =
-        PeripheralCableBlocks.contains(neighborState) || neighborState.block is ComputerBlock
+    private fun connectsTo(
+        neighborState: BlockState,
+        direction: Direction,
+    ): Boolean =
+        PeripheralCableBlocks.contains(neighborState) || neighborState.block is ComputerBlock ||
+            (neighborState.block is NetworkSwitchBlock && direction in NetworkSwitchBlock.FACES)
 
     companion object {
         private const val CONNECTION_REFRESH_DELAY = 1

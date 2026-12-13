@@ -27,20 +27,35 @@ import ru.lazyhat.compukters.lang.runtime.vm.CapabilityIdentity
 /** The server samples the loaded segment. Only the native worker handles network operations. */
 class WiredNetworkHost(
     delegate: ProgramAddonHost,
-    val segment: () -> Long?,
+    val interfaces: () -> List<WiredAttachment?>,
 ) : ProgramAddonHost by delegate {
     override val capabilitySchemas = delegate.capabilitySchemas + SCHEMA
 
     companion object {
         val SCHEMA =
             HostCapabilitySchema(
-                CapabilityIdentity("compukters", "network", 2, 0),
+                CapabilityIdentity("compukters", "network", 3, 0),
                 listOf(
                     HostOperationSchema(emptyList(), HostValueType.BOOL, true),
                     HostOperationSchema(listOf(HostValueType.BYTE_ARRAY), HostValueType.UNIT, true),
                     HostOperationSchema(emptyList(), HostValueType.BYTE_ARRAY, true),
                     HostOperationSchema(emptyList(), HostValueType.I64, true),
+                    HostOperationSchema(
+                        listOf(HostValueType.I32, HostValueType.I32, HostValueType.BOOL),
+                        HostValueType.BYTE_ARRAY,
+                        true,
+                    ),
+                    HostOperationSchema(listOf(HostValueType.I32), HostValueType.I64, true),
+                    HostOperationSchema(emptyList(), HostValueType.I64, true),
+                    HostOperationSchema(listOf(HostValueType.I32), HostValueType.I64, true),
+                    HostOperationSchema(listOf(HostValueType.I32, HostValueType.BYTE_ARRAY), HostValueType.UNIT, true),
                 ),
             )
     }
 }
+
+data class WiredAttachment(
+    val segment: Long,
+    val branch: Int,
+    val lights: ((Int, Int) -> Unit)? = null,
+)

@@ -18,14 +18,15 @@
 
 package ru.lazyhat.compukters.core.network
 
-enum class CableNode { EMPTY, CABLE, COMPUTER, UNLOADED }
+enum class CableNode { EMPTY, CABLE, COMPUTER, SWITCH, UNLOADED }
 
-enum class CableRejection { BRANCH, PORT_OCCUPIED, LOOP, TOO_MANY_COMPUTERS, LIMIT_REACHED, UNLOADED }
+enum class CableRejection { BRANCH, MULTIPLE_SWITCHES, PORT_OCCUPIED, LOOP, TOO_MANY_COMPUTERS, LIMIT_REACHED, UNLOADED }
 
 sealed interface ComputerCableResult<out N> {
     data class Line<N>(
         val nodes: Set<N>,
         val computers: List<N>,
+        val switch: N? = null,
     ) : ComputerCableResult<N>
 
     data class Rejected(
@@ -54,15 +55,20 @@ class ComputerCableTopology<N>(
         return inspect(start, maximumPorts, true)
     }
 
+    /** Trace a single wire without crossing a two-interface computer. */
+    fun inspectWiring(start: N): ComputerCableResult<N> = inspect(start, 1024, true, true)
+
     private fun inspect(
         start: N,
         maximumPorts: Int,
         branches: Boolean,
+        dual: Boolean = false,
     ): ComputerCableResult<N> {
         val seen = linkedSetOf<N>()
         val parents = hashMapOf<N, N>()
         val pending = ArrayDeque<N>()
         val computers = mutableListOf<N>()
+        var switch: N? = null
         var cables = 0
         var visits = 0L
         var unloaded = false
@@ -79,6 +85,10 @@ class ComputerCableTopology<N>(
             } else if (++cables > maximumCables) {
                 return ComputerCableResult.Rejected(CableRejection.LIMIT_REACHED)
             }
+            if (type == CableNode.SWITCH) {
+                if (switch != null) return ComputerCableResult.Rejected(CableRejection.MULTIPLE_SWITCHES)
+                switch = node
+            }
             var degree = 0
             for (neighbor in neighbors(node)) {
                 if (++visits >
@@ -93,7 +103,10 @@ class ComputerCableTopology<N>(
                 }
                 if (other == CableNode.EMPTY || (type == CableNode.COMPUTER && other == CableNode.COMPUTER)) continue
                 degree++
-                if (type == CableNode.COMPUTER && degree > 1) return ComputerCableResult.Rejected(CableRejection.PORT_OCCUPIED)
+                if (type == CableNode.COMPUTER) {
+                    if (degree > (if (dual) 2 else 1)) return ComputerCableResult.Rejected(CableRejection.PORT_OCCUPIED)
+                    if (dual) continue
+                }
                 if (!branches && degree > 2) return ComputerCableResult.Rejected(CableRejection.BRANCH)
                 if (neighbor == parents[node]) continue
                 if (!seen.add(neighbor)) return ComputerCableResult.Rejected(CableRejection.LOOP)
@@ -104,7 +117,7 @@ class ComputerCableTopology<N>(
         return if (unloaded) {
             ComputerCableResult.Rejected(CableRejection.UNLOADED)
         } else {
-            ComputerCableResult.Line(seen.toSet(), computers.toList())
+            ComputerCableResult.Line(seen.toSet(), computers.toList(), switch)
         }
     }
 }

@@ -235,7 +235,7 @@ object ComputerAddonHosts {
                     throw failure
                 }
             }
-        return WiredNetworkHost(delegate) { ComputerCableMessages.segment(level, position) }
+        return WiredNetworkHost(delegate) { ComputerCableMessages.interfaces(level, position) }
     }
 
     private data class Registration(
