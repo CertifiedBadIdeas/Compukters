@@ -3024,6 +3024,110 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "net-client" to
+                        """
+                        import compukter.network.*
+                        import compukter.io.IOException
+                        fun main() {
+                            val stack = IpStack(0)
+                            require(stack.autoConfigure() ushr 16 == 43518)
+                            require(!stack.available(0x0a000002))
+                            require(Dhcp.acquire(stack) == 0x0a00000a)
+                            require(stack.gateway == 0x0a000001 && stack.prefixLength == 24)
+                            require(stack.dns == 0x0a000002 && stack.leaseUntil > Network.tick)
+                            println("LEASE-OK")
+                            require(Dns.lookup(stack, "missing.test") == 0)
+                            val host = Dns.lookup(stack, "Echo.Test")
+                            require(host == 0x0a000102)
+                            println("NAME-OK")
+                            val one = stack.bind(2000)
+                            val two = stack.bind(2001)
+                            try { stack.bind(2000); error("double bind") } catch (e: IOException) { }
+                            one.send(host, 3000, byteArrayOf(42))
+                            val answer = two.receive(300) ?: error("No reply")
+                            require(answer.source == host && answer.port == 3000 && answer.payload[0].toInt() == 43)
+                            val queued = one.receive(0) ?: error("Missing queued packet")
+                            require(queued.payload[0].toInt() == 42)
+                            require(one.receive(2) == null)
+                            one.close()
+                            two.close()
+                            println("SERVICES-OK")
+                        }
+                        """.trimIndent(),
+                    "net-services" to
+                        """
+                        import compukter.network.*
+                        fun main() {
+                            val s = IpStack(0)
+                            s.configure(0x0a000002, 24, 0x0a000001, 0)
+                            val leases = DhcpServer(s, 0x0a00000a, 8, 0x0a000001, s.address, 2000)
+                            val dns = DnsServer(s)
+                            dns.put("echo.test", 0x0a000102)
+                            println("SERVICES-READY")
+                            var replies = 0
+                            while (replies < 2) {
+                                leases.step(1)
+                                if (dns.step(1)) replies++
+                            }
+                            dns.close()
+                            leases.close()
+                            println("SERVED-OK")
+                        }
+                        """.trimIndent(),
+                    "net-router" to
+                        """
+                        import compukter.network.*
+                        fun main() {
+                            val left = IpStack(0)
+                            val right = IpStack(1)
+                            require(left.mac != right.mac)
+                            left.configure(0x0a000001, 24, 0, 0)
+                            right.configure(0x0a000101, 24, 0, 0)
+                            val router = Router(left, right)
+                            router.route(0x0a000200, 24, 1, 0x0a000102)
+                            println("ROUTER-READY")
+                            var total = 0
+                            while (total < 3) {
+                                total += router.step()
+                                compukter.concurrent.Tasks.sleepTicks(1)
+                            }
+                            println("ROUTED-OK")
+                        }
+                        """.trimIndent(),
+                    "net-echo" to
+                        """
+                        import compukter.network.*
+                        fun main() {
+                            val s = IpStack(0)
+                            s.configure(0x0a000102, 24, 0x0a000101, 0)
+                            val socket = s.bind(3000)
+                            println("ECHO-READY")
+                            val d = socket.receive(4000) ?: error("No echo request")
+                            require(d.source == 0x0a00000a && d.port == 2000 && d.payload[0].toInt() == 42)
+                            socket.send(d.source, d.port, d.payload)
+                            socket.send(d.source, 2001, byteArrayOf(43))
+                            socket.close()
+                            println("ECHO-OK")
+                        }
+                        """.trimIndent(),
+                    "net-listen" to
+                        """
+                        import compukter.network.Network
+                        fun main() {
+                            println("LISTEN-READY")
+                            val frame = Network.observe(0, 2000)
+                            require(frame.size == 19 && frame[18].toInt() == 54)
+                            println("LISTEN-OK")
+                        }
+                        """.trimIndent(),
+                    "net-emit" to
+                        """
+                        import compukter.network.Network
+                        fun main() {
+                            Network.unicast(0, 123L, byteArrayOf(54))
+                            println("EMIT-OK")
+                        }
+                        """.trimIndent(),
                     "network-sender" to
                         """
                         import compukter.network.Network

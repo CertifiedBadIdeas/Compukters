@@ -16,9 +16,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Guest Kotlin arrays can contain other arrays, including nullable rows and primitive buffers.
   Collections such as `ArrayList<ByteArray>` preserve the identity of stored buffers.
 
-- Computer Cables support branched networks with a shared transmission budget. The native VM delivers
-  addressed and broadcast frames. Guest Kotlin adds local IPv4 datagrams through `compukter.network.Ipv4`.
-  Network ABI 2 replaces the original two-computer message API. Update and recompile existing network programs.
+- Computer Cables form passive buses. The four-port Network Switch learns sender addresses and shows
+  link and traffic indicators while powered by redstone. Computers support two independent interfaces,
+  timed receives and passive observation. Guest Kotlin adds IPv4 neighbor discovery and conflict probes,
+  UDP sockets, static routing, address leases and local DNS. Recompile programs for network ABI 3.
+  The [network guide]({{ '/PERIPHERALS/' | relative_url }}) includes a routed example.
 
 - The IDE has Code, Devices and Focus layouts. The resizable device inspector shows live availability
   and navigates to resolved lookups in the active file. The terminal docks below the editor when its grid fits.

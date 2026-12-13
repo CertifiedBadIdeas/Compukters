@@ -48,14 +48,6 @@ With [Compukters: Sable]({{ '/SABLE/' | relative_url }}), distance follows the c
 and scale. The same network can connect devices on shore and on separate constructions. Assembly and return retain
 bindings and names; no special Guest API is needed.
 
-Computer Cables form a shared network. Connect computers with a continuous line and add branches to
-reach more computers. Each computer takes one adjacent cable. Lines may turn and run vertically.
-Loops and connections to an occupied port are rejected without consuming the item. Keep the whole
-cable tree and neighboring chunks loaded. One segment supports up to 4096 cable blocks and 1024 computers.
-
-Cables do not participate in peripheral discovery. Bind peripherals with the configurator; old cable connections are
-not migrated automatically. Direct adjacent access still works without binding.
-
 For example, open a named display:
 
 ```kotlin
@@ -70,47 +62,153 @@ fun main() {
 The published image remains visible after the program exits. An adjacent display can instead be opened with `TextDisplay.at(Side.front)`. Follow the
 [display guide]({{ '/DISPLAY/' | relative_url }}) for bounds and output ownership.
 
-## Send messages between computers
+## Computer Cables and switches
 
-Connect two powered computers by cable. Start this listener on one computer. It replies directly to
-the sender of the first IPv4 datagram.
+A cable tree is a passive shared bus. It can branch, turn and run vertically. Connect up to two
+cables to a computer. Each end belongs to an independent interface. Interfaces are numbered from
+zero in the order down, up, north, south, west, east, skipping empty faces. Recheck the numbering
+after rewiring. The computer only forwards packets if its program implements forwarding.
+
+Place a **Network Switch** between branches to separate traffic. Its four horizontal faces accept
+cables. Supply redstone power, for example from below. Green marks a port with an active computer.
+Amber flashes for three ticks when traffic crosses that port. An unpowered switch separates the
+branches. Computers on the same branch can still communicate.
+
+Each switch learns a sender address on transmission. Broadcasts and traffic to unknown destinations
+reach every branch. Learned destinations receive traffic through their own branch. Entries age out
+after 600 link ticks. Passive observation teaches no address. A switch separates traffic. Use application-level protection for confidential data. One cable tree supports one switch, 4096 cable or switch blocks and 1024
+interfaces. Loops are rejected. Keep the tree and its neighboring chunks loaded.
+
+Cable membership provides no peripheral privileges. Use a configurator to bind remote peripherals.
+
+## UDP on a local cable
+
+Run one `IpStack` per active interface and share its sockets within the program. The stack handles
+incoming frames while your program calls `pump`, receives data or resolves an address. Keep a server
+running to answer requests. A plain cable has no built-in DHCP or DNS service.
+
+On the receiver, bind UDP port 3000 and echo the first datagram.
 
 ```kotlin
-import compukter.network.Ipv4
+import compukter.network.IpStack
 
 fun main() {
-    val request = Ipv4.receive()
-    Ipv4.sendTo(request.peer, request.source, request.protocol, request.payload)
+    val net = IpStack(0)
+    net.configure(0x0a000002, 24, 0, 0)
+    val socket = net.bind(3000)
+    val request = socket.receive(1200)
+    if (request != null) socket.send(request.source, request.port, request.payload)
+    socket.close()
 }
 ```
 
-On the other computer, send a broadcast with experimental protocol number 253.
+On the sender, use a different local address on the same subnet.
 
 ```kotlin
-import compukter.network.Ipv4
+import compukter.network.IpStack
 
 fun main() {
-    Ipv4.broadcast(253, byteArrayOf(0, -128, -1))
-    val reply = Ipv4.receive()
-    println(reply.payload.size)
+    val net = IpStack(0)
+    net.configure(0x0a000001, 24, 0, 0)
+    val socket = net.bind(2000)
+    socket.send(0x0a000002, 3000, byteArrayOf(42))
+    val answer = socket.receive(100)
+    if (answer != null) println(answer.payload[0])
+    socket.close()
 }
 ```
 
-The sender prints `3`. A third computer on a branch can receive the broadcast too. The direct reply
-goes only to the sender's interface under normal address filtering. A shared cable provides no
-confidentiality. Peripheral access still requires proximity or a separate binding.
+The example uses 10.0.0.1 and 10.0.0.2 with a 24-bit prefix. Zero gateway and DNS values disable
+those services. A static configuration assumes an unused address. Call `net.available(ip)` to
+probe first, or `net.autoConfigure()` to probe link-local candidates in 169.254/16. Link-local packets
+stay on their cable. Addresses are signed Int bit patterns. Catch `compukter.io.IOException` on
+disconnect and reopen the interface after checking its new wiring.
 
-Each computer derives a stable 169.254.x.y address from its interface. No DHCP service is needed.
-`Ipv4.send(destination, protocol, payload)` works with an IP address alone by broadcasting on the
-cable and checking the destination in Guest code. `sendTo` also takes the 64-bit next-hop address.
-This initial local stack supports payloads up to 4066 bytes. It has no address conflict negotiation,
-routing, fragmentation or delivery acknowledgments. Use one receiver per interface.
+## Routing, address leases and names
 
-The raw `Network.send` and `Network.receive` methods now use frame envelopes. For plain bytes use
-`Network.broadcast(bytes)` or `Network.sendTo(peer, bytes)`. Recompile old programs for network ABI 2.
-Reads suspend while the inbox is empty. A cable change can interrupt a pending operation with
-`compukter.io.IOException`. Reacquire peers after reconnecting. Inboxes are volatile and hold 16 frames.
-Slow readers may lose packets. Cable repair, chunk unloading and hibernation do not preserve old queues.
+Set up two subnets using four computers. Use the west and east faces on the router so west is
+interface 0 and east is interface 1. Connect the client, the service computer and the west port to a
+powered switch. Connect the east port directly to the echo server by a separate cable.
+
+| Computer | Address | Gateway |
+|---|---|---|
+| Router, west | 10.0.0.1/24 | — |
+| Router, east | 10.0.1.1/24 | — |
+| Service computer | 10.0.0.2/24 | 10.0.0.1 |
+| Echo server | 10.0.1.2/24 | 10.0.1.1 |
+| Client | DHCP pool starting at 10.0.0.10 | supplied by DHCP |
+
+On the router, keep both interfaces running.
+
+```kotlin
+import compukter.network.IpStack
+import compukter.network.Router
+import compukter.concurrent.Tasks
+
+fun main() {
+    val west = IpStack(0)
+    val east = IpStack(1)
+    west.configure(0x0a000001, 24, 0, 0)
+    east.configure(0x0a000101, 24, 0, 0)
+    val router = Router(west, east)
+    while (true) {
+        router.step()
+        Tasks.sleepTicks(1)
+    }
+}
+```
+
+On the service computer, offer eight addresses for 2000 link ticks and publish an IPv4 name.
+
+```kotlin
+import compukter.network.*
+
+fun main() {
+    val net = IpStack(0)
+    net.configure(0x0a000002, 24, 0x0a000001, 0)
+    val leases = DhcpServer(net, 0x0a00000a, 8, net.gateway, net.address, 2000)
+    val dns = DnsServer(net)
+    dns.put("echo.test", 0x0a000102)
+    while (true) {
+        leases.step(1)
+        dns.step(1)
+    }
+}
+```
+
+On the echo server, use the local receiver example with
+`net.configure(0x0a000102, 24, 0x0a000101, 0)`. On the client, request a lease before binding a socket.
+
+```kotlin
+import compukter.network.*
+
+fun main() {
+    val net = IpStack(0)
+    Dhcp.acquire(net)
+    val target = Dns.lookup(net, "echo.test")
+    if (target == 0) return
+    val socket = net.bind(2000)
+    socket.send(target, 3000, byteArrayOf(42))
+    val answer = socket.receive(300)
+    if (answer != null) println(answer.payload[0])
+    socket.close()
+}
+```
+
+Call `Dhcp.acquire(net)` again before `net.leaseUntil` to renew. Applying a configuration clears
+receive queues. DNS is local and authoritative. A missing record returns zero. Timeouts use
+link ticks. Addresses and records live in the Guest service program. These protocols operate only
+inside Compukters and never contact host services.
+
+## Raw frames
+
+`Network.broadcast(bytes)` and `Network.sendTo(peer, bytes)` send on interface 0.
+`Network.flood(nic, bytes)` and `Network.unicast(nic, peer, bytes)` select the interface.
+`Network.read(nic, ticks)` returns a raw envelope with the sender at offset 2 and data at 10.
+`Network.observe(nic, ticks)` waits for a new emission on that cable. Its envelope contains the
+sender at 2, the destination at 10 and data at 18. Empty results indicate a timeout. A monitor does
+not drain the normal inbox. Envelopes fit 4096 bytes. Observation supports up to 4078 bytes of
+payload. Do not mix independent readers on a single interface. Recompile programs for network ABI 3.
 
 ## Typed discovery
 

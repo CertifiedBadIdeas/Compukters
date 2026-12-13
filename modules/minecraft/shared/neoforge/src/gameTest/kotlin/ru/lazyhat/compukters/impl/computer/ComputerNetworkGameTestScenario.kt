@@ -27,9 +27,10 @@ import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import java.util.concurrent.CompletableFuture
 
-/** Three real Guest programs on a branched cable, on both native transports. */
+/** A passive bus and a switched subnet routed to a second cable, on both native transports. */
 internal object ComputerNetworkGameTestScenario {
     fun run(helper: GameTestHelper) {
         val first = BlockPos(2, 2, 2)
@@ -46,7 +47,10 @@ internal object ComputerNetworkGameTestScenario {
         val a = helper.compuktersComputerBlockEntity(first)
         val b = helper.compuktersComputerBlockEntity(second)
         val c = helper.compuktersComputerBlockEntity(third)
-        val computers = listOf(a, b, c)
+        val fourth = BlockPos(8, 2, 2)
+        helper.setBlock(fourth, CompuktersRegistry.COMPUTER.get())
+        val d = helper.compuktersComputerBlockEntity(fourth)
+        val computers = listOf(a, b, c, d)
         computers.forEach { it.prepareTerminalAsync() }
         var setup: CompletableFuture<Void>? = null
         val snapshots = arrayOfNulls<CompletableFuture<TerminalState?>>(computers.size)
@@ -130,6 +134,64 @@ internal object ComputerNetworkGameTestScenario {
                 helper.setBlock(cables[1], CompuktersRegistry.PERIPHERAL_CABLE.get())
             }.thenWaitUntil {
                 helper.assertTrue(output(0).contains("NETWORK-INTERRUPTED"), "Guest did not catch cable interruption as IOException")
+            }.thenWaitUntil {
+                helper.assertTrue(computers.all { it.runtimeState == ProgramComputerState.WaitingForInput }, "shells pending")
+            }.thenExecute {
+                setup = launch(c, "net-listen")
+            }.thenWaitUntil {
+                helper.assertTrue(output(2).contains("LISTEN-READY"), "monitor pending")
+            }.thenIdle(5)
+            .thenExecute {
+                setup = launch(a, "net-emit")
+            }.thenWaitUntil {
+                helper.assertTrue(output(2).contains("LISTEN-OK"), "passive bus missed unicast")
+            }.thenWaitUntil {
+                helper.assertTrue(computers.all { it.runtimeState == ProgramComputerState.WaitingForInput }, "monitor active")
+            }.thenExecute {
+                helper.setBlock(cables[1], CompuktersRegistry.NETWORK_SWITCH.get())
+                helper.setBlock(cables[1].below(), Blocks.REDSTONE_BLOCK)
+                helper.setBlock(BlockPos(7, 2, 2), CompuktersRegistry.PERIPHERAL_CABLE.get())
+            }.thenWaitUntil {
+                val state = helper.getBlockState(cables[1])
+                helper.assertTrue(NetworkSwitchBlock.PORTS.count { state.getValue(it) == 1 } == 3, "switch links pending")
+            }.thenExecute {
+                setup =
+                    CompletableFuture.allOf(
+                        launch(c, "net-services"),
+                        launch(b, "net-router"),
+                        launch(d, "net-echo"),
+                    )
+            }.thenWaitUntil {
+                helper.assertTrue(setup?.isDone == true, "service deployment pending")
+                setup!!.getNow(null)
+            }.thenWaitUntil {
+                val text = output(2)
+                helper.assertTrue(text.contains("SERVICES-READY"), "service not ready: $text")
+            }.thenWaitUntil {
+                val text = output(1)
+                helper.assertTrue(text.contains("ROUTER-READY"), "router not ready: $text")
+            }.thenWaitUntil {
+                val text = output(3)
+                helper.assertTrue(text.contains("ECHO-READY"), "echo not ready: $text")
+            }.thenExecute {
+                setup = launch(a, "net-client")
+            }.thenWaitUntil {
+                val state = helper.getBlockState(cables[1])
+                helper.assertTrue(NetworkSwitchBlock.PORTS.any { state.getValue(it) == 2 }, "no port traffic")
+            }.thenWaitUntil {
+                val text = output(0)
+                helper.assertTrue(text.contains("SERVICES-OK"), "client failed: $text")
+            }.thenWaitUntil {
+                val text = output(1)
+                helper.assertTrue(text.contains("ROUTED-OK"), "forwarding failed: $text")
+            }.thenWaitUntil {
+                val text = output(3)
+                helper.assertTrue(text.contains("ECHO-OK"), "UDP echo failed: $text")
+            }.thenExecute {
+                helper.setBlock(cables[1].below(), Blocks.STONE)
+            }.thenWaitUntil {
+                val state = helper.getBlockState(cables[1])
+                helper.assertTrue(NetworkSwitchBlock.PORTS.all { state.getValue(it) == 0 }, "unpowered switch still lit")
             }.thenSucceed()
     }
 

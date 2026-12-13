@@ -469,22 +469,37 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 11.0.0 exposes `compukter.network.Network` over capability ABI 2.0. Calls 0–3
-read connection status, submit an envelope, wait for an envelope and read the 64-bit address.
-See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the byte format.
-The runtime owns bounded queues and wakes waiting VM tasks directly. A successful send confirms
-admission only. On the cable, sending to an unknown address consumes bandwidth without a reply.
+`compukter:core` 12.0.0 exposes `compukter.network.Network` over capability ABI 3.0.
+See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the packet
+layout, two interface selectors, deadlines and observation behavior. All higher protocols use
+ordinary metered Guest Kotlin and have no access to the operating system network.
 
-`Ipv4` implements a local subset in ordinary Guest Kotlin. It uses signed Int bit patterns for
-addresses, network byte order, a fixed 20-byte header, TTL 64 and a header checksum. Receive skips
-malformed packets, options, fragments, expired packets and destinations other than the local address
-or limited broadcast. One datagram occupies one frame. Raw batches and IPv4 should use separate
-receivers on separate machines. No UDP or TCP headers are generated.
+Use a single `IpStack(nic)` to own each interface and drive its receive loop. An address or
+generation change invalidates cached neighbors and buffered datagrams. Reopen or reconfigure the
+stack after a link change. The 32-entry ARP table expires mappings after 600 ticks. The local
+resolution format carries bytes 8 and 6, operation 1 or 2, and big-endian sender and target IPs.
+The frame supplies the actual link sender. Address probes use a zero source and eight ticks of
+observation. A simultaneous claimant with the smaller signed hardware address wins. The explicit
+`autoConfigure()` call tries up to 16 candidates. Static configuration leaves conflict checks to
+the caller. The stateless `Ipv4` helpers use the initial candidate without probing.
 
-`MinimalScriptLoweringTest` compiles the programs in `binary computer network programs lower for GameTest`.
-Both NeoForge `computer_network` scenarios exercise IPv4, all 256 byte values, an empty datagram,
-a bad checksum, third-party address filtering and catchable interruption. See the
-[player network guide]({{ '/PERIPHERALS/' | relative_url }}) for setup and an echo example.
+IPv4 uses a 20-byte header, header checksum, initial TTL 64 and unfragmented payloads. The router
+selects the longest matching connected or static route, decrements TTL and drops expired packets,
+broadcasts and link-local traffic. Its table admits 32 static routes. UDP uses the IPv4 zero-checksum
+subset. Up to 16 bound sockets on a stack have eight queued datagrams each. The largest UDP payload
+is 4058 bytes. Receives service other ports and neighbor requests while waiting.
+
+DHCP and DNS use Compukters-specific UDP payloads. The lease service supports pools of up to
+64 addresses, a 200-tick offer reservation and explicit renewal. UDP ports 67 and 68 carry
+discover, offer, request and acknowledgment messages. The client probes the offer before installing
+its address, prefix, gateway and resolver. The DNS service on port 53 holds up to 64 case-insensitive
+ASCII names. Each query has a transaction ID and receives an IPv4 address or zero for a missing
+name. There is no recursive resolution or external protocol bridge.
+
+`MinimalScriptLoweringTest` compiles the service, router, client and echo programs for both NeoForge
+`computer_network` scenarios. They exercise a switched subnet and a separate routed subnet, passive
+reception, a conflicting address, socket demultiplexing, a missing name, successful lookup and a
+round trip. See the [network guide]({{ '/PERIPHERALS/' | relative_url }}) for a complete example.
 
 ## Interactive control panels
 

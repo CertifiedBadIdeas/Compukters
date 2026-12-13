@@ -1,0 +1,300 @@
+/*
+ * The Compukters Developers
+ *
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package compukter.network
+
+import compukter.io.IOException
+
+/** Byte order for the simulated link and IP services. */
+internal object Wire {
+    fun put16(b: ByteArray, p: Int, x: Int) {
+        b[p] = (x ushr 8).toByte()
+        b[p + 1] = x.toByte()
+    }
+
+    fun get16(b: ByteArray, p: Int): Int =
+        ((b[p].toInt() and 255) shl 8) or (b[p + 1].toInt() and 255)
+
+    fun put32(b: ByteArray, p: Int, x: Int) {
+        put16(b, p, x ushr 16)
+        put16(b, p + 2, x)
+    }
+
+    fun get32(b: ByteArray, p: Int): Int = (get16(b, p) shl 16) or get16(b, p + 2)
+
+    fun mask(prefix: Int): Int {
+        require(prefix in 0..32)
+        return if (prefix == 0) 0 else (-1 shl (32 - prefix))
+    }
+
+    fun linkLocal(ip: Int): Boolean = (ip ushr 16) == 43518
+}
+
+/** One cooperative owner per NIC. Reads, ARP and all bound sockets use the same receive loop. */
+public class IpStack(public val nic: Int) {
+    public val mac: Long = Network.mac(nic)
+    private var generation = Network.generation(nic)
+    private var local = (169 shl 24) or (254 shl 16) or (256 + (mac and 65535L).toInt() % 65024)
+    private var prefix = 16
+    private var gatewayIp = 0
+    private var dnsIp = 0
+    private var expiry = 0L
+    private var probing = 0
+    private var collision = false
+    private val neighbors = ArrayList<Neighbor>()
+    private val pending = ArrayList<Ipv4Packet>()
+    private val sockets = ArrayList<UdpSocket>()
+    internal var forwarding = false
+
+    public val address: Int get() = local
+    public val prefixLength: Int get() = prefix
+    public val gateway: Int get() = gatewayIp
+    public val dns: Int get() = dnsIp
+    public val leaseUntil: Long get() = expiry
+
+    public fun configure(ip: Int, prefixLength: Int, gateway: Int, dns: Int) {
+        val mask = Wire.mask(prefixLength)
+        require(ip != 0 && ip != -1)
+        require(gateway == 0 || (gateway != ip && (gateway and mask) == (ip and mask)))
+        reset()
+        local = ip
+        prefix = prefixLength
+        gatewayIp = gateway
+        dnsIp = dns
+        expiry = 0L
+        generation = Network.generation(nic)
+    }
+
+    internal fun lease(until: Long) { expiry = until }
+
+    private fun reset() {
+        neighbors.clear()
+        pending.clear()
+        for (socket in sockets) socket.clear()
+    }
+
+    internal fun checkLink() {
+        val token = Network.generation(nic)
+        if (token == 0L || token != generation || (expiry != 0L && Network.tick >= expiry)) {
+            reset()
+            if (expiry != 0L) local = 0
+            throw IOException("Link changed or lease expired")
+        }
+    }
+
+    /** Test a static address before using it. An established owner defends its address. */
+    public fun available(candidate: Int): Boolean {
+        require(candidate != 0 && candidate != -1)
+        checkLink()
+        probing = candidate
+        collision = false
+        try {
+            arp(1, 0, candidate, 0L)
+            val until = Network.tick + 8
+            while (!collision && Network.tick < until) pump(1)
+            return !collision
+        } finally {
+            probing = 0
+        }
+    }
+
+    /** Probe sequential link-local candidates. Simultaneous probes use a stable MAC tie-break. */
+    public fun autoConfigure(): Int {
+        generation = Network.generation(nic)
+        expiry = 0L
+        local = 0
+        reset()
+        val seed = (mac and 65535L).toInt()
+        for (attempt in 0 until 16) {
+            val candidate = (169 shl 24) or (254 shl 16) or (256 + (seed + attempt) % 65024)
+            if (available(candidate)) {
+                configure(candidate, 16, 0, 0)
+                arp(1, local, local, 0L)
+                return local
+            }
+        }
+        throw IOException("Address conflict")
+    }
+
+    private fun arp(op: Int, source: Int, target: Int, peer: Long) {
+        val b = ByteArray(11)
+        b[0] = 8
+        b[1] = 6
+        b[2] = op.toByte()
+        Wire.put32(b, 3, source)
+        Wire.put32(b, 7, target)
+        if (op == 1) Network.flood(nic, b) else Network.unicast(nic, peer, b)
+    }
+
+    private fun handleArp(b: ByteArray) {
+        val op = b[12].toInt()
+        val peer = Network.source(b)
+        val source = Wire.get32(b, 13)
+        val target = Wire.get32(b, 17)
+        if (op != 1 && op != 2) return
+        if (probing != 0 && (source == probing || (source == 0 && target == probing && peer < mac))) collision = true
+        if (op == 1 && local != 0 && target == local) arp(2, local, source, peer)
+        if (source != 0 && source == local && peer != mac && peer < mac && probing == 0) {
+            local = 0
+            reset()
+            throw IOException("Duplicate IPv4 address")
+        }
+        if (source == 0 || source == local || target != local || !onLink(source)) return
+        var index = 0
+        while (index < neighbors.size) {
+            if (neighbors[index].ip == source) neighbors.removeAt(index) else index++
+        }
+        if (neighbors.size == 32) neighbors.removeAt(0)
+        neighbors.add(Neighbor(source, peer, Network.tick + 600))
+    }
+
+    internal fun onLink(ip: Int): Boolean = ((ip xor local) and Wire.mask(prefix)) == 0
+
+    public fun resolve(ip: Int): Long {
+        checkLink()
+        require(ip != 0 && ip != -1 && ip != local && onLink(ip))
+        val now = Network.tick
+        for (entry in neighbors) if (entry.ip == ip && now < entry.until) return entry.mac
+        for (attempt in 0 until 2) {
+            arp(1, local, ip, 0L)
+            val until = Network.tick + 20
+            while (Network.tick < until) {
+                pump(2)
+                for (entry in neighbors) if (entry.ip == ip && Network.tick < entry.until) return entry.mac
+            }
+        }
+        throw IOException("Neighbor did not answer")
+    }
+
+    public fun send(destination: Int, protocol: Int, payload: ByteArray) {
+        checkLink()
+        val packet = Ipv4.encode(local, destination, protocol, 64, payload)
+        if (destination == -1) {
+            Network.flood(nic, packet)
+            return
+        }
+        if (local == 0 || destination == 0 || destination == local) throw IOException("Invalid IP endpoint")
+        val next = if (onLink(destination)) destination else gatewayIp
+        if (next == 0 || (!onLink(destination) && (Wire.linkLocal(local) || Wire.linkLocal(destination)))) throw IOException("No route")
+        Network.unicast(nic, resolve(next), packet)
+    }
+
+    /** Service at most one frame, including requests unrelated to the current socket. */
+    public fun pump(ticks: Int) {
+        checkLink()
+        val remaining = if (expiry == 0L) ticks.toLong() else expiry - Network.tick
+        val wait = if (remaining < ticks) remaining.toInt() else ticks
+        if (wait < 0) throw IOException("Lease expired")
+        val b = Network.read(nic, wait)
+        if (expiry != 0L) checkLink()
+        if (b.size < 10 || b[1].toInt() != 1) return
+        if (b.size == 21 && b[10].toInt() == 8 && b[11].toInt() == 6) {
+            handleArp(b)
+            return
+        }
+        val packet = Ipv4.decode(b) ?: return
+        val mine = packet.destination == local || packet.destination == -1
+        if (!mine && !forwarding) return
+        if (mine && packet.protocol == 17 && sockets.size > 0) {
+            val data = packet.payload
+            if (data.size < 8 || Wire.get16(data, 4) != data.size || Wire.get16(data, 6) != 0) return
+            val port = Wire.get16(data, 2)
+            for (socket in sockets) if (socket.port == port) socket.offer(packet)
+            return
+        }
+        if (pending.size < 16) pending.add(packet)
+    }
+
+    public fun receive(): Ipv4Packet {
+        checkLink()
+        while (pending.size == 0) pump(65535)
+        return pending.removeAt(0)
+    }
+
+    internal fun poll(): Ipv4Packet? {
+        if (pending.size == 0) pump(0) else checkLink()
+        return if (pending.size == 0) null else pending.removeAt(0)
+    }
+
+    public fun bind(port: Int): UdpSocket {
+        require(port in 1..65535)
+        for (socket in sockets) if (socket.port == port) throw IOException("UDP port in use")
+        if (sockets.size >= 16) throw IOException("Too many sockets")
+        val socket = UdpSocket(this, port)
+        sockets.add(socket)
+        return socket
+    }
+
+    internal fun release(socket: UdpSocket) { sockets.remove(socket) }
+}
+
+public class Neighbor internal constructor(public val ip: Int, public val mac: Long, public val until: Long)
+
+public class Datagram internal constructor(
+    public val source: Int,
+    public val port: Int,
+    public val payload: ByteArray,
+    public val peer: Long,
+)
+
+public class UdpSocket internal constructor(private val stack: IpStack, public val port: Int) {
+    private val queue = ArrayList<Datagram>()
+    private var closed = false
+
+    internal fun clear() { queue.clear() }
+
+    internal fun offer(packet: Ipv4Packet) {
+        if (queue.size >= 8) return
+        val b = packet.payload
+        val payload = ByteArray(b.size - 8)
+        for (i in 0 until payload.size) payload[i] = b[8 + i]
+        queue.add(Datagram(packet.source, Wire.get16(b, 0), payload, packet.peer))
+    }
+
+    public fun send(destination: Int, remotePort: Int, payload: ByteArray) {
+        if (closed) throw IOException("Socket closed")
+        require(remotePort in 1..65535 && payload.size <= 4058)
+        val b = ByteArray(8 + payload.size)
+        Wire.put16(b, 0, port)
+        Wire.put16(b, 2, remotePort)
+        Wire.put16(b, 4, b.size)
+        for (i in 0 until payload.size) b[8 + i] = payload[i]
+        stack.send(destination, 17, b)
+    }
+
+    public fun receive(ticks: Int): Datagram? {
+        require(ticks in 0..65535)
+        if (closed) throw IOException("Socket closed")
+        stack.checkLink()
+        val until = Network.tick + ticks
+        while (queue.size == 0) {
+            val remaining = until - Network.tick
+            stack.pump(if (remaining <= 0L) 0 else remaining.toInt())
+            if (queue.size == 0 && Network.tick >= until) return null
+        }
+        return queue.removeAt(0)
+    }
+
+    public fun close() {
+        if (!closed) {
+            closed = true
+            queue.clear()
+            stack.release(this)
+        }
+    }
+}

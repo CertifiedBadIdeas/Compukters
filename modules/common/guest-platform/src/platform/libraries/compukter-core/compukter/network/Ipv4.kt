@@ -37,45 +37,39 @@ public object Ipv4 {
     }
 
     public fun broadcast(protocol: Int, payload: ByteArray) {
-        Network.broadcast(encode(-1, protocol, payload))
+        Network.broadcast(encode(address, -1, protocol, 64, payload))
     }
 
-    /** Deliver on this cable by IP. Until a peer is known, all stations filter the datagram locally. */
+    /** Resolve a neighbor on the primary link before sending. */
     public fun send(destination: Int, protocol: Int, payload: ByteArray) {
-        Network.broadcast(encode(destination, protocol, payload))
+        IpStack(0).send(destination, protocol, payload)
     }
 
-    /** Direct delivery to a known next hop, for example the peer of a received datagram. */
     public fun sendTo(peer: Long, destination: Int, protocol: Int, payload: ByteArray) {
-        Network.sendTo(peer, encode(destination, protocol, payload))
+        Network.sendTo(peer, encode(address, destination, protocol, 64, payload))
     }
 
-    public fun receive(): Ipv4Packet {
-        val local = address
-        while (true) {
-            val frame = Network.receive()
-            if (frame.size < 30 || frame[1].toInt() != 1 || frame[10].toInt() != 69) continue
-            if (word(frame, 12) != frame.size - 10 || (word(frame, 16) and 49151) != 0) continue
-            val ttl = frame[18].toInt() and 255
-            if (ttl == 0 || checksum(frame, 10) != 0) continue
-            val destination = readAddress(frame, 26)
-            if (destination != local && destination != -1) continue
-            val payload = ByteArray(frame.size - 30)
-            for (i in 0 until payload.size) payload[i] = frame[30 + i]
-            return Ipv4Packet(Network.source(frame), readAddress(frame, 22), destination, frame[19].toInt() and 255, ttl, payload)
-        }
+    public fun receive(): Ipv4Packet = IpStack(0).receive()
+
+    internal fun decode(frame: ByteArray): Ipv4Packet? {
+        if (frame.size < 30 || frame[1].toInt() != 1 || frame[10].toInt() != 69) return null
+        if (word(frame, 12) != frame.size - 10 || (word(frame, 16) and 49151) != 0) return null
+        val ttl = frame[18].toInt() and 255
+        if (ttl == 0 || checksum(frame, 10) != 0) return null
+        val payload = ByteArray(frame.size - 30)
+        for (i in 0 until payload.size) payload[i] = frame[30 + i]
+        return Ipv4Packet(Network.source(frame), readAddress(frame, 22), readAddress(frame, 26), frame[19].toInt() and 255, ttl, payload)
     }
 
-    private fun encode(destination: Int, protocol: Int, payload: ByteArray): ByteArray {
+    internal fun encode(local: Int, destination: Int, protocol: Int, ttl: Int, payload: ByteArray): ByteArray {
         require(protocol in 0..255 && payload.size <= 4066)
         val packet = ByteArray(20 + payload.size)
         packet[0] = 69
         packet[2] = (packet.size ushr 8).toByte()
         packet[3] = packet.size.toByte()
         packet[6] = 64
-        packet[8] = 64
+        packet[8] = ttl.toByte()
         packet[9] = protocol.toByte()
-        val local = address
         for (i in 0 until 4) {
             packet[15 - i] = (local ushr (8 * i)).toByte()
             packet[19 - i] = (destination ushr (8 * i)).toByte()
