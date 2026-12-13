@@ -29,6 +29,7 @@
   "screen.compukters.peripheral_configurator.invalid": "Недопустимое имя",
   "screen.compukters.peripheral_configurator.free": "Имя свободно",
   "screen.compukters.peripheral_configurator.current": "Текущее имя",
+  "screen.compukters.peripheral_configurator.edit": "Изменить",
   "screen.compukters.peripheral_configurator.save": "Сохранить",
   "screen.compukters.peripheral_configurator.close": "Закрыть",
   "screen.compukters.peripheral_configurator.saving": "Сохранение…",

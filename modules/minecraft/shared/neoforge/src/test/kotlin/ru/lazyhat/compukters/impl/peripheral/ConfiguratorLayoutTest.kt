@@ -17,6 +17,21 @@ import kotlin.test.assertTrue
 
 class ConfiguratorLayoutTest {
     @Test
+    fun `network overview fits another row and keeps the scroll offset when editing`() {
+        val overview = ConfiguratorLayout(400, 270, 7, 2, editing = false)
+        val editor = ConfiguratorLayout(400, 270, 7, overview.first, editing = true)
+        assertEquals(editor.rows + 1, overview.rows)
+        assertEquals(overview.first, editor.first)
+        assertEquals(overview.panel, editor.panel)
+        assertEquals(overview.close, editor.close)
+        assertTrue(overview.panel.contains(overview.edit))
+        assertTrue(overview.edit.bottom < overview.list.top - 13)
+        assertTrue(overview.list.bottom < overview.close.top)
+        assertTrue(overview.remove(overview.first).right < assertNotNull(overview.scrollbar).track.left)
+        assertNull(ConfiguratorLayout(400, 270, 5, 0, editing = false).scrollbar)
+    }
+
+    @Test
     fun `device scrollbar is separate from row actions and disappears when all rows fit`() {
         for (size in listOf(0, 1, 4)) assertNull(ConfiguratorLayout(400, 270, size, 1).scrollbar)
         val resized = ConfiguratorLayout(400, 540, 7, 3)

@@ -17,21 +17,25 @@ internal class ConfiguratorLayout(
     height: Int,
     entries: Int,
     offset: Int,
+    val editing: Boolean = true,
 ) {
     private val w = (width - 16).coerceIn(220, 382)
-    private val capacity = ((height - 16 - FIXED) / ROW).coerceIn(1, 10)
+    private val listTop = if (editing) 99 else 71
+    private val fixedHeight = listTop + 40
+    private val capacity = ((height - 16 - fixedHeight) / ROW).coerceIn(1, 10)
     val rows = entries.coerceIn(1, capacity)
     val first = offset.coerceIn(0, (entries - rows).coerceAtLeast(0))
     val end = minOf(first + rows, entries)
-    private val h = FIXED + rows * ROW
+    private val h = fixedHeight + rows * ROW
     private val x = (width - w) / 2
     private val y = (height - h) / 2
     val panel = IdeRect(x, y, x + w, y + h)
     val left = x + 12
     val right = x + w - 12
+    val edit = IdeRect(right - 76, y + 30, right, y + 52)
     val save = IdeRect(right - 76, y + 42, right, y + 64)
     val field = IdeRect(left, save.top, save.left - 6, save.bottom)
-    val list = IdeRect(left, y + 99, right, y + 99 + rows * ROW)
+    val list = IdeRect(left, y + listTop, right, y + listTop + rows * ROW)
     val scrollbar =
         if (entries > rows) {
             val track = IdeRect(right - IDE_SCROLLBAR_SIZE - 2, list.top + 3, right - 2, list.bottom - 3)
@@ -55,6 +59,5 @@ internal class ConfiguratorLayout(
 
     private companion object {
         const val ROW = 28
-        const val FIXED = 139
     }
 }

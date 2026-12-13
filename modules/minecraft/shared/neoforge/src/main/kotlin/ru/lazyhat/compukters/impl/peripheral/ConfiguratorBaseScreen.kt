@@ -44,10 +44,12 @@ internal abstract class ConfiguratorBaseScreen(
 
     private val network = snapshot.mode == PeripheralConfiguratorMode.INSPECT_NETWORK
     private val fieldLabel = label(if (network) "network_name" else "name")
-    protected lateinit var nameBox: EditBox
+    private var editing = !network
+    protected var nameBox: EditBox? = null
         private set
     private lateinit var layout: ConfiguratorLayout
-    private val nameEdit = ConfiguratorName(snapshot.configuredName, snapshot.nameCounts.keys, snapshot.topologyLimitExceeded)
+    private val nameEdit =
+        ConfiguratorName(snapshot.mode, snapshot.configuredName, snapshot.nameCounts.keys, snapshot.topologyLimitExceeded)
     private lateinit var saveButton: Button
     private var saveResult: PeripheralConfiguratorSaveResult? = null
     protected val scroll = IdeScrollbarInteraction()
@@ -62,27 +64,17 @@ internal abstract class ConfiguratorBaseScreen(
 
     override fun isPauseScreen() = false
 
+    override fun tick() {
+        super.tick()
+        // Let the click finish assigning focus to Edit before replacing it with the field.
+        if (editing != layout.editing) rebuildWidgets()
+    }
+
     override fun init() {
-        val value = if (::nameBox.isInitialized) nameBox.value else snapshot.configuredName
+        val value = nameBox?.value ?: snapshot.configuredName
         scroll.release()
         val offset = if (::layout.isInitialized) layout.first else 0
-        layout = ConfiguratorLayout(width, height, if (snapshot.topologyLimitExceeded) 0 else snapshot.entries.size, offset)
-        val field = layout.field
-        nameBox =
-            EditBox(
-                font,
-                field.left + 6,
-                field.top + (field.height - font.lineHeight) / 2,
-                field.width - 12,
-                font.lineHeight + 4,
-                fieldLabel,
-            )
-        nameBox.setBordered(false)
-        nameBox.setTextColor(IdeColors.TEXT)
-        nameBox.setMaxLength(32)
-        nameBox.value = value
-        addWidget(nameBox)
-        setInitialFocus(nameBox)
+        layout = ConfiguratorLayout(width, height, if (snapshot.topologyLimitExceeded) 0 else snapshot.entries.size, offset, editing)
         buttons.clear()
         removals.clear()
 
@@ -96,13 +88,33 @@ internal abstract class ConfiguratorBaseScreen(
             buttons += Control(addWidget(widget), bounds, style)
             return widget
         }
-        saveButton = button(layout.save, label("save"), IdeControlStyle.Primary, ::save)
-        button(layout.close, label("close"), IdeControlStyle.Neutral, ::onClose)
-        updateSave()
-        nameBox.setResponder {
-            saveResult = null
+        if (editing) {
+            val field = layout.field
+            val box =
+                EditBox(
+                    font,
+                    field.left + 6,
+                    field.top + (field.height - font.lineHeight) / 2,
+                    field.width - 12,
+                    font.lineHeight + 4,
+                    fieldLabel,
+                )
+            box.setBordered(false)
+            box.setTextColor(IdeColors.TEXT)
+            box.setMaxLength(32)
+            box.value = value
+            nameBox = addWidget(box)
+            setInitialFocus(box)
+            saveButton = button(layout.save, label("save"), IdeControlStyle.Primary, ::save)
             updateSave()
+            box.setResponder {
+                saveResult = null
+                updateSave()
+            }
+        } else {
+            button(layout.edit, label("edit"), IdeControlStyle.Neutral) { editing = true }
         }
+        button(layout.close, label("close"), IdeControlStyle.Neutral, ::onClose)
         if (network) {
             for (index in layout.first until layout.end) {
                 val slot = index - layout.first
@@ -128,7 +140,7 @@ internal abstract class ConfiguratorBaseScreen(
     private fun scrollTo(position: Int) {
         val next = position.coerceIn(0, layout.scrollbar?.maximum ?: return)
         if (next == layout.first) return
-        layout = ConfiguratorLayout(width, height, snapshot.entries.size, next)
+        layout = ConfiguratorLayout(width, height, snapshot.entries.size, next, layout.editing)
         updateRemovals()
     }
 
@@ -177,12 +189,12 @@ internal abstract class ConfiguratorBaseScreen(
     }
 
     private fun updateSave() {
-        nameEdit.edit(nameBox.value)
+        nameEdit.edit(nameBox?.value ?: return)
         saveButton.active = saveResult == null && nameEdit.status == NameStatus.FREE
     }
 
     protected fun save() {
-        if (!saveButton.active) return
+        if (nameBox == null || !saveButton.active) return
         val name = nameEdit.beginSave() ?: return
         updateSave()
         sendName(SavePayload(hand, snapshot.context.toWire(), name))
@@ -225,16 +237,22 @@ internal abstract class ConfiguratorBaseScreen(
         IdeWindowSurface.paint(canvas, panel, IdeColors.DIALOG)
         draw(fit(title.string, right - left), left, top + 10, IdeColors.EMPHASIS)
         canvas.fill(IdeRect(left, top + 24, right, top + 25), IdeColors.CONTROL_BORDER)
-        draw(fieldLabel.string, left, top + 30, IdeColors.TEXT)
-        val count = "${nameBox.value.length} / 32"
-        draw(count, layout.field.right - font.width(count), top + 30, IdeColors.MUTED)
-        val f = layout.field
-        val inside = IdeRect(f.left + 1, f.top + 1, f.right - 1, f.bottom - 1)
-        IdeControls.field(f, inside, nameBox.isFocused, 0).forEach {
-            IdeWindowSurface.roundedFill(canvas, it.bounds, it.color, it.radius)
+        val box = nameBox
+        if (box != null) {
+            draw(fieldLabel.string, left, top + 30, IdeColors.TEXT)
+            val count = "${box.value.length} / 32"
+            draw(count, layout.field.right - font.width(count), top + 30, IdeColors.MUTED)
+            val f = layout.field
+            val inside = IdeRect(f.left + 1, f.top + 1, f.right - 1, f.bottom - 1)
+            IdeControls.field(f, inside, box.isFocused, 0).forEach {
+                IdeWindowSurface.roundedFill(canvas, it.bounds, it.color, it.radius)
+            }
+            val (message, color) = status()
+            draw(fit(message.string, right - left), left, top + 69, color)
+        } else {
+            val name = fit(snapshot.configuredName, layout.edit.left - left - 6)
+            draw(name, left, layout.edit.top + (layout.edit.height - font.lineHeight) / 2, IdeColors.TEXT)
         }
-        val (message, color) = status()
-        draw(fit(message.string, right - left), left, top + 69, color)
         val page =
             if (layout.end > 0 && (snapshot.entries.size > layout.rows || snapshot.truncated)) {
                 "${layout.first + 1}–${layout.end} / ${snapshot.totalDevices}"
@@ -247,9 +265,12 @@ internal abstract class ConfiguratorBaseScreen(
                 style == IdeControlStyle.Ghost && widget.visible && (hovered(bounds) || widget.isFocused)
             }
         val summary = if (page.isEmpty()) label("summary", snapshot.totalDevices) else label("devices")
-        val info = removal?.widget?.message?.string ?: summary.string
-        draw(fit(info, pageLeft - left - 6), left, top + 86, if (removal == null) IdeColors.TEXT else IdeColors.ERROR)
-        draw(page, pageLeft, top + 86, IdeColors.MUTED)
+        val error = if (box == null && saveResult != null) status().first else null
+        val hint = removal?.widget?.message ?: error
+        val info = (hint ?: summary).string
+        val summaryY = layout.list.top - 13
+        draw(fit(info, pageLeft - left - 6), left, summaryY, if (hint == null) IdeColors.TEXT else IdeColors.ERROR)
+        draw(page, pageLeft, summaryY, IdeColors.MUTED)
         IdeWindowSurface.roundedFill(canvas, layout.list, IdeColors.PANEL_ALT)
         if (layout.end == 0) {
             val limit = snapshot.topologyLimitExceeded

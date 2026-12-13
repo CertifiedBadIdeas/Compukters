@@ -6,27 +6,36 @@
 
 package ru.lazyhat.compukters.impl.peripheral
 
+import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class ConfiguratorNameTest {
     @Test
-    fun `unchanged names and occupied device names block submission in both windows`() {
-        for (current in listOf("network_1", "port_1")) {
-            val name = ConfiguratorName(current, setOf("port_1", "port_2"), false)
+    fun `device names are reserved only when renaming a device`() {
+        val members = setOf("port_1", "port_2")
+        val network = ConfiguratorName(PeripheralConfiguratorMode.INSPECT_NETWORK, "network_1", members, false)
+        val device = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "port_1", members, false)
+        for (name in listOf(network, device)) {
             assertEquals(NameStatus.CURRENT, name.status)
-            name.edit(" " + current.uppercase() + " ")
+            name.edit(" " + name.value.uppercase() + " ")
+            assertNull(name.beginSave())
+            name.edit("0invalid")
+            assertEquals(NameStatus.INVALID, name.status)
             assertNull(name.beginSave())
             name.edit(" PoRT_2 ")
-            assertEquals(NameStatus.CONFLICT, name.status)
-            assertNull(name.beginSave())
         }
+        assertEquals(NameStatus.CONFLICT, device.status)
+        assertNull(device.beginSave())
+        assertEquals(NameStatus.FREE, network.status)
+        assertEquals("port_2", network.beginSave())
+        assertNull(network.beginSave())
     }
 
     @Test
     fun `only a valid available name can be submitted and only once until a reply`() {
-        val name = ConfiguratorName("", emptySet(), false)
+        val name = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "", emptySet(), false)
         assertEquals(NameStatus.EMPTY, name.status)
         for (input in listOf("  ", "_ab", "0ab", "a b", "a.b", "a".repeat(33))) {
             name.edit(input)
@@ -50,8 +59,11 @@ class ConfiguratorNameTest {
     }
 
     @Test
-    fun `incomplete discovery cannot confirm availability`() {
-        val name = ConfiguratorName("", emptySet(), true)
+    fun `only device names require complete discovery`() {
+        val name = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "", emptySet(), true)
+        val network = ConfiguratorName(PeripheralConfiguratorMode.INSPECT_NETWORK, "network_1", emptySet(), true)
+        network.edit("pump")
+        assertEquals("pump", network.beginSave())
         name.edit("pump")
         assertEquals(NameStatus.LIMIT, name.status)
         assertNull(name.beginSave())

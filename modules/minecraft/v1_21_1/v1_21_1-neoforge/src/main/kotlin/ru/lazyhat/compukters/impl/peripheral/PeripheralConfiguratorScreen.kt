@@ -52,7 +52,7 @@ internal class PeripheralConfiguratorScreen(
         scanCode: Int,
         modifiers: Int,
     ): Boolean {
-        if (nameBox.isFocused && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+        if (nameBox?.isFocused == true && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
             save()
             return true
         }
@@ -67,6 +67,6 @@ internal class PeripheralConfiguratorScreen(
     ) {
         val canvas = IdeFillCanvas { r, color -> graphics.fill(r.left, r.top, r.right, r.bottom, color) }
         drawPanel(mouseX, mouseY, canvas) { text, x, y, color -> graphics.drawString(font, text, x, y, color, false) }
-        nameBox.render(graphics, mouseX, mouseY, partialTick)
+        nameBox?.render(graphics, mouseX, mouseY, partialTick)
     }
 }

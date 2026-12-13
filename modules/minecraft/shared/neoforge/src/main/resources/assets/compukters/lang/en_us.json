@@ -40,6 +40,7 @@
   "screen.compukters.peripheral_configurator.invalid": "Invalid name",
   "screen.compukters.peripheral_configurator.free": "Name is available",
   "screen.compukters.peripheral_configurator.current": "Current name",
+  "screen.compukters.peripheral_configurator.edit": "Edit",
   "screen.compukters.peripheral_configurator.save": "Save",
   "screen.compukters.peripheral_configurator.close": "Close",
   "screen.compukters.peripheral_configurator.saving": "Saving…",

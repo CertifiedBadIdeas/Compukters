@@ -30,6 +30,15 @@ import kotlin.test.assertTrue
 
 class PeripheralNetworkDirectoryTest {
     @Test
+    fun `a network can take its device name without changing membership or identity`() {
+        val directory = PeripheralNetworkDirectory()
+        val device = member(1)
+        val network = directory.createFor(device, "display")
+        directory.rename(network.id, "display_1")
+        assertEquals(network.copy(name = "display_1"), directory.networkOf(device.instance))
+    }
+
+    @Test
     fun `legacy Java createFor overload preserves unnamed membership`() {
         val directory = PeripheralNetworkDirectory()
         val device = member(0)

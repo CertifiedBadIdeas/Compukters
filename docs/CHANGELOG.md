@@ -30,8 +30,10 @@ headings so this page has one stable URL that can be shared outside the reposito
   The device and network windows show name feedback, member availability, duplicate names
   and removal controls in separate columns. Long device lists support the mouse wheel,
   a draggable scrollbar and page jumps by clicking the track.
-  Save beside the name field and Enter accept only a changed, valid name unused by devices
-  in this network. The full-width Close button discards the edit.
+  The network inspector shows an extra row of devices until you click Edit beside the network name.
+  Save beside the name field and Enter accept only a changed, valid name. Device names must be
+  unique within their network. The network itself can share a device’s name. The full-width Close
+  button discards the edit.
 
 - In-game computers can share compiled code for frequently executed arithmetic, loops and checked
   collection storage access. Programs retain their instruction budgets and can resume after unloading.

@@ -6,6 +6,8 @@
 
 package ru.lazyhat.compukters.impl.peripheral
 
+import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorMode
+
 private val namePattern = Regex("[a-z][a-z0-9_-]{0,31}")
 
 internal enum class NameStatus {
@@ -20,8 +22,9 @@ internal enum class NameStatus {
 
 /** The name field, Save and Enter share the same decision across screen resizes. */
 internal class ConfiguratorName(
+    private val mode: PeripheralConfiguratorMode,
     configuredName: String,
-    private val occupied: Set<String>,
+    private val deviceNames: Set<String>,
     private val topologyLimitExceeded: Boolean,
 ) {
     private val current = configuredName.trim().lowercase()
@@ -37,8 +40,10 @@ internal class ConfiguratorName(
                 value.isEmpty() -> NameStatus.EMPTY
                 !namePattern.matches(value) -> NameStatus.INVALID
                 value == current -> NameStatus.CURRENT
+                value in conflicts -> NameStatus.CONFLICT
+                mode == PeripheralConfiguratorMode.INSPECT_NETWORK -> NameStatus.FREE
                 topologyLimitExceeded -> NameStatus.LIMIT
-                value in occupied || value in conflicts -> NameStatus.CONFLICT
+                value in deviceNames -> NameStatus.CONFLICT
                 else -> NameStatus.FREE
             }
 

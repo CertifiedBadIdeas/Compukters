@@ -43,7 +43,7 @@ internal class PeripheralConfiguratorScreen(
     override fun mouseReleased(event: MouseButtonEvent): Boolean = (event.button() == 0 && scroll.release()) || super.mouseReleased(event)
 
     override fun keyPressed(event: KeyEvent): Boolean {
-        if (nameBox.isFocused && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+        if (nameBox?.isFocused == true && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
             save()
             return true
         }
@@ -58,6 +58,6 @@ internal class PeripheralConfiguratorScreen(
     ) {
         val canvas = IdeFillCanvas { r, color -> graphics.fill(r.left, r.top, r.right, r.bottom, color) }
         drawPanel(mouseX, mouseY, canvas) { text, x, y, color -> graphics.text(font, text, x, y, color, false) }
-        nameBox.extractRenderState(graphics, mouseX, mouseY, partialTick)
+        nameBox?.extractRenderState(graphics, mouseX, mouseY, partialTick)
     }
 }
