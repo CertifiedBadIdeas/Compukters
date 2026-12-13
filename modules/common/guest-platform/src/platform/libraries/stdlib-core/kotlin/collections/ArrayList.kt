@@ -26,7 +26,7 @@ package kotlin.collections
 public class ArrayList<T>(
     initialCapacity: Int = 10,
 ) : MutableList<T> {
-    private var storage: MutableListStorage<T> = mutableListStorage<T>(initialCapacity)
+    private val storage: MutableListStorage<T> = mutableListStorage<T>(initialCapacity)
     /**
      * Number of elements currently stored in this list.
      */
@@ -51,7 +51,8 @@ public class ArrayList<T>(
      * @see getOrNull
      */
     public override fun get(index: Int): T {
-        require(index >= 0 && index < size)
+        // Negative indices become larger than any valid list size.
+        require(index.toUInt() < size.toUInt())
         return storage[index]
     }
 

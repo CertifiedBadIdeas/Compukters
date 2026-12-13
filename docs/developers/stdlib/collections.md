@@ -163,7 +163,8 @@ list and boxes reads`, and `spread arguments preserve order copies and typed ele
 **Status:** Supported.
 
 `List<T>`, `MutableList<T>`, and `ArrayList<T>` support all twelve primitive element types. Non-null storage
-uses the corresponding primitive array, including compact byte/short arrays. Nullable storage holds nominal
+uses the corresponding primitive array, including compact byte/short arrays. The compiler can read a
+primitive element directly after checking the index against the current list size. Nullable storage holds nominal
 boxes or null. Growth, mutation, removal, iteration, and search preserve values through specialized helpers
 and `List<T?>` / `List<Any?>` views without copying the list. Generic floating equality and collection search
 equate NaNs and distinguish signed zeros, while direct primitive floating equality retains IEEE behavior. The
@@ -352,6 +353,11 @@ coalesce, while an `Int` and an Int-backed value class remain different keys thr
 universal boundaries use the established nominal managed boxes. Value-class fields retain their existing
 Guest representation; hash collections introduce no new boxing or unboxed-storage contract.
 
+The bucket table is a nullable reference array. For a known hash map with non-null primitive values,
+`map[key] ?: fallback` can read the stored value without allocating a temporary box. A safe call that
+produces a primitive, such as `entry?.count ?: 0`, can also avoid that box. The right operand runs only
+when the left result is null. Unknown map implementations retain their normal dispatch.
+
 The table, entries, views and iterators are ordinary Guest objects charged to VM heap and instruction
 budgets. Collision traversal, growth and iteration resume across quota slices. Removal and clear release
 the table's references to removed entries. The existing 256 generic class/function specialization limits
@@ -379,6 +385,11 @@ ordinary heap quota failures`, executed by `testKotlinHashCollectionsVmConforman
 `mutable hash collections remain invariant` and `hash collection unsupported widening reports a target
 diagnostic`. IDE analysis is covered by `DiagnosticQueryTest`, test `hash collection analysis admits typed
 and value class keys`, with and without attached platform sources.
+
+`MinimalScriptLoweringTest` verifies the generated paths in
+`primitive collection reads avoid intermediate objects only for proven receivers`.
+The primitive storage conformance case checks lazy fallback effects, collisions and removal.
+`testKotlinMutableListVmConformance` checks negative, extreme and past-end indices after list growth.
 
 Factory/default evidence: `hash collection factories preserve arguments pairs and defaults` and
 `hash collections support all twelve primitive families`, executed by `testKotlinHashCollectionsVmConformance`.

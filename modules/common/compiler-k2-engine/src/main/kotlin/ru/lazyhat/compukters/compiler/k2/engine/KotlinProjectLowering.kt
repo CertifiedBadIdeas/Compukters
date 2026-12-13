@@ -61,6 +61,7 @@ import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.expressions.IrSetField
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
 import org.jetbrains.kotlin.ir.expressions.IrSpreadElement
+import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrStringConcatenation
 import org.jetbrains.kotlin.ir.expressions.IrThrow
 import org.jetbrains.kotlin.ir.expressions.IrTry
@@ -179,6 +180,7 @@ private data class GuestFieldLayout(
     val property: IrProperty,
     val id: FieldId,
     val type: ValueType,
+    val exactStorage: Boolean = false,
 )
 
 private data class GuestEnumEntryLayout(
@@ -234,9 +236,11 @@ private data class SpecializedStorageFactory(
     fun primitiveName(primitive: GuestPrimitive): String = "$packageName.${primitive.sourceName}$implementationSuffix"
 }
 
+private const val LIST_STORAGE_FACTORY = "kotlin.collections.mutableListStorage"
+
 private val specializedStorageFactories =
     mapOf(
-        "kotlin.collections.mutableListStorage" to SpecializedStorageFactory("kotlin.collections", "MutableListStorage"),
+        LIST_STORAGE_FACTORY to SpecializedStorageFactory("kotlin.collections", "MutableListStorage"),
         "kotlin.sequences.sequenceCache" to SpecializedStorageFactory("kotlin.sequences", "SequenceCache"),
     )
 
@@ -1566,7 +1570,7 @@ internal object KotlinProjectLowering {
                     val target = expression.symbol.owner
                     val name = target.fqNameWhenAvailable?.asString()
                     if (name in hashCollectionFactories || name in listCollectionFactories ||
-                        name == "kotlin.collections.mutableListStorage"
+                        name == LIST_STORAGE_FACTORY
                     ) {
                         usesListFactory = true
                     } else if (target.body != null && isCollectionSource(target) && scannedCollectionHelpers.add(target.symbol)) {
@@ -2381,6 +2385,7 @@ internal object KotlinProjectLowering {
         }
         val classLayouts =
             buildClassLayouts(
+                session,
                 classInstances,
                 classTypeIds,
                 classInstanceTypeIds,
@@ -2409,7 +2414,7 @@ internal object KotlinProjectLowering {
                 .flatMap { layout ->
                     layout.fields.mapNotNull { field ->
                         field.property.getter
-                            ?.takeIf(IrSimpleFunction::isDirectFieldAccessor)
+                            ?.takeIf(IrSimpleFunction::isDirectFieldRead)
                             ?.symbol
                             ?.let { it to field }
                     }
@@ -2457,7 +2462,7 @@ internal object KotlinProjectLowering {
                 .filter { it.instance.arguments.isNotEmpty() }
                 .flatMap { layout ->
                     layout.fields.mapNotNull { field ->
-                        field.property.getter?.takeIf(IrSimpleFunction::isDirectFieldAccessor)?.symbol?.let { symbol ->
+                        field.property.getter?.takeIf(IrSimpleFunction::isDirectFieldRead)?.symbol?.let { symbol ->
                             (symbol to layout.instance) to field
                         }
                     }
@@ -4493,7 +4498,33 @@ internal object KotlinProjectLowering {
             classInstanceTypeIds,
         )
 
+    /** A private val initialized by the storage factory keeps the same concrete type through growth. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun primitiveListStorageType(
+        session: CompilationSession,
+        owner: GuestClassInstance,
+        property: IrProperty,
+        classTypeIds: Map<IrClassSymbol, TypeId>,
+    ): TypeId? {
+        if (property.isVar || property.name.asString() != "storage" ||
+            owner.declaration.fqNameWhenAvailable?.asString() != "kotlin.collections.ArrayList" ||
+            session.trustedPlatformModule(owner.declaration.file.fileEntry.name) == null
+        ) {
+            return null
+        }
+        val initializer = property.backingField?.initializer?.expression as? IrCall ?: return null
+        val factory = initializer.symbol.owner
+        if (!factory.isExternal || factory.fqNameWhenAvailable?.asString() != LIST_STORAGE_FACTORY) return null
+        val element = owner.arguments.singleOrNull()?.takeUnless { it.isNullable() } ?: return null
+        val primitive = GuestPrimitive.scalar(element) ?: return null
+        val name = specializedStorageFactories.getValue(LIST_STORAGE_FACTORY).primitiveName(primitive)
+        return classTypeIds.entries
+            .singleOrNull { (symbol, _) -> symbol.owner.fqNameWhenAvailable?.asString() == name }
+            ?.value
+    }
+
     private fun buildClassLayouts(
+        session: CompilationSession,
         classes: List<GuestClassInstance>,
         classTypeIds: Map<IrClassSymbol, TypeId>,
         classInstanceTypeIds: Map<GuestClassInstance, TypeId>,
@@ -4566,10 +4597,13 @@ internal object KotlinProjectLowering {
                             functionTypes = functionTypes,
                             classInstanceTypeIds = classInstanceTypeIds,
                         )
+                    val exactStorage = primitiveListStorageType(session, instance, property, classTypeIds)
                     GuestFieldLayout(
                         property,
                         FieldId.of(nextField++),
-                        guestTypes.heapType(instance.substitute(requireNotNull(property.backingField).type), fieldType),
+                        exactStorage?.let { ValueType.Ref(false, TypeRef.Local(it)) }
+                            ?: guestTypes.heapType(instance.substitute(requireNotNull(property.backingField).type), fieldType),
+                        exactStorage != null,
                     )
                 }
             val owner = TypeRef.Local(typeId)
@@ -5729,7 +5763,7 @@ private class FunctionCompiler(
                             ?: declaration.backingField?.initializer?.expression
                             ?: throw UnsupportedKotlinIr(declaration, "class field initializer is missing")
                     rejectFunctionVariance(initializer.type, requireNotNull(field.property.backingField).type, initializer)
-                    val value = compileExpression(initializer, field.property.backingField?.type)
+                    val value = compileExpression(initializer, if (field.exactStorage) null else field.property.backingField?.type)
                     emit(
                         Instruction.FieldSet(
                             RegisterId.of(0u),
@@ -6477,6 +6511,11 @@ private class FunctionCompiler(
             IrTypeOperator.IMPLICIT_CAST,
             -> {
                 val reference = target as? ValueType.Ref ?: return source
+                // Compiling the operand with its expected type can already have emitted the very same check.
+                val previous = blocks[currentBlock].instructions.lastOrNull() as? Instruction.CheckedCast
+                if (previous?.destination == source && previous.type == reference.type && registerValueType(source) == reference) {
+                    return source
+                }
                 allocate(reference).also { destination ->
                     emit(Instruction.CheckedCast(destination, source, reference.type))
                 }
@@ -6891,6 +6930,9 @@ private class FunctionCompiler(
                 call.symbol.owner.resolveFakeOverrideMaybeAbstract() ?: call.symbol.owner
             }
         val targetName = target.fqNameWhenAvailable?.asString()
+        if (targetName == "kotlin.collections.MutableListStorage.get") {
+            compilePrimitiveListRead(call)?.let { return it }
+        }
         if (targetName in setOf("${RuntimeImports.enumBase.name}.<get-name>", "${RuntimeImports.enumBase.name}.<get-ordinal>")) {
             val argument = call.dispatchReceiver ?: throw UnsupportedKotlinIr(call, "enum identity receiver is missing")
             val receiver = compileExpression(argument)
@@ -7796,6 +7838,48 @@ private class FunctionCompiler(
             }
         }
 
+    /** Only the immutable storage selected by the trusted ArrayList factory has a known concrete array. */
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun compilePrimitiveListRead(call: IrCall): RegisterId? {
+        val owner = currentClassInstance ?: return null
+        val receiver = call.dispatchReceiver as? IrCall ?: return null
+        val field = genericFieldsByGetter[receiver.symbol to owner] ?: return null
+        if (!field.exactStorage) return null
+        val element = owner.arguments.singleOrNull()?.takeUnless { it.isNullable() } ?: return null
+        val primitive = GuestPrimitive.scalar(element) ?: return null
+        val factory = specializedStorageFactories.getValue(LIST_STORAGE_FACTORY)
+        val target = storageTarget(factory, element) ?: return null
+        if (field.type != ValueType.Ref(false, target.ownerType)) return null
+        val array = target.layout?.fields?.singleOrNull() ?: return null
+        if (array.type != ValueType.Ref(false, primitive.array.imported)) return null
+        val index = call.arguments.getOrNull(1) ?: return null
+        val storage = compileExpression(receiver)
+        val offset = compileExpression(index)
+        val values = allocate(array.type)
+        emit(Instruction.FieldGet(values, storage, FieldRef.Local(array.id)))
+        return allocate(primitive.scalar).also { emit(Instruction.ArrayLoad(it, values, offset)) }
+    }
+
+    private fun storageTarget(
+        factory: SpecializedStorageFactory,
+        elementType: IrType,
+    ): GuestConstructorTarget? {
+        val primitive = GuestPrimitive.scalar(elementType)?.takeUnless { elementType.isNullable() }
+        val name = primitive?.let(factory::primitiveName) ?: factory.referenceName
+        return if (primitive != null) {
+            constructorLayouts.values.singleOrNull {
+                it.instance.declaration.fqNameWhenAvailable
+                    ?.asString() == name
+            }
+        } else {
+            genericConstructorLayouts.entries
+                .singleOrNull {
+                    it.key.declaration.fqNameWhenAvailable
+                        ?.asString() == name && it.key.arguments == listOf(elementType)
+                }?.value
+        }
+    }
+
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun compileSpecializedStorage(
         call: IrCall,
@@ -7804,21 +7888,9 @@ private class FunctionCompiler(
         val elementType =
             call.typeArguments.singleOrNull()?.let(::resolvedType)
                 ?: throw UnsupportedKotlinIr(call, "specialized storage requires a concrete element type")
-        val primitive = GuestPrimitive.scalar(elementType)?.takeUnless { elementType.isNullable() }
-        val name = primitive?.let(factory::primitiveName) ?: factory.referenceName
         val target =
-            if (primitive != null) {
-                constructorLayouts.values.singleOrNull {
-                    it.instance.declaration.fqNameWhenAvailable
-                        ?.asString() == name
-                }
-            } else {
-                genericConstructorLayouts.entries
-                    .singleOrNull {
-                        it.key.declaration.fqNameWhenAvailable
-                            ?.asString() == name && it.key.arguments == listOf(elementType)
-                    }?.value
-            } ?: throw UnsupportedKotlinIr(call, "specialized storage is unavailable for this element type")
+            storageTarget(factory, elementType)
+                ?: throw UnsupportedKotlinIr(call, "specialized storage is unavailable for this element type")
         val arguments = call.arguments.filterNotNull().map(::compileExpression)
         val ownerType = target.ownerType
         prepareAllocationBlock()
@@ -10059,10 +10131,126 @@ private class FunctionCompiler(
         return destination
     }
 
+    /** Fuse only when the nullable intermediate is consumed immediately and the hit is a scalar. */
+    private fun compileScalarElvis(block: IrBlock): RegisterId? {
+        val elvis = block.nullBranch(IrStatementOrigin.ELVIS) ?: return null
+        if ((elvis.present as? IrGetValue)?.symbol != elvis.temporary.symbol) return null
+        val type = resolvedType(block.type)
+        val scalar = GuestPrimitive.scalar(type)?.takeUnless { type.isNullable() } ?: return null
+        val input = elvis.temporary.initializer
+        if (input is IrCall) return compileMapElvis(input, type, elvis.absent)
+        val safe = (input as? IrBlock)?.nullBranch(IrStatementOrigin.SAFE_CALL) ?: return null
+        if (safe.absent !is IrConst || safe.absent.value != null || resolvedType(safe.present.type) != type) return null
+        compileStatement(safe.temporary)
+        val missing = compileExpression(safe.test)
+        return scalarChoice(missing, elvis.absent, type, scalar.scalar) { compileExpression(safe.present, type) }
+    }
+
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun compileMapElvis(
+        call: IrCall,
+        type: IrType,
+        fallback: IrExpression,
+    ): RegisterId? {
+        val get = call.symbol.owner
+        if (get.name.asString() != "get" || call.arguments.size != 2 || call.superQualifierSymbol != null) return null
+        val receiver = call.dispatchReceiver as? IrGetValue ?: return null
+        val key = call.arguments[1] ?: return null
+        if (resolvedType(receiver.type).isNullable()) return null
+        val view = resolveClassInstance(receiver.type) ?: return null
+        val name = view.declaration.fqNameWhenAvailable?.asString()
+        if (name != "kotlin.collections.HashMap") {
+            if (name != "kotlin.collections.Map" && name != "kotlin.collections.MutableMap") return null
+            val local = receiver.symbol.owner as? IrVariable ?: return null
+            val initializer = local.initializer as? IrCall ?: return null
+            val factory = initializer.symbol.owner
+            if (local.isVar || !factory.isExternal || initializer.typeArguments.map { it?.let(::resolvedType) } != view.arguments ||
+                hashCollectionFactories[factory.fqNameWhenAvailable?.asString()] != "kotlin.collections.HashMap"
+            ) {
+                return null
+            }
+        }
+        if (view.arguments.size != 2 || view.arguments[1] != type || view.arguments[0] != resolvedType(key.type)) return null
+        val map = trustedCollection("kotlin.collections.HashMap", view.arguments) ?: return null
+        val node = trustedCollection("kotlin.collections.HashMapNode", view.arguments) ?: return null
+        val field = node.layout?.fields?.singleOrNull { it.property.name.asString() == "value" } ?: return null
+        if (field.type != GuestPrimitive.scalar(type)?.scalar) return null
+        val find =
+            genericMemberFunctionIds.entries
+                .singleOrNull { (member, _) ->
+                    val (symbol, owner) = member
+                    owner == map.instance && symbol.owner.name.asString() == "find"
+                }?.value ?: return null
+
+        // Reuse the library lookup so hash/equality callbacks run once, including on collisions.
+        val source = compileExpression(receiver)
+        val concrete = ValueType.Ref(false, map.ownerType)
+        val instance =
+            if (registerValueType(source) == concrete) {
+                source
+            } else {
+                allocate(concrete).also { emit(Instruction.CheckedCast(it, source, map.ownerType)) }
+            }
+        val argument = compileExpression(key, view.arguments[0])
+        val nullable = ValueType.Ref(true, node.ownerType)
+        val entry = allocate(nullable)
+        emit(Instruction.Call(Destination.Register(entry), FunctionRef.Local(find), listOf(instance, argument)))
+        val absent = allocate(nullable).also { emit(Instruction.Null(it)) }
+        val missing = allocate(ValueType.Bool).also { emit(Instruction.RefEqual(it, entry, absent)) }
+        return scalarChoice(missing, fallback, type, field.type) {
+            val present = allocate(ValueType.Ref(false, node.ownerType))
+            emit(Instruction.CheckedCast(present, entry, node.ownerType))
+            allocate(field.type).also { emit(Instruction.FieldGet(it, present, FieldRef.Local(field.id))) }
+        }
+    }
+
+    private fun trustedCollection(
+        name: String,
+        types: List<IrType>,
+    ): GuestConstructorTarget? =
+        genericConstructorLayouts.entries
+            .singleOrNull { (instance, _) ->
+                instance.arguments == types && instance.declaration.fqNameWhenAvailable?.asString() == name &&
+                    session.trustedPlatformModule(instance.declaration.file.fileEntry.name) != null
+            }?.value
+
+    private fun scalarChoice(
+        missing: RegisterId,
+        fallback: IrExpression,
+        type: IrType,
+        resultType: ValueType,
+        read: () -> RegisterId,
+    ): RegisterId {
+        val destination = allocate(resultType)
+        val miss = createBlock()
+        val hit = createBlock()
+        emit(Instruction.Branch(missing, blockId(miss), blockId(hit)))
+        currentBlock = miss
+        if (fallback.type.isNothing()) {
+            compileStatement(fallback)
+        } else {
+            val value = compileExpression(fallback, type)
+            if (!isTerminated()) emit(Instruction.Move(destination, value))
+        }
+        val exit = currentBlock.takeUnless { isTerminated() }
+        currentBlock = hit
+        val present = read()
+        emit(Instruction.Move(destination, present))
+        val join = createBlock()
+        jumpTo(join)
+        if (exit != null) {
+            currentBlock = exit
+            jumpTo(join)
+        }
+        currentBlock = join
+        return destination
+    }
+
     private fun compileBlockValue(
         block: IrBlock,
         expectedType: IrType? = null,
     ): RegisterId {
+        compileScalarElvis(block)?.let { return it }
         val result =
             block.statements.lastOrNull() as? IrExpression
                 ?: throw UnsupportedKotlinIr(block, "value block has no result expression")
@@ -10367,6 +10555,11 @@ private fun IrSimpleFunction.requiresVirtualDispatch(): Boolean {
     }
     return modality != Modality.FINAL || overriddenSymbols.isNotEmpty()
 }
+
+// Keep the virtual getter declaration for interface calls. An exact final owner can read its own backing field.
+private fun IrSimpleFunction.isDirectFieldRead(): Boolean =
+    isDirectFieldAccessor() ||
+        (origin == IrDeclarationOrigin.DEFAULT_PROPERTY_ACCESSOR && (parent as? IrClass)?.modality == Modality.FINAL)
 
 private fun IrSimpleFunction.isDirectFieldAccessor(): Boolean =
     origin == IrDeclarationOrigin.DEFAULT_PROPERTY_ACCESSOR && modality == Modality.FINAL && overriddenSymbols.isEmpty()

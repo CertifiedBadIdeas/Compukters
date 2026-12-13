@@ -25,6 +25,7 @@ import ru.lazyhat.compukters.compiler.artifact.model.ArrayStorage
 import ru.lazyhat.compukters.compiler.artifact.model.Block
 import ru.lazyhat.compukters.compiler.artifact.model.Constant
 import ru.lazyhat.compukters.compiler.artifact.model.Destination
+import ru.lazyhat.compukters.compiler.artifact.model.FieldRef
 import ru.lazyhat.compukters.compiler.artifact.model.Function
 import ru.lazyhat.compukters.compiler.artifact.model.FunctionFlag
 import ru.lazyhat.compukters.compiler.artifact.model.FunctionId
@@ -5322,6 +5323,10 @@ class MinimalScriptLoweringTest {
                     }
             val intGetSignature = application.types[(intGet.signature as TypeRef.Local).id.value.toInt()] as NominalType.Function
             assertEquals(ValueType.I32, intGetSignature.result)
+            val start = intGet.firstBlock.value.toInt()
+            val listRead = application.blocks.subList(start, start + intGet.blockCount.toInt()).flatMap(Block::instructions)
+            assertTrue(listRead.any { it is Instruction.ArrayLoad })
+            assertTrue(listRead.none { it is Instruction.CallInterface })
             System.getProperty("compukter.vm.listArtifact")?.let { output ->
                 Path.of(output).also { it.parent.createDirectories() }.writeBytes(bytes)
             }
@@ -6115,18 +6120,81 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `primitive collection reads avoid intermediate objects only for proven receivers`() =
+        withAdapter { adapter ->
+            val source =
+                """
+                import kotlin.collections.*
+                class Cell(val value: Int)
+                fun fast(key: Int): Int {
+                    val map = mutableMapOf<Int, Int>()
+                    return map[key] ?: 5
+                }
+                fun unknown(map: Map<Int, Int>, key: Int): Int = map[key] ?: 5
+                fun nullable(map: HashMap<Int, Int?>, key: Int): Int = map[key] ?: 5
+                fun read(cell: Cell?): Int = cell?.value ?: 5
+                fun main() {
+                    val list = ArrayList<Int>()
+                    list.add(fast(2))
+                    val map = HashMap<Int, Int?>()
+                    check(list[0] == 5 && read(Cell(3)) == 3 && nullable(map, 1) == 5)
+                    check(unknown(mapOf(1 to 2), 1) == 2)
+                }
+                """.trimIndent()
+            val result = adapter.compile(request(source))
+            val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+            val app = ArtifactReader.read(bytes).modules.single { it.kind == ModuleKind.APPLICATION }
+
+            fun body(name: String): List<Instruction> {
+                val function = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
+                val start = function.firstBlock.value.toInt()
+                return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
+            }
+            assertTrue(body("fast").none { it is Instruction.CallInterface })
+            assertTrue(body("fast").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
+            assertTrue(body("unknown").any { it is Instruction.CallInterface })
+            assertTrue(body("nullable").any { it is Instruction.FieldGet && it.field is FieldRef.Imported })
+            assertTrue(body("read").none { it is Instruction.NewObject })
+            assertContentEquals(bytes, assertNotNull(adapter.compile(request(source)).artifact).toByteArray())
+        }
+
+    @Test
     fun `hash collections preserve primitive and nullable storage`() =
         withAdapter { adapter ->
             val source =
                 """
                 import kotlin.collections.*
+                class Probe(var calls: Int) {
+                    fun next(): Int { calls += 1; return calls }
+                }
+                class Cell(val value: Int)
+                fun lookupOrReturn(map: HashMap<Int, Int>, key: Int): Int {
+                    val number = map[key] ?: return -1
+                    return number * 2
+                }
                 fun main() {
+                    val probe = Probe(0)
+                    val exact = mutableMapOf<Int, Int>()
+                    exact[1] = 0
+                    check((exact[probe.next()] ?: probe.next()) == 0 && probe.calls == 1)
+                    check((exact[probe.next()] ?: probe.next()) == 3 && probe.calls == 3)
+                    val collision = HashMap<Int, Int>(4)
+                    collision[1] = 10
+                    collision[5] = 20
+                    check((collision[1] ?: -1) == 10 && (collision[5] ?: -1) == 20)
+                    collision.remove(1)
+                    check((collision[1] ?: -1) == -1 && (collision[5] ?: -1) == 20)
+                    check(lookupOrReturn(collision, 1) == -1 && lookupOrReturn(collision, 5) == 40)
+                    val cells = mutableMapOf<Int, Cell>()
+                    cells[2] = Cell(40)
+                    check((cells[2]?.value ?: probe.next()) == 40 && probe.calls == 3)
+                    check((cells[3]?.value ?: probe.next()) == 4 && probe.calls == 4)
                     val ints: MutableMap<Int, Int> = HashMap<Int, Int>(0)
                     check(ints.put(7, 8) == null && ints.put(7, 9) == 8 && ints[7] == 9)
                     check(ints.remove(7) == 9 && ints.isEmpty())
                     val nullable = HashMap<String, Int?>()
                     nullable["a"] = null
-                    check(nullable.containsKey("a") && nullable["a"] == null)
+                    check(nullable.containsKey("a") && nullable["a"] == null && (nullable["a"] ?: 9) == 9)
                     nullable["a"] = 42
                     check(nullable["a"] == 42)
                     val floats = HashSet<Float>()
@@ -6246,6 +6314,11 @@ class MinimalScriptLoweringTest {
                     var index = 0
                     while (index < 40) { append(mutable, index); index += 1 }
                     require(ints.size == 40 && ints[39] == 39)
+                    for (invalid in intArrayOf(-1, Int.MIN_VALUE, ints.size, Int.MAX_VALUE)) {
+                        var caught = false
+                        try { ints[invalid] } catch (failure: IllegalArgumentException) { caught = true }
+                        require(caught)
+                    }
                     val read: List<Int> = mutable
                     val universal: List<Any?> = read
                     mutable.add(0, 100)

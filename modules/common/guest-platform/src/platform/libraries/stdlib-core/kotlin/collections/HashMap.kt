@@ -27,7 +27,7 @@ package kotlin.collections
 public class HashMap<K, V>(
     initialCapacity: Int = 16,
 ) : MutableMap<K, V> {
-    private var buckets: ArrayList<HashMapNode<K, V>?> = hashMapBuckets<K, V>(initialCapacity)
+    private var buckets: Array<HashMapNode<K, V>?> = hashMapBuckets<K, V>(initialCapacity)
     /**
      * Number of key-value associations currently stored in this map.
      */
@@ -211,12 +211,12 @@ public class HashMap<K, V>(
     private fun findAnyKey(key: Any?): HashMapNode<K, V>? {
         val rawHash = key.hashCode()
         val hash = rawHash xor (rawHash ushr 16)
-        var node = buckets[bucketIndex(hash)]
-        while (node != null) {
+        val table = buckets
+        var node = table[hash and (table.size - 1)] ?: return null
+        while (true) {
             if (node.hash == hash && key == node.key) return node
-            node = node.next
+            node = node.next ?: return null
         }
-        return null
     }
 
     private fun bucketIndex(hash: Int): Int = hash and (buckets.size - 1)
@@ -228,12 +228,12 @@ public class HashMap<K, V>(
 
     private fun find(key: K): HashMapNode<K, V>? {
         val hash = keyHash(key)
-        var node = buckets[bucketIndex(hash)]
-        while (node != null) {
+        val table = buckets
+        var node = table[hash and (table.size - 1)] ?: return null
+        while (true) {
             if (node.hash == hash && key == node.key) return node
-            node = node.next
+            node = node.next ?: return null
         }
-        return null
     }
 
     private fun grow() {
@@ -287,17 +287,11 @@ public class HashMap<K, V>(
     internal fun bucketAt(index: Int): HashMapNode<K, V>? = buckets[index]
 }
 
-internal fun <K, V> hashMapBuckets(capacity: Int): ArrayList<HashMapNode<K, V>?> {
+internal fun <K, V> hashMapBuckets(capacity: Int): Array<HashMapNode<K, V>?> {
     require(capacity >= 0 && capacity <= 1073741824)
     var count = 4
     while (count < capacity) count *= 2
-    val buckets = ArrayList<HashMapNode<K, V>?>(count)
-    var index = 0
-    while (index < count) {
-        buckets.add(null)
-        index += 1
-    }
-    return buckets
+    return arrayOfNulls<HashMapNode<K, V>>(count)
 }
 
 internal class HashMapNode<K, V>(
