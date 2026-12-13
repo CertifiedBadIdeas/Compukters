@@ -459,7 +459,7 @@ lists expose `Any?` bridges for reads, iteration, and searches.
 ## Small-function optimization
 
 After mandatory inline normalization, `GuestIrOptimizations` runs project-only passes in a fixed order.
-Small-function inlining and receiver choice expansion share one deterministic growth budget. The compiler
+Small-function inlining, receiver choice expansion and scalar replacement share one deterministic growth budget. The compiler
 derives instruction costs, debug locations and live roots from the resulting program before serialization.
 A new compilation may use fewer guest units. Interpreter and JIT accounting still use the same artifact.
 
@@ -506,6 +506,29 @@ The original condition runs once. Only the selected arm evaluates the arguments 
 The pass copies at most 48 nodes per site and only admits simple trees of reads, constants and
 non-suspending calls. Missing proofs, multiple uses and exhausted budgets preserve the original call.
 The existing receiver pass resolves the two resulting sites before specialization and capture layout.
+
+## Escape analysis and scalar replacement
+
+After receiver refinement, `GuestScalarReplacement` considers immutable local bindings to primary
+constructor calls of final, top-level project classes. The class must have only an Any superclass,
+no type parameters or initializer blocks and one to eight non-null primitive constructor properties
+with default accessors. Every parameter is supplied explicitly. A `var` property is eligible only
+when no use writes it.
+
+The analysis counts all reads of the local symbol across the module. Each read must be the receiver
+of a default getter or a small parameterless arithmetic method in the same function. The method must
+return a single expression of at most 48 nodes containing only scalar constants, reads of this object's
+properties and selected primitive arithmetic or bitwise operations. Passing, returning, storing,
+comparing references, capturing, or mutating the object prevents replacement at that allocation site.
+
+For each admitted site, synthetic locals evaluate all arguments once in call-site order, including
+unused arguments. Getter reads use the stored values and admitted method expressions use the same
+locals. Existing lowering and liveness handle these values across branches, exceptions and suspension.
+There is no partially materialized object or runtime reconstruction step.
+
+The serialized program determines the accounting. Eliminating a construction removes its heap request,
+allocation charge and potential allocation failure. Other instructions and surviving allocations still
+use the usual limits. Existing artifacts and their checkpoints retain their original code and identity.
 
 ## Reference arrays and register allocation
 

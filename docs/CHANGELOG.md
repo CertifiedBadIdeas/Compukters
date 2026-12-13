@@ -152,6 +152,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   automatically inlines small scalar and value-class leaf functions, and replaces eligible interface calls
   with direct calls when immutable local references prove the concrete implementation. This also covers
   a single immediate call after an `if` selects between two known implementations.
+  The compiler can keep the primitive fields of a temporary object in local variables when all uses
+  are simple reads or arithmetic. Recompiled programs can use less heap space and instruction budget.
   Library generic implementations specialize with the final program, and covariance discovery avoids
   generating unused type combinations that could exhaust the specialization limit in collection programs.
   Base and addon library packages must be rebuilt for the updated package format.

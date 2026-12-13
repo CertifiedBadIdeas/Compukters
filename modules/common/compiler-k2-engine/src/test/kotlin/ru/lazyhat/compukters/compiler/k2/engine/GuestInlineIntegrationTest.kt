@@ -420,12 +420,105 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
+    fun `scalar replacement removes a local allocation and preserves its argument snapshots`() {
+        val source =
+            """
+            class Point(var x: Int, var y: Int) {
+                fun square(): Int = x * x + y * y
+            }
+            fun main() {
+                var value = 5
+                var i = 0
+                while (i < 10) {
+                    val point = Point(value xor i, 2)
+                    value += point.square()
+                    i++
+                }
+            }
+            """.trimIndent()
+        var previous: ByteArray? = null
+        for (budget in listOf(0L, 65_536L, 65_536L)) {
+            probe(source, maximumAutomaticExpansionNodes = budget) { main, _, diagnostics, artifact ->
+                assertTrue(diagnostics.isEmpty(), diagnostics.toString())
+                val linked = LibraryModuleLinker.link(assertNotNull(artifact), emptyMap<String, Module>())
+                val instructions = linked.modules.flatMap { it.blocks }.flatMap { it.instructions }
+                assertEquals(budget == 0L, instructions.any { it is Instruction.NewObject })
+                assertEquals(budget == 0L, "square" in callNames(main))
+                val encoded = ArtifactWriter.write(linked)
+                assertTrue(encoded is ArtifactWriteResult.Success, encoded.toString())
+                if (budget > 0) {
+                    previous?.let { assertTrue(it.contentEquals(encoded.bytes)) }
+                    previous = encoded.bytes
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `scalar replacement retains objects with identity captures writes or initialization effects`() {
+        probe(
+            """
+            class Point(var x: Int)
+            class WithInit(val x: Int) { init { if (x == 0) { val failed = IntArray(-1) } } }
+            class Custom(val x: Int) { val doubled: Int get() = x + x }
+            fun consume(p: Point) = p.x
+            fun main() {
+                val escaped = Point(1)
+                val result = consume(escaped)
+                val captured = Point(2)
+                val read = { captured.x }
+                val mutable = Point(3)
+                mutable.x = result
+                val initialized = WithInit(read())
+                val custom = Custom(4)
+                val observed = Point(5)
+                val same = observed === escaped
+                val sum = mutable.x + initialized.x + custom.doubled + observed.x
+            }
+            """.trimIndent(),
+            throughSharedEntry = true,
+        ) { _, _, diagnostics, artifact ->
+            val linked = LibraryModuleLinker.link(assertNotNull(artifact, diagnostics.toString()), emptyMap<String, Module>())
+            val app = linked.modules.single { it.kind == ModuleKind.APPLICATION }
+            val types =
+                app.blocks
+                    .flatMap { it.instructions }
+                    .filterIsInstance<Instruction.NewObject>()
+                    .mapNotNull { (it.type as? TypeRef.Local)?.id?.value?.toInt() }
+                    .map { app.types[it].name }
+                    .map { app.strings[it.value.toInt()].toString() }
+            assertEquals(4, types.count { it == "Point" })
+            assertTrue("WithInit" in types && "Custom" in types)
+        }
+    }
+
+    @Test
     fun `automatic leaf inlining preserves argument effects exceptions references and value results`() {
         probe(
             """
             fun verify(value: Boolean) { if (!value) { val failed = IntArray(1); val invalid = failed[2] } }
             class Counter(var value: Int)
             fun next(counter: Counter): Int { counter.value += 1; return counter.value }
+            class Point(var x: Int, val y: Int) {
+                fun square(): Int = x * x + y * y
+            }
+            fun scalarValues() {
+                val counter = Counter(0)
+                val p = Point(y = next(counter), x = next(counter))
+                verify(counter.value == 2 && p.x == 2 && p.y == 1 && p.square() == 5)
+                val q = Point(counter.value, next(counter))
+                verify(q.x == 2 && q.y == 3 && q.square() == 13)
+                val r = Point(next(counter), next(counter))
+                verify(r.x == 4 && counter.value == 5)
+                val wide = Point(50000, 1)
+                verify(wide.square() == -1794967295)
+                var failed = false
+                try {
+                    val invalid = Point(next(counter), 10 / (counter.value - 6))
+                    verify(invalid.x == 6)
+                } catch (failure: Throwable) { failed = true }
+                verify(failed && counter.value == 6)
+            }
             fun twice(value: Int): Int = value + value
             fun first(value: Int, ignored: Int): Int = value
             fun digits(first: Int, second: Int): Int = first * 10 + second
@@ -438,6 +531,7 @@ class GuestInlineIntegrationTest {
             object Initialized { var count = 3; fun value(): Int = count }
             fun main() {
                 val counter = Counter(0)
+                scalarValues()
                 verify(twice(next(counter)) == 2 && counter.value == 1)
                 verify(first(next(counter), next(counter)) == 2 && counter.value == 3)
                 verify(digits(second = next(counter), first = next(counter)) == 54 && counter.value == 5)

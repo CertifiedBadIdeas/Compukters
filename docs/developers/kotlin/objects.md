@@ -71,7 +71,7 @@ matching interface view can select an implementation declared in that final clas
 A single immediate call on a local selected by `if` can use a direct call in each branch when both
 implementations are proven. Only the chosen branch evaluates the arguments.
 Uncertain receivers and generic views requiring value adaptation retain normal dispatch. This preserves
-object identity, mutation and captures; it does not inline ordinary reference-class method bodies.
+object identity, mutation and captures. A separate optimization handles local scalar calculations below.
 Ordinary generic class inheritance uses concrete superclass type
 arguments for construction, fields, accessors and retained callbacks; see
 [direct generic methods](functions.md#direct-generic-methods). Generic virtual/interface methods, generic
@@ -110,6 +110,12 @@ call-site order, followed by omitted defaults in parameter order; the constructo
 before its property and `init` work. Constructor references retain their declared full arity unless an
 expected function type selects supported trailing defaults. Secondary constructors remain unsupported.
 
+When a local `val` holds a simple object and only reads its primitive fields or calls small arithmetic
+methods, the compiler may keep the fields as local values. Constructor arguments still run once in
+source order. If the object escapes, has initialization effects or is mutated, it retains its heap
+allocation. Recompilation can change heap usage and instruction costs. A removed allocation can no
+longer fail for lack of heap space.
+
 **Evidence:**
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),
 test `guest object subset lowers sealed results data values enum identity and type branches`, paired with
@@ -124,6 +130,9 @@ body properties and init blocks lower in construction order` paired with
 and earlier parameters` paired with `testKotlinConstructorDefaultsVmConformance`, and test `default adapted
 constructor references lower to managed function values` paired with
 `testKotlinAdaptedConstructorsVmConformance`.
+`GuestInlineIntegrationTest` covers allocation removal, deterministic output and escape fallbacks in
+its two `scalar replacement` cases. `testKotlinSmallInliningVmConformance` executes named arguments,
+unused argument effects, overflow and exceptions for scalarized locals.
 
 **Related work:** [#637](https://github.com/CertifiedBadIdeas/Compukters/issues/637),
 [#638](https://github.com/CertifiedBadIdeas/Compukters/issues/638),
