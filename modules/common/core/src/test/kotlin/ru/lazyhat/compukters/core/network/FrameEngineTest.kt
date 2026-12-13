@@ -28,6 +28,45 @@ import kotlin.test.assertTrue
 
 class FrameEngineTest {
     @Test
+    fun `rotating admission prevents a fixed roster from monopolizing global slots and destination queues`() {
+        for (limit in listOf(FrameLimits(maxPendingBytes = 2), FrameLimits(maxCopiesPerTick = 2), FrameLimits(queueDepth = 2))) {
+            val engine = FrameEngine(limit)
+            val bus = engine.segment()
+            val ports = List(7) { bus.attach(it.toLong()) }
+            val sink = bus.attach(10)
+            val received = IntArray(ports.size)
+            repeat(70) {
+                engine.submitRound(ports.size) { i -> ports[i].send(10, byteArrayOf(1)) }
+                engine.advance()
+                while (true) {
+                    val frame = sink.receive() ?: break
+                    received[frame.source.toInt()]++
+                }
+            }
+            assertContentEquals(IntArray(7) { 20 }, received)
+            engine.submitRound(0) { error("no active senders") }
+            engine.submitRound(1) { i -> ports[i].send(10, byteArrayOf(1)) }
+            engine.advance()
+            assertEquals(0L, sink.receive()?.source)
+        }
+    }
+
+    @Test
+    fun `every broadcaster gets a turn when only one broadcast fits the tick budget`() {
+        val engine = FrameEngine(FrameLimits(maxCopiesPerTick = 4))
+        val bus = engine.segment()
+        val ports = List(5) { bus.attach(it.toLong()) }
+        repeat(5) { tick ->
+            engine.submitRound(ports.size) { i -> ports[i].broadcast(ByteArray(0)) }
+            engine.advance()
+            for (p in ports) {
+                if (p.id == tick.toLong()) assertNull(p.receive()) else assertEquals(tick.toLong(), p.receive()?.source)
+            }
+        }
+        assertEquals(0, engine.pendingCopies)
+    }
+
+    @Test
     fun `one bus accepts many peers and delivers immutable addressed frames after the configured delay`() {
         val engine = FrameEngine()
         val segment = engine.segment(LinkCapacity(delayTicks = 2))

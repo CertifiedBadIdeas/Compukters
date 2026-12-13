@@ -25,6 +25,7 @@ internal class FrameEngine(
     private val active = ArrayDeque<FrameSegment>()
     private val ready = linkedSetOf<FramePort>()
     private var admitted = 0
+    private var firstSender = 0
 
     var tick = 0L
         private set
@@ -45,6 +46,30 @@ internal class FrameEngine(
         capacity: LinkCapacity = LinkCapacity(),
         medium: FrameMedium = FrameMedium.WIRED,
     ) = FrameSegment(this, capacity, medium)
+
+    /**
+     * Submit one frame per active sender in stable roster order before advance().
+     * Begin the next round at the first sender blocked by the shared reservation budget.
+     * Rotate even if admission succeeded: the destination inbox may still have overflowed.
+     * Only the index is retained. The caller owns retry policy and supplies the next roster.
+     */
+    inline fun submitRound(
+        senderCount: Int,
+        attempt: (Int) -> SendResult,
+    ) {
+        require(senderCount >= 0)
+        if (senderCount == 0) return
+        val start = firstSender % senderCount
+        var blocked = -1
+        var index = start
+        repeat(senderCount) {
+            val result = attempt(index)
+            if (blocked < 0 && (result == SendResult.CAPACITY || result == SendResult.TICK_LIMIT)) blocked = index
+            index++
+            if (index == senderCount) index = 0
+        }
+        firstSender = if (blocked < 0 || blocked == start) (start + 1) % senderCount else blocked
+    }
 
     /** Only segments with waiting senders or frames in flight participate. */
     fun advance() {
