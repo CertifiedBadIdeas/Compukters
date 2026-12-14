@@ -162,7 +162,12 @@ public class Sockets {
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")
             var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
-            while (!Process.isStopping) {
+            while (remaining > 0) {
+                // The worker checks already queued mail before parking, including
+                // replies that raced with submission. Do not poll before the wait.
+                remaining = Network.awaitMessage(remaining, pid)
+                if (remaining == -2) throw IOException("Network service stopped")
+                if (remaining < 0) break
                 val message = pollFrom(pid)
                 if (message != null) {
                     val b = message.payload()
@@ -173,11 +178,7 @@ public class Sockets {
                         throw IOException("Invalid network reply")
                     }
                 }
-                if (remaining <= 0) break
-                if (Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
-                remaining = Network.awaitMessage(remaining, pid)
-                if (remaining == -2) throw IOException("Network service stopped")
-                if (remaining < 0) break
+                if (Process.isStopping || Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
             }
             throw IOException("Network service timeout")
         } finally {

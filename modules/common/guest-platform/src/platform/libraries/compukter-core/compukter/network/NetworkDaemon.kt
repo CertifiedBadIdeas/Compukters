@@ -157,19 +157,20 @@ public class NetworkDaemon(private val nic: Int) {
         // With no bindings only a frame, mail, lease expiry or a stop matters.
         // Reap abandoned ports periodically, and before dispatch on every wake.
         if (clients.size == 0) return 65535
-        var ticks = 20
-        val now = Network.tick
+        var first = -1L
         for (c in clients) {
             if (!c.waiting) continue
             val due = if (c.outbound != null && c.probeAt < c.deadline) c.probeAt else c.deadline
-            if (due <= now) return 0
-            if (due - now < ticks) ticks = (due - now).toInt()
+            if (first < 0L || due < first) first = due
         }
-        return ticks
+        if (first < 0L) return 20
+        val remaining = first - Network.tick
+        if (remaining <= 0L) return 0
+        return if (remaining < 20L) remaining.toInt() else 20
     }
 
     private fun serve(net: IpStack) {
-        while (!Process.isStopping) {
+        while (true) {
             net.pump(nextWait(), true)
             if (Process.isStopping) return
             var i = 0
