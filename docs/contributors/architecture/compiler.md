@@ -657,6 +657,29 @@ references. Existing array instructions allocate, load, and store them; the veri
 follows live references in their slots. Execution tracing consults each frame's safepoint map before resolving a
 reference register, so a dead register left after GC cannot invalidate a running program.
 
+### Reusing checked heap values
+
+After relocation, `HeapValueForwarding` tracks successful field reads, array loads and length
+checks. A later read of the same address can use an ordinary `Move` from an available register
+with the same semantic type and physical shape. The first access, every store and the original
+evaluation of the operands remain in place. The linker resolves imported array layouts before
+forwarding a stored value. A narrow or unknown element representation requires a fresh load
+because the stored bits may differ from the input register.
+
+The analysis follows register copies and repeated constants. Overwriting a register invalidates
+dependent addresses and values. A field write invalidates that field for all receivers, including
+possible aliases. Imported fields are treated conservatively. Any array write or copy discards
+known elements across all arrays while leaving lengths intact. Calls, allocations, static accesses,
+task operations and unknown instructions discard the whole state.
+
+At a join only facts shared by every incoming path survive. Backedge targets, loop headers and
+resume blocks start empty. Functions with exception handlers bypass the pass. Each state holds
+at most 64 facts and the analysis keeps at most 64 pending block entries. Exceeding either limit
+discards information. `HeapValueForwardingTest` covers the proof and invalidation rules.
+The existing register allocator removes coalesced copies and rebuilds liveness and roots.
+
+### Register allocation
+
 After reachability pruning and relocation, the linker reuses temporary registers whose lifetimes do not overlap.
 Allocation uses the same control-flow analysis as GC roots, including loop back edges, exceptional edges and resume
 blocks. The analysis indexes instruction nodes and read/write sets once per function, propagates liveness

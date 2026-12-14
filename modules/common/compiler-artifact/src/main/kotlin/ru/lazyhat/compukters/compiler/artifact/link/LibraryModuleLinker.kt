@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.compiler.artifact.link
 
 import ru.lazyhat.compukters.compiler.artifact.analysis.ExecutionStorage
+import ru.lazyhat.compukters.compiler.artifact.analysis.HeapValueForwarding
 import ru.lazyhat.compukters.compiler.artifact.analysis.ReferenceLiveness
 import ru.lazyhat.compukters.compiler.artifact.analysis.TemporaryRegisters
 import ru.lazyhat.compukters.compiler.artifact.analysis.hasHeterogeneousReferenceComparison
@@ -247,17 +248,24 @@ object LibraryModuleLinker {
                     ),
                 )
             }
+        val relocated =
+            ordered.map { old ->
+                relocateModule(
+                    combined.modules[old],
+                    old,
+                    requireNotNull(relocations[old]),
+                    moduleIds,
+                    reachability.importTargets,
+                )
+            }
         val baseModules =
             ordered.associateWith { old ->
-                TemporaryRegisters.compact(
-                    relocateModule(
-                        combined.modules[old],
-                        old,
-                        requireNotNull(relocations[old]),
-                        moduleIds,
-                        reachability.importTargets,
-                    ),
-                )
+                val index = moduleIds.getValue(old)
+                val forwarded =
+                    HeapValueForwarding.lower(relocated[index]) { type ->
+                        (resolveLinkedType(relocated, index, type) as? NominalType.Array)?.storage
+                    }
+                TemporaryRegisters.compact(forwarded)
             }
         val completed = mutableMapOf<Int, Module>()
         val active = mutableSetOf<Int>()

@@ -9270,6 +9270,37 @@ class MinimalScriptLoweringTest {
                     steps[0] += 1
                     return values
                 }
+                class Reading(var value: Int)
+                fun changeReading(item: Reading, n: Int) { item.value = n }
+                fun readAfterWrite(item: Reading, alias: Reading, values: IntArray, other: IntArray, flag: Boolean) {
+                    item.value = 11
+                    val original = item.value
+                    if (flag) alias.value = 23
+                    val observed = item.value
+                    changeReading(alias, 29)
+                    require(original == 11 && observed == (if (flag) 23 else 11) && item.value == 29)
+                    values[1] = 31
+                    val first = values[1]
+                    other[1] = 37
+                    require(first == 31 && values[1] == 37)
+                    val before = values[1]
+                    other.copyInto(values, 1, 0, 1)
+                    require(before == 37 && values[1] == 41)
+                }
+                fun verifyForwarding() {
+                    val item = Reading(0)
+                    val values = intArrayOf(41, 0)
+                    readAfterWrite(item, item, values, values, true)
+                    readAfterWrite(item, item, values, values, false)
+                    var index = 0
+                    var sum = 0
+                    while (index < values.size) {
+                        val x = values[index]
+                        sum += x + values[index]
+                        index++
+                    }
+                    require(sum == 164)
+                }
                 fun verifyBulkCopy() {
                     val original = IntArray(700)
                     var index = 0
@@ -9386,6 +9417,7 @@ class MinimalScriptLoweringTest {
                         uintArrayCopies()
                         ulongArrayCopies()
 
+                        verifyForwarding()
                         verifyBulkCopy()
                         val empty = IntArray(0)
                         val emptyLiteral = intArrayOf()

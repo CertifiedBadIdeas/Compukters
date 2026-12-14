@@ -175,6 +175,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   Eligible programs can now avoid boxing list elements or allocating short-lived objects even
   when a helper performs the operation. Loops can also reuse list bounds across calls that
   cannot retain or resize the list.
+  Recompiled programs can reuse previously checked fields, array elements and lengths across
+  expressions and branches when all paths agree on the value.
   Private lists of nullable primitives can avoid boxing when all writes supply scalar values and all
   reads immediately use `?:`. Private integer lists can also store explicit nulls alongside the full
   range of `Int` values. The VM keeps integer widening and narrowing in compiled code.

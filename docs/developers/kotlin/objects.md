@@ -348,6 +348,10 @@ and native test `reference_identity_compares_typed_arrays_and_null_without_casts
 checked casts and type tests retain the dynamic array type. Explicit array root metadata requires Runtime ABI
 1.7.
 
+The linker can reuse an already checked element or field until a possible change invalidates it.
+Aliases still observe changes, including changes made through a second parameter or a bulk copy.
+The array conformance case below exercises both paths. See [reusing checked heap values](../../contributors/architecture/compiler.md#reusing-checked-heap-values).
+
 **Evidence:** `testKotlinIntArrayVmConformance`, test `specialized IntArray lowers deterministically for vm
 conformance`, native test `array_root_casts_preserve_identity_and_dynamic_type`, and artifact test `array
 superclass round trips and requires ABI 1_7 and stateless root`.
