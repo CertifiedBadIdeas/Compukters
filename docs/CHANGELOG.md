@@ -55,7 +55,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   while charging only the work performed. Floating-point loops can skip repeated NaN checks
   when intermediate bits are unobservable. The JIT can also group independent Float and Double
   updates into SIMD instructions, unroll counted loops and handle common numeric conversions.
-  Programs retain their instruction budgets and can resume after unloading.
+  Some integer loops now use cheaper constant multiplication. Sequential IntArray sums and
+  bitwise reductions can process eight elements per bounds check. Programs retain their
+  instruction budgets and can resume after unloading.
 
 - Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
   shallow copies, `distinct` and the `associate` family. Copying into a supplied destination supports
