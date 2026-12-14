@@ -57,7 +57,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   updates into SIMD instructions, unroll counted loops and handle common numeric conversions.
   Some integer loops now use cheaper constant multiplication. Sequential IntArray sums and
   bitwise reductions can process eight elements per bounds check. Read-only loops can reuse
-  field values and successful casts, and skip temporary call frames for common indexed reads.
+  field values and successful casts. The JIT can now skip temporary call frames for short
+  indexed reads with branches, reuse a saved element across writes to disjoint indices,
+  and recognize equivalent integer sums with the operands in either order.
   Programs retain their instruction budgets and can resume after unloading.
 
 - Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
