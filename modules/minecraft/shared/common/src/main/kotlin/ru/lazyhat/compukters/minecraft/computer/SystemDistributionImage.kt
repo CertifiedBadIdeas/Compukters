@@ -35,6 +35,7 @@ internal object SystemDistributionImage {
                 SystemProgramImage.edit(),
                 SystemProgramImage.vmbench(),
                 SystemProgramImage.cmatrix(),
+                SystemProgramImage.netd(),
             ),
         )
     }
@@ -46,6 +47,7 @@ internal object SystemDistributionImage {
         editArtifact: ByteArray,
         vmbenchArtifact: ByteArray,
         cmatrixArtifact: ByteArray,
+        netdArtifact: ByteArray,
     ): ByteArray {
         val programs =
             listOf(
@@ -55,6 +57,7 @@ internal object SystemDistributionImage {
                 "/bin/edit" to editArtifact,
                 "/bin/vmbench" to vmbenchArtifact,
                 "/bin/cmatrix" to cmatrixArtifact,
+                "/bin/netd" to netdArtifact,
             ).sortedBy { it.first }
         programs.forEach { (path, artifact) ->
             require(artifact.isNotEmpty()) { "system program $path must not be empty" }

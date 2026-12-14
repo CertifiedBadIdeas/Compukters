@@ -472,10 +472,19 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 13.0.0 exposes `compukter.network.Network` over capability ABI 3.0.
+`compukter:core` 13.1.0 exposes `compukter.network.Network` over capability ABI 3.0.
 See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the packet
 layout, two interface selectors, deadlines and observation behavior. All higher protocols use
 ordinary metered Guest Kotlin and have no access to the operating system network.
+
+For multiple processes, use the [system network service](../players/peripherals.md#share-a-cable-between-applications).
+Each enabled instance owns one stack. The event loop waits at most one link tick for a frame,
+reaps exited owners, drains up to eight IPC requests and advances pending socket operations.
+An unresolved send probes the next hop twice over 40 link ticks while other clients progress.
+A link generation change or an expired lease drops all bindings and restarts address acquisition.
+Address acquisition can delay IPC. The service acquires a fresh lease on expiry.
+`FrameTransportIntegrationTest` exercises the bundled executable with multiple processes on a
+native link. `ProgramRuntimeHostIntegrationTest` checks the shell and saved settings.
 
 Use a single `IpStack(nic)` to own each interface and drive its receive loop. An address or
 generation change invalidates cached neighbors and buffered datagrams. Reopen or reconfigure the

@@ -21,6 +21,8 @@ package ru.lazyhat.compukters.minecraft.computer
 internal object SystemProgramImage {
     fun boot(): ByteArray = load(BOOT_RESOURCE, "boot")
 
+    fun netd(): ByteArray = load("/system/programs/netd", "netd")
+
     fun shell(): ByteArray = load(SHELL_RESOURCE, "shell")
 
     fun kotlinc(): ByteArray = load(KOTLINC_RESOURCE, "kotlinc")

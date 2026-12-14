@@ -367,6 +367,7 @@ val constructorDefaultsConformanceArtifact = layout.buildDirectory.file("generat
 val adaptedConstructorsConformanceArtifact = layout.buildDirectory.file("generated/conformance/kotlin-adapted-constructors.cpkt")
 val mutableFieldsConformanceArtifact = layout.buildDirectory.file("generated/conformance/kotlin-mutable-fields.cpkt")
 val functionValuesConformanceArtifact = layout.buildDirectory.file("generated/conformance/kotlin-function-values.cpkt")
+val netdArtifact = layout.buildDirectory.file("generated/system/netd.cpkt")
 val bootArtifact = layout.buildDirectory.file("generated/system/boot.cpkt")
 val shellArtifact = layout.buildDirectory.file("generated/system/shell.cpkt")
 val kotlincArtifact = layout.buildDirectory.file("generated/system/kotlinc.cpkt")
@@ -1617,6 +1618,21 @@ val generateShellArtifact = tasks.register<Test>("generateShellArtifact") {
     outputs.file(shellArtifact)
     systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
     systemProperty("compukters.shell.artifact", shellArtifact.get().asFile.absolutePath)
+}
+
+val generateNetdArtifact = tasks.register<Test>("generateNetdArtifact") {
+    description = "Compiles the checked-in Guest Kotlin netd program into a deterministic Compukter Artifact."
+    group = "build"
+    dependsOn(tasks.jar)
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("*checked in netd compiles deterministically*")
+    inputs.file(rootProject.file("system/programs/netd.kt"))
+    inputs.file(workerJar)
+    outputs.file(netdArtifact)
+    systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
+    systemProperty("compukters.netd.artifact", netdArtifact.get().asFile.absolutePath)
 }
 
 val generateBootArtifact = tasks.register<Test>("generateBootArtifact") {

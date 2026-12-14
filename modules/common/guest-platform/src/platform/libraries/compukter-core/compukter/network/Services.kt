@@ -63,7 +63,13 @@ public object Dhcp {
             if (ack.source != offer.source || Wire.get32(b, 9) != ip || prefix !in 1..30 || duration !in 20..1000000 || requested + duration <= Network.tick) {
                 throw IOException("Invalid DHCP lease")
             }
-            stack.configure(ip, prefix, Wire.get32(b, 14), Wire.get32(b, 18))
+            val gateway = Wire.get32(b, 14)
+            val dns = Wire.get32(b, 18)
+            if (gateway == -1 || gateway == ip || dns == -1 ||
+                (gateway != 0 && ((gateway xor ip) and Wire.mask(prefix)) != 0)) {
+                throw IOException("Invalid DHCP gateway or resolver")
+            }
+            stack.configure(ip, prefix, gateway, dns)
             stack.lease(requested + duration)
             return ip
         } finally {
@@ -163,6 +169,12 @@ public object Dns {
         return true
     }
 
+    internal fun matches(reply: Datagram, server: Int, query: ByteArray, xid: Int): Boolean {
+        val b = reply.payload
+        return reply.source == server && reply.port == 53 && sameName(query, b) &&
+            b[0].toInt() == 1 && Wire.get32(b, 1) == xid
+    }
+
     /** Zero means the authority has no record. A timeout is an I/O failure. */
     public fun lookup(stack: IpStack, name: String): Int {
         val server = stack.dns
@@ -175,9 +187,7 @@ public object Dns {
             val deadline = Network.tick + 100
             while (Network.tick < deadline) {
                 val reply = socket.receive(10) ?: continue
-                val b = reply.payload
-                if (reply.source != server || reply.port != 53 || !sameName(q, b)) continue
-                if (b[0].toInt() == 1 && Wire.get32(b, 1) == xid) return Wire.get32(b, 5)
+                if (matches(reply, server, q, xid)) return Wire.get32(reply.payload, 5)
             }
             throw IOException("DNS timeout")
         } finally {

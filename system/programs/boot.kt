@@ -230,6 +230,15 @@ private class Supervisor {
         try {
             FileSystem.createDirectories(Path("/etc/services"))
             FileSystem.createDirectories(Path("/etc/autostart"))
+            // Install definitions only. A raw network program may already own the cable.
+            if (FileSystem.statOrNull(Path("/bin/netd")) != null) {
+                for (nic in 0 until 2) {
+                    val file = definition("netd" + nic)
+                    if (FileSystem.statOrNull(file) == null) {
+                        FileSystem.writeText(file, "exec = \"/bin/netd\"\nargs = [\"serve\", \"eth" + nic + "\"]\n")
+                    }
+                }
+            }
             discover()
             for (i in 0 until services.size) {
                 val s = services[i]

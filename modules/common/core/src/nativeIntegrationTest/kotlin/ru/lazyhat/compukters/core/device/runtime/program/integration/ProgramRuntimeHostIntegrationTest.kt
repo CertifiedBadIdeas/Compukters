@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.core.device.runtime.program.integration
 
+import ru.lazyhat.compukters.api.addon.ProgramAddonCompletion
 import ru.lazyhat.compukters.compiler.cache.ArtifactVerifier
 import ru.lazyhat.compukters.compiler.cache.PersistentCompilationCache
 import ru.lazyhat.compukters.compiler.runtime.CompilerServiceConfiguration
@@ -34,11 +35,14 @@ import ru.lazyhat.compukters.compiler.worker.protocol.WorkerLimits
 import ru.lazyhat.compukters.core.device.runtime.compiler.CompilerCompletionRouter
 import ru.lazyhat.compukters.core.device.runtime.compiler.ServerComputerCompiler
 import ru.lazyhat.compukters.core.device.runtime.program.NativeProgramVmSessionFactory
+import ru.lazyhat.compukters.core.device.runtime.program.ProgramAddonRequestPort
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramFailure
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramStartResult
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramTickBudget
+import ru.lazyhat.compukters.core.network.WiredNetworkHost
+import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
@@ -494,6 +498,59 @@ class ProgramRuntimeHostIntegrationTest {
     }
 
     @Test
+    fun `netd starts and stops through init even with no cable`() {
+        val replies = ArrayDeque<ProgramAddonCompletion>()
+        val detached =
+            ProgramAddonRequestPort { request ->
+                assertEquals(7, request.operation)
+                replies.addLast(ProgramAddonCompletion(request.identity, HostResponse.LongSuccess(0)))
+                true
+            }
+        withShell(detached) { host ->
+            fun command(line: String, expected: String) {
+                // Service output can precede the shell's next canonical read.
+                var sent = false
+                repeat(100) {
+                    if (!sent) {
+                        try {
+                            sent = host.submitCanonicalLine(line.toCharArray())
+                        } catch (busy: VmCanonicalLineException) {
+                            assertEquals(VmCanonicalLineFailure.NO_PENDING_READ, busy.failure)
+                        }
+                    }
+                    host.serverTick()
+                    while (replies.isNotEmpty()) host.completeAddon(replies.removeFirst())
+                    val output = terminalText(requireNotNull(host.terminalFullState()))
+                    if (sent && output.contains(expected)) return
+                }
+                error(terminalText(requireNotNull(host.terminalFullState())))
+            }
+            command("service enable --now netd0", "netd0 running yes")
+            command("netd status eth0", "Interface offline")
+            command("service disable --now netd0", "netd0 stopped no")
+            command("netd status eth0", "Network service unavailable")
+        }
+    }
+
+    @Test
+    fun `netd settings persist across commands and invalid changes preserve the last valid address`() =
+        withShell(ProgramAddonRequestPort { false }) { host ->
+            fun expect(command: String, result: String) {
+                val output = shellCommand(host, command)
+                assertTrue(output.contains(result), output)
+            }
+            expect("service status netd0", "netd0 stopped no")
+            expect("service status netd1", "netd1 stopped no")
+            expect("netd static eth0 10.1.0.2/24 10.1.0.1 10.1.0.3", "saved eth0 static 10.1.0.2/24")
+            expect("netd static eth0 10.1.0.2/24 10.2.0.1", "invalid settings")
+            expect("netd status eth0", "eth0 saved static 10.1.0.2/24 10.1.0.1 10.1.0.3")
+            expect("netd dhcp eth1", "saved eth1 dhcp")
+            expect("netd auto eth1", "saved eth1 auto")
+            expect("service enable netd0", "netd0 stopped yes")
+            expect("service disable netd0", "netd0 stopped no")
+        }
+
+    @Test
     fun `init isolates service state and IPC from foreground programs`() =
         withShell { host ->
             fun expect(
@@ -541,7 +598,10 @@ class ProgramRuntimeHostIntegrationTest {
             block(host)
         }
 
-    private fun withShell(block: (ProgramRuntimeHost) -> Unit) {
+    private fun withShell(
+        network: ProgramAddonRequestPort? = null,
+        block: (ProgramRuntimeHost) -> Unit,
+    ) {
         VmRuntime.loadNativeLibrary(Path.of(requiredProperty("compukters.ffi.library")))
         val rom =
             rom(
@@ -562,7 +622,13 @@ class ProgramRuntimeHostIntegrationTest {
                         session.filesystemGeneration()
                     }
                 store.flush(computerId, generation)
-                ProgramRuntimeHost(store = store, computerId = computerId, systemImage = VmSystemImage.of(rom)).use { host ->
+                ProgramRuntimeHost(
+                    store = store,
+                    computerId = computerId,
+                    systemImage = VmSystemImage.of(rom),
+                    addonCapabilitySchemas = if (network == null) emptyList() else listOf(WiredNetworkHost.SCHEMA),
+                    addonRequestPort = network ?: ProgramAddonRequestPort { false },
+                ).use { host ->
                     assertEquals(ProgramStartResult.Started, host.startBoot())
                     advanceUntil(host) { it == ProgramRuntimeState.WaitingForInput }
                     block(host)
@@ -943,6 +1009,7 @@ class ProgramRuntimeHostIntegrationTest {
             listOf(
                 "/boot/init" to boot,
                 "/bin/cmatrix" to Path.of(requiredProperty("compukters.cmatrixRuntime.artifact")).readBytes(),
+                "/bin/netd" to Path.of(requiredProperty("compukters.netdRuntime.artifact")).readBytes(),
                 "/bin/edit" to edit,
                 "/bin/hello" to child,
                 "/bin/echo-service" to Path.of(requiredProperty("compukters.services.directory"), "echo.cpkt").readBytes(),
@@ -950,32 +1017,7 @@ class ProgramRuntimeHostIntegrationTest {
                 "/bin/kotlinc" to kotlinc,
                 "/bin/shell" to shell,
             ).sortedBy { it.first }
-        val size =
-            programs.fold(16) { total, (path, artifact) ->
-                Math.addExact(total, 16 + path.encodeToByteArray().size + artifact.size)
-            }
-        val payload =
-            ByteBuffer
-                .allocate(size)
-                .order(ByteOrder.LITTLE_ENDIAN)
-                .put("CPKTSYS\u0000".encodeToByteArray())
-                .putShort(1.toShort())
-                .putShort(0.toShort())
-                .putInt(programs.size)
-                .also { buffer ->
-                    programs.forEach { (pathText, artifact) ->
-                        val path = pathText.encodeToByteArray()
-                        buffer
-                            .putInt(path.size)
-                            .put(path)
-                            .put(2.toByte())
-                            .put(1.toByte())
-                            .putShort(0.toShort())
-                            .putLong(artifact.size.toLong())
-                            .put(artifact)
-                    }
-                }.array()
-        return payload + MessageDigest.getInstance("SHA-256").digest(payload)
+        return testSystemImage(programs)
     }
 
     private fun requiredProperty(name: String): String = requireNotNull(System.getProperty(name)) { "missing test system property $name" }
@@ -1086,4 +1128,33 @@ class ProgramRuntimeHostIntegrationTest {
         val COMPILER_WAIT_TIMEOUT_NANOS =
             CompilerWorkerPolicy().let { it.startupTimeoutNanos + it.compilationTimeoutNanos + it.terminationGraceMillis * 1_000_000 }
     }
+}
+
+internal fun testSystemImage(programs: List<Pair<String, ByteArray>>): ByteArray {
+    val size =
+        programs.fold(16) { total, (path, artifact) ->
+            Math.addExact(total, 16 + path.encodeToByteArray().size + artifact.size)
+        }
+    val payload =
+        ByteBuffer
+            .allocate(size)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .put("CPKTSYS\u0000".encodeToByteArray())
+            .putShort(1.toShort())
+            .putShort(0.toShort())
+            .putInt(programs.size)
+            .also { buffer ->
+                programs.forEach { (pathText, artifact) ->
+                    val path = pathText.encodeToByteArray()
+                    buffer
+                        .putInt(path.size)
+                        .put(path)
+                        .put(2.toByte())
+                        .put(1.toByte())
+                        .putShort(0.toShort())
+                        .putLong(artifact.size.toLong())
+                        .put(artifact)
+                }
+            }.array()
+    return payload + MessageDigest.getInstance("SHA-256").digest(payload)
 }

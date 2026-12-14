@@ -55,6 +55,7 @@ private val systemProgramTasks =
         "generateEditArtifact",
         "generateCmatrixArtifact",
         "generateKotlincArtifact",
+        "generateNetdArtifact",
         "generateShellArtifact",
         "generateVmbenchArtifact",
         "generateVmbenchAgentArtifact",

@@ -29,6 +29,7 @@ val pinnedCodecVersion = libsCatalog().findVersion("commons-codec").get().requir
 val systemPrograms =
     mapOf(
         "boot" to "generateBootArtifact",
+        "netd" to "generateNetdArtifact",
         "shell" to "generateShellArtifact",
         "kotlinc" to "generateKotlincArtifact",
         "edit" to "generateEditArtifact",

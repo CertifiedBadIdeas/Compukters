@@ -1,0 +1,115 @@
+/*
+ * The Compukters Developers
+ *
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import compukter.filesystem.FileSystem
+import compukter.filesystem.Path
+import compukter.network.NetworkDaemon
+import compukter.network.Sockets
+import compukter.process.Process
+
+private fun ip(text: String): Int {
+    val parts = text.split('.')
+    require(parts.size == 4)
+    var result = 0
+    for (part in parts) {
+        require(part.length in 1..3)
+        for (c in part) require(c in '0'..'9')
+        val octet = part.toInt()
+        require(octet in 0..255)
+        result = (result shl 8) or octet
+    }
+    return result
+}
+
+private fun format(n: Int): String =
+    (n ushr 24).toString() + "." + ((n ushr 16) and 255) + "." + ((n ushr 8) and 255) + "." + (n and 255)
+
+private class Settings(val address: Int, val prefix: Int, val gateway: Int, val dns: Int) {
+    fun text(): String {
+        if (address == 0) return "auto"
+        if (address == -1) return "dhcp"
+        return "static " + format(address) + "/" + prefix + " " + format(gateway) + " " + format(dns)
+    }
+}
+
+private fun parse(text: String): Settings {
+    if (text == "auto") return Settings(0, 0, 0, 0)
+    if (text == "dhcp") return Settings(-1, 0, 0, 0)
+    val words = text.split(' ')
+    require(words.size in 2..4 && words[0] == "static")
+    val parts = words[1].split('/')
+    require(parts.size == 2)
+    val address = ip(parts[0])
+    val prefix = parts[1].toIntOrNull() ?: 0
+    val gateway = if (words.size >= 3) ip(words[2]) else 0
+    val dns = if (words.size == 4) ip(words[3]) else 0
+    require(address != 0 && address != -1 && prefix in 1..32 && dns != -1)
+    val mask = -1 shl (32 - prefix)
+    require(gateway == 0 || (gateway != address && gateway != -1 && (gateway and mask) == (address and mask)))
+    return Settings(address, prefix, gateway, dns)
+}
+
+private fun command(args: Array<String>) {
+    require(args.size >= 2 && (args[1] == "eth0" || args[1] == "eth1"))
+    val nic = if (args[1] == "eth0") 0 else 1
+    val path = Path("/etc/netd" + nic + ".conf")
+    val action = args[0]
+    if (action == "serve" || action == "status") {
+        require(args.size == 2)
+        val mode = if (FileSystem.statOrNull(path) == null) "auto" else FileSystem.readText(path, 256).trim()
+        val config = parse(mode)
+        if (action == "serve") {
+            require(Process.parentPid == 1)
+            NetworkDaemon(nic).run(config.address, config.prefix, config.gateway, config.dns)
+        } else {
+            println(args[1] + " saved " + config.text())
+            val info = Sockets().info(nic)
+            println("active " + format(info.address) + "/" + info.prefixLength + " sockets " + info.sockets)
+            println("gateway " + format(info.gateway) + " dns " + format(info.dns))
+            if (info.leaseUntil != 0L) println("lease until tick " + info.leaseUntil)
+        }
+    } else if (action == "lookup") {
+        require(args.size == 3)
+        val value = Sockets().lookup(nic, args[2])
+        println(if (value == 0) "not found" else format(value))
+    } else {
+        require((action == "static" && args.size in 3..5) ||
+            ((action == "auto" || action == "dhcp") && args.size == 2))
+        var text = action
+        for (i in 2 until args.size) text += " " + args[i]
+        val config = parse(text)
+        FileSystem.writeText(path, config.text() + "\n")
+        println("saved " + args[1] + " " + config.text())
+        println("apply with service restart netd" + nic)
+    }
+}
+
+fun main(args: Array<String>) {
+    try {
+        command(args)
+    } catch (failure: IllegalArgumentException) {
+        println("invalid settings or arguments")
+        println("netd status|auto|dhcp eth0|eth1")
+        println("netd static ethN IP/PREFIX [GATEWAY [DNS]]")
+        println("netd lookup ethN NAME")
+        Process.exit(1)
+    } catch (failure: Exception) {
+        println(failure.message ?: "Network unavailable")
+        Process.exit(1)
+    }
+}

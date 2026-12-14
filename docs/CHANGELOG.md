@@ -13,6 +13,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- The bundled `netd` service lets independent programs share a cable through Guest UDP sockets.
+  [Configure each interface](players/peripherals.md#share-a-cable-between-applications) with
+  link-local addressing, DHCP or persistent static settings. Enable each service explicitly.
+
 - The bundled system runs background services under a resident Guest init. Use `ps`, `service` and
   `ls /dev` to inspect processes, control autostart and discover local devices. Guest applications can
   exchange bounded messages and publish virtual devices. Older execution snapshots cold boot with

@@ -12098,6 +12098,20 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `checked in netd compiles deterministically`() =
+        withAdapter { adapter ->
+            val source = repositoryFile("system/programs/netd.kt").readText()
+            val request = request("system/programs/netd.kt" to source)
+            val first = adapter.compile(request)
+            val artifact = assertNotNull(first.artifact, first.diagnostics.joinToString()).toByteArray()
+            assertContentEquals(artifact, assertNotNull(adapter.compile(request).artifact).toByteArray())
+            assertOrdinaryEntry(artifact)
+            System.getProperty("compukters.netd.artifact")?.let { output ->
+                Path.of(output).also { it.parent.createDirectories() }.writeBytes(artifact)
+            }
+        }
+
+    @Test
     fun `checked in boot compiles deterministically with process intrinsic`() =
         withAdapter { adapter ->
             val source = repositoryFile("system/programs/boot.kt").readText()
@@ -12123,6 +12137,128 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-peer" to
+                        """
+                        import compukter.network.DhcpServer
+                        import compukter.network.DnsServer
+                        import compukter.network.IpStack
+
+                        fun main() {
+                            val stack = IpStack(0)
+                            stack.configure(0x0a000002, 24, 0, 0)
+                            val leases = DhcpServer(stack, 0x0a000001, 1, 0, 0x0a000002, 1000)
+                            check(leases.step(300))
+                            check(leases.step(300))
+                            val dns = DnsServer(stack)
+                            dns.put("station", 0x0a000002)
+                            val socket = stack.bind(9000)
+                            check(dns.step(300))
+                            for (i in 0 until 2) {
+                                val d = socket.receive(300)!!
+                                socket.send(d.source, d.port, d.payload)
+                            }
+                        }
+                        """.trimIndent(),
+                    "netd-client" to
+                        """
+                        import compukter.network.Sockets
+                        import compukter.process.Process
+                        import compukter.process.Ipc
+                        import compukter.io.IOException
+
+                        fun main() {
+                            val api = Sockets()
+                            check(Ipc.sendText(Process.parentPid, "unrelated"))
+                            // Even the first socket's exact handle cannot be closed by another PID.
+                            val close = ByteArray(25)
+                            close[0] = 78
+                            close[1] = 1
+                            close[2] = 4
+                            close[10] = 1
+                            check(Ipc.send(Ipc.lookup("system.netd0"), close))
+                            check(Ipc.receive()!!.payload()[2].toInt() == 6)
+                            try {
+                                api.bind(0, 9001)
+                                error("duplicate bind accepted")
+                            } catch (expected: IOException) {
+                                check(expected.message == "UDP port in use")
+                            }
+                            val socket = api.bind(0, 9002)
+                            check(socket.receive(0) == null)
+                            try {
+                                socket.send(0x0a000063, 9000, ByteArray(0))
+                                error("unreachable neighbor accepted")
+                            } catch (expected: IOException) {
+                                check(expected.message == "Neighbor did not answer")
+                            }
+                            socket.send(0x0a000002, 9000, ByteArray(0))
+                            check(socket.receive(100)!!.payload.size == 0)
+                            // Exit with a live socket. The service must reclaim the port.
+                        }
+                        """.trimIndent(),
+                    "netd-parent" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        private fun start(): Int {
+                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve", "eth0"))
+                            check(pid > 0)
+                            while (Ipc.lookup("system.netd0") != pid) {
+                                check(Process.status(pid) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            return pid
+                        }
+
+                        fun main() {
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "dhcp")
+                            val daemon = start()
+                            val api = Sockets()
+                            val lease = api.info(0)
+                            check(lease.address == 0x0a000001 && lease.leaseUntil > 0L)
+                            val socket = api.bind(0, 9001)
+                            val child = Process.spawn(Path("/bin/client"))
+                            check(child > 0)
+                            val peer = api.lookup(0, "station")
+                            check(peer == 0x0a000002)
+                            val payload = ByteArray(4058)
+                            payload[4057] = 123
+                            socket.send(peer, 9000, payload)
+                            val reply = socket.receive(100)!!
+                            check(reply.port == 9000 && reply.source == peer && reply.peer == 2L)
+                            check(reply.payload.size == 4058 && reply.payload[4057].toInt() == 123)
+                            check(Process.status(child) == -1)
+                            while (Process.status(child) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(child) == 0)
+                            check(api.receiveMessage(false)!!.text() == "unrelated")
+                            check(socket.receive(2) == null)
+                            api.bind(0, 9002).close()
+                            check(api.info(0).sockets == 1)
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0.1/24")
+                            val next = start()
+                            val fresh = api.bind(0, 9001)
+                            try {
+                                socket.close()
+                                error("stale descriptor accepted")
+                            } catch (expected: IOException) {
+                                check(api.info(0).sockets == 1)
+                            }
+                            fresh.close()
+                            check(Process.terminate(next))
+                            while (Process.status(next) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(next) == 0)
+                        }
+                        """.trimIndent(),
                     "echo" to
                         """
                         import compukter.process.Ipc

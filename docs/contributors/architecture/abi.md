@@ -659,7 +659,13 @@ core module identity. Imported value-class fields are loaded through their nomin
 
 ## Guest supervision and local IPC
 
-`compukter:core` 13.0.0 emits `compukter:process` ABI 4.0 with 19 operations. Native sessions still
+The bundled `netd` client and service communicate through ordinary local process messages.
+Their private version 1 envelope starts with byte 78, version and operation. Big-endian fields
+at offsets 3, 7, 11, 13 and 17 carry request ID, socket handle, port or timeout, address and a
+64-bit peer or expiry. Payload starts at offset 25. The service keys handles by VM-supplied
+sender PID and clients pin the endpoint PID. This protocol adds no native operations.
+
+`compukter:core` 13.1.0 emits `compukter:process` ABI 4.0 with 19 operations. Native sessions still
 accept process ABI 2 and 3. Selectors 0 through 3 retain their existing signatures.
 
 | Selector | Arguments | Result |

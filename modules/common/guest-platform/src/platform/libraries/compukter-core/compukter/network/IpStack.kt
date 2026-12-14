@@ -60,6 +60,10 @@ public class IpStack(public val nic: Int) {
     private val pending = ArrayList<Ipv4Packet>()
     private val sockets = ArrayList<UdpSocket>()
     internal var forwarding = false
+    // A UDP service never consumes raw IP packets. Bound its shared receive
+    // memory even when all sixteen ports are receiving maximum-size frames.
+    internal var udpOnly = false
+    internal var queuedBytes = 0
 
     public val address: Int get() = local
     public val prefixLength: Int get() = prefix
@@ -168,30 +172,55 @@ public class IpStack(public val nic: Int) {
     public fun resolve(ip: Int): Long {
         checkLink()
         require(ip != 0 && ip != -1 && ip != local && onLink(ip))
-        val now = Network.tick
-        for (entry in neighbors) if (entry.ip == ip && now < entry.until) return entry.mac
+        val cached = neighbor(ip)
+        if (cached != null) return cached.mac
         for (attempt in 0 until 2) {
             arp(1, local, ip, 0L)
             val until = Network.tick + 20
             while (Network.tick < until) {
                 pump(2)
-                for (entry in neighbors) if (entry.ip == ip && Network.tick < entry.until) return entry.mac
+                val found = neighbor(ip)
+                if (found != null) return found.mac
             }
         }
         throw IOException("Neighbor did not answer")
     }
 
-    public fun send(destination: Int, protocol: Int, payload: ByteArray) {
-        checkLink()
-        val packet = Ipv4.encode(local, destination, protocol, 64, payload)
-        if (destination == -1) {
-            Network.flood(nic, packet)
-            return
-        }
+    private fun neighbor(ip: Int): Neighbor? {
+        val now = Network.tick
+        for (entry in neighbors) if (entry.ip == ip && now < entry.until) return entry
+        return null
+    }
+
+    private fun nextHop(destination: Int): Int {
         if (local == 0 || destination == 0 || destination == local) throw IOException("Invalid IP endpoint")
         val next = if (onLink(destination)) destination else gatewayIp
         if (next == 0 || (!onLink(destination) && (Wire.linkLocal(local) || Wire.linkLocal(destination)))) throw IOException("No route")
-        Network.unicast(nic, resolve(next), packet)
+        return next
+    }
+
+    public fun send(destination: Int, protocol: Int, payload: ByteArray) {
+        checkLink()
+        val packet = Ipv4.encode(local, destination, protocol, 64, payload)
+        if (destination == -1) Network.flood(nic, packet)
+        else Network.unicast(nic, resolve(nextHop(destination)), packet)
+    }
+
+    // A daemon must keep servicing other ports during neighbor discovery.
+    internal fun trySend(destination: Int, protocol: Int, payload: ByteArray, probe: Boolean): Boolean {
+        checkLink()
+        if (destination == -1) {
+            send(destination, protocol, payload)
+            return true
+        }
+        val next = nextHop(destination)
+        val entry = neighbor(next)
+        if (entry == null) {
+            if (probe) arp(1, local, next, 0L)
+            return false
+        }
+        Network.unicast(nic, entry.mac, Ipv4.encode(local, destination, protocol, 64, payload))
+        return true
     }
 
     /** Service at most one frame, including requests unrelated to the current socket. */
@@ -217,7 +246,7 @@ public class IpStack(public val nic: Int) {
             for (socket in sockets) if (socket.port == port) socket.offer(packet)
             return
         }
-        if (pending.size < 16) pending.add(packet)
+        if (!udpOnly && pending.size < 16) pending.add(packet)
     }
 
     public fun receive(): Ipv4Packet {
@@ -256,17 +285,22 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
     private val queue = ArrayList<Datagram>()
     private var closed = false
 
-    internal fun clear() { queue.clear() }
+    internal fun clear() {
+        for (datagram in queue) stack.queuedBytes -= datagram.payload.size
+        queue.clear()
+    }
 
     internal fun offer(packet: Ipv4Packet) {
         if (queue.size >= 8) return
         val b = packet.payload
+        if (stack.udpOnly && stack.queuedBytes + b.size - 8 > 49152) return
         val payload = ByteArray(b.size - 8)
+        stack.queuedBytes += payload.size
         b.copyInto(payload, 0, 8, b.size)
         queue.add(Datagram(packet.source, Wire.get16(b, 0), payload, packet.peer))
     }
 
-    public fun send(destination: Int, remotePort: Int, payload: ByteArray) {
+    internal fun encode(remotePort: Int, payload: ByteArray): ByteArray {
         if (closed) throw IOException("Socket closed")
         require(remotePort in 1..65535 && payload.size <= 4058)
         val b = ByteArray(8 + payload.size)
@@ -274,8 +308,20 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
         Wire.put16(b, 2, remotePort)
         Wire.put16(b, 4, b.size)
         payload.copyInto(b, 8)
-        stack.send(destination, 17, b)
+        return b
     }
+
+    public fun send(destination: Int, remotePort: Int, payload: ByteArray) {
+        stack.send(destination, 17, encode(remotePort, payload))
+    }
+
+    private fun take(): Datagram {
+        val datagram = queue.removeAt(0)
+        stack.queuedBytes -= datagram.payload.size
+        return datagram
+    }
+
+    internal fun poll(): Datagram? = if (queue.size == 0) null else take()
 
     public fun receive(ticks: Int): Datagram? {
         require(ticks in 0..65535)
@@ -287,13 +333,13 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
             stack.pump(if (remaining <= 0L) 0 else remaining.toInt())
             if (queue.size == 0 && Network.tick >= until) return null
         }
-        return queue.removeAt(0)
+        return take()
     }
 
     public fun close() {
         if (!closed) {
             closed = true
-            queue.clear()
+            clear()
             stack.release(this)
         }
     }

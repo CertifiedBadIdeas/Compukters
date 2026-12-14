@@ -81,6 +81,59 @@ interfaces. Loops are rejected. Keep the tree and its neighboring chunks loaded.
 
 Cable membership provides no peripheral privileges. Use a configurator to bind remote peripherals.
 
+## Share a cable between applications
+
+On an updated system, `netd0` manages `eth0` and `netd1` manages `eth1`. Both start disabled
+so standalone network programs keep their own receive loop. Choose one owner per interface.
+Use these commands on the sender to reach the echo program below.
+
+```text
+netd static eth0 10.0.0.1/24
+service enable --now netd0
+netd status eth0
+```
+
+The service reads `/etc/netd0.conf` at startup. The default `netd auto eth0` probes for a free
+link-local address. Use `netd dhcp eth0` with a DHCP server or give a static address with optional
+gateway and DNS server, e.g. `netd static eth0 10.0.0.1/24 10.0.0.254 10.0.0.53`. Use `0.0.0.0`
+for an absent gateway. Pick a unique static address on each computer.
+
+- Apply a saved change with `service restart netd0`. This invalidates open sockets.
+- Use `service start netd0` or `service stop netd0` for this boot. Use `service disable --now netd0`
+  to stop the service and clear autostart.
+- `service status netd0` shows process state. `netd status eth0` prints saved settings, then live
+  addressing and socket count when ready. Check `service logs netd0` for acquisition failures.
+- `netd lookup eth0 station` queries the configured in-game DNS server.
+
+```kotlin
+import compukter.network.Sockets
+
+fun main() {
+    val net = Sockets()
+    val socket = net.bind(0, 0)
+    try {
+        socket.send(0x0a000002, 3000, byteArrayOf(42))
+        val reply = socket.receive(100)
+        if (reply != null) println(reply.payload.size)
+    } finally {
+        socket.close()
+    }
+}
+```
+
+Create one `Sockets()` per process. Port zero selects a free port, while a fixed port belongs
+to one process until close or exit. Use `net.info(0)` for the live address and `net.lookup(0, "station")`
+for name resolution. A missing DNS record returns zero. Each UDP datagram carries up to 4058 bytes.
+Each interface supports 16 ports with eight queued datagrams per port and a shared 48 KiB
+receive payload limit. Excess datagrams are dropped.
+A receive deadline starts when the service handles the request. Zero checks the queue once.
+Timeout returns null. IPC itself takes time even for a poll.
+
+Use `net.receiveMessage(false)` for unrelated IPC in the same process. Keep a single reader
+and one outstanding socket call. Reopen sockets after a service restart, link change or lease
+expiry. A disconnected interface, full mailbox or unavailable service can raise `IOException`.
+
+
 ## UDP on a local cable
 
 Run one `IpStack` per active interface and share its sockets within the program. The stack handles

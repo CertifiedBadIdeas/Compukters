@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.core.device.runtime.program.integration
 
+import org.junit.jupiter.api.io.TempDir
 import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
 import ru.lazyhat.compukters.core.network.AntennaPattern
@@ -28,6 +29,8 @@ import ru.lazyhat.compukters.core.network.RadioMedium
 import ru.lazyhat.compukters.core.network.RadioTerminal
 import ru.lazyhat.compukters.core.network.RadioVector
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
+import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
+import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetwork
@@ -47,6 +50,62 @@ import kotlin.test.assertIs
 import kotlin.test.assertSame
 
 class FrameTransportIntegrationTest {
+    @Test
+    fun `netd shares one native link between processes and invalidates sockets on restart`(@TempDir temp: Path) {
+        installFfmRuntime()
+        VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
+        val root = Path.of(requireNotNull(System.getProperty("compukters.services.directory")))
+        val daemon = Path.of(requireNotNull(System.getProperty("compukters.netdRuntime.artifact"))).readBytes()
+        val config = ExperimentalFleetConfig(2, 64, 64, 131072, 131072, 64, 64, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        val rom = testSystemImage(listOf("/bin/client" to root.resolve("netd-client.cpkt").readBytes(), "/bin/netd" to daemon))
+        WorldFileSystemStore.open(temp.toRealPath()).use { store ->
+            VmRuntime.openExperimentalFleet(config).use { fleet ->
+                val machines =
+                    listOf("parent", "peer").mapIndexed { index, name ->
+                        val id = ComputerId.fromLongs(1, index + 1L)
+                        val app = root.resolve("netd-$name.cpkt").readBytes()
+                        VmSession.openInStore(app, store, id, rom, listOf(WiredNetworkHost.SCHEMA)).use { it.transferToFleet(fleet) }
+                    }
+                val network = ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport)
+                val deadline = System.nanoTime() + 15_000_000_000L
+                val halted = mutableSetOf<Long>()
+                try {
+                    network.configure(machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) })
+                    for (tick in 1L..500L) {
+                        network.advance()
+                        machines.filterNot { it in halted }.forEach { fleet.grantFrame(it, tick, 131072, 1_000_000_000L, deadline) }
+                        // A pure native link wait intentionally emits no quiescent event.
+                        // Drive the link clock independently, as the server does.
+                        Thread.sleep(10)
+                        check(System.nanoTime() < deadline) { "Timed out at tick $tick, ${network.status()}" }
+                        while (true) {
+                            when (val event = fleet.poll() ?: break) {
+                                is ExperimentalFleetEvent.Quiescent -> Unit
+                                is ExperimentalFleetEvent.Outcome -> {
+                                    if (event.outcome is VmOutcome.ProcessEntered || event.outcome is VmOutcome.ProcessExited) continue
+                                    assertIs<VmOutcome.Halted>(event.outcome, "Machine ${event.machine} at tick $tick, ${event.outcome}")
+                                    halted += event.machine
+                                }
+                                else -> error("Unexpected fleet event $event")
+                            }
+                        }
+                        if (halted.size == machines.size) break
+                    }
+                    assertEquals(machines.toSet(), halted, network.status().toString())
+                } finally {
+                    machines.forEach { fleet.stop(it) }
+                    val stopped = mutableSetOf<Long>()
+                    val cleanup = System.nanoTime() + 5_000_000_000L
+                    while (stopped.size < machines.size && System.nanoTime() < cleanup) {
+                        val event = fleet.poll()
+                        if (event is ExperimentalFleetEvent.Stopped) stopped += event.machine
+                    }
+                    assertEquals(machines.toSet(), stopped)
+                }
+            }
+        }
+    }
+
     @Test
     fun `autonomous VM sessions forward two addressed frames through a waiting Guest relay`() {
         installFfmRuntime()

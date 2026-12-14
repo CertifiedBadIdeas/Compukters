@@ -341,6 +341,11 @@ polls. A null result can signal a child exit, a stop request, an empty poll or a
 Use one reader per process. Check `message.sender` and read `message.payload()` or access the payload
 directly from offset four in `message.data`. Delivery is local to this computer.
 
+The [network client](../players/peripherals.md#share-a-cable-between-applications) consumes the
+same mailbox. Share one `Sockets()` instance per process and read unrelated messages through
+`receiveMessage(block)`. During an RPC it defers up to eight messages in FIFO order.
+Drain them before issuing more requests. A full inbox can prevent reply delivery.
+
 The following service publishes `/dev/virtual/echo`. It can be installed with the
 [shell service command](../players/getting-started.md#background-services).
 

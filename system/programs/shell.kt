@@ -152,7 +152,7 @@ private fun writeHelp(words: Array<String>) {
     if (words.size == 1) {
         println("help echo clear pwd ls stat cat mkdir mv rm")
         println("kotlinc edit vmbench cmatrix")
-        println("service ps")
+        println("service ps netd")
         println("help <command> for usage")
         println("Relative paths start at /home; quote spaces.")
         println("Arrows: edit/history; Ctrl+U: clear line")
@@ -175,6 +175,7 @@ private fun commandUsage(command: String): String =
     when (command) {
         "help" -> "help [command]"
         "ps" -> "ps"
+        "netd" -> "netd status|auto|dhcp eth0|eth1\nnetd static ethN IP/PREFIX [GATEWAY [DNS]]\nnetd lookup ethN NAME"
         "service" -> "service list | add NAME /path | start|stop|restart|status|logs NAME | enable|disable [--now] NAME"
         "echo" -> "echo [words...]"
         "clear" -> "clear"

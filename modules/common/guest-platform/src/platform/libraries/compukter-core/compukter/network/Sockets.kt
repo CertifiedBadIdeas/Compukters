@@ -1,0 +1,222 @@
+/*
+ * The Compukters Developers
+ *
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package compukter.network
+
+import compukter.concurrent.Tasks
+import compukter.filesystem.decodeUtf8
+import compukter.io.IOException
+import compukter.process.Ipc
+import compukter.process.Message
+import compukter.process.Process
+
+/** One IPC message per operation, including a full 4058-byte UDP payload. */
+internal object NetProtocol {
+    val BIND: Int get() = 1
+    val SEND: Int get() = 2
+    val RECEIVE: Int get() = 3
+    val CLOSE: Int get() = 4
+    val INFO: Int get() = 5
+    val ERROR: Int get() = 6
+    val TIMEOUT: Int get() = 7
+    val HEADER: Int get() = 25
+
+    fun name(nic: Int): String {
+        require(nic in 0..1)
+        return "system.netd" + nic
+    }
+
+    fun packet(op: Int, id: Int, handle: Int, port: Int, ip: Int, bytes: ByteArray): ByteArray {
+        require(bytes.size <= 4058)
+        val frame = ByteArray(HEADER + bytes.size)
+        frame[0] = 78
+        frame[1] = 1
+        frame[2] = op.toByte()
+        Wire.put32(frame, 3, id)
+        Wire.put32(frame, 7, handle)
+        Wire.put16(frame, 11, port)
+        Wire.put32(frame, 13, ip)
+        bytes.copyInto(frame, HEADER)
+        return frame
+    }
+
+    fun valid(frame: ByteArray): Boolean =
+        frame.size >= HEADER && frame.size <= HEADER + 4058 && frame[0].toInt() == 78 && frame[1].toInt() == 1
+
+    fun payload(frame: ByteArray): ByteArray {
+        val data = ByteArray(frame.size - HEADER)
+        frame.copyInto(data, 0, HEADER, frame.size)
+        return data
+    }
+
+    fun putLong(frame: ByteArray, bits: Long) {
+        Wire.put32(frame, 17, (bits ushr 32).toInt())
+        Wire.put32(frame, 21, bits.toInt())
+    }
+
+    fun longValue(frame: ByteArray): Long =
+        (Wire.get32(frame, 17).toLong() shl 32) or (Wire.get32(frame, 21).toLong() and 4294967295L)
+}
+
+public class NetworkInfo internal constructor(
+    public val address: Int,
+    public val prefixLength: Int,
+    public val gateway: Int,
+    public val dns: Int,
+    public val leaseUntil: Long,
+    public val sockets: Int,
+)
+
+/** A socket is valid only for the process and daemon instance which opened it. */
+public class Socket internal constructor(
+    private val client: Sockets,
+    public val nic: Int,
+    public val port: Int,
+    private val owner: Int,
+    private val handle: Int,
+) {
+    private var closed = false
+
+    public fun send(destination: Int, remotePort: Int, payload: ByteArray) {
+        if (closed) throw IOException("Socket closed")
+        require(remotePort in 1..65535 && payload.size <= 4058)
+        client.request(nic, owner, NetProtocol.SEND, handle, remotePort, destination, payload)
+    }
+
+    /** Zero polls the daemon queue once. The IPC round trip can still take ticks. */
+    public fun receive(ticks: Int): Datagram? {
+        if (closed) throw IOException("Socket closed")
+        require(ticks in 0..65535)
+        val b = client.request(nic, owner, NetProtocol.RECEIVE, handle, ticks, 0, ByteArray(0))
+        if (b[2].toInt() == NetProtocol.TIMEOUT) return null
+        return Datagram(Wire.get32(b, 13), Wire.get16(b, 11), NetProtocol.payload(b), NetProtocol.longValue(b))
+    }
+
+    public fun close() {
+        if (closed) return
+        client.request(nic, owner, NetProtocol.CLOSE, handle, 0, 0, ByteArray(0))
+        closed = true
+    }
+}
+
+/** Use one IPC reader per process. Other processes can wait independently. */
+public class Sockets {
+    private val deferred = ArrayList<Message>()
+
+    /** Read unrelated messages through the same single reader, in FIFO order. */
+    public fun receiveMessage(block: Boolean): Message? {
+        if (busy) throw IOException("Concurrent socket request")
+        if (deferred.size > 0) return deferred.removeAt(0)
+        busy = true
+        try {
+            return Ipc.receive(block)
+        } finally {
+            busy = false
+        }
+    }
+
+    private fun pollFrom(pid: Int): Message? {
+        while (deferred.size < 8) {
+            val message = Ipc.receive(false) ?: return null
+            if (message.sender == pid) return message
+            deferred.add(message)
+        }
+        throw IOException("Drain IPC mailbox before using sockets")
+    }
+
+    private var sequence = 0
+    private var busy = false
+
+    internal fun request(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray): ByteArray {
+        if (busy) throw IOException("Concurrent socket request")
+        if (deferred.size >= 8) throw IOException("Drain IPC mailbox before using sockets")
+        busy = true
+        try {
+            val endpoint = NetProtocol.name(nic)
+            if (pid == 0 || Ipc.lookup(endpoint) != pid) throw IOException("Network service unavailable")
+            // Refuse a bind before it allocates a port if the mailbox already
+            // contains more unrelated traffic than the client can defer.
+            if (op == NetProtocol.BIND) {
+                while (deferred.size < 8) {
+                    val message = Ipc.receive(false) ?: break
+                    deferred.add(message)
+                }
+                if (deferred.size == 8) throw IOException("Drain IPC mailbox before using sockets")
+            }
+            sequence++
+            val id = sequence
+            val request = NetProtocol.packet(op, id, handle, port, ip, payload)
+            if (!Ipc.send(pid, request)) throw IOException("Network service busy")
+            var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
+            while (remaining > 0 && !Process.isStopping) {
+                val message = pollFrom(pid)
+                if (message != null) {
+                    val b = message.payload()
+                    if (NetProtocol.valid(b) && Wire.get32(b, 3) == id) {
+                        val code = b[2].toInt()
+                        if (code == NetProtocol.ERROR) throw IOException(decodeUtf8(NetProtocol.payload(b), "netd"))
+                        if (code == op || (op == NetProtocol.RECEIVE && code == NetProtocol.TIMEOUT)) return b
+                        throw IOException("Invalid network reply")
+                    }
+                }
+                if (Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
+                Tasks.sleepTicks(1)
+                remaining--
+            }
+            throw IOException("Network service timeout")
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Port zero requests a free ephemeral port. */
+    public fun bind(nic: Int, port: Int): Socket {
+        require(port in 0..65535)
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val b = request(nic, pid, NetProtocol.BIND, 0, port, 0, ByteArray(0))
+        return Socket(this, nic, Wire.get16(b, 11), pid, Wire.get32(b, 7))
+    }
+
+    public fun info(nic: Int): NetworkInfo {
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val b = request(nic, pid, NetProtocol.INFO, 0, 0, 0, ByteArray(0))
+        if (b.size != NetProtocol.HEADER + 8) throw IOException("Invalid network status")
+        return NetworkInfo(Wire.get32(b, 13), Wire.get16(b, 11), Wire.get32(b, 25), Wire.get32(b, 29),
+            NetProtocol.longValue(b), Wire.get32(b, 7))
+    }
+
+    public fun lookup(nic: Int, name: String): Int {
+        val server = info(nic).dns
+        if (server == 0) throw IOException("No DNS server configured")
+        val xid = sequence
+        val query = Dns.query(name, xid)
+        val socket = bind(nic, 0)
+        try {
+            socket.send(server, 53, query)
+            val deadline = Network.tick + 100
+            while (true) {
+                val left = deadline - Network.tick
+                if (left <= 0L) throw IOException("DNS timeout")
+                val reply = socket.receive(left.toInt()) ?: throw IOException("DNS timeout")
+                if (Dns.matches(reply, server, query, xid)) return Wire.get32(reply.payload, 5)
+            }
+        } finally {
+            socket.close()
+        }
+    }
+}
