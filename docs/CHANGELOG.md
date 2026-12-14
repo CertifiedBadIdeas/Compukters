@@ -178,8 +178,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   Private lists of nullable primitives can avoid boxing when all writes supply scalar values and all
   reads immediately use `?:`. Private integer lists can also store explicit nulls alongside the full
   range of `Int` values. The VM keeps integer widening and narrowing in compiled code.
-  Indexed hash-map assignment avoids boxing a discarded previous value. Eligible map lookups and safe calls
-  with `?:` also avoid temporary boxes. Recompiled programs can use less heap space
+  Indexed hash-map assignment avoids boxing a discarded previous value. Calls followed by `?:`
+  can also avoid temporary boxes for primitive results, including short helper chains, safe calls,
+  map lookups and the previous value returned by `put`. Recompiled programs can use less heap space
   and instruction budget.
   Library generic implementations specialize with the final program, and covariance discovery avoids
   generating unused type combinations that could exhaust the specialization limit in collection programs.

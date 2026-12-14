@@ -2667,6 +2667,7 @@ internal object KotlinProjectLowering {
                         FunctionCompiler(
                             pluginContext = pluginContext,
                             function = instance.concreteDeclaration,
+                            scalarFunctions = if (includeTrustedPlatformBodies) emptyList() else functionInstances,
                             functionId = functionId,
                             blockBase = firstBlock,
                             stringType = stringType,
@@ -2689,8 +2690,8 @@ internal object KotlinProjectLowering {
                             functionIds = functionIds,
                             genericFunctionIds = instanceFunctionIds,
                             genericMemberFunctionIds = genericMemberFunctionIds,
-                            currentInstance = instance,
-                            currentClassInstance = instance.ownerClass,
+                            enclosingInstance = instance,
+                            enclosingClass = instance.ownerClass,
                             constantIds = constantIds,
                             literalIds = literalIds,
                             session = session,
@@ -3014,7 +3015,7 @@ internal object KotlinProjectLowering {
                         closureLayouts = closureLayoutsByExpression,
                         captureCells = captureCellLayoutsBySymbol,
                         localFunctions = localFunctions,
-                        currentClassInstance =
+                        enclosingClass =
                             layout.constructorTarget?.let { symbol ->
                                 val result = layout.shape.result as IrSimpleType
                                 GuestClassInstance(
@@ -3138,7 +3139,7 @@ internal object KotlinProjectLowering {
                     functionIds = functionIds,
                     genericFunctionIds = instanceFunctionIds,
                     genericMemberFunctionIds = genericMemberFunctionIds,
-                    currentClassInstance = classInstance,
+                    enclosingClass = classInstance,
                     constantIds = constantIds,
                     literalIds = literalIds,
                     session = session,
@@ -5288,8 +5289,9 @@ private class FunctionCompiler(
     private val functionIds: Map<org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol, FunctionId>,
     private val genericFunctionIds: Map<GuestFunctionInstance, FunctionId> = emptyMap(),
     private val genericMemberFunctionIds: Map<Pair<IrSimpleFunctionSymbol, GuestClassInstance>, FunctionId> = emptyMap(),
-    private val currentInstance: GuestFunctionInstance? = null,
-    private val currentClassInstance: GuestClassInstance? = null,
+    private val scalarFunctions: List<GuestFunctionInstance> = emptyList(),
+    private val enclosingInstance: GuestFunctionInstance? = null,
+    private val enclosingClass: GuestClassInstance? = null,
     private val constantIds: Map<Constant, ConstantId>,
     private val literalIds: Map<Utf16Literal, Utf16LiteralId>,
     private val session: CompilationSession,
@@ -5328,7 +5330,7 @@ private class FunctionCompiler(
     private val classInitializations: Map<GuestClassInstance, GuestClassInitialization> = emptyMap(),
 ) {
     private val localTypes = mutableListOf<ValueType>()
-    private val values = mutableMapOf<IrValueSymbol, RegisterId>()
+    private var values = mutableMapOf<IrValueSymbol, RegisterId>()
     private val blocks = mutableListOf(MutableBlock())
     private val debug = mutableListOf<DebugEntry>()
     private val exceptions = mutableListOf<ExceptionEntry>()
@@ -7686,7 +7688,15 @@ private class FunctionCompiler(
                 arguments +=
                     withSource((argument as ResolvedCallArgument.Expression).expression) {
                         val value = compileCallArgument(argument, substitute(parameter.type), arguments)
-                        allocate(registerValueType(value)).also { emit(Instruction.Move(it, value)) }
+                        // An inlined parameter already holds the argument evaluated in the outer scope.
+                        // Its immutable binding survives evaluation of every remaining operand.
+                        val read = argument.expression as? IrGetValue
+                        val producer = scalarContext?.first?.instance?.concreteDeclaration
+                        if (read != null && producer != null && producer.parameters.any { it.symbol == read.symbol }) {
+                            value
+                        } else {
+                            allocate(registerValueType(value)).also { emit(Instruction.Move(it, value)) }
+                        }
                     }
             }
             return arguments
@@ -10077,7 +10087,10 @@ private class FunctionCompiler(
         }
     }
 
-    private fun compileWhenStatement(expression: IrWhen) {
+    private fun compileWhenStatement(
+        expression: IrWhen,
+        result: (IrExpression) -> Unit = ::compileStatement,
+    ) {
         val exits = mutableListOf<Int>()
         for ((index, branch) in expression.branches.withIndex()) {
             val isElse = index == expression.branches.lastIndex && branch.condition.isTrueConstant()
@@ -10085,7 +10098,7 @@ private class FunctionCompiler(
                 if (branch.result.isNoWhenBranchMatchedCall()) {
                     emitNoWhenBranchMatched()
                 } else {
-                    compileStatement(branch.result)
+                    result(branch.result)
                 }
             } else {
                 val condition = compileExpression(branch.condition)
@@ -10094,7 +10107,7 @@ private class FunctionCompiler(
                 val otherwise = createBlock()
                 emit(Instruction.Branch(condition, blockId(body), blockId(otherwise)))
                 currentBlock = body
-                compileStatement(branch.result)
+                result(branch.result)
                 if (!isTerminated()) exits += currentBlock
                 currentBlock = otherwise
             }
@@ -10170,6 +10183,12 @@ private class FunctionCompiler(
     }
 
     private fun compileReturn(statement: IrReturn) {
+        scalarContext?.let { (plan, exit) ->
+            if (statement.returnTargetSymbol == plan.instance.concreteDeclaration.symbol) {
+                compileReturnedValue(statement.value, plan, exit)
+                return
+            }
+        }
         val context = returnableContexts[statement.returnTargetSymbol]
         if (context == null && statement.returnTargetSymbol != function.symbol) {
             throw UnsupportedKotlinIr(statement, "return target is outside the current function or inline block")
@@ -10251,7 +10270,7 @@ private class FunctionCompiler(
         val type = resolvedType(block.type)
         val scalar = GuestPrimitive.scalar(type)?.takeUnless { type.isNullable() } ?: return null
         val input = elvis.temporary.initializer
-        if (input is IrCall) return compileMapElvis(input, type, elvis.absent)
+        if (input is IrCall) return compileScalarReturn(input, type, scalar.scalar, elvis.absent)
         val safe = (input as? IrBlock)?.nullBranch(IrStatementOrigin.SAFE_CALL) ?: return null
         if (safe.absent !is IrConst || safe.absent.value != null || resolvedType(safe.present.type) != type) return null
         compileStatement(safe.temporary)
@@ -10259,61 +10278,137 @@ private class FunctionCompiler(
         return scalarChoice(missing, elvis.absent, type, scalar.scalar) { compileExpression(safe.present, type) }
     }
 
+    private data class ScalarExit(
+        val type: IrType,
+        val destination: RegisterId,
+        val hits: MutableList<Int> = mutableListOf(),
+        val misses: MutableList<Int> = mutableListOf(),
+    )
+
+    private var scalarContext: Pair<GuestScalarReturns.Plan, ScalarExit>? = null
+    private val currentInstance get() = scalarContext?.first?.instance ?: enclosingInstance
+    private val currentClassInstance get() = if (scalarContext == null) enclosingClass else currentInstance?.ownerClass
+
     @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun compileMapElvis(
+    private fun scalarProducer(call: IrCall): GuestFunctionInstance? {
+        val target = call.symbol.owner
+        if (target.symbol in localFunctions || target.isSuspend || trustedIntrinsic(target) != null) return null
+        val id =
+            if (!target.isFakeOverride && !target.requiresVirtualDispatch()) {
+                projectFunctionId(call, target)
+            } else {
+                // A compiler-owned factory fixes the exact receiver even through an interface.
+                val receiver = call.dispatchReceiver as? IrGetValue ?: return null
+                val local = receiver.symbol.owner as? IrVariable ?: return null
+                val initializer = local.initializer as? IrCall ?: return null
+                val name = compilerSourceDependencies(initializer).singleOrNull() ?: return null
+                val view = resolveClassInstance(receiver.type) ?: return null
+                if (local.isVar || initializer.typeArguments.map { it?.let(::resolvedType) } != view.arguments) {
+                    return null
+                }
+                val exact = trustedCollection(name, view.arguments)?.instance ?: return null
+                val method = GuestConcreteReceivers.directTarget(call, exact) ?: return null
+                genericMemberFunctionIds[method.symbol to exact]
+            } ?: return null
+        return scalarFunctions.getOrNull(id.value.toInt())?.takeIf {
+            val function = it.concreteDeclaration
+            loweredParameters(function, session).size == function.parameters.size
+        }
+    }
+
+    private fun compileScalarReturn(
         call: IrCall,
         type: IrType,
+        scalar: ValueType,
         fallback: IrExpression,
     ): RegisterId? {
-        val get = call.symbol.owner
-        if (get.name.asString() != "get" || call.arguments.size != 2 || call.superQualifierSymbol != null) return null
-        val receiver = call.dispatchReceiver as? IrGetValue ?: return null
-        val key = call.arguments[1] ?: return null
-        if (resolvedType(receiver.type).isNullable()) return null
-        val view = resolveClassInstance(receiver.type) ?: return null
-        val name = view.declaration.fqNameWhenAvailable?.asString()
-        if (name != "kotlin.collections.HashMap") {
-            if (name != "kotlin.collections.Map" && name != "kotlin.collections.MutableMap") return null
-            val local = receiver.symbol.owner as? IrVariable ?: return null
-            val initializer = local.initializer as? IrCall ?: return null
-            val factory = initializer.symbol.owner
-            if (local.isVar || !factory.isExternal || initializer.typeArguments.map { it?.let(::resolvedType) } != view.arguments ||
-                hashCollectionFactories[factory.fqNameWhenAvailable?.asString()] != "kotlin.collections.HashMap"
-            ) {
-                return null
+        if (scalarFunctions.isEmpty() || scalarContext != null || activeList != null ||
+            defaultTypeSubstitutions.isNotEmpty() || valueClassInitializerInstance != null
+        ) {
+            return null
+        }
+        val plan = GuestScalarReturns(type, ::scalarProducer).plan(call, session.expansionBudget) ?: return null
+        val exit = ScalarExit(type, allocate(scalar))
+        compileProducer(call, plan, exit)
+        if (exit.misses.isNotEmpty()) {
+            currentBlock = createBlock()
+            exit.misses.forEach { patchJumpTarget(it, currentBlock) }
+            compileScalarFallback(fallback, type, exit.destination)
+            if (!isTerminated()) {
+                exit.hits += currentBlock
+                jumpTo(0)
             }
         }
-        if (view.arguments.size != 2 || view.arguments[1] != type || view.arguments[0] != resolvedType(key.type)) return null
-        val map = trustedCollection("kotlin.collections.HashMap", view.arguments) ?: return null
-        val node = trustedCollection("kotlin.collections.HashMapNode", view.arguments) ?: return null
-        val field = node.layout?.fields?.singleOrNull { it.property.name.asString() == "value" } ?: return null
-        if (field.type != GuestPrimitive.scalar(type)?.scalar) return null
-        val find =
-            genericMemberFunctionIds.entries
-                .singleOrNull { (member, _) ->
-                    val (symbol, owner) = member
-                    owner == map.instance && symbol.owner.name.asString() == "find"
-                }?.value ?: return null
+        if (exit.hits.isNotEmpty()) {
+            currentBlock = createBlock()
+            exit.hits.forEach { patchJumpTarget(it, currentBlock) }
+        }
+        return exit.destination
+    }
 
-        // Reuse the library lookup so hash/equality callbacks run once, including on collisions.
-        val source = compileExpression(receiver)
-        val concrete = ValueType.Ref(false, map.ownerType)
-        val instance =
-            if (registerValueType(source) == concrete) {
-                source
-            } else {
-                allocate(concrete).also { emit(Instruction.CheckedCast(it, source, map.ownerType)) }
+    private fun compileProducer(
+        call: IrCall,
+        plan: GuestScalarReturns.Plan,
+        exit: ScalarExit,
+    ) {
+        val callee = plan.instance.concreteDeclaration
+        // Evaluate explicit arguments in the caller, before rebinding any symbols. loadValue
+        // snapshots mutable locals, and compileExpression adapts the proven receiver type.
+        val bindings = mutableMapOf<IrValueSymbol, RegisterId>()
+        callee.parameters.forEachIndexed { index, parameter ->
+            val argument = requireNotNull(call.arguments[index])
+            bindings[parameter.symbol] = compileCallArgument(ResolvedCallArgument.Expression(argument), parameter.type)
+            if (isTerminated()) return
+        }
+        val outer = scalarContext
+        val locals = values
+        try {
+            scalarContext = plan to exit
+            values = bindings
+            (callee.body as IrBlockBody).statements.forEach(::compileStatement)
+            if (!isTerminated()) emit(Instruction.Unreachable)
+        } finally {
+            values = locals
+            scalarContext = outer
+        }
+    }
+
+    private fun compileReturnedValue(
+        value: IrExpression,
+        plan: GuestScalarReturns.Plan,
+        exit: ScalarExit,
+    ) {
+        if (isTerminated()) return
+        when {
+            value.type == exit.type -> {
+                val source = compileExpression(value, exit.type)
+                if (isTerminated()) return
+                emit(Instruction.Move(exit.destination, source))
+                exit.hits += currentBlock
+                jumpTo(0)
             }
-        val argument = compileExpression(key, view.arguments[0])
-        val nullable = ValueType.Ref(true, node.ownerType)
-        val entry = allocate(nullable)
-        emit(Instruction.Call(Destination.Register(entry), FunctionRef.Local(find), listOf(instance, argument)))
-        val absent = allocate(nullable).also { emit(Instruction.Null(it)) }
-        val missing = allocate(ValueType.Bool).also { emit(Instruction.RefEqual(it, entry, absent)) }
-        return scalarChoice(missing, fallback, type, field.type) {
-            val present = allocate(ValueType.Ref(false, node.ownerType))
-            emit(Instruction.CheckedCast(present, entry, node.ownerType))
-            allocate(field.type).also { emit(Instruction.FieldGet(it, present, FieldRef.Local(field.id))) }
+
+            value is IrConst -> {
+                exit.misses += currentBlock
+                jumpTo(0)
+            }
+
+            value is IrBlock -> {
+                value.statements.dropLast(1).forEach(::compileStatement)
+                compileReturnedValue(value.statements.last() as IrExpression, plan, exit)
+            }
+
+            value is IrWhen -> {
+                compileWhenStatement(value) { compileReturnedValue(it, plan, exit) }
+            }
+
+            value is IrCall -> {
+                compileProducer(value, plan.forwarded.getValue(value), exit)
+            }
+
+            else -> {
+                error("unproven scalar return")
+            }
         }
     }
 
@@ -10327,6 +10422,19 @@ private class FunctionCompiler(
                     session.trustedPlatformModule(instance.declaration.file.fileEntry.name) != null
             }?.value
 
+    private fun compileScalarFallback(
+        fallback: IrExpression,
+        type: IrType,
+        destination: RegisterId,
+    ) {
+        if (fallback.type.isNothing()) {
+            compileStatement(fallback)
+        } else {
+            val value = compileExpression(fallback, type)
+            if (!isTerminated()) emit(Instruction.Move(destination, value))
+        }
+    }
+
     private fun scalarChoice(
         missing: RegisterId,
         fallback: IrExpression,
@@ -10339,12 +10447,7 @@ private class FunctionCompiler(
         val hit = createBlock()
         emit(Instruction.Branch(missing, blockId(miss), blockId(hit)))
         currentBlock = miss
-        if (fallback.type.isNothing()) {
-            compileStatement(fallback)
-        } else {
-            val value = compileExpression(fallback, type)
-            if (!isTerminated()) emit(Instruction.Move(destination, value))
-        }
+        compileScalarFallback(fallback, type, destination)
         val exit = currentBlock.takeUnless { isTerminated() }
         currentBlock = hit
         val present = read()

@@ -67,6 +67,15 @@ test `nullable references lower null comparisons Elvis and reference safe calls`
 [`kotlin_writer.rs`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-artifact/src/test/rust/executable-conformance/kotlin_writer.rs),
 scenario `nullable-references`.
 
+When a call such as `choose(input) ?: defaultValue()` returns a primitive or null, the compiler
+can pass the primitive directly to the result and evaluate the default only on null. This also works
+through short chains of known functions. Saving the nullable result for later keeps its normal
+representation. See [nullable scalar returns](../../contributors/architecture/compiler.md#nullable-scalar-returns).
+In `MinimalScriptLoweringTest`, `primitive collection reads avoid intermediate objects only for proven receivers`
+checks generated code for direct helpers, recursion and retained references. The `hash collections preserve
+primitive and nullable storage` case in `testKotlinHashCollectionsVmConformance` checks early returns,
+argument side effects and cleanup in the caller.
+
 **Related work:** [#654](https://github.com/CertifiedBadIdeas/Compukters/issues/654)
 
 ## Explicit `throw`, `try`, `catch`, and `finally`

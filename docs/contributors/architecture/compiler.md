@@ -496,11 +496,9 @@ virtual getter remains available for calls through an interface. An implicit cas
 follows the same checked conversion can reuse the checked register with the same nullability.
 
 `HashMap<K, V>` owns an array of nullable node references. A lookup reads the table after hashing,
-then traverses the collision chain using non-null nodes. Growth relinks the same entries. For an
-immediate Elvis expression with a non-null primitive result, the compiler can call the library's
-specialized `find` once and load the value field on a hit. It requires a concrete hash map or an
-immutable local initialized by a matching trusted map factory. Both type arguments must be known.
-Unknown receivers, stored nullable values and escaping lookup results keep the public getter path.
+then traverses the collision chain using non-null nodes. Growth relinks the same entries. A lookup or update followed
+by Elvis uses the same return analysis as an ordinary Guest function. The compiler does not need
+the map's node layout or a second lookup to obtain the previous value.
 
 The inline indexed assignment extension uses the standard hash map update routine when the receiver
 is a `HashMap`. The update can skip converting the old scalar to a nullable result. Explicit `put`
@@ -512,6 +510,24 @@ a non-null primitive success result followed by Elvis can branch directly to the
 and key are evaluated once, and the fallback remains on the null branch. Normal lowering accounts for
 the resulting instructions and remaining heap allocations. No changes to VM instructions or checkpoint
 encoding are required.
+
+### Nullable scalar returns
+
+After generic specialization, `GuestScalarReturns` examines a call used directly as the left operand
+of `?:` with a non-null primitive result. The target must be known. For an immutable receiver created by
+a compiler-owned factory, `GuestConcreteReceivers` verifies the final override and the substituted
+signature. Ordinary virtual calls with an unknown implementation keep their dispatch.
+
+Every return path must yield a scalar of the requested type, literal null or another proven call.
+The analysis follows blocks and exhaustive branches, including the null test in a safe call.
+It charges the shared expansion budget before lowering, with a limit of four call levels and
+256 nodes including argument and result overhead per site. Existing nullable references, unresolved
+calls, nested declarations, suspension and exception handlers inside the producer retain ordinary calls.
+
+The caller evaluates arguments once and binds them to the concrete body in a separate local scope.
+A present result writes a scalar register. Null exits share the original fallback in the caller's
+scope, so a return from that fallback still runs the caller's finally blocks. Other uses retain
+the original function and nullable ABI. The emitted code can be larger at the call site.
 
 ## Small-function optimization
 

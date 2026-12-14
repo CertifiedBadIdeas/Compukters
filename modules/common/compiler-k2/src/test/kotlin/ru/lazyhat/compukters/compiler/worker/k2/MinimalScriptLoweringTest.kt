@@ -6103,6 +6103,8 @@ class MinimalScriptLoweringTest {
                             check(map$index[$first] == $second)
                             check(map$index[$second] != $first)
                             check(map$index.put($first, $first) == $second && map$index.size == 1)
+                            check((map$index.put($first, $second) ?: $second) == $first)
+                            check((map$index.put($first, $first) ?: $first) == $second)
                             check(map$index.keys.iterator().next() == $first)
                             check(map$index.values.iterator().next() == $first)
                             check(map$index.entries.iterator().next().value == $first)
@@ -6148,7 +6150,20 @@ class MinimalScriptLoweringTest {
                 fun unknown(map: Map<Int, Int>, key: Int): Int = map[key] ?: 5
                 fun nullable(map: HashMap<Int, Int?>, key: Int): Int = map[key] ?: 5
                 fun read(cell: Cell?): Int = cell?.value ?: 5
+                fun replace(map: HashMap<Int, Int>, key: Int): Int = map.put(key, 1) ?: 5
+                fun unproven(map: MutableMap<Int, Int>, key: Int): Int = map.put(key, 1) ?: 5
+                fun choose(x: Long): Long? = if (x > 0L) x * 3L else null
+                fun forward(x: Long): Long? = choose(x)
+                fun consume(x: Long): Long = forward(x) ?: -1L
+                fun keep(x: Long): Long? = forward(x)
+                fun existing(x: Long?): Long? = x
+                fun observe(x: Long?): Long = existing(x) ?: -1L
+                fun recursive(x: Int): Int? = if (x == 0) 1 else recursive(x - 1)
+                fun bounded(x: Int): Int = recursive(x) ?: 0
                 fun main() {
+                    val numbers = HashMap<Int, Int>()
+                    check(replace(numbers, 1) == 5 && unproven(numbers, 1) == 1)
+                    check(consume(4L) == 12L && observe(keep(-2L)) == -1L && bounded(2) == 1)
                     val list = ArrayList<Int>()
                     list.add(4)
                     check(list.set(0, fast(2)) == 4)
@@ -6177,6 +6192,13 @@ class MinimalScriptLoweringTest {
                     code.any { it is Instruction.ArrayStore } && code.none { it is Instruction.CallInterface }
                 },
             )
+            assertTrue(body("replace").none { it is Instruction.FieldGet && it.field is FieldRef.Imported })
+            assertTrue(body("replace").any { it is Instruction.ArrayLoad })
+            assertTrue(body("unproven").any { it is Instruction.CallInterface })
+            assertTrue(body("consume").none { it is Instruction.Call || it is Instruction.NewObject || it is Instruction.FieldGet })
+            assertTrue(body("keep").any { it is Instruction.Call })
+            assertTrue(body("observe").any { it is Instruction.Call })
+            assertTrue(body("bounded").any { it is Instruction.Call })
             assertTrue(body("fast").none { it is Instruction.CallInterface })
             assertTrue(body("fast").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
             // The inlined assignment includes a fallback put(receiver, key, value).
@@ -6206,7 +6228,39 @@ class MinimalScriptLoweringTest {
                     val number = map[key] ?: return -1
                     return number * 2
                 }
+                fun select(flag: Boolean, x: Int): Int? {
+                    if (!flag) return null
+                    return if (x < 0) null else x
+                }
+                fun forward(flag: Boolean, x: Int): Int? = select(flag, x)
+                fun fallback(probe: Probe, flag: Boolean): Int {
+                    try {
+                        return forward(flag, probe.next()) ?: return -probe.next()
+                    } finally {
+                        probe.next()
+                    }
+                }
+                fun combine(first: Int, second: Int): Int {
+                    val scale = 100
+                    return first * scale + second
+                }
+                fun snapshot(first: Int, probe: Probe): Int? {
+                    if (first < 0) return null
+                    return combine(first, probe.next())
+                }
+                fun guarded(probe: Probe): Int? {
+                    try { return probe.next() } finally { probe.next() }
+                }
                 fun main() {
+                    val calls = Probe(0)
+                    check(fallback(calls, true) == 1 && calls.calls == 2)
+                    check(fallback(calls, false) == -4 && calls.calls == 5)
+                    check((guarded(calls) ?: 0) == 6 && calls.calls == 7)
+                    val updates = mutableMapOf<Int, Int>()
+                    check((updates.put(calls.next(), calls.next()) ?: calls.next()) == 10 && calls.calls == 10)
+                    check((updates.put(8, calls.next()) ?: calls.next()) == 9 && calls.calls == 11)
+                    check((snapshot(calls.calls, calls) ?: -1) == 1112 && calls.calls == 12)
+                    check(updates[8] == 11)
                     val probe = Probe(0)
                     val exact = mutableMapOf<Int, Int>()
                     val reader = exact

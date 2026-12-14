@@ -24,6 +24,7 @@ internal object GuestIrOptimizations {
         GuestLocalAliases.lower(files, pluginContext.irBuiltIns.unitType, budget, copies, session)
         GuestScalarReplacement.lower(files, pluginContext.irBuiltIns.unitType, budget)
         GuestScalarLists.lower(files, pluginContext, budget)
+        session.expansionBudget = budget
     }
 
     class ExpansionBudget(

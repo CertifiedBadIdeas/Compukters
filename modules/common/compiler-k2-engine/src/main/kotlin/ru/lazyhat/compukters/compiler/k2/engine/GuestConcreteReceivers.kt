@@ -135,6 +135,11 @@ internal object GuestConcreteReceivers {
     private fun directTarget(
         expression: IrCall,
         exact: IrType,
+    ): IrSimpleFunction? = exact.instance()?.let { directTarget(expression, it) }
+
+    fun directTarget(
+        expression: IrCall,
+        instance: GuestClassInstance,
     ): IrSimpleFunction? {
         if (expression.superQualifierSymbol != null || expression.typeArguments.isNotEmpty() ||
             expression.arguments.any { it == null }
@@ -144,7 +149,6 @@ internal object GuestConcreteReceivers {
         val original = expression.symbol.owner
         if (original.name.asString() in setOf("equals", "hashCode", "toString")) return null
         val dispatch = original.resolveFakeOverrideMaybeAbstract() ?: original
-        val instance = exact.instance() ?: return null
         if (instance.declaration.modality != Modality.FINAL) return null
         val candidates =
             members(instance.declaration)

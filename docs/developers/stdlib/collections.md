@@ -333,7 +333,9 @@ destination operations, enclosing generic class parameters and receiver evaluati
 `containsKey`, `containsValue`, indexed lookup, `put`, indexed assignment, `remove` and `clear`. `get`, `put`
 and `remove` return nullable values. Use `containsKey` to distinguish an absent key from a stored null.
 On a hash map, `map[key] = value` can avoid boxing the previous scalar value. Explicit `put` still
-returns the previous value. Both forms preserve the original key and the identity of a live entry.
+returns the previous value. With a known implementation and non-null primitive values,
+`map.put(key, value) ?: fallback` and `map[key] ?: fallback` can avoid the temporary box.
+Both forms of update preserve the original key and the identity of a live entry.
 `key in map` tests key membership; `isNotEmpty()` and `for ((key, value) in map)` are also supported.
 `keys`, `values` and `entries` are live read-only views, including views
 obtained before a map mutation. `Map.Entry` exposes `key` and `value`; a hash-map entry can be cast to the
@@ -410,7 +412,8 @@ and value class keys`, with and without attached platform sources.
 
 `MinimalScriptLoweringTest` verifies the generated paths in
 `primitive collection reads avoid intermediate objects only for proven receivers`.
-The primitive storage conformance case checks lazy fallback effects, collisions and removal.
+The primitive storage conformance case checks lazy fallback effects, argument evaluation, collisions and removal.
+The twelve primitive families case checks the previous value returned by `put` with an immediate default.
 The live views case checks that indexed replacement hashes once and preserves the original key.
 `testKotlinMutableListVmConformance` checks negative, extreme and past-end reads and writes after
 growth, including replacement when the value expression itself grows the list.
