@@ -18,6 +18,8 @@
 
 package compukter.network
 
+import compukter.io.IOException
+
 /** One shared cable interface. Addresses are opaque 64-bit values, independent of IP. */
 public object Network {
     public fun interfaceIndex(path: String): Int = when (path) {
@@ -63,7 +65,12 @@ public object Network {
     /** A frame, or an empty array on timeout, local mail or stop. Leaves IPC queued. */
     public fun readOrMessage(nic: Int, ticks: Int): ByteArray {
         require(nic in 0..1 && ticks in 0..65535)
-        return NetworkBindings.readOrMessage(nic, ticks)
+        try {
+            return NetworkBindings.readOrMessage(nic, ticks)
+        } catch (unavailable: IllegalStateException) {
+            // Checkpoint settlement interrupts transient waits before restoring Guest code.
+            throw IOException(unavailable.message, unavailable)
+        }
     }
 
     /**
@@ -73,7 +80,12 @@ public object Network {
      */
     public fun awaitMessage(ticks: Int, peerPid: Int): Int {
         require(ticks >= 0 && peerPid >= 0)
-        return NetworkBindings.awaitMessage(ticks, peerPid)
+        try {
+            return NetworkBindings.awaitMessage(ticks, peerPid)
+        } catch (unavailable: IllegalStateException) {
+            // Checkpoint settlement interrupts transient waits before restoring Guest code.
+            throw IOException(unavailable.message, unavailable)
+        }
     }
 
     /** Observe the next emission on this cable. Source at 2, destination at 10, payload at 18. */

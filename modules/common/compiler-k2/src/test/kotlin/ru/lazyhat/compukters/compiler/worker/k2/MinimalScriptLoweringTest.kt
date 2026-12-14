@@ -12137,6 +12137,28 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-interrupt" to
+                        """
+                        import compukter.io.IOException
+                        import compukter.network.Network
+
+                        fun main() {
+                            var interrupted = 0
+                            try {
+                                Network.readOrMessage(0, 100)
+                            } catch (failure: IOException) {
+                                check(failure.message == "detached" && failure.cause is IllegalStateException)
+                                interrupted++
+                            }
+                            try {
+                                Network.awaitMessage(100, 0)
+                            } catch (failure: IOException) {
+                                check(failure.message == "detached" && failure.cause is IllegalStateException)
+                                interrupted++
+                            }
+                            check(interrupted == 2)
+                        }
+                        """.trimIndent(),
                     "netd-turn" to
                         """
                         import compukter.filesystem.Path

@@ -488,6 +488,8 @@ On the native fleet, `Network.readOrMessage(nic, ticks)` reads at most one envel
 an empty array on timeout, stop or local mail. `Network.awaitMessage(ticks, peerPid)` watches
 the process mailbox, optionally waking if a peer exits. Use PID zero to watch only mail and
 stop. The result is the remaining computer ticks, -1 on timeout or -2 on stop or peer exit.
+Both calls report checkpoint interruption as `IOException` with the original cause. After
+restore, the online daemon reacquires the interface. Clients must reopen invalidated sockets.
 Neither call consumes mail. Read it with `Ipc.receive(false)` and keep one reader per process.
 The single-grant test in `FrameTransportIntegrationTest` verifies two-way delivery and peer
 exit without an additional tick.

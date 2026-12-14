@@ -39,6 +39,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkLink
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
 import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
+import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import ru.lazyhat.compukters.lang.runtime.vm.VmSession
@@ -50,6 +51,28 @@ import kotlin.test.assertIs
 import kotlin.test.assertSame
 
 class FrameTransportIntegrationTest {
+    @Test
+    fun `netd wait interruptions reach Guest IO handlers with their original cause`() {
+        installFfmRuntime()
+        VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
+        val root = Path.of(requireNotNull(System.getProperty("compukters.services.directory")))
+        VmSession.open(root.resolve("netd-interrupt.cpkt").readBytes(), listOf(WiredNetworkHost.SCHEMA)).use { vm ->
+            fun next(): VmOutcome {
+                repeat(100) {
+                    val outcome = vm.advance(131072, 131072, 64)
+                    if (outcome != VmOutcome.SliceExhausted) return outcome
+                }
+                error("No boundary after network wait")
+            }
+            for (op in listOf(9, 10)) {
+                val request = assertIs<VmOutcome.HostRequestBatch>(next()).requests.single()
+                assertEquals(op, request.operation)
+                vm.resumeFailure(request.identity, HostFailureKind.UNAVAILABLE, "detached")
+            }
+            assertIs<VmOutcome.Halted>(next())
+        }
+    }
+
     @Test
     fun `netd mailbox and frame waits complete under a single grant`(
         @TempDir temp: Path,
