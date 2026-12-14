@@ -176,7 +176,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   when a helper performs the operation. Loops can also reuse list bounds across calls that
   cannot retain or resize the list.
   Recompiled programs can reuse previously checked fields, array elements and lengths across
-  expressions and branches when all paths agree on the value.
+  expressions and branches when all paths agree on the value. They can also reuse identical
+  arithmetic results and successful type checks while the operands remain unchanged.
+  The JIT can keep direct calls at the start of a successor block inside a compiled loop.
   Private lists of nullable primitives can avoid boxing when all writes supply scalar values and all
   reads immediately use `?:`. Private integer lists can also store explicit nulls alongside the full
   range of `Int` values. The VM keeps integer widening and narrowing in compiled code.

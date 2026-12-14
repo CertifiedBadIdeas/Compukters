@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.compiler.artifact.analysis
 
+import ru.lazyhat.compukters.compiler.artifact.model.DebugEntry
 import ru.lazyhat.compukters.compiler.artifact.model.DebugEntryId
 import ru.lazyhat.compukters.compiler.artifact.model.Destination
 import ru.lazyhat.compukters.compiler.artifact.model.FunctionFlag
@@ -32,13 +33,7 @@ object TemporaryRegisters {
         val blocks = module.blocks.toMutableList()
         val exceptions = module.exceptions.toMutableList()
         val instructionBoundaries = mutableMapOf<Int, IntArray>()
-        // Inline parents must retain a distinct instruction position in the canonical debug table.
-        val debugAnchors =
-            module.debug
-                .mapNotNull { it.inlineParent }
-                .map { parent ->
-                    module.debug[parent.value.toInt()].let { it.block.value.toInt() to it.instruction.toInt() }
-                }.toSet()
+        val debugAnchors = module.debugAnchors()
         val functions =
             module.functions.map { function ->
                 if (FunctionFlag.ABSTRACT in function.flags || function.values.isEmpty()) return@map function
@@ -136,30 +131,41 @@ object TemporaryRegisters {
                 }
                 function.copy(values = values, safepointRoots = emptyList())
             }
-        val relocatedDebug =
-            module.debug.map { entry ->
-                instructionBoundaries[entry.block.value.toInt()]?.let { boundaries ->
-                    entry.copy(instruction = boundaries[entry.instruction.toInt()].toUInt())
-                } ?: entry
-            }
-        // A removed instruction's source position applies until the next entry; the last entry at a
-        // collapsed boundary wins. Keep record IDs dense and relocate the surviving inline parents.
-        val retainedDebug =
-            relocatedDebug.indices.filter { index ->
-                val next = relocatedDebug.getOrNull(index + 1)
-                val entry = relocatedDebug[index]
-                next == null || entry.function != next.function || entry.block != next.block || entry.instruction != next.instruction
-            }
-        val debugIds = IntArray(relocatedDebug.size) { -1 }
-        retainedDebug.forEachIndexed { new, old -> debugIds[old] = new }
-        val debug =
-            retainedDebug.map { index ->
-                val entry = relocatedDebug[index]
-                entry.copy(
-                    inlineParent = entry.inlineParent?.let { parent -> DebugEntryId.of(debugIds[parent.value.toInt()].toUInt()) },
-                )
-            }
+        val debug = module.relocateDebug(instructionBoundaries)
         return ReferenceLiveness.derive(module.copy(functions = functions, blocks = blocks, exceptions = exceptions, debug = debug))
+    }
+}
+
+// Inline parents must retain a distinct instruction position in the canonical debug table.
+internal fun Module.debugAnchors(): Set<Pair<Int, Int>> =
+    debug
+        .mapNotNull { it.inlineParent }
+        .map { parent ->
+            debug[parent.value.toInt()].let { it.block.value.toInt() to it.instruction.toInt() }
+        }.toSet()
+
+internal fun Module.relocateDebug(instructionBoundaries: Map<Int, IntArray>): List<DebugEntry> {
+    val relocatedDebug =
+        debug.map { entry ->
+            instructionBoundaries[entry.block.value.toInt()]?.let { boundaries ->
+                entry.copy(instruction = boundaries[entry.instruction.toInt()].toUInt())
+            } ?: entry
+        }
+    // A removed instruction's source position applies until the next entry; the last entry at a
+    // collapsed boundary wins. Keep record IDs dense and relocate the surviving inline parents.
+    val retainedDebug =
+        relocatedDebug.indices.filter { index ->
+            val next = relocatedDebug.getOrNull(index + 1)
+            val entry = relocatedDebug[index]
+            next == null || entry.function != next.function || entry.block != next.block || entry.instruction != next.instruction
+        }
+    val debugIds = IntArray(relocatedDebug.size) { -1 }
+    retainedDebug.forEachIndexed { new, old -> debugIds[old] = new }
+    return retainedDebug.map { index ->
+        val entry = relocatedDebug[index]
+        entry.copy(
+            inlineParent = entry.inlineParent?.let { parent -> DebugEntryId.of(debugIds[parent.value.toInt()].toUInt()) },
+        )
     }
 }
 
@@ -169,7 +175,7 @@ private fun Destination.remap(register: (RegisterId) -> RegisterId): Destination
         is Destination.Register -> Destination.Register(register(id))
     }
 
-private fun Instruction.remapRegisters(register: (RegisterId) -> RegisterId): Instruction =
+internal fun Instruction.remapRegisters(register: (RegisterId) -> RegisterId): Instruction =
     when (this) {
         is Instruction.InlineConstruct -> {
             copy(destination = register(destination), components = components.map(register))

@@ -342,6 +342,7 @@ class LibraryModuleLinkerTest {
     @Test
     fun `linker recomputes block cost requirements after adding a library`() {
         val base = libraryModule()
+        val accumulator = RegisterId.of(0u)
         val expensive =
             base.copy(
                 blocks =
@@ -349,7 +350,9 @@ class LibraryModuleLinkerTest {
                         if (index == 0) {
                             block.copy(
                                 instructions =
-                                    List(70) { Instruction.Const(RegisterId.of(0u), ConstantId.of(1u)) } +
+                                    // Each addition reads the previous result. Repeated constant writes are dead.
+                                    listOf(Instruction.Const(accumulator, ConstantId.of(1u))) +
+                                        List(69) { Instruction.Add(accumulator, accumulator, accumulator) } +
                                         Instruction.Return(Destination.Unit),
                             )
                         } else {

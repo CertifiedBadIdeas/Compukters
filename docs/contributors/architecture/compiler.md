@@ -678,6 +678,25 @@ at most 64 facts and the analysis keeps at most 64 pending block entries. Exceed
 discards information. `HeapValueForwardingTest` covers the proof and invalidation rules.
 The existing register allocator removes coalesced copies and rebuilds liveness and roots.
 
+### Propagating SSA values
+
+After heap forwarding, `SsaValues` versions each register definition and assigns a common
+value number to identical typed computations. The key preserves operand order, conversion
+modes, target types and immediates. A replacement needs a register that still holds the result
+on every incoming path. Overwriting the source of a copy leaves the old definition intact.
+A successful division or checked cast can supply a later identical result. The first operation
+stays in place, including when its value is unused. Calls, allocations and heap accesses
+never supply expression keys.
+
+At a join, each phi uses the original register. Equal incoming numbers survive a forward
+join. Loop headers, backward edges and suspension continuations start with fresh numbers.
+A worklist follows all incoming definitions, including deferred backedges, before discarding
+unused copies, constants and nulls. Inline debug anchors stay in place. The linker relocates
+source positions before register allocation. The SSA graph lives only during compilation.
+
+The pass skips functions with exception handlers, more than 8,192 instructions or more than
+65,536 register slots across block entries. `SsaValuesTest` covers reuse and invalidation.
+
 ### Register allocation
 
 After reachability pruning and relocation, the linker reuses temporary registers whose lifetimes do not overlap.
