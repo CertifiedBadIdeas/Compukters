@@ -56,8 +56,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   when intermediate bits are unobservable. The JIT can also group independent Float and Double
   updates into SIMD instructions, unroll counted loops and handle common numeric conversions.
   Some integer loops now use cheaper constant multiplication. Sequential IntArray sums and
-  bitwise reductions can process eight elements per bounds check. Programs retain their
-  instruction budgets and can resume after unloading.
+  bitwise reductions can process eight elements per bounds check. Read-only loops can reuse
+  field values and successful casts, and skip temporary call frames for common indexed reads.
+  Programs retain their instruction budgets and can resume after unloading.
 
 - Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
   shallow copies, `distinct` and the `associate` family. Copying into a supplied destination supports
