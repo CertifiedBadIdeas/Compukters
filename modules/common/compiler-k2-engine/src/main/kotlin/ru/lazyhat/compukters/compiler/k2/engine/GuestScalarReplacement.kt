@@ -28,6 +28,8 @@ import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrReturn
+import org.jetbrains.kotlin.ir.expressions.IrWhen
+import org.jetbrains.kotlin.ir.expressions.impl.IrBlockImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrCompositeImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrGetValueImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrSetValueImpl
@@ -35,15 +37,15 @@ import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.IrValueSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
+import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.types.isAny
 import org.jetbrains.kotlin.ir.util.constructors
 import org.jetbrains.kotlin.ir.util.deepCopyWithSymbols
 import org.jetbrains.kotlin.ir.util.isNullable
 import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
-import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.name.Name
 
-/** A local reference disappears only if every use can be expressed in terms of local field slots. */
+/** Represent local objects as field slots until a branch requires their identity. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal object GuestScalarReplacement {
     private fun scalar(type: IrType): Boolean = !type.isNullable() && GuestPrimitive.scalar(type) != null
@@ -65,27 +67,46 @@ internal object GuestScalarReplacement {
         val layout: Layout,
     ) {
         val written = mutableSetOf<Int>()
-        var reads = 0
-        var sites = 0
+        val uses = GuestConditionalEscape.Uses()
+        var escape: GuestConditionalEscape.Path? = null
         var cost = layout.getters.size * 2L
         val slots = mutableListOf<IrVariable>()
     }
+
+    private const val MAX_LAYERS = 4
 
     fun lower(
         files: List<IrFile>,
         unitType: IrType,
         budget: GuestIrOptimizations.ExpansionBudget,
+        session: CompilationSession,
     ) {
-        val layouts =
-            files
-                .flatMap { it.declarations }
-                .filterIsInstance<IrClass>()
-                .mapNotNull { owner -> layout(owner)?.let { owner to it } }
-                .toMap()
+        val classes = files.flatMap { it.declarations }.filterIsInstance<IrClass>().toSet()
+        val layouts = classes.mapNotNull { owner -> layout(owner, classes)?.let { owner to it } }.toMap()
         if (layouts.isEmpty()) return
+        val fieldSlots = mutableSetOf<IrVariable>()
+        val moved = mutableSetOf<IrVariable>()
+        repeat(MAX_LAYERS) {
+            val before = fieldSlots.size
+            replace(files, unitType, budget, layouts, fieldSlots, moved)
+            if (fieldSlots.size == before) return
+            // A reference slot may now hold a constructor, an alias of a shared
+            // child, or an opaque reference. Only fold proven immutable copies.
+            GuestLocalAliases.lower(files, unitType, budget, emptySet(), session, fieldSlots)
+        }
+    }
+
+    private fun replace(
+        files: List<IrFile>,
+        unitType: IrType,
+        budget: GuestIrOptimizations.ExpansionBudget,
+        layouts: Map<IrClass, Layout>,
+        fieldSlots: MutableSet<IrVariable>,
+        moved: MutableSet<IrVariable>,
+    ) {
         val candidates = linkedMapOf<IrValueSymbol, Candidate>()
         val analysis =
-            object : IrVisitorVoid() {
+            object : GuestConditionalEscape() {
                 private var function: IrFunction? = null
 
                 override fun visitElement(element: IrElement) = element.acceptChildren(this, null)
@@ -97,10 +118,18 @@ internal object GuestScalarReplacement {
                     function = previous
                 }
 
+                override fun visitClass(declaration: IrClass) {
+                    val previous = function
+                    function = null
+                    super.visitClass(declaration)
+                    function = previous
+                }
+
                 override fun visitVariable(declaration: IrVariable) {
                     val call = declaration.initializer as? IrConstructorCall
                     if (call != null && !declaration.isVar && declaration.parent === function &&
-                        declaration.origin == IrDeclarationOrigin.DEFINED && declaration.type == call.type &&
+                        (declaration.origin == IrDeclarationOrigin.DEFINED || declaration in fieldSlots) &&
+                        declaration !in moved && declaration.type == call.type &&
                         call.symbol.owner.isPrimary && call.arguments.none { it == null }
                     ) {
                         layouts[call.symbol.owner.parent]?.let { candidates[declaration.symbol] = Candidate(declaration, it) }
@@ -109,7 +138,9 @@ internal object GuestScalarReplacement {
                 }
 
                 override fun visitGetValue(expression: IrGetValue) {
-                    candidates[expression.symbol]?.let { it.reads++ }
+                    candidates[expression.symbol]?.let {
+                        it.uses.read(expression, path(it.variable), it.variable.parent === function)
+                    }
                     super.visitGetValue(expression)
                 }
 
@@ -130,12 +161,23 @@ internal object GuestScalarReplacement {
                         if (target !in layout.methods) layout.methods[target] = leaf(target.owner, layout)
                         candidate.cost += (layout.methods[target] ?: return).nodes
                     }
-                    candidate.sites++
+                    candidate.uses.handled(receiver)
                 }
             }
         files.forEach { it.accept(analysis, null) }
-        // Bare references, stores, aliases, captures and unsupported calls leave an unmatched read.
-        candidates.values.removeAll { it.sites == 0 || it.reads != it.sites || !budget.reserve(it.cost) }
+        val materialize = mutableMapOf<IrWhen, MutableList<Candidate>>()
+        candidates.values.removeAll { candidate ->
+            val plan = candidate.uses.plan() ?: return@removeAll true
+            val escape = plan.escape
+            val extra = if (escape == null) 0L else 2L + candidate.layout.getters.size
+            if (!budget.reserve(candidate.cost + extra)) return@removeAll true
+            if (escape != null) {
+                candidate.escape = escape
+                moved += candidate.variable
+                materialize.getOrPut(escape.choice) { mutableListOf() } += candidate
+            }
+            false
+        }
         if (candidates.isEmpty()) return
         val rewrite =
             object : IrElementTransformerVoid() {
@@ -158,6 +200,7 @@ internal object GuestScalarReplacement {
                                 isVar = index in candidate.written,
                             )
                         slot.initializer = argument
+                        if (!scalar(parameter.type)) fieldSlots += slot
                         candidate.slots += slot
                     }
                     // Match compileConstructorArguments, including named arguments in source order.
@@ -165,9 +208,31 @@ internal object GuestScalarReplacement {
                     return block
                 }
 
+                override fun visitWhen(expression: IrWhen): IrExpression {
+                    val result = super.visitWhen(expression)
+                    for (candidate in materialize[expression].orEmpty()) {
+                        val branch = requireNotNull(candidate.escape).branch
+                        val body = branch.result
+                        val constructor = candidate.variable.initializer as IrConstructorCall
+                        // The argument expressions already ran at the original declaration.
+                        // Only the branch which needs identity reconstructs the reference.
+                        for ((index, slot) in candidate.slots.withIndex()) {
+                            constructor.arguments[index] = IrGetValueImpl(body.startOffset, body.endOffset, slot.symbol)
+                        }
+                        branch.result =
+                            IrBlockImpl(body.startOffset, body.endOffset, body.type).apply {
+                                statements += candidate.variable
+                                statements += body
+                            }
+                    }
+                    return result
+                }
+
                 override fun visitCall(expression: IrCall): IrExpression {
                     val receiver = expression.dispatchReceiver as? IrGetValue
                     val candidate = receiver?.let { candidates[it.symbol] } ?: return super.visitCall(expression)
+                    val escape = candidate.escape
+                    if (escape != null && candidate.uses.inBranch(receiver, escape)) return super.visitCall(expression)
                     val layout = candidate.layout
 
                     fun read(index: Int): IrExpression =
@@ -204,7 +269,17 @@ internal object GuestScalarReplacement {
         files.forEach { it.transformChildren(rewrite, null) }
     }
 
-    private fun layout(owner: IrClass): Layout? {
+    private fun layout(
+        owner: IrClass,
+        classes: Set<IrClass>,
+    ): Layout? {
+        fun supported(type: IrType): Boolean {
+            if (scalar(type)) return true
+            val child = type.classOrNull?.owner ?: return false
+            return !type.isNullable() && child in classes && child.kind == ClassKind.CLASS &&
+                child.modality == Modality.FINAL && !child.isValue && child.typeParameters.isEmpty()
+        }
+
         if (owner.kind != ClassKind.CLASS || owner.modality != Modality.FINAL || owner.isValue ||
             owner.typeParameters.isNotEmpty() || owner.superTypes.singleOrNull()?.isAny() != true ||
             owner.declarations.any { it is IrAnonymousInitializer || it is IrField }
@@ -215,7 +290,7 @@ internal object GuestScalarReplacement {
         val parameters = constructor.parameters
         if (parameters.size !in 1..8 ||
             parameters.any {
-                it.kind != IrParameterKind.Regular || !scalar(it.type) || it.defaultValue != null || it.varargElementType != null
+                it.kind != IrParameterKind.Regular || !supported(it.type) || it.defaultValue != null || it.varargElementType != null
             }
         ) {
             return null

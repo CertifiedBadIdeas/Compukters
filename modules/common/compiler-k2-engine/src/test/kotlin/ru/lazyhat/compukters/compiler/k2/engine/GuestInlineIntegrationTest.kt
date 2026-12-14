@@ -551,6 +551,74 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
+    fun `nested records share mutable children and honor the expansion budget`() {
+        for (limit in listOf(0L, 1L, 65_536L)) {
+            probe(
+                """
+                class Cell(var x: Int)
+                class Box(val cell: Cell)
+                class Root(val box: Box)
+                fun main() {
+                    val child = Cell(1)
+                    val a = Box(child)
+                    val b = Root(Box(child))
+                    val c = Root(Box(Cell(3)))
+                    a.cell.x = c.box.cell.x
+                    val sum = b.box.cell.x + child.x
+                }
+                """.trimIndent(),
+                maximumAutomaticExpansionNodes = limit,
+            ) { _, _, diagnostics, artifact ->
+                val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+                val code = app.blocks.flatMap { it.instructions }
+                assertEquals(if (limit < 2) 7 else 0, code.count { it is Instruction.NewObject })
+            }
+        }
+    }
+
+    @Test
+    fun `conditional escape materializes once inside the publishing branch only`() {
+        val publish = "if (x > 0) { Sink.value = p; Sink.value.x = 9; result = p.x }"
+        val cases =
+            listOf(
+                "$publish else result = p.x + 1" to true,
+                "$publish else result = p.x + 1; result += p.x" to false,
+                "$publish else Sink.value = p" to false,
+                "while (result < 2) { if (x > 0) Sink.value = p; result++ }" to false,
+            )
+        for ((body, moved) in cases) {
+            probe(
+                """
+                class Cell(var x: Int)
+                object Sink { var value = Cell(0) }
+                fun run(x: Int): Int {
+                    val p = Cell(x)
+                    p.x = p.x + 7
+                    var result = 0
+                    $body
+                    return result
+                }
+                fun main() { val result = run(1) + run(-1) }
+                """.trimIndent(),
+            ) { _, _, diagnostics, artifact ->
+                val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+                val run = app.functions.single { app.strings[it.name.value.toInt()].toString() == "run" }
+                val blocks = app.blocks.drop(run.firstBlock.value.toInt()).take(run.blockCount.toInt())
+                assertEquals(1, blocks.flatMap { it.instructions }.count { it is Instruction.NewObject })
+                // Allocations can have their own basic block. Follow the
+                // unconditional prefix to the decision instead of relying on block order.
+                val prefix =
+                    generateSequence(blocks.first()) { block ->
+                        val jump = block.instructions.last() as? Instruction.Jump
+                        jump?.let { app.blocks[it.target.value.toInt()] }
+                    }.take(blocks.size).toList()
+                assertTrue(prefix.last().instructions.last() is Instruction.Branch)
+                assertEquals(!moved, prefix.any { block -> block.instructions.any { it is Instruction.NewObject } })
+            }
+        }
+    }
+
+    @Test
     fun `borrowed mutable records scalarize across branches and helpers within budget`() {
         val helpers =
             """
@@ -644,6 +712,40 @@ class GuestInlineIntegrationTest {
                 if (delta < 0) p.x += p.y else p.x = delta
                 return previous + p.x
             }
+            class Box(val child: Point)
+            class PairBox(val a: Box, val b: Box)
+            class MutableBox(var child: Point)
+            object Sink { var value = Point(0, 0) }
+            fun publish(counter: Counter, flag: Boolean): Int {
+                val point = Point(y = next(counter), x = next(counter))
+                point.x += 10
+                if (flag) {
+                    Sink.value = point
+                    verify(Sink.value.x == 14 && Sink.value.y == 3)
+                    Sink.value.x = 17
+                    verify(point === Sink.value)
+                    return point.x
+                } else return point.x + point.y
+            }
+            fun choose(flag: Boolean): Point {
+                val p = Point(2, 3)
+                p.x += 5
+                return if (flag) p else Point(p.y, p.x)
+            }
+            fun graphValues() {
+                val child = Point(2, 3)
+                val root = PairBox(Box(child), Box(child))
+                root.a.child.x = 9
+                verify(root.b.child.x == 9 && child.x == 9)
+                val box = MutableBox(child)
+                val previous = box.child
+                box.child = Point(4, 5)
+                verify(previous === child && box.child !== previous && previous.x == 9)
+                val counter = Counter(0)
+                verify(publish(counter, false) == 13 && counter.value == 2 && Sink.value.x == 0)
+                verify(publish(counter, true) == 17 && counter.value == 4 && Sink.value.x == 17)
+                verify(choose(true).x == 7 && choose(false).y == 7)
+            }
             fun scalarValues() {
                 val counter = Counter(0)
                 val p = Point(y = next(counter), x = next(counter))
@@ -683,6 +785,7 @@ class GuestInlineIntegrationTest {
             fun main() {
                 val counter = Counter(0)
                 scalarValues()
+                graphValues()
                 verify(twice(next(counter)) == 2 && counter.value == 1)
                 verify(first(next(counter), next(counter)) == 2 && counter.value == 3)
                 verify(digits(second = next(counter), first = next(counter)) == 54 && counter.value == 5)

@@ -110,12 +110,15 @@ call-site order, followed by omitted defaults in parameter order; the constructo
 before its property and `init` work. Constructor references retain their declared full arity unless an
 expected function type selects supported trailing defaults. Secondary constructors remain unsupported.
 
-When a local `val` holds a simple object, the compiler may keep its primitive fields in local
-variables. This also works for writes through a default setter, including some writes through a
-second `val` or a small helper function. All aliases see each update. Constructor arguments still
-run once in source order. The object keeps its heap allocation when its identity is observed,
-a reference escapes, or initialization has side effects. Recompilation can change heap usage and instruction costs. A removed allocation can no
-longer fail for lack of heap space.
+When a local `val` holds a simple object, the compiler may keep its fields in local variables.
+This also works for some nested objects and writes through a default setter or a small helper
+function. If two objects share a child, updates through either reference remain visible to both.
+
+If only one branch needs the object itself, the compiler can defer creating it until that branch.
+Constructor arguments still run once in source order. The object receives the current field values,
+including earlier writes. An `init` block, a capture by a closure or use after a branch that publishes
+the object can prevent this optimization. Recompilation may change heap usage, instruction costs
+and the point at which allocation can fail.
 
 **Evidence:**
 [`MinimalScriptLoweringTest`](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/modules/common/compiler-k2/src/test/kotlin/ru/lazyhat/compukters/compiler/worker/k2/MinimalScriptLoweringTest.kt),

@@ -633,20 +633,36 @@ checks for those operations.
 
 `GuestScalarReplacement` considers immutable local bindings to primary
 constructor calls of final, top-level project classes. The class must have only an Any superclass,
-no type parameters or initializer blocks and one to eight non-null primitive constructor properties
-with default accessors. Every parameter is supplied explicitly. A written `var` property requires a default setter.
+no type parameters or initializer blocks and one to eight non-null constructor properties
+with default accessors. Every parameter is supplied explicitly. A property can hold a primitive
+or a reference to a final, non-generic project class. A written property requires a default setter.
 
-The analysis counts all reads of the local symbol across the module. Each read must be the receiver
-of a default getter, default setter or small parameterless arithmetic method in the same function. The method must
-return a single expression of at most 48 nodes containing only scalar constants, reads of this object's
-properties and selected primitive arithmetic or bitwise operations. Any remaining reference escape or identity comparison
-prevents replacement at that allocation site.
+The analysis checks each use in the declaring function. It accepts default accessors and
+parameterless methods returning one expression of at most 48 nodes with scalar constants,
+reads of the object's primitive properties and selected primitive arithmetic or bitwise operations.
+Synthetic locals evaluate constructor arguments once in call-site order, including unused arguments.
+A field that receives a write uses a mutable local shared by all folded aliases. A setter evaluates
+its argument before updating that local. Earlier reads retain their values even when a later
+operand changes the field.
 
-For each admitted site, synthetic locals evaluate all arguments once in call-site order, including
-unused arguments. A field that receives a write uses a mutable local shared by all folded aliases.
-A setter evaluates its argument before updating that local. Earlier reads retain their values even
-when a later operand changes the field. Admitted method expressions read the same locals. Existing lowering and liveness handle these values across branches, exceptions and suspension.
-There is no partially materialized object or runtime reconstruction step.
+Replacing a parent exposes its reference fields as ordinary locals. The alias pass runs again
+on the new bindings. A shared child keeps a single identity and can itself become scalar locals
+only after all its uses pass the same checks. A reassigned reference slot keeps the original
+snapshot semantics. The pass stops after four layers or when it exposes no more reference slots.
+Every layer uses the same expansion budget.
+
+### Conditional materialization
+
+`GuestConditionalEscape` tracks the arms of a decision in the same statement list as the allocation.
+The decision can be a statement, a local initializer or a return value. If only one arm needs the
+object's identity and no use follows the decision, the compiler moves the allocation into that arm.
+The original arguments still run at the declaration. On branch entry the constructor receives the
+current field values, and all uses in that arm share the resulting object. A decision in a loop
+cannot move an allocation made outside that loop. Captures, multiple escaping arms and uses after
+the join retain the original allocation.
+
+Ordinary local and reference liveness applies across suspension. Checkpoints require no special
+representation. Deferring an allocation can change when an out-of-memory failure occurs.
 
 The serialized program determines the accounting. Eliminating a construction removes its heap request,
 allocation charge and potential allocation failure. Other instructions and surviving allocations still

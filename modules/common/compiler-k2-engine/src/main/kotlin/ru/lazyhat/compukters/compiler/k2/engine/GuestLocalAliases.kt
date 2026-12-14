@@ -87,6 +87,7 @@ internal object GuestLocalAliases {
     private class Analysis(
         private val files: Set<IrFile>,
         private val arguments: Set<IrVariable>,
+        private val fieldSlots: Set<IrVariable>,
         private val session: CompilationSession,
     ) : IrVisitorVoid() {
         val groups = mutableListOf<Group>()
@@ -113,7 +114,7 @@ internal object GuestLocalAliases {
             super.visitVariable(declaration)
             val source = declaration.initializer ?: return
             if (declaration.isVar || declaration.parent !== function || declaration.type != source.type) return
-            val local = declaration.origin == IrDeclarationOrigin.DEFINED
+            val local = declaration.origin == IrDeclarationOrigin.DEFINED || declaration in fieldSlots
             if (!local && declaration !in arguments) {
                 // A compound property assignment can copy its receiver. Only follow
                 // project constructors here. Library temporaries can have other
@@ -164,8 +165,9 @@ internal object GuestLocalAliases {
         budget: GuestIrOptimizations.ExpansionBudget,
         inlineCopies: Set<IrVariable>,
         session: CompilationSession,
+        fieldSlots: Set<IrVariable> = emptySet(),
     ) {
-        val analysis = Analysis(files.toSet(), inlineCopies, session)
+        val analysis = Analysis(files.toSet(), inlineCopies, fieldSlots, session)
         files.forEach { it.accept(analysis, null) }
         val roots = mutableMapOf<IrValueSymbol, IrValueSymbol>()
         for (group in analysis.groups) {
