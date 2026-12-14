@@ -167,7 +167,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   a single immediate call after an `if` selects between two known implementations.
   The compiler can keep the primitive fields of a temporary object in local variables when all uses
   are simple reads or arithmetic. Each array list stores its backing array directly. Eligible indexed
-  loops over private primitive lists reuse the logical size and address the array directly.
+  loops over private lists of primitive or nullable elements reuse the logical size and backing array.
   Indexed hash-map assignment avoids boxing a discarded previous value. Eligible map lookups and safe calls
   with `?:` also avoid temporary boxes. Recompiled programs can use less heap space
   and instruction budget.

@@ -5500,7 +5500,7 @@ private class FunctionCompiler(
             is IrCall -> {
                 val window = activeList
                 if (window != null && statement in window.plan.accesses && statement.arguments.size == 3) {
-                    val value = compileExpression(requireNotNull(statement.arguments[2]), window.element)
+                    val value = compileGuestArrayElement(requireNotNull(statement.arguments[2]), window.element)
                     emit(Instruction.ArrayStore(window.array, window.index, value))
                 } else {
                     compileCall(statement)
@@ -6946,7 +6946,7 @@ private class FunctionCompiler(
     private fun compileCall(call: IrCall): RegisterId? {
         val window = activeList
         if (window != null && call in window.plan.accesses && call.arguments.size == 2) {
-            return allocate(window.primitive.scalar).also { emit(Instruction.ArrayLoad(it, window.array, window.index)) }
+            return compileGuestArrayLoad(window.array, window.index, window.element, call)
         }
         val interfaceSuper = call.superQualifierSymbol?.owner?.kind == ClassKind.INTERFACE
         val target =
@@ -9630,24 +9630,29 @@ private class FunctionCompiler(
 
     private class ListWindow(
         val plan: GuestListLoops.Candidate,
-        val primitive: GuestPrimitive,
         val element: IrType,
         val index: RegisterId,
         val size: RegisterId,
         val array: RegisterId,
     )
 
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun prepareListWindow(loop: IrWhileLoop): ListWindow? {
         val plan = listLoops[loop] ?: return null
         if (plan.index.symbol in captureCells || plan.list.symbol in captureCells) return null
         val index = values[plan.index.symbol] ?: return null
         val owner = resolveClassInstance(plan.list.type) ?: return null
-        val field = genericConstructorLayouts[owner]?.layout?.fields?.singleOrNull { it.listElement != null } ?: return null
-        val primitive = field.listElement ?: return null
+        val element = owner.arguments.singleOrNull() ?: return null
+        val list = trustedCollection("kotlin.collections.ArrayList", owner.arguments) ?: return null
+        if (list.instance != owner) return null
+        val field = list.layout?.fields?.singleOrNull { it.property.name.asString() == "storage" } ?: return null
+        // A nullable element uses exactly the backing array's reference type.
+        // A non-null reference still needs the ordinary list getter's checked cast.
+        if (field.listElement == null && !element.isNullable()) return null
         val source = compileExpression(plan.list)
         val size = compileExpression(plan.size)
         val array = allocate(field.type).also { emit(Instruction.FieldGet(it, source, FieldRef.Local(field.id))) }
-        return ListWindow(plan, primitive, owner.arguments.single(), index, size, array)
+        return ListWindow(plan, element, index, size, array)
     }
 
     private fun compileWhile(loop: IrWhileLoop) {

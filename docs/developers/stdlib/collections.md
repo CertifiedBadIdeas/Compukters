@@ -165,7 +165,7 @@ list and boxes reads`, and `spread arguments preserve order copies and typed ele
 `List<T>`, `MutableList<T>`, and `ArrayList<T>` support all twelve primitive element types. Non-null storage
 uses the corresponding primitive array, including compact byte/short arrays. The list stores its
 backing array directly. Indexed replacement checks the logical list size. An ascending indexed loop
-over a private primitive list can reuse the size and array while both remain stable.
+over a private list of primitive or nullable elements can reuse a stable size and backing array.
 Nullable storage holds nominal boxes or null. Growth, mutation, removal, iteration, and search preserve values through specialized helpers
 and `List<T?>` / `List<Any?>` views without copying the list. Generic floating equality and collection search
 equate NaNs and distinguish signed zeros, while direct primitive floating equality retains IEEE behavior. The
@@ -174,7 +174,8 @@ existing 256 class/function specialization limits still apply. Available in `std
 **Evidence:** `primitive lists preserve storage mutation nullable and Any views` inspects every backing array
 and executes four programs through `testKotlinMutableListVmConformance`. The same task runs
 `mutable ArrayList preserves growth mutation and read only views`, covering spare capacity,
-checked fallback for aliases and growth, negative indices and explicit setter results.
+checked fallback for aliases and growth, negative indices, explicit setter results and the
+identity of nullable elements.
 
 ### Mutable lists
 

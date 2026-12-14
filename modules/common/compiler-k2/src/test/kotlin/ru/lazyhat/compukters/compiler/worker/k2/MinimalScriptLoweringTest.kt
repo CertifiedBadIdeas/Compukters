@@ -6356,6 +6356,34 @@ class MinimalScriptLoweringTest {
                     }
                     return sum
                 }
+                fun nullableLoop() {
+                    val list = ArrayList<Int?>(8)
+                    list.add(1000)
+                    list.add(null)
+                    list.add(3000)
+                    val saved = list[0]
+                    var i = 0
+                    while (i < list.size) {
+                        val value = list[i]
+                        if (i == 2) list[i] = null else list[i] = value ?: i
+                        i++
+                    }
+                    require(list[0] == 1000 && list[1] == 1 && list[2] == null)
+                    list[0] = saved
+                    require((list[0] as Any?) === (saved as Any?))
+                }
+                fun nullableReferenceLoop() {
+                    val list = ArrayList<Item?>(2)
+                    val item = Item(17)
+                    list.add(item)
+                    list.add(null)
+                    var i = 0
+                    while (i < list.size) {
+                        list[i] = list[i] ?: item
+                        i++
+                    }
+                    require(list[0] === item && list[1] === item)
+                }
                 fun resultLoop(): Int {
                     val list = ArrayList<Int>(17)
                     list.add(4)
@@ -6397,6 +6425,8 @@ class MinimalScriptLoweringTest {
                 }
                 fun main() {
                     require(privateLoop() == 11 && aliasLoop() == 3 && mutateLoop() == 10)
+                    nullableLoop()
+                    nullableReferenceLoop()
                     require(resultLoop() == 16)
                     reassignedLoop()
                     negativeLoop()
@@ -6525,6 +6555,10 @@ class MinimalScriptLoweringTest {
                 val function = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
                 val start = function.firstBlock.value.toInt()
                 return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
+            }
+            for (name in listOf("nullableLoop", "nullableReferenceLoop")) {
+                assertTrue(instructions(name).any { it is Instruction.ArrayLoad }, name)
+                assertTrue(instructions(name).any { it is Instruction.ArrayStore }, name)
             }
             val fast = instructions("privateLoop")
             assertTrue(fast.any { it is Instruction.ArrayLoad })

@@ -464,11 +464,14 @@ Growth checks the new capacity in the Guest library and publishes the new array 
 Reference and nullable lists use regular array access, preserving reference identity.
 Indexed public operations check the logical size and reject negative indices.
 
-`GuestListLoops` identifies fresh, unaliased primitive lists and ascending indexed while loops.
+`GuestListLoops` identifies fresh, unaliased lists and ascending indexed while loops.
 The induction variable must have a non-negative constant initializer and a single unit increment
 at the end of the body. The compiler loads the logical size and backing array once when it can
 exclude structural changes, escapes and capture. It replaces reads at the tested index and stores
-whose return value is unused. Calls that consume the previous value still execute the list setter.
+whose return value is unused. This applies to primitive arrays and to nullable elements with the
+same representation as their array slots. Ordinary array conversions still box nullable scalars
+and retain nulls and reference identity. Non-null references keep the getter cast. Calls that
+consume the previous value still execute the list setter.
 If these proofs fail, the normal checked list operations remain. A stable logical limit can also
 guard grouped native reductions. The VM independently checks the physical array range and charges
 the original bytecode, including scalar tails and interruption points.
