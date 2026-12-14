@@ -171,7 +171,10 @@ primitive array when the compiler proves that all inputs are non-null primitives
 element immediately becomes a scalar through `?:`. For `Int?`, explicit nulls and conditional writes
 can use a wider slot to distinguish null from every integer. Wider slots can cost more memory for
 sparse lists. An additional local `val` of the same type can still use these optimizations when
-it only supplies a receiver or another such binding. Both names see the same updates. Structural
+it supplies a receiver, another such binding or a call that provably preserves the list.
+The compiler can follow small top-level helper functions across up to four levels of direct
+calls. It can reuse a stable size across larger helpers that only check size or access
+individual elements and never keep the list. Both names see the same updates. Structural
 changes through either name prevent reusing a stale loop size. Captures and observable element
 references keep ordinary storage.
 
@@ -183,7 +186,8 @@ existing 256 class/function specialization limits still apply. Available in `std
 **Evidence:** `primitive lists preserve storage mutation nullable and Any views` inspects every backing array
 and executes four programs through `testKotlinMutableListVmConformance`. The same task runs
 `mutable ArrayList preserves growth mutation and read only views`, covering spare capacity,
-local alias chains, checked fallback for structural changes, negative indices, explicit setter results, primitive and
+local aliases, helper chains, index snapshots, checked fallback for structural changes,
+negative indices, explicit setter results, primitive and
 mixed nullable storage, lazy defaults, extreme integers and the identity of nullable elements.
 
 ### Mutable lists

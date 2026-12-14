@@ -516,7 +516,7 @@ encoding are required.
 ## Small-function optimization
 
 After mandatory inline normalization, `GuestIrOptimizations` runs project-only passes in a fixed order.
-Small-function inlining, receiver choice expansion, local alias folding and scalar replacement share one deterministic growth budget. The compiler
+Scalar and reference helper inlining, receiver choice expansion, local alias folding and scalar replacement share one deterministic growth budget. The compiler
 derives instruction costs, debug locations and live roots from the resulting program before serialization.
 A new compilation may use fewer guest units. Interpreter and JIT accounting still use the same artifact.
 
@@ -566,11 +566,37 @@ The existing receiver pass resolves the two resulting sites before specializatio
 
 ## Escape analysis and scalar replacement
 
-After receiver refinement, `GuestLocalAliases` groups immutable local bindings by their original
+### Direct helper calls
+
+After receiver refinement, `GuestCallEscape` checks project-level functions with one non-null
+reference parameter, up to three primitive parameters and a primitive or Unit result.
+The analysis follows direct calls across at most four levels. It excludes generic, suspend,
+default-argument and vararg functions. A dependency must be proven before its caller. Cycles,
+unresolved forwarding, nested functions and unmatched uses such as a stored reference prevent
+the proof.
+
+For an exact `ArrayList` parameter, every access must read the size, get or replace an element,
+or forward the same reference to another proven helper. An indexed write may change the contents.
+No caller may infer that previously read elements are unchanged. The compilation session records
+the stable parameter index by symbol. This lets a loop retain its logical bound across a call even
+when the helper is too large to expand. An index copy can stand for the tested index only when
+created inside the same iteration, under the existing single-increment proof.
+
+Small single-statement helpers of at most 48 IR nodes can expose eligible operations to the
+existing scalar passes. These include default primitive field reads and map lookups through
+immutable bindings to known hash-map factories. A map interface never supplies a list stability
+proof. Expansion uses the common Kotlin inliner in reverse dependency order. Each layer counts
+all its call sites after copying the outer helpers and charges the shared budget before expansion.
+The argument temporaries preserve evaluation order. A sole final return can deliver its value
+directly. Multiple exits retain their original return targets.
+
+### Local bindings
+
+`GuestLocalAliases` groups immutable local bindings by their original
 constructor or compiler-recognized factory call. Each subsequent binding must be a bare read of
 the same type in the same function. The analysis records the root directly for every link. A
-copy may only feed further eligible copies and dispatch receivers. Passing a copy as an argument,
-comparing its identity, returning it, capturing it or assigning it to a mutable variable leaves
+copy may feed further eligible copies, dispatch receivers and proven stable list arguments.
+Passing a copy to an unknown target, comparing its identity, returning it, capturing it or assigning it to a mutable variable leaves
 the group unchanged. The pass shares the automatic expansion budget and runs before layout.
 
 Folding removes only the copy declarations and redirects their receiver reads to the original

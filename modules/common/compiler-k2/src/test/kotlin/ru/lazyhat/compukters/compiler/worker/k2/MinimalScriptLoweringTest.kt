@@ -6139,6 +6139,12 @@ class MinimalScriptLoweringTest {
                     map[0] = 3
                     return second[key] ?: 5
                 }
+                fun knownLookup(map: MutableMap<Int, Int>, key: Int): Int = map[key] ?: 5
+                fun knownCaller(key: Int): Int {
+                    val table = mutableMapOf<Int, Int>()
+                    val read = table
+                    return knownLookup(read, key)
+                }
                 fun unknown(map: Map<Int, Int>, key: Int): Int = map[key] ?: 5
                 fun nullable(map: HashMap<Int, Int?>, key: Int): Int = map[key] ?: 5
                 fun read(cell: Cell?): Int = cell?.value ?: 5
@@ -6147,6 +6153,7 @@ class MinimalScriptLoweringTest {
                     list.add(4)
                     check(list.set(0, fast(2)) == 4)
                     check(aliasAfterWrite(0) == 3 && aliasAfterWrite(1) == 5)
+                    check(knownCaller(0) == 5)
                     val map = HashMap<Int, Int?>()
                     check(list[0] == 5 && read(Cell(3)) == 3 && nullable(map, 1) == 5)
                     check(unknown(mapOf(1 to 2), 1) == 2)
@@ -6177,6 +6184,8 @@ class MinimalScriptLoweringTest {
             val lookup = body("aliasAfterWrite")
             assertTrue(lookup.none { it is Instruction.CallInterface && it.arguments.size == 2 })
             assertTrue(lookup.any { it is Instruction.FieldGet && it.field is FieldRef.Local })
+            assertTrue(body("knownCaller").none { it is Instruction.CallInterface })
+            assertTrue(body("knownCaller").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
             assertTrue(body("unknown").any { it is Instruction.CallInterface })
             assertTrue(body("nullable").any { it is Instruction.FieldGet && it.field is FieldRef.Imported })
             assertTrue(body("read").none { it is Instruction.NewObject })
@@ -6414,6 +6423,90 @@ class MinimalScriptLoweringTest {
                     try { require((numbers[0] ?: calls++) == 0) } catch (e: IllegalArgumentException) { caught = true }
                     require(caught && calls == 2)
                 }
+                fun readNumber(numbers: ArrayList<Int?>, index: Int): Int = numbers[index] ?: 0
+                fun forwardRead(numbers: ArrayList<Int?>, index: Int): Int = readNumber(numbers, index)
+                fun writeNumber(numbers: ArrayList<Int?>, index: Int, value: Int) { numbers[index] = value }
+                fun forwardWrite(numbers: ArrayList<Int?>, index: Int, value: Int) { writeNumber(numbers, index, value) }
+                fun throughCalls() {
+                    val numbers = ArrayList<Int?>(0)
+                    val view = numbers
+                    numbers.add(3)
+                    view.add(7)
+                    var i = 0
+                    var sum = 0
+                    while (i < numbers.size) {
+                        forwardWrite(view, i, 2 * forwardRead(numbers, i))
+                        sum += forwardRead(view, i)
+                        i++
+                    }
+                    require(sum == 20)
+                    var n = 0
+                    writeNumber(numbers, n++, n++)
+                    require(n == 2 && readNumber(numbers, 0) == 1)
+                }
+                fun incrementPresent(a: ArrayList<Int?>, i: Int): Int {
+                    return (a[i] ?: return -7) + 1
+                }
+                fun helperExits() {
+                    val numbers = ArrayList<Int?>(2)
+                    numbers.add(null)
+                    numbers.add(3)
+                    require(incrementPresent(numbers, 0) == -7)
+                    require(incrementPresent(numbers, 1) == 4)
+                    var next = 0
+                    writeNumber(numbers, value = next++, index = next++)
+                    require(next == 2 && incrementPresent(numbers, 1) == 1)
+                    var caught = false
+                    try { writeNumber(numbers, next++, next++) } catch (e: IllegalArgumentException) { caught = true }
+                    require(caught && next == 4)
+                }
+                fun checkSize(a: ArrayList<Int>) {
+                    val actual = a.size
+                    require(actual == 2)
+                }
+                fun checkThrough(a: ArrayList<Int>) { checkSize(a) }
+                fun checkedLoop() {
+                    val list = ArrayList<Int>(2)
+                    val view = list
+                    list.add(5)
+                    list.add(6)
+                    var i = 0
+                    var sum = 0
+                    while (i < list.size) {
+                        checkThrough(view)
+                        sum += list[i]
+                        i++
+                    }
+                    require(sum == 11)
+                }
+                fun shrink(a: ArrayList<Int>) { a.clear() }
+                fun indirectlyShrink(a: ArrayList<Int>) { shrink(a) }
+                fun shrinkingLoop() {
+                    val list = ArrayList<Int>(2)
+                    list.add(5)
+                    list.add(6)
+                    var i = 0
+                    var sum = 0
+                    while (i < list.size) {
+                        sum += list[i]
+                        indirectlyShrink(list)
+                        i++
+                    }
+                    require(sum == 5 && list.size == 0)
+                }
+                fun staleIndex() {
+                    val list = ArrayList<Int>(2)
+                    list.add(5)
+                    list.add(6)
+                    var i = 0
+                    val saved = i
+                    var sum = 0
+                    while (i < list.size) {
+                        sum += list[saved]
+                        i++
+                    }
+                    require(sum == 10)
+                }
                 fun aliasNumbers() {
                     val numbers = ArrayList<Int?>(0)
                     val first = numbers
@@ -6536,6 +6629,11 @@ class MinimalScriptLoweringTest {
                     require(privateLoop() == 11 && aliasLoop() == 3 && mutateLoop() == 10)
                     scalarNumbers()
                     mixedNumbers()
+                    throughCalls()
+                    helperExits()
+                    checkedLoop()
+                    shrinkingLoop()
+                    staleIndex()
                     aliasNumbers()
                     aliasNulls()
                     escapedNumbers()
@@ -6678,6 +6776,7 @@ class MinimalScriptLoweringTest {
                     "scalarNumbers" to "Int",
                     "mixedNumbers" to "Long",
                     "aliasNumbers" to "Int",
+                    "throughCalls" to "Int",
                     "aliasNulls" to "Long",
                 )
             for ((name, element) in expectedStorage) {
@@ -6685,6 +6784,11 @@ class MinimalScriptLoweringTest {
                 val type = app.types[(allocation.type as TypeRef.Local).id.value.toInt()] as NominalType.Class
                 assertEquals("kotlin.collections.ArrayList<$element>", app.strings[type.name.value.toInt()].toString(), name)
             }
+            assertTrue(instructions("throughCalls").any { it is Instruction.ArrayLoad })
+            assertTrue(instructions("throughCalls").any { it is Instruction.ArrayStore })
+            assertTrue(instructions("checkedLoop").any { it is Instruction.ArrayLoad })
+            assertTrue(instructions("shrinkingLoop").none { it is Instruction.ArrayLoad })
+            assertTrue(instructions("staleIndex").none { it is Instruction.ArrayLoad })
             assertTrue(instructions("aliasNumbers").any { it is Instruction.ArrayLoad })
             assertTrue(instructions("aliasNumbers").any { it is Instruction.ArrayStore })
             assertTrue(instructions("reassignedNumbers").count { it is Instruction.NewObject } > 2)

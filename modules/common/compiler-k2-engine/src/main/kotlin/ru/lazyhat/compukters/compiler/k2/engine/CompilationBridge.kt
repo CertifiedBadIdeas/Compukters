@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.IrFileEntry
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import ru.lazyhat.compukters.compiler.k2.engine.intrinsic.PlatformCapabilityId
 import ru.lazyhat.compukters.compiler.worker.protocol.BinaryValue
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
@@ -69,6 +70,7 @@ class CompilationSession(
 
     internal fun platformFunctionsFor(symbol: String?): List<PlatformFunctionLink> = platformFunctionsBySymbol[symbol].orEmpty()
 
+    internal val stableListParameters = mutableMapOf<IrSimpleFunctionSymbol, Int>()
     internal val normalizedGuestModules = java.util.Collections.newSetFromMap(IdentityHashMap<IrModuleFragment, Boolean>())
     private val specializationNames = linkedSetOf<String>()
     val materializedPlatformSpecializations: Set<String> get() = specializationNames.toSet()

@@ -15,11 +15,13 @@ internal object GuestIrOptimizations {
         files: List<IrFile>,
         pluginContext: IrPluginContext,
         maximumExpansionNodes: Long,
+        session: CompilationSession,
     ) {
         val budget = ExpansionBudget(maximumExpansionNodes)
         GuestSmallFunctionInlining.lower(files, pluginContext, budget)
         GuestConcreteReceivers.lower(files, budget)
-        GuestLocalAliases.lower(files, pluginContext.irBuiltIns.unitType, budget)
+        val copies = if (maximumExpansionNodes > 0) GuestCallEscape.lower(files, pluginContext, budget, session) else emptySet()
+        GuestLocalAliases.lower(files, pluginContext.irBuiltIns.unitType, budget, copies, session)
         GuestScalarReplacement.lower(files, pluginContext.irBuiltIns.unitType, budget)
         GuestScalarLists.lower(files, pluginContext, budget)
     }

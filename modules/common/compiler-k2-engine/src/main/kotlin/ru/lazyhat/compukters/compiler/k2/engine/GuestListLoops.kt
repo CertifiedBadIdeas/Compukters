@@ -29,6 +29,7 @@ import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal class GuestListLoops(
     private val function: IrFunction,
+    private val session: CompilationSession,
 ) : IrVisitorVoid() {
     class Candidate(
         val list: IrGetValue,
@@ -36,6 +37,7 @@ internal class GuestListLoops(
         val size: IrCall,
     ) {
         val accesses = mutableSetOf<IrCall>()
+        val indices = mutableSetOf(index.symbol)
         var stable = true
     }
 
@@ -73,7 +75,20 @@ internal class GuestListLoops(
         super.visitSetValue(expression)
     }
 
+    override fun visitVariable(declaration: IrVariable) {
+        super.visitVariable(declaration)
+        val loop = active ?: return
+        val read = declaration.initializer as? IrGetValue ?: return
+        // Only copies made inside this iteration can stand for the tested index.
+        if (!nested && !declaration.isVar && declaration.parent === function &&
+            declaration.type == read.type && read.symbol in loop.indices
+        ) {
+            loop.indices += declaration.symbol
+        }
+    }
+
     override fun visitCall(expression: IrCall) {
+        GuestCallEscape.stableListArgument(expression, session)?.let { permitted += it }
         val receiver = expression.dispatchReceiver as? IrGetValue
         if (receiver != null) {
             val name =
@@ -89,7 +104,7 @@ internal class GuestListLoops(
             val loop = active
             if (loop != null && receiver.symbol == loop.list.symbol) {
                 if (!indexed && !size) loop.stable = false
-                if (indexed && (expression.arguments[1] as? IrGetValue)?.symbol == loop.index.symbol) {
+                if (indexed && (expression.arguments[1] as? IrGetValue)?.symbol in loop.indices) {
                     loop.accesses += expression
                 }
             }

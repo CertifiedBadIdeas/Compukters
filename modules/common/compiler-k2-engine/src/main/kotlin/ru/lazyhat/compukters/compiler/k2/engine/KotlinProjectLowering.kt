@@ -5334,7 +5334,7 @@ private class FunctionCompiler(
     private val exceptions = mutableListOf<ExceptionEntry>()
     private var activeSource: IrElement = function
     private val loopContexts = ArrayDeque<LoopContext>()
-    private val listLoops by lazy(LazyThreadSafetyMode.NONE) { GuestListLoops(function) }
+    private val listLoops by lazy(LazyThreadSafetyMode.NONE) { GuestListLoops(function, session) }
     private var activeList: ListWindow? = null
     private val returnableContexts = mutableMapOf<IrReturnTargetSymbol, ReturnableContext>()
     private val finallyContexts = ArrayDeque<FinallyContext>()

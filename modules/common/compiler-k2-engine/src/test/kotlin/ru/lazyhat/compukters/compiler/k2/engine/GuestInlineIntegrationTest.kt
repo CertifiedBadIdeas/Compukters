@@ -457,6 +457,68 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
+    fun `reference summaries expose scalar reads across project calls within budget`() {
+        val helpers =
+            """
+            class Cell(val x: Int)
+            fun load(cell: Cell): Int = cell.x
+            fun forward(cell: Cell): Int = load(cell)
+            """.trimIndent()
+        for (limit in listOf(0L, 1L, 65_536L)) {
+            probe(
+                source = "fun main() { val cell = Cell(9); val copy = cell; val value = forward(copy) }",
+                additionalSource = helpers,
+                maximumAutomaticExpansionNodes = limit,
+            ) { main, _, diagnostics, artifact ->
+                val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+                val optimized = limit == 65_536L
+                assertEquals(!optimized, "forward" in callNames(main))
+                assertEquals(!optimized, app.blocks.flatMap { it.instructions }.any { it is Instruction.NewObject })
+            }
+        }
+    }
+
+    @Test
+    fun `return capture store and recursion keep references materialized`() {
+        probe(
+            """
+            class Cell(val x: Int)
+            object Sink { var held: Cell? = null }
+            fun store(cell: Cell) { Sink.held = cell }
+            fun returnIt(cell: Cell): Cell = cell
+            fun capture(cell: Cell): () -> Int = { cell.x }
+            fun cycle(cell: Cell, n: Int): Int = if (n == 0) cell.x else cycle(cell, n - 1)
+            fun main() {
+                val a = Cell(1)
+                val b = Cell(2)
+                val c = Cell(3)
+                val d = Cell(4)
+                store(a)
+                val other = returnIt(b)
+                val later = capture(c)
+                val sum = cycle(d, 1) + other.x + later()
+            }
+            """.trimIndent(),
+            throughSharedEntry = true,
+        ) { main, _, diagnostics, artifact ->
+            val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+            assertTrue(callNames(main).containsAll(listOf("store", "returnIt", "capture", "cycle")))
+            val allocations = app.blocks.flatMap { it.instructions }.filterIsInstance<Instruction.NewObject>()
+            assertEquals(
+                4,
+                allocations.count {
+                    val type = it.type as? TypeRef.Local ?: return@count false
+                    app.strings[
+                        app.types[type.id.value.toInt()]
+                            .name.value
+                            .toInt(),
+                    ].toString() == "Cell"
+                },
+            )
+        }
+    }
+
+    @Test
     fun `scalar replacement retains objects with identity captures writes or initialization effects`() {
         probe(
             """
@@ -507,6 +569,7 @@ class GuestInlineIntegrationTest {
             class Point(var x: Int, val y: Int) {
                 fun square(): Int = x * x + y * y
             }
+            fun combine(p: Point, amount: Int, unused: Int): Int = p.x + amount + amount
             fun scalarValues() {
                 val counter = Counter(0)
                 val p = Point(y = next(counter), x = next(counter))
@@ -525,6 +588,7 @@ class GuestInlineIntegrationTest {
                     verify(invalid.x == 6)
                 } catch (failure: Throwable) { failed = true }
                 verify(failed && counter.value == 6)
+                verify(combine(p, next(counter), next(counter)) == 16 && counter.value == 8)
             }
             fun twice(value: Int): Int = value + value
             fun first(value: Int, ignored: Int): Int = value

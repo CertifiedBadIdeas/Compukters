@@ -37,7 +37,10 @@ internal object GuestLocalAliases {
         var matched = 0
     }
 
-    private class Analysis : IrVisitorVoid() {
+    private class Analysis(
+        private val arguments: Set<IrVariable>,
+        private val session: CompilationSession,
+    ) : IrVisitorVoid() {
         val groups = mutableListOf<Group>()
         private val owners = mutableMapOf<IrValueSymbol, Group>()
         private var function: IrFunction? = null
@@ -61,16 +64,14 @@ internal object GuestLocalAliases {
         override fun visitVariable(declaration: IrVariable) {
             super.visitVariable(declaration)
             val source = declaration.initializer ?: return
-            if (declaration.isVar || declaration.parent !== function ||
-                declaration.origin != IrDeclarationOrigin.DEFINED || declaration.type != source.type
-            ) {
-                return
-            }
+            if (declaration.isVar || declaration.parent !== function || declaration.type != source.type) return
+            val local = declaration.origin == IrDeclarationOrigin.DEFINED
             if (source is IrGetValue) {
+                if (!local && declaration !in arguments) return
                 val group = matchLocalRead(source) ?: return
                 group.aliases += declaration.symbol
                 owners[declaration.symbol] = group
-            } else if (source is IrConstructorCall || (source is IrCall && compilerSourceDependencies(source).isNotEmpty())) {
+            } else if (local && (source is IrConstructorCall || (source is IrCall && compilerSourceDependencies(source).isNotEmpty()))) {
                 val group = Group(declaration)
                 groups += group
                 owners[declaration.symbol] = group
@@ -86,6 +87,7 @@ internal object GuestLocalAliases {
 
         override fun visitCall(expression: IrCall) {
             (expression.dispatchReceiver as? IrGetValue)?.let(::matchLocalRead)
+            GuestCallEscape.stableListArgument(expression, session)?.let(::matchLocalRead)
             super.visitCall(expression)
         }
 
@@ -101,8 +103,10 @@ internal object GuestLocalAliases {
         files: List<IrFile>,
         unitType: IrType,
         budget: GuestIrOptimizations.ExpansionBudget,
+        inlineCopies: Set<IrVariable>,
+        session: CompilationSession,
     ) {
-        val analysis = Analysis()
+        val analysis = Analysis(inlineCopies, session)
         files.forEach { it.accept(analysis, null) }
         val roots = mutableMapOf<IrValueSymbol, IrValueSymbol>()
         for (group in analysis.groups) {

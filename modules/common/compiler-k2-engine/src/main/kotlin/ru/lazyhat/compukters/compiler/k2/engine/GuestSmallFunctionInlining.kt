@@ -55,8 +55,19 @@ internal object GuestSmallFunctionInlining {
                 }
             }
         files.forEach { it.accept(declarations, null) }
+        expand(files, pluginContext, budget, candidates)
+    }
+
+    fun expand(
+        files: List<IrFile>,
+        pluginContext: IrPluginContext,
+        budget: GuestIrOptimizations.ExpansionBudget,
+        candidates: Map<IrFunctionSymbol, Pair<IrSimpleFunction, Int>>,
+        eligible: (IrCall) -> Boolean = { true },
+    ) {
         if (candidates.isEmpty()) return
         val sites = mutableMapOf<IrFunctionSymbol, Long>()
+        val excluded = mutableSetOf<IrFunctionSymbol>()
         val calls =
             object : IrVisitorVoid() {
                 override fun visitElement(element: IrElement) {
@@ -64,13 +75,17 @@ internal object GuestSmallFunctionInlining {
                 }
 
                 override fun visitCall(expression: IrCall) {
-                    if (expression.symbol in candidates) sites.merge(expression.symbol, 1L, Long::plus)
+                    if (expression.symbol in candidates) {
+                        sites.merge(expression.symbol, 1L, Long::plus)
+                        if (!eligible(expression)) excluded += expression.symbol
+                    }
                     super.visitCall(expression)
                 }
             }
         files.forEach { it.accept(calls, null) }
         val selected = mutableMapOf<IrFunctionSymbol, IrSimpleFunction>()
         candidates.forEach { (symbol, candidate) ->
+            if (symbol in excluded) return@forEach
             val (function, size) = candidate
             val count = sites[symbol] ?: return@forEach
             // Charge body copies and argument/result scaffolding before optional expansion.

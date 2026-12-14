@@ -170,6 +170,10 @@ headings so this page has one stable URL that can be shared outside the reposito
   loops over private lists of primitive or nullable elements reuse the logical size and backing array.
   Local `val` copies of the same type can now share the original receiver for list operations,
   map lookups and reads of temporary object fields. Changes through any copy remain visible.
+  The compiler follows direct helper calls that only access a list or read scalar fields.
+  Eligible programs can now avoid boxing list elements or allocating short-lived objects even
+  when a helper performs the operation. Loops can also reuse list bounds across calls that
+  cannot retain or resize the list.
   Private lists of nullable primitives can avoid boxing when all writes supply scalar values and all
   reads immediately use `?:`. Private integer lists can also store explicit nulls alongside the full
   range of `Int` values. The VM keeps integer widening and narrowing in compiled code.
