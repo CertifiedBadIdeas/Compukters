@@ -6146,6 +6146,10 @@ class MinimalScriptLoweringTest {
                     table[1] = value
                     return table[1]
                 }
+                fun widened(): Boolean {
+                    val items: List<Int?> = listOf(1, 2)
+                    return items.contains(null)
+                }
                 fun unknownWrite(map: MutableMap<Int, Int>, key: Int) { map[key] = 2 }
                 fun rebound(other: MutableMap<Int, Int>, change: Boolean) {
                     var table = mutableMapOf<Int, Int>()
@@ -6180,6 +6184,7 @@ class MinimalScriptLoweringTest {
                     check(list.set(0, fast(2)) == 4)
                     check(aliasAfterWrite(0) == 3 && aliasAfterWrite(1) == 5)
                     check(knownReferences(Cell(4))?.value == 4)
+                    check(!widened())
                     unknownWrite(numbers, 3)
                     rebound(numbers, true)
                     check(numbers[0] == 7 && numbers[3] == 2)
@@ -6220,6 +6225,7 @@ class MinimalScriptLoweringTest {
             for (known in listOf(lookup, body("knownReferences"))) {
                 assertTrue(known.none { it is Instruction.CallInterface || it is Instruction.IsType })
             }
+            assertTrue(body("widened").any { it is Instruction.CallInterface })
             for (unknown in listOf(body("unknownWrite"), body("rebound"))) {
                 assertTrue(unknown.any { it is Instruction.IsType })
                 assertTrue(unknown.any { it is Instruction.CallInterface })

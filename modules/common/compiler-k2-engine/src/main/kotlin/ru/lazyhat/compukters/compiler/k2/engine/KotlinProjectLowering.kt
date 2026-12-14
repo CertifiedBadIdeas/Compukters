@@ -6387,7 +6387,12 @@ private class FunctionCompiler(
     }
 
     private fun directImplementation(call: IrCall): Pair<FunctionId, RegisterId>? {
-        val receiver = allocation(call.dispatchReceiver) ?: return null
+        val read = call.dispatchReceiver ?: return null
+        val receiver = allocation(read) ?: return null
+        // A widened view may require a bridge even when the return type
+        // is unchanged, for example contains(null) through List<Int?>.
+        val view = resolveClassInstance(read.type) ?: return null
+        if (receiver.instance.declaringOwner(view.declaration) != view) return null
         val method = GuestConcreteReceivers.directTarget(call, receiver.instance) ?: return null
         val id = genericMemberFunctionIds[method.symbol to receiver.instance] ?: functionIds[method.symbol] ?: return null
         return id to receiver.register
