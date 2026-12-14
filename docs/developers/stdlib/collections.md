@@ -170,7 +170,10 @@ Nullable storage normally holds nominal boxes or null. A fresh local `ArrayList<
 primitive array when the compiler proves that all inputs are non-null primitives and each observed
 element immediately becomes a scalar through `?:`. For `Int?`, explicit nulls and conditional writes
 can use a wider slot to distinguish null from every integer. Wider slots can cost more memory for
-sparse lists. Aliases, captures and reads that expose the element reference keep the usual semantics.
+sparse lists. An additional local `val` of the same type can still use these optimizations when
+it only supplies a receiver or another such binding. Both names see the same updates. Structural
+changes through either name prevent reusing a stale loop size. Captures and observable element
+references keep ordinary storage.
 
 Growth, mutation, removal, iteration, and search preserve values through specialized helpers
 and `List<T?>` / `List<Any?>` views without copying the list. Generic floating equality and collection search
@@ -180,7 +183,7 @@ existing 256 class/function specialization limits still apply. Available in `std
 **Evidence:** `primitive lists preserve storage mutation nullable and Any views` inspects every backing array
 and executes four programs through `testKotlinMutableListVmConformance`. The same task runs
 `mutable ArrayList preserves growth mutation and read only views`, covering spare capacity,
-checked fallback for aliases and growth, negative indices, explicit setter results, primitive and
+local alias chains, checked fallback for structural changes, negative indices, explicit setter results, primitive and
 mixed nullable storage, lazy defaults, extreme integers and the identity of nullable elements.
 
 ### Mutable lists

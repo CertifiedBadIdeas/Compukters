@@ -19,6 +19,7 @@ internal object GuestIrOptimizations {
         val budget = ExpansionBudget(maximumExpansionNodes)
         GuestSmallFunctionInlining.lower(files, pluginContext, budget)
         GuestConcreteReceivers.lower(files, budget)
+        GuestLocalAliases.lower(files, pluginContext.irBuiltIns.unitType, budget)
         GuestScalarReplacement.lower(files, pluginContext.irBuiltIns.unitType, budget)
         GuestScalarLists.lower(files, pluginContext, budget)
     }

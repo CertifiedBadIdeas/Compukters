@@ -431,7 +431,9 @@ class GuestInlineIntegrationTest {
                 var i = 0
                 while (i < 10) {
                     val point = Point(value xor i, 2)
-                    value += point.square()
+                    val first = point
+                    val second = first
+                    value += second.square() + first.x + point.y
                     i++
                 }
             }
@@ -466,13 +468,16 @@ class GuestInlineIntegrationTest {
                 val escaped = Point(1)
                 val result = consume(escaped)
                 val captured = Point(2)
-                val read = { captured.x }
+                val alias = captured
+                val read = { alias.x }
                 val mutable = Point(3)
-                mutable.x = result
+                val writer = mutable
+                writer.x = result
                 val initialized = WithInit(read())
                 val custom = Custom(4)
                 val observed = Point(5)
-                val same = observed === escaped
+                val other = observed
+                val same = other === escaped
                 val sum = mutable.x + initialized.x + custom.doubled + observed.x
             }
             """.trimIndent(),
@@ -505,7 +510,9 @@ class GuestInlineIntegrationTest {
             fun scalarValues() {
                 val counter = Counter(0)
                 val p = Point(y = next(counter), x = next(counter))
-                verify(counter.value == 2 && p.x == 2 && p.y == 1 && p.square() == 5)
+                val first = p
+                val second = first
+                verify(counter.value == 2 && p.x == 2 && first.y == 1 && second.square() == 5)
                 val q = Point(counter.value, next(counter))
                 verify(q.x == 2 && q.y == 3 && q.square() == 13)
                 val r = Point(next(counter), next(counter))

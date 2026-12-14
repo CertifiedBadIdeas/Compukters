@@ -6132,6 +6132,13 @@ class MinimalScriptLoweringTest {
                     val map = mutableMapOf<Int, Int>()
                     return map[key] ?: 5
                 }
+                fun aliasAfterWrite(key: Int): Int {
+                    val map = mutableMapOf<Int, Int>()
+                    val first = map
+                    val second = first
+                    map[0] = 3
+                    return second[key] ?: 5
+                }
                 fun unknown(map: Map<Int, Int>, key: Int): Int = map[key] ?: 5
                 fun nullable(map: HashMap<Int, Int?>, key: Int): Int = map[key] ?: 5
                 fun read(cell: Cell?): Int = cell?.value ?: 5
@@ -6139,6 +6146,7 @@ class MinimalScriptLoweringTest {
                     val list = ArrayList<Int>()
                     list.add(4)
                     check(list.set(0, fast(2)) == 4)
+                    check(aliasAfterWrite(0) == 3 && aliasAfterWrite(1) == 5)
                     val map = HashMap<Int, Int?>()
                     check(list[0] == 5 && read(Cell(3)) == 3 && nullable(map, 1) == 5)
                     check(unknown(mapOf(1 to 2), 1) == 2)
@@ -6164,6 +6172,11 @@ class MinimalScriptLoweringTest {
             )
             assertTrue(body("fast").none { it is Instruction.CallInterface })
             assertTrue(body("fast").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
+            // The inlined assignment includes a fallback put(receiver, key, value).
+            // Only the two-argument get(receiver, key) should disappear.
+            val lookup = body("aliasAfterWrite")
+            assertTrue(lookup.none { it is Instruction.CallInterface && it.arguments.size == 2 })
+            assertTrue(lookup.any { it is Instruction.FieldGet && it.field is FieldRef.Local })
             assertTrue(body("unknown").any { it is Instruction.CallInterface })
             assertTrue(body("nullable").any { it is Instruction.FieldGet && it.field is FieldRef.Imported })
             assertTrue(body("read").none { it is Instruction.NewObject })
@@ -6187,8 +6200,9 @@ class MinimalScriptLoweringTest {
                 fun main() {
                     val probe = Probe(0)
                     val exact = mutableMapOf<Int, Int>()
+                    val reader = exact
                     exact[1] = 0
-                    check((exact[probe.next()] ?: probe.next()) == 0 && probe.calls == 1)
+                    check((reader[probe.next()] ?: probe.next()) == 0 && probe.calls == 1)
                     check((exact[probe.next()] ?: probe.next()) == 3 && probe.calls == 3)
                     val collision = HashMap<Int, Int>(4)
                     collision[1] = 10
@@ -6400,13 +6414,49 @@ class MinimalScriptLoweringTest {
                     try { require((numbers[0] ?: calls++) == 0) } catch (e: IllegalArgumentException) { caught = true }
                     require(caught && calls == 2)
                 }
-                fun escapedNumbers() {
+                fun aliasNumbers() {
+                    val numbers = ArrayList<Int?>(0)
+                    val first = numbers
+                    val reader = first
+                    val writer = numbers
+                    first.add(2)
+                    numbers.add(3)
+                    var i = 0
+                    var sum = 0
+                    while (i < reader.size) {
+                        writer[i] = (numbers[i] ?: 0) + 10
+                        sum += first[i] ?: 0
+                        i++
+                    }
+                    require(sum == 25)
+                }
+                fun aliasNulls() {
                     val numbers = ArrayList<Int?>(1)
                     numbers.add(2000)
                     val alias = numbers
                     require((numbers[0] ?: -1) == 2000)
                     alias[0] = null
                     require((numbers[0] ?: -1) == -1)
+                }
+                fun escapedNumbers() {
+                    val numbers = ArrayList<Int?>(1)
+                    val first = numbers
+                    val alias = first
+                    numbers.add(2000)
+                    require((alias[0] ?: -1) == 2000)
+                    require(first === alias)
+                    val saved: Any? = alias[0]
+                    require(saved === (numbers[0] as Any?))
+                }
+                fun reassignedNumbers() {
+                    val numbers = ArrayList<Int?>(1)
+                    val first = numbers
+                    var target = first
+                    numbers.add(2000)
+                    target[0] = 42
+                    target = ArrayList<Int?>(1)
+                    target.add(7)
+                    require((first[0] ?: -1) == 42 && (target[0] ?: -1) == 7)
                 }
                 fun sharedNumber(value: Int?) {
                     val numbers = ArrayList<Int?>(1)
@@ -6486,7 +6536,10 @@ class MinimalScriptLoweringTest {
                     require(privateLoop() == 11 && aliasLoop() == 3 && mutateLoop() == 10)
                     scalarNumbers()
                     mixedNumbers()
+                    aliasNumbers()
+                    aliasNulls()
                     escapedNumbers()
+                    reassignedNumbers()
                     sharedNumber(2000)
                     sharedNumber(null)
                     nullableLoop()
@@ -6620,11 +6673,21 @@ class MinimalScriptLoweringTest {
                 val start = function.firstBlock.value.toInt()
                 return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
             }
-            for ((name, element) in listOf("scalarNumbers" to "Int", "mixedNumbers" to "Long")) {
+            val expectedStorage =
+                listOf(
+                    "scalarNumbers" to "Int",
+                    "mixedNumbers" to "Long",
+                    "aliasNumbers" to "Int",
+                    "aliasNulls" to "Long",
+                )
+            for ((name, element) in expectedStorage) {
                 val allocation = instructions(name).filterIsInstance<Instruction.NewObject>().single()
                 val type = app.types[(allocation.type as TypeRef.Local).id.value.toInt()] as NominalType.Class
                 assertEquals("kotlin.collections.ArrayList<$element>", app.strings[type.name.value.toInt()].toString(), name)
             }
+            assertTrue(instructions("aliasNumbers").any { it is Instruction.ArrayLoad })
+            assertTrue(instructions("aliasNumbers").any { it is Instruction.ArrayStore })
+            assertTrue(instructions("reassignedNumbers").count { it is Instruction.NewObject } > 2)
             for (name in listOf("escapedNumbers", "sharedNumber")) {
                 assertTrue(instructions(name).count { it is Instruction.NewObject } >= 2, name)
             }

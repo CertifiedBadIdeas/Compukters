@@ -168,6 +168,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   The compiler can keep the primitive fields of a temporary object in local variables when all uses
   are simple reads or arithmetic. Each array list stores its backing array directly. Eligible indexed
   loops over private lists of primitive or nullable elements reuse the logical size and backing array.
+  Local `val` copies of the same type can now share the original receiver for list operations,
+  map lookups and reads of temporary object fields. Changes through any copy remain visible.
   Private lists of nullable primitives can avoid boxing when all writes supply scalar values and all
   reads immediately use `?:`. Private integer lists can also store explicit nulls alongside the full
   range of `Int` values. The VM keeps integer widening and narrowing in compiled code.

@@ -475,11 +475,11 @@ For `Int?` only, explicit nulls and conditional expressions with eligible leaves
 `ArrayList<Long>`. Sign extension leaves `Long.MIN_VALUE` available for null. The existing Elvis
 temporary holds the widened value, with narrowing only on the present branch. Empty capacity
 remains inaccessible through the logical size check. A slot uses eight bytes, so this trade-off
-can increase memory for sparse lists. Null-only writes, opaque nullable inputs, captures, aliases
+can increase memory for sparse lists. Null-only writes, opaque nullable inputs, captures, escaping aliases
 and observable reference uses retain ordinary storage. These are standard typed arrays and scalar
 registers in the artifact and checkpoint. The VM needs no list-specific execution state.
 
-`GuestListLoops` identifies fresh, unaliased lists and ascending indexed while loops.
+`GuestListLoops` identifies fresh, private lists and ascending indexed while loops.
 The induction variable must have a non-negative constant initializer and a single unit increment
 at the end of the body. The compiler loads the logical size and backing array once when it can
 exclude structural changes, escapes and capture. It replaces reads at the tested index and stores
@@ -516,7 +516,7 @@ encoding are required.
 ## Small-function optimization
 
 After mandatory inline normalization, `GuestIrOptimizations` runs project-only passes in a fixed order.
-Small-function inlining, receiver choice expansion and object and list scalar replacement share one deterministic growth budget. The compiler
+Small-function inlining, receiver choice expansion, local alias folding and scalar replacement share one deterministic growth budget. The compiler
 derives instruction costs, debug locations and live roots from the resulting program before serialization.
 A new compilation may use fewer guest units. Interpreter and JIT accounting still use the same artifact.
 
@@ -566,7 +566,21 @@ The existing receiver pass resolves the two resulting sites before specializatio
 
 ## Escape analysis and scalar replacement
 
-After receiver refinement, `GuestScalarReplacement` considers immutable local bindings to primary
+After receiver refinement, `GuestLocalAliases` groups immutable local bindings by their original
+constructor or compiler-recognized factory call. Each subsequent binding must be a bare read of
+the same type in the same function. The analysis records the root directly for every link. A
+copy may only feed further eligible copies and dispatch receivers. Passing a copy as an argument,
+comparing its identity, returning it, capturing it or assigning it to a mutable variable leaves
+the group unchanged. The pass shares the automatic expansion budget and runs before layout.
+
+Folding removes only the copy declarations and redirects their receiver reads to the original
+binding. It never moves the initializer. All uses of the root remain visible to the subsequent
+proofs, including escapes and mutations. For example, clearing a list through one name prevents
+hoisting its size in a loop that reads another name. A map lookup through a copy can use the
+factory proof on the root. Replacing an object or specializing a list still requires the separate
+checks for those operations.
+
+`GuestScalarReplacement` considers immutable local bindings to primary
 constructor calls of final, top-level project classes. The class must have only an Any superclass,
 no type parameters or initializer blocks and one to eight non-null primitive constructor properties
 with default accessors. Every parameter is supplied explicitly. A `var` property is eligible only
