@@ -502,12 +502,20 @@ class ProgramRuntimeHostIntegrationTest {
         val replies = ArrayDeque<ProgramAddonCompletion>()
         val detached =
             ProgramAddonRequestPort { request ->
-                assertEquals(7, request.operation)
-                replies.addLast(ProgramAddonCompletion(request.identity, HostResponse.LongSuccess(0)))
+                val response =
+                    when (request.operation) {
+                        7 -> HostResponse.LongSuccess(0)
+                        10 -> HostResponse.IntSuccess((request.arguments.first() as VmValue.I32).value - 1)
+                        else -> error("Unexpected detached request ${request.operation}")
+                    }
+                replies.addLast(ProgramAddonCompletion(request.identity, response))
                 true
             }
         withShell(detached) { host ->
-            fun command(line: String, expected: String) {
+            fun command(
+                line: String,
+                expected: String,
+            ) {
                 // Service output can precede the shell's next canonical read.
                 var sent = false
                 repeat(100) {
@@ -535,7 +543,10 @@ class ProgramRuntimeHostIntegrationTest {
     @Test
     fun `netd settings persist across commands and invalid changes preserve the last valid address`() =
         withShell(ProgramAddonRequestPort { false }) { host ->
-            fun expect(command: String, result: String) {
+            fun expect(
+                command: String,
+                result: String,
+            ) {
                 val output = shellCommand(host, command)
                 assertTrue(output.contains(result), output)
             }

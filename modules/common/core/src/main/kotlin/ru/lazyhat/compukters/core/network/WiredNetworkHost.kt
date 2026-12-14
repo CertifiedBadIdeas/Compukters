@@ -49,6 +49,8 @@ class WiredNetworkHost(
                     HostOperationSchema(emptyList(), HostValueType.I64, true),
                     HostOperationSchema(listOf(HostValueType.I32), HostValueType.I64, true),
                     HostOperationSchema(listOf(HostValueType.I32, HostValueType.BYTE_ARRAY), HostValueType.UNIT, true),
+                    HostOperationSchema(listOf(HostValueType.I32, HostValueType.I32), HostValueType.BYTE_ARRAY, true),
+                    HostOperationSchema(listOf(HostValueType.I32, HostValueType.I32), HostValueType.I32, true),
                 ),
             )
     }

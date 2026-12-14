@@ -127,7 +127,8 @@ for name resolution. A missing DNS record returns zero. Each UDP datagram carrie
 Each interface supports 16 ports with eight queued datagrams per port and a shared 48 KiB
 receive payload limit. Excess datagrams are dropped.
 A receive deadline starts when the service handles the request. Zero checks the queue once.
-Timeout returns null. IPC itself takes time even for a poll.
+Timeout returns null. A local reply can wake a waiting client in the same tick when the
+computer has quota left. A poll still requires an IPC round trip.
 
 Use `net.receiveMessage(false)` for unrelated IPC in the same process. Keep a single reader
 and one outstanding socket call. Reopen sockets after a service restart, link change or lease

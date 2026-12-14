@@ -11699,7 +11699,7 @@ private fun capabilityShape(
                 "compukters" to "redstone-port" -> 6u
                 "compukter" to "sound" -> 1u
                 "compukters" to "display" -> 23u
-                "compukters" to "network" -> 9u
+                "compukters" to "network" -> 11u
                 "compukters" to "keyboard" -> 3u
                 "compukter" to "timer" -> 1u
                 "compukters" to "commands" -> 1u

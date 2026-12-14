@@ -18,7 +18,6 @@
 
 package compukter.network
 
-import compukter.concurrent.Tasks
 import compukter.filesystem.decodeUtf8
 import compukter.io.IOException
 import compukter.process.Ipc
@@ -163,7 +162,7 @@ public class Sockets {
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")
             var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
-            while (remaining > 0 && !Process.isStopping) {
+            while (!Process.isStopping) {
                 val message = pollFrom(pid)
                 if (message != null) {
                     val b = message.payload()
@@ -174,9 +173,11 @@ public class Sockets {
                         throw IOException("Invalid network reply")
                     }
                 }
+                if (remaining <= 0) break
                 if (Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
-                Tasks.sleepTicks(1)
-                remaining--
+                remaining = Network.awaitMessage(remaining, pid)
+                if (remaining == -2) throw IOException("Network service stopped")
+                if (remaining < 0) break
             }
             throw IOException("Network service timeout")
         } finally {

@@ -51,17 +51,40 @@ import kotlin.test.assertSame
 
 class FrameTransportIntegrationTest {
     @Test
-    fun `netd shares one native link between processes and invalidates sockets on restart`(@TempDir temp: Path) {
+    fun `netd mailbox and frame waits complete under a single grant`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, true)
+    }
+
+    @Test
+    fun `netd shares one native link between processes and invalidates sockets on restart`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false)
+    }
+
+    private fun runNetworkPair(
+        temp: Path,
+        singleGrant: Boolean,
+    ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
         val root = Path.of(requireNotNull(System.getProperty("compukters.services.directory")))
         val daemon = Path.of(requireNotNull(System.getProperty("compukters.netdRuntime.artifact"))).readBytes()
-        val config = ExperimentalFleetConfig(2, 64, 64, 131072, 131072, 64, 64, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-        val rom = testSystemImage(listOf("/bin/client" to root.resolve("netd-client.cpkt").readBytes(), "/bin/netd" to daemon))
+        val config = ExperimentalFleetConfig(2, 64, 64, 131072, 131072, 64, 128, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        val rom =
+            testSystemImage(
+                listOf(
+                    "/bin/client" to root.resolve("netd-client.cpkt").readBytes(),
+                    "/bin/netd" to daemon,
+                    "/bin/turn" to root.resolve("netd-turn.cpkt").readBytes(),
+                ),
+            )
         WorldFileSystemStore.open(temp.toRealPath()).use { store ->
             VmRuntime.openExperimentalFleet(config).use { fleet ->
                 val machines =
-                    listOf("parent", "peer").mapIndexed { index, name ->
+                    (if (singleGrant) listOf("turn", "turn") else listOf("parent", "peer")).mapIndexed { index, name ->
                         val id = ComputerId.fromLongs(1, index + 1L)
                         val app = root.resolve("netd-$name.cpkt").readBytes()
                         VmSession.openInStore(app, store, id, rom, listOf(WiredNetworkHost.SCHEMA)).use { it.transferToFleet(fleet) }
@@ -71,6 +94,20 @@ class FrameTransportIntegrationTest {
                 val halted = mutableSetOf<Long>()
                 try {
                     network.configure(machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) })
+                    if (singleGrant) {
+                        machines.forEach { fleet.grantFrame(it, 1, 131072, 1_000_000_000L, deadline) }
+                        while (halted.size < machines.size) {
+                            check(System.nanoTime() < deadline) { "Local exchange required a second grant, ${network.status()}" }
+                            val event = fleet.poll() ?: continue
+                            if (event is ExperimentalFleetEvent.Quiescent) continue
+                            val report = assertIs<ExperimentalFleetEvent.Outcome>(event)
+                            if (report.outcome is VmOutcome.ProcessEntered || report.outcome is VmOutcome.ProcessExited) continue
+                            assertIs<VmOutcome.Halted>(report.outcome, report.outcome.toString())
+                            halted += report.machine
+                        }
+                        assertEquals(0L, network.status().receiving)
+                        return
+                    }
                     for (tick in 1L..500L) {
                         network.advance()
                         machines.filterNot { it in halted }.forEach { fleet.grantFrame(it, tick, 131072, 1_000_000_000L, deadline) }
@@ -80,13 +117,19 @@ class FrameTransportIntegrationTest {
                         check(System.nanoTime() < deadline) { "Timed out at tick $tick, ${network.status()}" }
                         while (true) {
                             when (val event = fleet.poll() ?: break) {
-                                is ExperimentalFleetEvent.Quiescent -> Unit
+                                is ExperimentalFleetEvent.Quiescent -> {
+                                    continue
+                                }
+
                                 is ExperimentalFleetEvent.Outcome -> {
                                     if (event.outcome is VmOutcome.ProcessEntered || event.outcome is VmOutcome.ProcessExited) continue
                                     assertIs<VmOutcome.Halted>(event.outcome, "Machine ${event.machine} at tick $tick, ${event.outcome}")
                                     halted += event.machine
                                 }
-                                else -> error("Unexpected fleet event $event")
+
+                                else -> {
+                                    error("Unexpected fleet event $event")
+                                }
                             }
                         }
                         if (halted.size == machines.size) break

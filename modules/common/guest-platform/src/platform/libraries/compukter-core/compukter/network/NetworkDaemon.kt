@@ -153,11 +153,25 @@ public class NetworkDaemon(private val nic: Int) {
         c.outbound = null
     }
 
+    private fun nextWait(): Int {
+        // With no bindings only a frame, mail, lease expiry or a stop matters.
+        // Reap abandoned ports periodically, and before dispatch on every wake.
+        if (clients.size == 0) return 65535
+        var ticks = 20
+        val now = Network.tick
+        for (c in clients) {
+            if (!c.waiting) continue
+            val due = if (c.outbound != null && c.probeAt < c.deadline) c.probeAt else c.deadline
+            if (due <= now) return 0
+            if (due - now < ticks) ticks = (due - now).toInt()
+        }
+        return ticks
+    }
+
     private fun serve(net: IpStack) {
         while (!Process.isStopping) {
-            // A bounded link wait parks an idle service. Incoming frames wake
-            // it early. Local requests wait at most one idle link interval.
-            net.pump(1)
+            net.pump(nextWait(), true)
+            if (Process.isStopping) return
             var i = 0
             while (i < clients.size) {
                 if (Process.status(clients[i].owner) != -1) release(i) else i++

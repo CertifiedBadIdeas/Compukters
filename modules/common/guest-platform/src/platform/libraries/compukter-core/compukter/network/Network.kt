@@ -60,6 +60,22 @@ public object Network {
     /** Zero ticks polls once. An empty array indicates timeout. */
     public fun read(nic: Int, ticks: Int): ByteArray = NetworkBindings.read(nic, ticks, false)
 
+    /** A frame, or an empty array on timeout, local mail or stop. Leaves IPC queued. */
+    public fun readOrMessage(nic: Int, ticks: Int): ByteArray {
+        require(nic in 0..1 && ticks in 0..65535)
+        return NetworkBindings.readOrMessage(nic, ticks)
+    }
+
+    /**
+     * Wait for any local mail without consuming it. A positive peer PID also watches
+     * that process for exit. Returns remaining ticks, -1 on timeout or -2 on stop
+     * or peer loss. A queued reply takes priority over its sender's exit.
+     */
+    public fun awaitMessage(ticks: Int, peerPid: Int): Int {
+        require(ticks >= 0 && peerPid >= 0)
+        return NetworkBindings.awaitMessage(ticks, peerPid)
+    }
+
     /** Observe the next emission on this cable. Source at 2, destination at 10, payload at 18. */
     public fun observe(nic: Int, ticks: Int): ByteArray = NetworkBindings.read(nic, ticks, true)
 
@@ -92,4 +108,6 @@ private object NetworkBindings {
     external fun tick(): Long
     external fun generation(nic: Int): Long
     external fun write(nic: Int, envelope: ByteArray)
+    external fun readOrMessage(nic: Int, ticks: Int): ByteArray
+    external fun awaitMessage(ticks: Int, peerPid: Int): Int
 }

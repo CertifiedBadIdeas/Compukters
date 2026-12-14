@@ -12137,6 +12137,33 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-turn" to
+                        """
+                        import compukter.filesystem.Path
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            if (Process.pid == 1) {
+                                check(Network.awaitMessage(0, 0) == -1)
+                                val child = Process.spawn(Path("/bin/turn"))
+                                check(child > 1)
+                                check(Network.awaitMessage(50, child) == 50)
+                                check(Ipc.receive(false)!!.text() == "ready")
+                                check(Ipc.sendText(child, "ping"))
+                                check(Network.awaitMessage(50, child) == 50)
+                                check(Ipc.receive(false)!!.text() == "pong")
+                                check(Network.awaitMessage(50, child) == -2)
+                                check(Process.status(child) == 0)
+                            } else {
+                                check(Ipc.sendText(1, "ready"))
+                                check(Network.readOrMessage(0, 50).size == 0)
+                                check(Ipc.receive(false)!!.text() == "ping")
+                                check(Ipc.sendText(1, "pong"))
+                            }
+                        }
+                        """.trimIndent(),
                     "netd-peer" to
                         """
                         import compukter.network.DhcpServer
@@ -12202,6 +12229,7 @@ class MinimalScriptLoweringTest {
                         import compukter.filesystem.FileSystem
                         import compukter.filesystem.Path
                         import compukter.io.IOException
+                        import compukter.network.Network
                         import compukter.network.Sockets
                         import compukter.process.Ipc
                         import compukter.process.Process
@@ -12217,6 +12245,7 @@ class MinimalScriptLoweringTest {
                         }
 
                         fun main() {
+                            check(Network.awaitMessage(2, 0) == -1)
                             FileSystem.createDirectories(Path("/etc"))
                             FileSystem.writeText(Path("/etc/netd0.conf"), "dhcp")
                             val daemon = start()

@@ -442,6 +442,8 @@ object CanonicalTrustedIntrinsics {
                 Triple("tick", "fun():Long", 6u),
                 Triple("generation", "fun(Int):Long", 7u),
                 Triple("write", "fun(Int,ByteArray):Unit", 8u),
+                Triple("readOrMessage", "fun(Int,Int):ByteArray", 9u),
+                Triple("awaitMessage", "fun(Int,Int):Int", 10u),
             ).forEach { (name, signature, operation) ->
                 capability("compukter", "core", "compukter.network", "NetworkBindings.$name", signature, network, operation, true)
             }

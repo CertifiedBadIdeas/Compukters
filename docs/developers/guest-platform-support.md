@@ -472,14 +472,25 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 13.1.0 exposes `compukter.network.Network` over capability ABI 3.0.
+`compukter:core` 13.2.0 exposes `compukter.network.Network` over capability ABI 3.0.
 See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the packet
 layout, two interface selectors, deadlines and observation behavior. All higher protocols use
 ordinary metered Guest Kotlin and have no access to the operating system network.
 
 For multiple processes, use the [system network service](../players/peripherals.md#share-a-cable-between-applications).
-Each enabled instance owns one stack. The event loop waits at most one link tick for a frame,
-reaps exited owners, drains up to eight IPC requests and advances pending socket operations.
+Each enabled instance owns one stack. The online event loop wakes for incoming frames, local
+mail, stop and the nearest protocol deadline. It reaps exited owners before dispatch, drains
+up to eight IPC requests and advances pending socket operations. With outstanding bindings
+the service also checks for abandoned ports at least every 20 link ticks while running.
+The socket client waits for mail or peer exit and reuses the remaining timeout on unrelated mail.
+
+On the native fleet, `Network.readOrMessage(nic, ticks)` reads at most one envelope. It returns
+an empty array on timeout, stop or local mail. `Network.awaitMessage(ticks, peerPid)` watches
+the process mailbox, optionally waking if a peer exits. Use PID zero to watch only mail and
+stop. The result is the remaining computer ticks, -1 on timeout or -2 on stop or peer exit.
+Neither call consumes mail. Read it with `Ipc.receive(false)` and keep one reader per process.
+The single-grant test in `FrameTransportIntegrationTest` verifies two-way delivery and peer
+exit without an additional tick.
 An unresolved send probes the next hop twice over 40 link ticks while other clients progress.
 A link generation change or an expired lease drops all bindings and restarts address acquisition.
 Address acquisition can delay IPC. The service acquires a fresh lease on expiry.

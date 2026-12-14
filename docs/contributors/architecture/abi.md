@@ -54,6 +54,23 @@ of data. Larger envelopes are omitted from monitoring. Operation 5 reads an inde
 the link clock, 7 reads an indexed generation (zero when disconnected), and 8 sends an envelope
 through an indexed NIC. These calls use I32 interface indices and I64 addresses, clocks and generations.
 
+Guest core 13.2.0 appends two asynchronous calls to network 3.0. Existing operation
+indices and signatures remain valid. New programs using the calls require an updated native
+fleet and host schema. No FFI, JNI or checkpoint layout changes are involved.
+
+- 9 accepts an interface and timeout as I32 values. The ByteArray result is a frame or an
+  empty array on local mail, stop or timeout. An interrupt only releases a pending read.
+  A frame or failure already committed to the reply queue wins. Losing the last neighbor
+  interrupts this read even when the local port stays attached.
+- 10 accepts a nonnegative I32 computer-tick budget and an optional watched PID (zero disables
+  monitoring). It returns an I32 remaining budget when any mail is ready, -1 on expiry and
+  -2 on stop or peer exit. A queued reply takes priority over peer exit. Each process can
+  have one such wait. The owning worker handles this call without a connected NIC.
+
+Both leave IPC messages in their original FIFO. The current frame quota still applies on wake.
+Checkpoint settlement interrupts both calls as unavailable. Only the autonomous native fleet
+implements these operations. External frame adapters require their own support.
+
 The 10-byte Guest header has a kind byte, count byte
 and **big-endian** u64 peer address. Kind 1 carries 1–16 equal-sized frames addressed to a peer.
 Kind 2 broadcasts one frame with address field zero. Receive returns kind 1 with the true source
@@ -665,7 +682,7 @@ at offsets 3, 7, 11, 13 and 17 carry request ID, socket handle, port or timeout,
 64-bit peer or expiry. Payload starts at offset 25. The service keys handles by VM-supplied
 sender PID and clients pin the endpoint PID. This protocol adds no native operations.
 
-`compukter:core` 13.1.0 emits `compukter:process` ABI 4.0 with 19 operations. Native sessions still
+`compukter:core` 13.2.0 emits `compukter:process` ABI 4.0 with 19 operations. Native sessions still
 accept process ABI 2 and 3. Selectors 0 through 3 retain their existing signatures.
 
 | Selector | Arguments | Result |
