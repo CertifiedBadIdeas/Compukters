@@ -5301,18 +5301,9 @@ class MinimalScriptLoweringTest {
                 application.types.filterIsInstance<NominalType.Class>().single { type ->
                     application.strings[type.name.value.toInt()].toString() == "kotlin.collections.ArrayList<Int>"
                 }
-            val (storageModule, storage) =
-                decoded.modules
-                    .flatMap { module ->
-                        module.types
-                            .filterIsInstance<NominalType.Class>()
-                            .filter { type ->
-                                module.strings[type.name.value.toInt()].toString() == "kotlin.collections.IntMutableListStorage"
-                            }.map { module to it }
-                    }.single()
-            val backingType = storageModule.fields[storage.fieldStart.toInt()].type as ValueType.Ref
-            val backingImport = storageModule.imports[((backingType.type as TypeRef.Imported).id.value).toInt()]
-            assertEquals("kotlin.IntArray", storageModule.strings[backingImport.targetName.value.toInt()].toString())
+            val backingType = application.fields[intList.fieldStart.toInt()].type as ValueType.Ref
+            val backingImport = application.imports[(backingType.type as TypeRef.Imported).id.value.toInt()]
+            assertEquals("kotlin.IntArray", application.strings[backingImport.targetName.value.toInt()].toString())
             val intGet =
                 application.functions
                     .subList(intList.methodStart.toInt(), (intList.methodStart + intList.methodCount).toInt())
@@ -5645,18 +5636,14 @@ class MinimalScriptLoweringTest {
                 val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
                 val decoded = ArtifactReader.read(bytes)
                 entries.forEach { (name, _, _) ->
-                    val (storageModule, storage) =
-                        decoded.modules
-                            .flatMap { module ->
-                                module.types
-                                    .filterIsInstance<NominalType.Class>()
-                                    .filter { type ->
-                                        module.strings[type.name.value.toInt()].toString() == "kotlin.collections.${name}MutableListStorage"
-                                    }.map { module to it }
-                            }.single()
-                    val backing = storageModule.fields[storage.fieldStart.toInt()].type as ValueType.Ref
-                    val imported = storageModule.imports[(backing.type as TypeRef.Imported).id.value.toInt()]
-                    assertEquals("kotlin.${name}Array", storageModule.strings[imported.targetName.value.toInt()].toString())
+                    val app = decoded.modules.single { it.kind == ModuleKind.APPLICATION }
+                    val list =
+                        app.types.filterIsInstance<NominalType.Class>().single { type ->
+                            app.strings[type.name.value.toInt()].toString() == "kotlin.collections.ArrayList<$name>"
+                        }
+                    val backing = app.fields[list.fieldStart.toInt()].type as ValueType.Ref
+                    val imported = app.imports[(backing.type as TypeRef.Imported).id.value.toInt()]
+                    assertEquals("kotlin.${name}Array", app.strings[imported.targetName.value.toInt()].toString())
                 }
                 System.getProperty("compukter.vm.mutableListArtifact")?.let { output ->
                     Path
@@ -6330,7 +6317,89 @@ class MinimalScriptLoweringTest {
                     target.add(12)
                     return 17
                 }
+                fun privateLoop(): Int {
+                    val list = ArrayList<Int>(32)
+                    list.add(1)
+                    list.add(2)
+                    var i = 0
+                    var sum = 0
+                    while (i < list.size) {
+                        list[i] = list[i] + 4
+                        sum += list[i]
+                        i++
+                    }
+                    return sum
+                }
+                fun aliasLoop(): Int {
+                    val list = ArrayList<Int>(8)
+                    list.add(3)
+                    list.add(7)
+                    val alias = list
+                    var i = 0
+                    var sum = 0
+                    while (i < list.size) {
+                        sum += list[i]
+                        alias.clear()
+                        i++
+                    }
+                    return sum
+                }
+                fun mutateLoop(): Int {
+                    val list = ArrayList<Int>(1)
+                    list.add(3)
+                    var i = 0
+                    var sum = 0
+                    while (i < list.size) {
+                        sum += list[i]
+                        if (i == 0) list.add(7)
+                        i += 1
+                    }
+                    return sum
+                }
+                fun resultLoop(): Int {
+                    val list = ArrayList<Int>(17)
+                    list.add(4)
+                    list.add(7)
+                    var i = 0
+                    var sum = 0
+                    while (i < list.size) {
+                        sum += list.set(i, list[i] + 1)
+                        i += 1
+                    }
+                    return sum + list[0]
+                }
+                fun reassignedLoop() {
+                    val list = ArrayList<Int>(8)
+                    list.add(42)
+                    var i = 0
+                    if (list.size == 1) i = -1
+                    var caught = false
+                    try {
+                        while (i < list.size) {
+                            list[i] = 0
+                            i++
+                        }
+                    } catch (failure: IllegalArgumentException) { caught = true }
+                    require(caught && list[0] == 42)
+                }
+                fun negativeLoop() {
+                    val list = ArrayList<Int>(8)
+                    list.add(42)
+                    var i = -1
+                    var caught = false
+                    try {
+                        while (i < list.size) {
+                            list[i] = 0
+                            i++
+                        }
+                    } catch (failure: IllegalArgumentException) { caught = true }
+                    require(caught && list[0] == 42)
+                }
                 fun main() {
+                    require(privateLoop() == 11 && aliasLoop() == 3 && mutateLoop() == 10)
+                    require(resultLoop() == 16)
+                    reassignedLoop()
+                    negativeLoop()
                     val growing = ArrayList<Int>(1)
                     growing.add(5)
                     require(growing.set(0, grow(growing)) == 5)
@@ -6450,6 +6519,19 @@ class MinimalScriptLoweringTest {
                 """.trimIndent()
             val result = adapter.compile(request(source))
             val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+            val app = ArtifactReader.read(bytes).modules.single { it.kind == ModuleKind.APPLICATION }
+
+            fun instructions(name: String): List<Instruction> {
+                val function = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
+                val start = function.firstBlock.value.toInt()
+                return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
+            }
+            val fast = instructions("privateLoop")
+            assertTrue(fast.any { it is Instruction.ArrayLoad })
+            assertTrue(fast.any { it is Instruction.ArrayStore })
+            for (name in listOf("aliasLoop", "mutateLoop", "negativeLoop", "reassignedLoop")) {
+                assertTrue(instructions(name).none { it is Instruction.ArrayLoad || it is Instruction.ArrayStore }, name)
+            }
             System.getProperty("compukter.vm.mutableListArtifact")?.let { output ->
                 Path.of(output).also { it.parent.createDirectories() }.writeBytes(bytes)
             }

@@ -416,16 +416,14 @@ calls. `Iterable<T>` search extensions `contains`, `indexOf`, and `lastIndexOf` 
 `List<T>` index methods use direct indexed access and publish `Any` and `Any?` argument bridges for covariant calls. The
 `Iterable<T>` predicate extensions `any`, `all`, and `none` specialize both the element and function value signature
 before lowering calls to the predicate.
-List storage and lazy sequence caches use one internal compiler registry to select concrete
-primitive/reference constructors by `GuestPrimitive` and nullability. Lists retain their typed
-array-backed implementations. Sequence filtering uses a separate one-value storage interface:
-primitive leaves have scalar fields; reference leaves have nullable storage, with occupancy
-owned by the filtering iterator and consumed references cleared. The internal factory lowers
-to ordinary object allocation and constructor calls; it adds no VM opcode or host operation.
 
-`MutableList<T>` is invariant. `ArrayList<T>` uses a typed storage interface, with the compiler selecting the matching primitive or
-reference storage at its trusted factory call. Growth, shifting, searches, slot clearing, and mutable iteration are
-ordinary Guest bodies; all allocations use the VM's existing metered array instructions. Read-only aliases share
+Lazy sequence filtering uses a one-value storage interface. Its internal factory selects
+scalar fields for primitives and nullable fields for references. The filtering iterator tracks
+occupancy and clears consumed references.
+
+`MutableList<T>` is invariant. Each `ArrayList<T>` owns a replaceable typed array field.
+Growth, shifting, searches, slot clearing and mutable iteration follow the Guest library
+implementation. All allocations use metered array instructions. Read-only aliases share
 the same list. Iterator bridges expose both read-only and mutable result signatures, and a modification counter
 rejects stale iterator `next`/`remove` calls after structural mutations.
 `ArrayList` is the sole library list implementation. Its indexed-search read-view helpers live alongside it in
@@ -458,13 +456,22 @@ lists expose `Any?` bridges for reads, iteration, and searches.
 
 ## Typed collection access
 
-The trusted `ArrayList<T>` storage field is an immutable reference. For a non-null primitive element
-the compiler records the concrete storage class chosen by the factory. The storage object survives
-growth, while its array field can change. For both reads and writes, lowering evaluates the receiver,
-index and any assigned value in order, then reloads the array field. The ordinary typed array
-instructions retain their storage checks and packing rules. The list checks its logical size using
-unsigned comparison, which also rejects every negative index. Reference, nullable and
-universal element views retain their existing conversion paths.
+The trusted `ArrayList<T>` declares a private nullable-element array so it can clear unused
+slots. For a non-null primitive element, the compiler specializes that field to the corresponding
+primitive array. Occupied slots must hold values of T. The compiler lowers construction, growth,
+reads, moves and stores to typed array instructions and writes the scalar zero when clearing a slot.
+Growth checks the new capacity in the Guest library and publishes the new array after copying.
+Reference and nullable lists use regular array access, preserving reference identity.
+Indexed public operations check the logical size and reject negative indices.
+
+`GuestListLoops` identifies fresh, unaliased primitive lists and ascending indexed while loops.
+The induction variable must have a non-negative constant initializer and a single unit increment
+at the end of the body. The compiler loads the logical size and backing array once when it can
+exclude structural changes, escapes and capture. It replaces reads at the tested index and stores
+whose return value is unused. Calls that consume the previous value still execute the list setter.
+If these proofs fail, the normal checked list operations remain. A stable logical limit can also
+guard grouped native reductions. The VM independently checks the physical array range and charges
+the original bytecode, including scalar tails and interruption points.
 
 An overridden default getter declared by a final class can read its own backing field directly. The
 virtual getter remains available for calls through an interface. An implicit cast that immediately

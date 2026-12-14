@@ -56,7 +56,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   when intermediate bits are unobservable. The JIT can also group independent Float and Double
   updates into SIMD instructions, unroll counted loops and handle common numeric conversions.
   Some integer loops now use cheaper constant multiplication. Sequential IntArray sums and
-  bitwise reductions can process eight elements per bounds check. Read-only loops can reuse
+  bitwise reductions can process eight elements per bounds check, including loops over a stable
+  prefix shorter than the array. Read-only loops can reuse
   field values and successful casts. The JIT can now skip temporary call frames for short
   indexed reads with branches, reuse a saved element across writes to disjoint indices,
   and recognize equivalent integer sums with the operands in either order.
@@ -165,8 +166,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   with direct calls when immutable local references prove the concrete implementation. This also covers
   a single immediate call after an `if` selects between two known implementations.
   The compiler can keep the primitive fields of a temporary object in local variables when all uses
-  are simple reads or arithmetic. It can read and write primitive array-list storage directly. Indexed
-  hash-map assignment avoids boxing a discarded previous value. Eligible map lookups and safe calls
+  are simple reads or arithmetic. Each array list stores its backing array directly. Eligible indexed
+  loops over private primitive lists reuse the logical size and address the array directly.
+  Indexed hash-map assignment avoids boxing a discarded previous value. Eligible map lookups and safe calls
   with `?:` also avoid temporary boxes. Recompiled programs can use less heap space
   and instruction budget.
   Library generic implementations specialize with the final program, and covariance discovery avoids

@@ -26,7 +26,7 @@ package kotlin.collections
 public class ArrayList<T>(
     initialCapacity: Int = 10,
 ) : MutableList<T> {
-    private val storage: MutableListStorage<T> = mutableListStorage<T>(initialCapacity)
+    private var storage: Array<T?> = arrayOfNulls<T>(checkedListCapacity(initialCapacity))
     /**
      * Number of elements currently stored in this list.
      */
@@ -50,10 +50,11 @@ public class ArrayList<T>(
      * @throws IllegalArgumentException if [index] is negative or at least [size].
      * @see getOrNull
      */
+    @Suppress("UNCHECKED_CAST")
     public override fun get(index: Int): T {
         // Negative indices become larger than any valid list size.
         require(index.toUInt() < size.toUInt())
-        return storage[index]
+        return storage[index] as T
     }
 
     /**
@@ -104,7 +105,9 @@ public class ArrayList<T>(
     ) {
         require(index >= 0 && index <= size)
         require(size < Int.MAX_VALUE)
-        storage.ensureCapacity(size + 1)
+        if (size == storage.size) {
+            storage = storage.copyOf(grownListCapacity(size, size + 1))
+        }
         var position = size
         while (position > index) {
             storage[position] = storage[position - 1]
@@ -132,7 +135,7 @@ public class ArrayList<T>(
             position += 1
         }
         size -= 1
-        storage.clearSlot(size)
+        storage[size] = null
         modificationCount += 1
         return previous
     }
@@ -162,7 +165,7 @@ public class ArrayList<T>(
     public override fun clear() {
         var index = 0
         while (index < size) {
-            storage.clearSlot(index)
+            storage[index] = null
             index += 1
         }
         size = 0
@@ -318,21 +321,6 @@ internal class ArrayListAnyIterator<T>(
     internal fun nextAnyNullable(): Any? = iterator.next()
 }
 
-internal interface MutableListStorage<T> {
-    operator fun get(index: Int): T
-
-    operator fun set(
-        index: Int,
-        element: T,
-    ): Unit
-
-    fun ensureCapacity(minimum: Int): Unit
-
-    fun clearSlot(index: Int): Unit
-}
-
-internal external fun <T> mutableListStorage(capacity: Int): MutableListStorage<T>
-
 internal fun checkedListCapacity(capacity: Int): Int {
     require(capacity >= 0)
     return capacity
@@ -346,317 +334,4 @@ internal fun grownListCapacity(
     val increment = current / 2 + 1
     val grown = if (current > Int.MAX_VALUE - increment) Int.MAX_VALUE else current + increment
     return if (grown < minimum) minimum else grown
-}
-
-internal class BooleanMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Boolean> {
-    private var values: BooleanArray = BooleanArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Boolean = values[index]
-
-    override fun set(
-        index: Int,
-        element: Boolean,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = false
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class ByteMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Byte> {
-    private var values: ByteArray = ByteArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Byte = values[index]
-
-    override fun set(
-        index: Int,
-        element: Byte,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0.toByte()
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class ShortMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Short> {
-    private var values: ShortArray = ShortArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Short = values[index]
-
-    override fun set(
-        index: Int,
-        element: Short,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0.toShort()
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class CharMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Char> {
-    private var values: CharArray = CharArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Char = values[index]
-
-    override fun set(
-        index: Int,
-        element: Char,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = '\u0000'
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class IntMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Int> {
-    private var values: IntArray = IntArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Int = values[index]
-
-    override fun set(
-        index: Int,
-        element: Int,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class LongMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Long> {
-    private var values: LongArray = LongArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Long = values[index]
-
-    override fun set(
-        index: Int,
-        element: Long,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0L
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class FloatMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Float> {
-    private var values: FloatArray = FloatArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Float = values[index]
-
-    override fun set(
-        index: Int,
-        element: Float,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0.0f
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class DoubleMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<Double> {
-    private var values: DoubleArray = DoubleArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): Double = values[index]
-
-    override fun set(
-        index: Int,
-        element: Double,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0.0
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class UByteMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<UByte> {
-    private var values: UByteArray = UByteArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): UByte = values[index]
-
-    override fun set(
-        index: Int,
-        element: UByte,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0u.toUByte()
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class UShortMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<UShort> {
-    private var values: UShortArray = UShortArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): UShort = values[index]
-
-    override fun set(
-        index: Int,
-        element: UShort,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0u.toUShort()
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class UIntMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<UInt> {
-    private var values: UIntArray = UIntArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): UInt = values[index]
-
-    override fun set(
-        index: Int,
-        element: UInt,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0u
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class ULongMutableListStorage(
-    capacity: Int,
-) : MutableListStorage<ULong> {
-    private var values: ULongArray = ULongArray(checkedListCapacity(capacity))
-
-    override fun get(index: Int): ULong = values[index]
-
-    override fun set(
-        index: Int,
-        element: ULong,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = 0uL
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
-}
-
-internal class ReferenceMutableListStorage<T>(
-    capacity: Int,
-) : MutableListStorage<T> {
-    private var values: Array<T?> = arrayOfNulls<T>(checkedListCapacity(capacity))
-
-    @Suppress("UNCHECKED_CAST")
-    override fun get(index: Int): T = values[index] as T
-
-    override fun set(
-        index: Int,
-        element: T,
-    ) {
-        values[index] = element
-    }
-
-    override fun clearSlot(index: Int) {
-        values[index] = null
-    }
-
-    override fun ensureCapacity(minimum: Int) {
-        if (minimum <= values.size) return
-        values = values.copyOf(grownListCapacity(values.size, minimum))
-    }
 }

@@ -20,6 +20,7 @@ package ru.lazyhat.compukters.compiler.k2.engine
 
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.descriptors.ClassKind
+import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.IrAnonymousInitializer
@@ -180,7 +181,7 @@ private data class GuestFieldLayout(
     val property: IrProperty,
     val id: FieldId,
     val type: ValueType,
-    val exactStorage: Boolean = false,
+    val listElement: GuestPrimitive? = null,
 )
 
 private data class GuestEnumEntryLayout(
@@ -236,11 +237,8 @@ private data class SpecializedStorageFactory(
     fun primitiveName(primitive: GuestPrimitive): String = "$packageName.${primitive.sourceName}$implementationSuffix"
 }
 
-private const val LIST_STORAGE_FACTORY = "kotlin.collections.mutableListStorage"
-
 private val specializedStorageFactories =
     mapOf(
-        LIST_STORAGE_FACTORY to SpecializedStorageFactory("kotlin.collections", "MutableListStorage"),
         "kotlin.sequences.sequenceCache" to SpecializedStorageFactory("kotlin.sequences", "SequenceCache"),
     )
 
@@ -1569,9 +1567,7 @@ internal object KotlinProjectLowering {
                 override fun visitCall(expression: IrCall) {
                     val target = expression.symbol.owner
                     val name = target.fqNameWhenAvailable?.asString()
-                    if (name in hashCollectionFactories || name in listCollectionFactories ||
-                        name == LIST_STORAGE_FACTORY
-                    ) {
+                    if (name in hashCollectionFactories || name in listCollectionFactories) {
                         usesListFactory = true
                     } else if (target.body != null && isCollectionSource(target) && scannedCollectionHelpers.add(target.symbol)) {
                         target.body?.accept(this, null)
@@ -2169,6 +2165,13 @@ internal object KotlinProjectLowering {
                 listOf(-1.0, 0.0, 1.0).map { Constant.F64(it.toBits().toULong()) } +
                 Constant.Bool(false) + Constant.Bool(true)
         ).forEach(constantPool::intern)
+        if (classInstances.any {
+                it.declaration.fqNameWhenAvailable?.asString() == "kotlin.collections.ArrayList" &&
+                    it.arguments.singleOrNull() == pluginContext.irBuiltIns.charType
+            }
+        ) {
+            constantPool.intern(Constant.Char(0u))
+        }
         val constants = constantPool.freeze().records
         val constantIds = constants.withIndex().associate { (index, value) -> value to ConstantId.of(index.toUInt()) }
 
@@ -4498,29 +4501,29 @@ internal object KotlinProjectLowering {
             classInstanceTypeIds,
         )
 
-    /** A private val initialized by the storage factory keeps the same concrete type through growth. */
+    /** Only the private array of the trusted list has a non-null logical prefix for primitive T. */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun primitiveListStorageType(
+    private fun primitiveListElement(
         session: CompilationSession,
         owner: GuestClassInstance,
         property: IrProperty,
-        classTypeIds: Map<IrClassSymbol, TypeId>,
-    ): TypeId? {
-        if (property.isVar || property.name.asString() != "storage" ||
+    ): GuestPrimitive? {
+        if (property.name.asString() != "storage" || property.visibility != DescriptorVisibilities.PRIVATE ||
             owner.declaration.fqNameWhenAvailable?.asString() != "kotlin.collections.ArrayList" ||
             session.trustedPlatformModule(owner.declaration.file.fileEntry.name) == null
         ) {
             return null
         }
         val initializer = property.backingField?.initializer?.expression as? IrCall ?: return null
-        val factory = initializer.symbol.owner
-        if (!factory.isExternal || factory.fqNameWhenAvailable?.asString() != LIST_STORAGE_FACTORY) return null
-        val element = owner.arguments.singleOrNull()?.takeUnless { it.isNullable() } ?: return null
-        val primitive = GuestPrimitive.scalar(element) ?: return null
-        val name = specializedStorageFactories.getValue(LIST_STORAGE_FACTORY).primitiveName(primitive)
-        return classTypeIds.entries
-            .singleOrNull { (symbol, _) -> symbol.owner.fqNameWhenAvailable?.asString() == name }
-            ?.value
+        if (initializer.symbol.owner.fqNameWhenAvailable
+                ?.asString() != "kotlin.arrayOfNulls"
+        ) {
+            return null
+        }
+        return owner.arguments
+            .singleOrNull()
+            ?.takeUnless { it.isNullable() }
+            ?.let(GuestPrimitive::scalar)
     }
 
     private fun buildClassLayouts(
@@ -4597,13 +4600,13 @@ internal object KotlinProjectLowering {
                             functionTypes = functionTypes,
                             classInstanceTypeIds = classInstanceTypeIds,
                         )
-                    val exactStorage = primitiveListStorageType(session, instance, property, classTypeIds)
+                    val listElement = primitiveListElement(session, instance, property)
                     GuestFieldLayout(
                         property,
                         FieldId.of(nextField++),
-                        exactStorage?.let { ValueType.Ref(false, TypeRef.Local(it)) }
+                        listElement?.let { ValueType.Ref(false, it.array.imported) }
                             ?: guestTypes.heapType(instance.substitute(requireNotNull(property.backingField).type), fieldType),
-                        exactStorage != null,
+                        listElement,
                     )
                 }
             val owner = TypeRef.Local(typeId)
@@ -5331,6 +5334,8 @@ private class FunctionCompiler(
     private val exceptions = mutableListOf<ExceptionEntry>()
     private var activeSource: IrElement = function
     private val loopContexts = ArrayDeque<LoopContext>()
+    private val listLoops by lazy(LazyThreadSafetyMode.NONE) { GuestListLoops(function) }
+    private var activeList: ListWindow? = null
     private val returnableContexts = mutableMapOf<IrReturnTargetSymbol, ReturnableContext>()
     private val finallyContexts = ArrayDeque<FinallyContext>()
     private var currentBlock = 0
@@ -5493,7 +5498,13 @@ private class FunctionCompiler(
             }
 
             is IrCall -> {
-                compileCall(statement)
+                val window = activeList
+                if (window != null && statement in window.plan.accesses && statement.arguments.size == 3) {
+                    val value = compileExpression(requireNotNull(statement.arguments[2]), window.element)
+                    emit(Instruction.ArrayStore(window.array, window.index, value))
+                } else {
+                    compileCall(statement)
+                }
             }
 
             is IrDelegatingConstructorCall -> {
@@ -5763,7 +5774,14 @@ private class FunctionCompiler(
                             ?: declaration.backingField?.initializer?.expression
                             ?: throw UnsupportedKotlinIr(declaration, "class field initializer is missing")
                     rejectFunctionVariance(initializer.type, requireNotNull(field.property.backingField).type, initializer)
-                    val value = compileExpression(initializer, if (field.exactStorage) null else field.property.backingField?.type)
+                    val value =
+                        if (field.listElement != null) {
+                            val length = compileExpression((initializer as IrCall).arguments.filterNotNull().single())
+                            prepareAllocationBlock()
+                            allocate(field.type).also { emit(Instruction.NewArray(it, field.listElement.array.imported, length)) }
+                        } else {
+                            compileExpression(initializer, field.property.backingField?.type)
+                        }
                     emit(
                         Instruction.FieldSet(
                             RegisterId.of(0u),
@@ -6337,6 +6355,11 @@ private class FunctionCompiler(
     }
 
     private fun compileTypeOperator(expression: IrTypeOperatorCall): RegisterId {
+        if (expression.operator == IrTypeOperator.CAST && !resolvedType(expression.typeOperand).isNullable()) {
+            GuestPrimitive.scalar(resolvedType(expression.typeOperand))?.let { primitive ->
+                primitiveListRead(expression.argument, primitive)?.let { return it }
+            }
+        }
         if (expression.operator == IrTypeOperator.IMPLICIT_CAST) {
             rejectFunctionVariance(expression.argument.type, expression.typeOperand, expression)
             CovariantInterfaceBridges.validate(
@@ -6921,6 +6944,10 @@ private class FunctionCompiler(
 
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     private fun compileCall(call: IrCall): RegisterId? {
+        val window = activeList
+        if (window != null && call in window.plan.accesses && call.arguments.size == 2) {
+            return allocate(window.primitive.scalar).also { emit(Instruction.ArrayLoad(it, window.array, window.index)) }
+        }
         val interfaceSuper = call.superQualifierSymbol?.owner?.kind == ClassKind.INTERFACE
         val target =
             if (interfaceSuper) {
@@ -6930,23 +6957,23 @@ private class FunctionCompiler(
                 call.symbol.owner.resolveFakeOverrideMaybeAbstract() ?: call.symbol.owner
             }
         val targetName = target.fqNameWhenAvailable?.asString()
-        val store = targetName == "kotlin.collections.MutableListStorage.set"
-        if (store || targetName == "kotlin.collections.MutableListStorage.get") {
-            val receiver = call.dispatchReceiver as? IrCall
-            val access = receiver?.let(::primitiveListArray)
-            if (access != null) {
-                val (primitive, array) = access
-                val storage = compileExpression(receiver)
+        if (targetName == "kotlin.Array.set") {
+            val storage = listStorage(call.dispatchReceiver)
+            if (storage != null) {
+                val element = requireNotNull(storage.listElement)
+                val array = compileExpression(requireNotNull(call.dispatchReceiver))
                 val index = compileExpression(requireNotNull(call.arguments[1]))
-                val value = if (store) compileExpression(requireNotNull(call.arguments[2])) else null
-                // Evaluate the arguments before loading the array. Growth can replace it.
-                val values = allocate(array.type)
-                emit(Instruction.FieldGet(values, storage, FieldRef.Local(array.id)))
-                if (value != null) {
-                    emit(Instruction.ArrayStore(values, index, value))
-                    return null
-                }
-                return allocate(primitive.scalar).also { emit(Instruction.ArrayLoad(it, values, index)) }
+                val value = requireNotNull(call.arguments[2])
+                val stored =
+                    if (value is IrConst && value.value == null) {
+                        listSlotZero(element)
+                    } else {
+                        // Shifting a slot must not box its intermediate nullable source.
+                        primitiveListRead(value, element)
+                            ?: compileExpression(value, requireNotNull(currentClassInstance).arguments.single())
+                    }
+                emit(Instruction.ArrayStore(array, index, stored))
+                return null
             }
         }
         if (targetName in setOf("${RuntimeImports.enumBase.name}.<get-name>", "${RuntimeImports.enumBase.name}.<get-ordinal>")) {
@@ -7149,7 +7176,12 @@ private class FunctionCompiler(
             val parameterType = target.parameters.single { it.kind == IrParameterKind.Regular }.type
             val expectedType = receiverClassInstance?.substitute(parameterType) ?: parameterType
             rejectFunctionVariance(valueExpression.type, expectedType, valueExpression)
-            val value = compileExpression(valueExpression, expectedType)
+            val value =
+                if (field.listElement != null) {
+                    growListArray(field, valueExpression)
+                } else {
+                    compileExpression(valueExpression, expectedType)
+                }
             emit(Instruction.FieldSet(receiver, FieldRef.Local(field.id), storedValue(value, valueExpression.type, field.type)))
             return null
         }
@@ -7854,20 +7886,54 @@ private class FunctionCompiler(
             }
         }
 
-    /** Only the immutable storage selected by the trusted ArrayList factory has a known concrete array. */
-    @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun primitiveListArray(receiver: IrCall): Pair<GuestPrimitive, GuestFieldLayout>? {
+    private fun listStorage(expression: IrExpression?): GuestFieldLayout? {
+        val getter = expression as? IrCall ?: return null
         val owner = currentClassInstance ?: return null
-        val field = genericFieldsByGetter[receiver.symbol to owner] ?: return null
-        if (!field.exactStorage) return null
-        val element = owner.arguments.singleOrNull()?.takeUnless { it.isNullable() } ?: return null
-        val primitive = GuestPrimitive.scalar(element) ?: return null
-        val factory = specializedStorageFactories.getValue(LIST_STORAGE_FACTORY)
-        val target = storageTarget(factory, element) ?: return null
-        if (field.type != ValueType.Ref(false, target.ownerType)) return null
-        val array = target.layout?.fields?.singleOrNull() ?: return null
-        if (array.type != ValueType.Ref(false, primitive.array.imported)) return null
-        return primitive to array
+        return genericFieldsByGetter[getter.symbol to owner]?.takeIf { it.listElement != null }
+    }
+
+    private fun primitiveListRead(
+        expression: IrExpression,
+        element: GuestPrimitive,
+    ): RegisterId? {
+        val read = expression as? IrCall ?: return null
+        if (read.targetFqName() != "kotlin.Array.get" || listStorage(read.dispatchReceiver)?.listElement != element) return null
+        val array = compileExpression(requireNotNull(read.dispatchReceiver))
+        val index = compileExpression(requireNotNull(read.arguments[1]))
+        return allocate(element.scalar).also { emit(Instruction.ArrayLoad(it, array, index)) }
+    }
+
+    private fun listSlotZero(element: GuestPrimitive): RegisterId {
+        val zero =
+            when (element.scalar) {
+                ValueType.Bool -> Constant.Bool(false)
+                ValueType.Char -> Constant.Char(0u)
+                ValueType.I64 -> Constant.I64(0L)
+                ValueType.F32 -> Constant.F32(0u)
+                ValueType.F64 -> Constant.F64(0uL)
+                else -> Constant.I32(0)
+            }
+        return allocate(element.scalar).also { emit(Instruction.Const(it, requireNotNull(constantIds[zero]))) }
+    }
+
+    private fun growListArray(
+        field: GuestFieldLayout,
+        expression: IrExpression,
+    ): RegisterId {
+        val copy = expression as? IrCall ?: throw UnsupportedKotlinIr(expression, "expected list storage growth")
+        val arguments = copy.arguments.filterNotNull()
+        if (copy.targetFqName() != "kotlin.collections.copyOf" || arguments.size != 2 || listStorage(arguments[0]) != field) {
+            throw UnsupportedKotlinIr(copy, "expected a growing copy of list storage")
+        }
+        val source = compileExpression(arguments[0])
+        val capacity = compileExpression(arguments[1])
+        val length = allocate(ValueType.I32).also { emit(Instruction.ArrayLength(it, source)) }
+        val zero = emitI32Constant(0, copy)
+        prepareAllocationBlock()
+        val destination = allocate(field.type)
+        emit(Instruction.NewArray(destination, requireNotNull(field.listElement).array.imported, capacity))
+        emit(Instruction.ArrayCopy(source, destination, zero, zero, length))
+        return destination
     }
 
     private fun storageTarget(
@@ -9562,11 +9628,39 @@ private class FunctionCompiler(
         currentBlock = exit
     }
 
+    private class ListWindow(
+        val plan: GuestListLoops.Candidate,
+        val primitive: GuestPrimitive,
+        val element: IrType,
+        val index: RegisterId,
+        val size: RegisterId,
+        val array: RegisterId,
+    )
+
+    private fun prepareListWindow(loop: IrWhileLoop): ListWindow? {
+        val plan = listLoops[loop] ?: return null
+        if (plan.index.symbol in captureCells || plan.list.symbol in captureCells) return null
+        val index = values[plan.index.symbol] ?: return null
+        val owner = resolveClassInstance(plan.list.type) ?: return null
+        val field = genericConstructorLayouts[owner]?.layout?.fields?.singleOrNull { it.listElement != null } ?: return null
+        val primitive = field.listElement ?: return null
+        val source = compileExpression(plan.list)
+        val size = compileExpression(plan.size)
+        val array = allocate(field.type).also { emit(Instruction.FieldGet(it, source, FieldRef.Local(field.id))) }
+        return ListWindow(plan, primitive, owner.arguments.single(), index, size, array)
+    }
+
     private fun compileWhile(loop: IrWhileLoop) {
+        val window = prepareListWindow(loop)
         val header = createBlock(loopHeader = true)
         jumpTo(header)
         currentBlock = header
-        val condition = compileExpression(loop.condition)
+        val condition =
+            if (window == null) {
+                compileExpression(loop.condition)
+            } else {
+                allocate(ValueType.Bool).also { emit(Instruction.Less(OrderedScalarValueType.I32, it, window.index, window.size)) }
+            }
         if (isTerminated()) return
         val body = createBlock()
         val branchBlock = currentBlock
@@ -9574,8 +9668,12 @@ private class FunctionCompiler(
         emit(Instruction.Branch(condition, blockId(body), blockId(header)))
         currentBlock = body
         val context = LoopContext(loop, continueTarget = header, finallyDepth = finallyContexts.size)
-        withLoopContext(context) {
-            loop.body?.let(::compileStatement)
+        val previous = activeList
+        activeList = window
+        try {
+            withLoopContext(context) { loop.body?.let(::compileStatement) }
+        } finally {
+            activeList = previous
         }
         if (!isTerminated()) jumpTo(header)
         val exit = createBlock()
