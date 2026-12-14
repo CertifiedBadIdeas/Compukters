@@ -166,7 +166,13 @@ list and boxes reads`, and `spread arguments preserve order copies and typed ele
 uses the corresponding primitive array, including compact byte/short arrays. The list stores its
 backing array directly. Indexed replacement checks the logical list size. An ascending indexed loop
 over a private list of primitive or nullable elements can reuse a stable size and backing array.
-Nullable storage holds nominal boxes or null. Growth, mutation, removal, iteration, and search preserve values through specialized helpers
+Nullable storage normally holds nominal boxes or null. A fresh local `ArrayList<T?>` can use a
+primitive array when the compiler proves that all inputs are non-null primitives and each observed
+element immediately becomes a scalar through `?:`. For `Int?`, explicit nulls and conditional writes
+can use a wider slot to distinguish null from every integer. Wider slots can cost more memory for
+sparse lists. Aliases, captures and reads that expose the element reference keep the usual semantics.
+
+Growth, mutation, removal, iteration, and search preserve values through specialized helpers
 and `List<T?>` / `List<Any?>` views without copying the list. Generic floating equality and collection search
 equate NaNs and distinguish signed zeros, while direct primitive floating equality retains IEEE behavior. The
 existing 256 class/function specialization limits still apply. Available in `stdlib:core` 1.9.0.
@@ -174,8 +180,8 @@ existing 256 class/function specialization limits still apply. Available in `std
 **Evidence:** `primitive lists preserve storage mutation nullable and Any views` inspects every backing array
 and executes four programs through `testKotlinMutableListVmConformance`. The same task runs
 `mutable ArrayList preserves growth mutation and read only views`, covering spare capacity,
-checked fallback for aliases and growth, negative indices, explicit setter results and the
-identity of nullable elements.
+checked fallback for aliases and growth, negative indices, explicit setter results, primitive and
+mixed nullable storage, lazy defaults, extreme integers and the identity of nullable elements.
 
 ### Mutable lists
 

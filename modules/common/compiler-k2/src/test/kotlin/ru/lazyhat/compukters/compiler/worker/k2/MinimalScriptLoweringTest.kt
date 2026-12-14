@@ -5628,7 +5628,14 @@ class MinimalScriptLoweringTest {
                             )
                         }
                         appendLine("fun main() {")
-                        entries.forEach { (name, value, other) -> appendLine("primitiveLists<$name>($value, $other)") }
+                        entries.forEach { (name, value, other) ->
+                            appendLine("primitiveLists<$name>($value, $other)")
+                            appendLine("val local$name = ArrayList<$name?>(1)")
+                            appendLine("local$name.add($value)")
+                            appendLine("require((local$name[0] ?: $other) == $value)")
+                            appendLine("local$name[0] = $other")
+                            appendLine("require((local$name[0] ?: $value) == $other)")
+                        }
                         if (floating) appendLine("floatingListEquality()")
                         appendLine("}")
                     }
@@ -6356,6 +6363,58 @@ class MinimalScriptLoweringTest {
                     }
                     return sum
                 }
+                fun scalarNumbers() {
+                    val numbers = ArrayList<Int?>(0)
+                    numbers.add(Int.MIN_VALUE)
+                    numbers.add(3)
+                    var calls = 0
+                    var i = 0
+                    while (i < numbers.size) {
+                        numbers[i] = (numbers[i] ?: calls++) + 1
+                        i++
+                    }
+                    require((numbers[0] ?: calls++) == Int.MIN_VALUE + 1)
+                    require((numbers.set(1, Int.MAX_VALUE) ?: calls++) == 4)
+                    require((numbers.removeAt(1) ?: calls++) == Int.MAX_VALUE && calls == 0)
+                }
+                fun mixedNumbers() {
+                    val numbers = ArrayList<Int?>(0)
+                    var i = 0
+                    while (i < 3) {
+                        numbers.add(if (i == 1) null else if (i == 0) Int.MIN_VALUE else Int.MAX_VALUE)
+                        i++
+                    }
+                    var calls = 0
+                    var index = 0
+                    require((numbers[index++] ?: calls++) == Int.MIN_VALUE)
+                    require((numbers[index++] ?: calls++) == 0)
+                    require((numbers[index++] ?: calls++) == Int.MAX_VALUE)
+                    require(index == 3 && calls == 1)
+                    numbers[0] = null
+                    numbers.add(0, -1)
+                    require((numbers.set(1, 0) ?: calls++) == 1)
+                    require((numbers.removeAt(0) ?: calls++) == -1)
+                    require((numbers[0] ?: calls++) == 0 && calls == 2)
+                    numbers.clear()
+                    var caught = false
+                    try { require((numbers[0] ?: calls++) == 0) } catch (e: IllegalArgumentException) { caught = true }
+                    require(caught && calls == 2)
+                }
+                fun escapedNumbers() {
+                    val numbers = ArrayList<Int?>(1)
+                    numbers.add(2000)
+                    val alias = numbers
+                    require((numbers[0] ?: -1) == 2000)
+                    alias[0] = null
+                    require((numbers[0] ?: -1) == -1)
+                }
+                fun sharedNumber(value: Int?) {
+                    val numbers = ArrayList<Int?>(1)
+                    numbers.add(1000)
+                    numbers[0] = value
+                    require((numbers[0] ?: -1) == (value ?: -1))
+                    require((numbers[0] as Any?) === (value as Any?))
+                }
                 fun nullableLoop() {
                     val list = ArrayList<Int?>(8)
                     list.add(1000)
@@ -6425,6 +6484,11 @@ class MinimalScriptLoweringTest {
                 }
                 fun main() {
                     require(privateLoop() == 11 && aliasLoop() == 3 && mutateLoop() == 10)
+                    scalarNumbers()
+                    mixedNumbers()
+                    escapedNumbers()
+                    sharedNumber(2000)
+                    sharedNumber(null)
                     nullableLoop()
                     nullableReferenceLoop()
                     require(resultLoop() == 16)
@@ -6555,6 +6619,14 @@ class MinimalScriptLoweringTest {
                 val function = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
                 val start = function.firstBlock.value.toInt()
                 return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
+            }
+            for ((name, element) in listOf("scalarNumbers" to "Int", "mixedNumbers" to "Long")) {
+                val allocation = instructions(name).filterIsInstance<Instruction.NewObject>().single()
+                val type = app.types[(allocation.type as TypeRef.Local).id.value.toInt()] as NominalType.Class
+                assertEquals("kotlin.collections.ArrayList<$element>", app.strings[type.name.value.toInt()].toString(), name)
+            }
+            for (name in listOf("escapedNumbers", "sharedNumber")) {
+                assertTrue(instructions(name).count { it is Instruction.NewObject } >= 2, name)
             }
             for (name in listOf("nullableLoop", "nullableReferenceLoop")) {
                 assertTrue(instructions(name).any { it is Instruction.ArrayLoad }, name)

@@ -20,6 +20,7 @@ internal object GuestIrOptimizations {
         GuestSmallFunctionInlining.lower(files, pluginContext, budget)
         GuestConcreteReceivers.lower(files, budget)
         GuestScalarReplacement.lower(files, pluginContext.irBuiltIns.unitType, budget)
+        GuestScalarLists.lower(files, pluginContext, budget)
     }
 
     class ExpansionBudget(

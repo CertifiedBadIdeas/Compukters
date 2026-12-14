@@ -168,6 +168,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   The compiler can keep the primitive fields of a temporary object in local variables when all uses
   are simple reads or arithmetic. Each array list stores its backing array directly. Eligible indexed
   loops over private lists of primitive or nullable elements reuse the logical size and backing array.
+  Private lists of nullable primitives can avoid boxing when all writes supply scalar values and all
+  reads immediately use `?:`. Private integer lists can also store explicit nulls alongside the full
+  range of `Int` values. The VM keeps integer widening and narrowing in compiled code.
   Indexed hash-map assignment avoids boxing a discarded previous value. Eligible map lookups and safe calls
   with `?:` also avoid temporary boxes. Recompiled programs can use less heap space
   and instruction budget.

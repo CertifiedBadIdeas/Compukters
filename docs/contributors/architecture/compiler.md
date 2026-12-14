@@ -461,8 +461,23 @@ slots. For a non-null primitive element, the compiler specializes that field to 
 primitive array. Occupied slots must hold values of T. The compiler lowers construction, growth,
 reads, moves and stores to typed array instructions and writes the scalar zero when clearing a slot.
 Growth checks the new capacity in the Guest library and publishes the new array after copying.
-Reference and nullable lists use regular array access, preserving reference identity.
+Reference and nullable lists normally use regular array access, preserving reference identity.
 Indexed public operations check the logical size and reject negative indices.
+
+`GuestScalarLists` runs before layout. A local immutable binding must directly construct a nullable
+primitive list. Every reference to the binding must be a recognized receiver in the same function.
+Only size, clear, add, indexed assignment and immediate scalar Elvis consumers of get, set or
+removeAt qualify. The last two retain the old element result. If each stored value is already a
+non-null scalar, the pass specializes the list to that primitive and removes the unreachable default.
+The original calls still evaluate the index and value in order and perform their ordinary checks.
+
+For `Int?` only, explicit nulls and conditional expressions with eligible leaves may instead use
+`ArrayList<Long>`. Sign extension leaves `Long.MIN_VALUE` available for null. The existing Elvis
+temporary holds the widened value, with narrowing only on the present branch. Empty capacity
+remains inaccessible through the logical size check. A slot uses eight bytes, so this trade-off
+can increase memory for sparse lists. Null-only writes, opaque nullable inputs, captures, aliases
+and observable reference uses retain ordinary storage. These are standard typed arrays and scalar
+registers in the artifact and checkpoint. The VM needs no list-specific execution state.
 
 `GuestListLoops` identifies fresh, unaliased lists and ascending indexed while loops.
 The induction variable must have a non-negative constant initializer and a single unit increment
@@ -501,7 +516,7 @@ encoding are required.
 ## Small-function optimization
 
 After mandatory inline normalization, `GuestIrOptimizations` runs project-only passes in a fixed order.
-Small-function inlining, receiver choice expansion and scalar replacement share one deterministic growth budget. The compiler
+Small-function inlining, receiver choice expansion and object and list scalar replacement share one deterministic growth budget. The compiler
 derives instruction costs, debug locations and live roots from the resulting program before serialization.
 A new compilation may use fewer guest units. Interpreter and JIT accounting still use the same artifact.
 
