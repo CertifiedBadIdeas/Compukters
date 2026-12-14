@@ -60,7 +60,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   field values and successful casts. The JIT can now skip temporary call frames for short
   indexed reads with branches, reuse a saved element across writes to disjoint indices,
   and recognize equivalent integer sums with the operands in either order.
-  Programs retain their instruction budgets and can resume after unloading.
+  Repeated numeric writes to arrays and object fields can reuse checked storage locations.
+  The JIT can also inline several calls in a block and resume ordinary execution at an
+  allocation boundary. Programs retain their instruction budgets and can resume after unloading.
 
 - Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
   shallow copies, `distinct` and the `associate` family. Copying into a supplied destination supports
