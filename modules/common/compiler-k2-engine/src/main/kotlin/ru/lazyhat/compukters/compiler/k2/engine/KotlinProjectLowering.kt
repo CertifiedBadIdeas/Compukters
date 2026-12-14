@@ -5440,7 +5440,10 @@ private class FunctionCompiler(
                         values[statement.symbol] = requireNotNull(source)
                     } else {
                         val destination = allocate(valueType(statement.type, statement))
-                        if (source != null) emit(Instruction.Move(destination, source))
+                        if (source != null) {
+                            emit(Instruction.Move(destination, source))
+                            if (!statement.isVar) allocations[source]?.let { allocations[destination] = it }
+                        }
                         values[statement.symbol] = destination
                     }
                 } else {
@@ -5851,7 +5854,10 @@ private class FunctionCompiler(
         if (expectedType != null && actual is ValueType.Ref) {
             val target = valueType(expectedType, expression)
             if (target is ValueType.Ref && actual != target) {
-                return allocate(target).also { destination -> emit(Instruction.CheckedCast(destination, source, target.type)) }
+                return allocate(target).also { destination ->
+                    emit(Instruction.CheckedCast(destination, source, target.type))
+                    allocations[source]?.let { allocations[destination] = it }
+                }
             }
         }
         if (expectedType == null || (
@@ -6202,6 +6208,7 @@ private class FunctionCompiler(
         prepareAllocationBlock()
         return allocate(ValueType.Ref(nullable = false, type = ownerType)).also { destination ->
             emit(Instruction.NewObject(destination, ownerType))
+            allocations[destination] = Allocation(targetConstructor.instance, destination)
             emit(
                 Instruction.Call(
                     Destination.Unit,
@@ -6356,6 +6363,36 @@ private class FunctionCompiler(
         }
     }
 
+    // The original allocation register is never reassigned. Interface views
+    // can use it again if no mutable binding intervened. This also keeps
+    // liveness across suspension explicit in the ordinary instruction stream.
+    private class Allocation(
+        val instance: GuestClassInstance,
+        val register: RegisterId,
+    )
+
+    private val allocations = mutableMapOf<RegisterId, Allocation>()
+
+    private fun allocation(expression: IrExpression?): Allocation? {
+        val read = expression as? IrGetValue ?: return null
+        if (read.symbol in captureCells || (read.symbol.owner as? IrVariable)?.isVar == true) return null
+        return values[read.symbol]?.let(allocations::get)
+    }
+
+    private fun provenTest(condition: IrExpression): Boolean {
+        val test = condition as? IrTypeOperatorCall ?: return false
+        if (test.operator != IrTypeOperator.INSTANCEOF) return false
+        val source = allocation(test.argument) ?: return false
+        return source.instance == resolveClassInstance(test.typeOperand)
+    }
+
+    private fun directImplementation(call: IrCall): Pair<FunctionId, RegisterId>? {
+        val receiver = allocation(call.dispatchReceiver) ?: return null
+        val method = GuestConcreteReceivers.directTarget(call, receiver.instance) ?: return null
+        val id = genericMemberFunctionIds[method.symbol to receiver.instance] ?: functionIds[method.symbol] ?: return null
+        return id to receiver.register
+    }
+
     private fun compileTypeOperator(expression: IrTypeOperatorCall): RegisterId {
         if (expression.operator == IrTypeOperator.CAST && !resolvedType(expression.typeOperand).isNullable()) {
             GuestPrimitive.scalar(resolvedType(expression.typeOperand))?.let { primitive ->
@@ -6370,6 +6407,14 @@ private class FunctionCompiler(
                 expression,
                 pluginContext,
             )
+        }
+        if (expression.operator == IrTypeOperator.IMPLICIT_CAST || expression.operator == IrTypeOperator.CAST) {
+            val source = allocation(expression.argument)
+            if (source != null && source.instance == resolveClassInstance(expression.typeOperand) &&
+                registerValueType(source.register) == valueType(expression.typeOperand, expression)
+            ) {
+                return source.register
+            }
         }
         val negatedTest = expression.operator == IrTypeOperator.NOT_INSTANCEOF
 
@@ -7538,7 +7583,12 @@ private class FunctionCompiler(
                     }
 
                     owner?.kind == ClassKind.INTERFACE -> {
-                        Instruction.CallInterface(destination, FunctionRef.Local(targetId), arguments)
+                        val direct = if (captures.isEmpty()) directImplementation(call) else null
+                        if (direct == null) {
+                            Instruction.CallInterface(destination, FunctionRef.Local(targetId), arguments)
+                        } else {
+                            Instruction.Call(destination, FunctionRef.Local(direct.first), listOf(direct.second) + arguments.drop(1))
+                        }
                     }
 
                     owner != null && !inlineValueClasses.contains(owner.symbol) &&
@@ -8030,6 +8080,7 @@ private class FunctionCompiler(
                 elements.forEach { append(compileExpression(it as IrExpression, elementType)) }
             }
         }
+        allocations[list] = Allocation(target.instance, list)
         return list
     }
 
@@ -8103,6 +8154,7 @@ private class FunctionCompiler(
         } else {
             values.forEach(::insertValue)
         }
+        allocations[collection] = Allocation(target.instance, collection)
         return collection
     }
 
@@ -9609,7 +9661,7 @@ private class FunctionCompiler(
         jumpTo(body)
         currentBlock = body
         val context = LoopContext(loop, continueTarget = null, placeholderTarget = body, finallyDepth = finallyContexts.size)
-        var conditionBranch: Pair<Int, RegisterId>? = null
+        val exitTarget = BranchTarget()
         withLoopContext(context) {
             loop.body?.let(::compileStatement)
             val fallsThrough = !isTerminated()
@@ -9621,19 +9673,15 @@ private class FunctionCompiler(
                 if (loop.condition.type.isNothing()) {
                     compileStatement(loop.condition)
                 } else {
-                    val condition = compileExpression(loop.condition)
-                    if (!isTerminated()) {
-                        conditionBranch = currentBlock to condition
-                        emit(Instruction.Branch(condition, blockId(body), blockId(body)))
-                    }
+                    val repeat = BranchTarget()
+                    compilePredicate(loop.condition, repeat, exitTarget)
+                    bind(repeat, body)
                 }
             }
         }
-        if (conditionBranch == null && context.breakBlocks.isEmpty()) return
+        if (exitTarget.edges.isEmpty() && context.breakBlocks.isEmpty()) return
         val exit = createBlock()
-        conditionBranch?.let { (block, condition) ->
-            blocks[block].instructions[blocks[block].instructions.lastIndex] = Instruction.Branch(condition, blockId(body), blockId(exit))
-        }
+        bind(exitTarget, exit)
         context.breakBlocks.forEach { patchJumpTarget(it, exit) }
         currentBlock = exit
     }
@@ -9670,18 +9718,20 @@ private class FunctionCompiler(
         val header = createBlock(loopHeader = true)
         jumpTo(header)
         currentBlock = header
-        val condition =
+        val exitTarget = BranchTarget()
+        if (!loop.condition.isTrueConstant()) {
+            val body = BranchTarget()
             if (window == null) {
-                compileExpression(loop.condition)
+                compilePredicate(loop.condition, body, exitTarget)
             } else {
-                allocate(ValueType.Bool).also { emit(Instruction.Less(OrderedScalarValueType.I32, it, window.index, window.size)) }
+                val condition = allocate(ValueType.Bool)
+                emit(Instruction.Less(OrderedScalarValueType.I32, condition, window.index, window.size))
+                branch(condition, body, exitTarget)
             }
-        if (isTerminated()) return
-        val body = createBlock()
-        val branchBlock = currentBlock
-        val branchIndex = blocks[branchBlock].instructions.size
-        emit(Instruction.Branch(condition, blockId(body), blockId(header)))
-        currentBlock = body
+            if (body.edges.isEmpty() && exitTarget.edges.isEmpty()) return
+            currentBlock = createBlock()
+            bind(body, currentBlock)
+        }
         val context = LoopContext(loop, continueTarget = header, finallyDepth = finallyContexts.size)
         val previous = activeList
         activeList = window
@@ -9691,12 +9741,10 @@ private class FunctionCompiler(
             activeList = previous
         }
         if (!isTerminated()) jumpTo(header)
+        if (exitTarget.edges.isEmpty() && context.breakBlocks.isEmpty()) return
         val exit = createBlock()
-        blocks[branchBlock].instructions[branchIndex] = Instruction.Branch(condition, blockId(body), blockId(exit))
-        context.breakBlocks.forEach { block ->
-            check(blocks[block].instructions.lastOrNull() is Instruction.Jump)
-            blocks[block].instructions[blocks[block].instructions.lastIndex] = Instruction.Jump(blockId(exit))
-        }
+        bind(exitTarget, exit)
+        context.breakBlocks.forEach { patchJumpTarget(it, exit) }
         currentBlock = exit
     }
 
@@ -10087,6 +10135,83 @@ private class FunctionCompiler(
         }
     }
 
+    // Keep targets unresolved until all operands have been emitted. In
+    // particular, protected regions inside an operand must end before the
+    // destination blocks of the enclosing condition are created.
+    private class BranchTarget {
+        val edges = mutableListOf<Pair<Int, Boolean>>()
+    }
+
+    private fun bind(
+        target: BranchTarget,
+        block: Int,
+    ) {
+        for ((source, positive) in target.edges) {
+            val instructions = blocks[source].instructions
+            val branch = instructions.last() as Instruction.Branch
+            instructions[instructions.lastIndex] =
+                if (positive) branch.copy(trueTarget = blockId(block)) else branch.copy(falseTarget = blockId(block))
+        }
+    }
+
+    private fun branch(
+        condition: RegisterId,
+        yes: BranchTarget,
+        no: BranchTarget,
+    ) {
+        yes.edges += currentBlock to true
+        no.edges += currentBlock to false
+        emit(Instruction.Branch(condition, blockId(0), blockId(0)))
+    }
+
+    // Route short-circuit operands straight to their successors. Boolean
+    // expressions used as values still need to materialize their result.
+    private fun compilePredicate(
+        test: IrExpression,
+        yes: BranchTarget,
+        no: BranchTarget,
+    ) {
+        if (test is IrCall && test.arguments.size == 1 && test.targetFqName() == "kotlin.Boolean.not") {
+            val argument = test.arguments[0]
+            // Only invert compound tests. Flipping a simple loop guard also
+            // reverses the order in which the JIT considers body and exit.
+            if (argument is IrWhen && argument.type == booleanType) {
+                compilePredicate(argument, no, yes)
+                return
+            }
+        }
+        if (test is IrWhen && test.type == booleanType && test.branches.size == 2) {
+            val (first, last) = test.branches
+            if (last.condition.isTrueConstant() && first.result.type == booleanType && last.result.type == booleanType) {
+                val and = (last.result as? IrConst)?.value == false
+                if (and || first.result.isTrueConstant()) {
+                    val next = BranchTarget()
+                    if (and) compilePredicate(first.condition, next, no) else compilePredicate(first.condition, yes, next)
+                    if (next.edges.isNotEmpty()) {
+                        currentBlock = createBlock()
+                        bind(next, currentBlock)
+                        compilePredicate(if (and) first.result else last.result, yes, no)
+                    }
+                    return
+                }
+            }
+        }
+        val value = compileExpression(test)
+        if (!isTerminated()) withSource(test) { branch(value, yes, no) }
+    }
+
+    private fun decision(test: IrExpression): Pair<Int, Int>? {
+        val yes = BranchTarget()
+        val no = BranchTarget()
+        compilePredicate(test, yes, no)
+        if (yes.edges.isEmpty() && no.edges.isEmpty()) return null
+        val body = createBlock()
+        val otherwise = createBlock()
+        bind(yes, body)
+        bind(no, otherwise)
+        return body to otherwise
+    }
+
     private fun compileWhenStatement(
         expression: IrWhen,
         result: (IrExpression) -> Unit = ::compileStatement,
@@ -10094,26 +10219,23 @@ private class FunctionCompiler(
         val exits = mutableListOf<Int>()
         for ((index, branch) in expression.branches.withIndex()) {
             val isElse = index == expression.branches.lastIndex && branch.condition.isTrueConstant()
-            if (isElse) {
+            if (isElse || provenTest(branch.condition)) {
                 if (branch.result.isNoWhenBranchMatchedCall()) {
                     emitNoWhenBranchMatched()
                 } else {
                     result(branch.result)
                 }
+                break
             } else {
-                val condition = compileExpression(branch.condition)
-                if (isTerminated()) break
-                val body = createBlock()
-                val otherwise = createBlock()
-                emit(Instruction.Branch(condition, blockId(body), blockId(otherwise)))
+                val (body, otherwise) = decision(branch.condition) ?: break
                 currentBlock = body
                 result(branch.result)
                 if (!isTerminated()) exits += currentBlock
                 currentBlock = otherwise
             }
         }
-        if (!isTerminated()) exits += currentBlock
         if (exits.isEmpty()) return
+        if (!isTerminated()) exits += currentBlock
         val join = createBlock()
         exits.forEach { exit ->
             currentBlock = exit
@@ -10128,7 +10250,7 @@ private class FunctionCompiler(
         val exits = mutableListOf<Int>()
         for ((index, branch) in expression.branches.withIndex()) {
             val isElse = index == expression.branches.lastIndex && branch.condition.isTrueConstant()
-            if (isElse) {
+            if (isElse || provenTest(branch.condition)) {
                 if (branch.result.isNoWhenBranchMatchedCall()) {
                     emitNoWhenBranchMatched()
                 } else if (branch.result.type.isNothing()) {
@@ -10137,12 +10259,9 @@ private class FunctionCompiler(
                     val source = coerceLocalValue(compileExpression(branch.result, expression.type), expression.type, branch.result)
                     emit(Instruction.Move(destination, source))
                 }
+                break
             } else {
-                val condition = compileExpression(branch.condition)
-                if (isTerminated()) break
-                val body = createBlock()
-                val otherwise = createBlock()
-                emit(Instruction.Branch(condition, blockId(body), blockId(otherwise)))
+                val (body, otherwise) = decision(branch.condition) ?: break
                 currentBlock = body
                 if (branch.result.type.isNothing()) {
                     compileStatement(branch.result)

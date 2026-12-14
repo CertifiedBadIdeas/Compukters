@@ -552,6 +552,15 @@ rebuild instructions, costs, root maps and frame requirements from the optimized
 copying; automatic inlining can change code size, instruction charges and physical call stacks. No new artifact
 format, public compiler option or VM execution path is introduced.
 
+## Branch conditions
+
+In a condition, the lowering of a lazy Boolean expression connects each operand to the next operand
+or the appropriate successor. It binds the destinations after lowering the operands so that a nested
+exception handler covers only its own code. Negated compound tests can exchange successors. A simple
+loop guard keeps the body on its true edge, preserving the traversal order for bounded JIT expansion.
+An unconditional loop still has a header for back edges and continues. Boolean values used outside
+conditions retain their ordinary result registers.
+
 ## Proven reference receivers
 
 After inline normalization, `GuestConcreteReceivers` preserves concrete class information through immutable
@@ -569,6 +578,13 @@ bounded to 256 symbols. Redundant implicit receiver upcasts can disappear; initi
 argument effects remain. Existing final-class lowering emits the direct call, with the same artifact verification,
 prepared calls, exception handling and GC protocol. This pass does not expand reference-method bodies or change
 the executable format.
+
+During instruction emission the compiler also tracks fresh allocations, including collection factories,
+through checked reference conversions and immutable local copies. A matching concrete type test can
+select its successful branch. After normal cast validation, a conversion back to the exact allocation
+type can reuse its original register. Interface calls reuse the same override and signature checks as
+the IR pass. Mutable bindings, capture cells, parameters and joins without an allocation proof retain
+runtime checks and dispatch. The original register is an ordinary live operand across suspension.
 
 ### Two-way receiver choices
 

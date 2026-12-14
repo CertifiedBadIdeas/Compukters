@@ -6141,6 +6141,17 @@ class MinimalScriptLoweringTest {
                     map[0] = 3
                     return second[key] ?: 5
                 }
+                fun knownReferences(value: Cell): Cell? {
+                    val table = mutableMapOf<Int, Cell>()
+                    table[1] = value
+                    return table[1]
+                }
+                fun unknownWrite(map: MutableMap<Int, Int>, key: Int) { map[key] = 2 }
+                fun rebound(other: MutableMap<Int, Int>, change: Boolean) {
+                    var table = mutableMapOf<Int, Int>()
+                    if (change) table = other
+                    table[0] = 7
+                }
                 fun knownLookup(map: MutableMap<Int, Int>, key: Int): Int = map[key] ?: 5
                 fun knownCaller(key: Int): Int {
                     val table = mutableMapOf<Int, Int>()
@@ -6168,6 +6179,10 @@ class MinimalScriptLoweringTest {
                     list.add(4)
                     check(list.set(0, fast(2)) == 4)
                     check(aliasAfterWrite(0) == 3 && aliasAfterWrite(1) == 5)
+                    check(knownReferences(Cell(4))?.value == 4)
+                    unknownWrite(numbers, 3)
+                    rebound(numbers, true)
+                    check(numbers[0] == 7 && numbers[3] == 2)
                     check(knownCaller(0) == 5)
                     val map = HashMap<Int, Int?>()
                     check(list[0] == 5 && read(Cell(3)) == 3 && nullable(map, 1) == 5)
@@ -6201,10 +6216,14 @@ class MinimalScriptLoweringTest {
             assertTrue(body("bounded").any { it is Instruction.Call })
             assertTrue(body("fast").none { it is Instruction.CallInterface })
             assertTrue(body("fast").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
-            // The inlined assignment includes a fallback put(receiver, key, value).
-            // Only the two-argument get(receiver, key) should disappear.
             val lookup = body("aliasAfterWrite")
-            assertTrue(lookup.none { it is Instruction.CallInterface && it.arguments.size == 2 })
+            for (known in listOf(lookup, body("knownReferences"))) {
+                assertTrue(known.none { it is Instruction.CallInterface || it is Instruction.IsType })
+            }
+            for (unknown in listOf(body("unknownWrite"), body("rebound"))) {
+                assertTrue(unknown.any { it is Instruction.IsType })
+                assertTrue(unknown.any { it is Instruction.CallInterface })
+            }
             assertTrue(lookup.any { it is Instruction.FieldGet && it.field is FieldRef.Local })
             assertTrue(body("knownCaller").none { it is Instruction.CallInterface })
             assertTrue(body("knownCaller").any { it is Instruction.FieldGet && it.field is FieldRef.Local })

@@ -551,6 +551,46 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
+    fun `branch conditions route short circuit operands directly to their destinations`() {
+        probe(
+            """
+            fun choose(x: Int): Int {
+                if (!(x > 0 && 100 / x > 2 || x < -5)) return 3
+                return 4
+            }
+            fun scan(x: Int): Int {
+                var i = 0
+                while (true) {
+                    if (i >= x || i > 5) break
+                    i++
+                }
+                return i
+            }
+            fun countdown(x: Int): Int {
+                var i = x
+                while (i != 0) i--
+                return i
+            }
+            fun main() { val result = choose(0) + scan(8) + countdown(5) }
+            """.trimIndent(),
+        ) { _, _, diagnostics, artifact ->
+            val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+            fun decisions(name: String): Int {
+                val fn = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
+                if (name == "choose") assertTrue(fn.blockCount.toInt() <= 5, "unexpected Boolean joins")
+                return app.blocks.drop(fn.firstBlock.value.toInt()).take(fn.blockCount.toInt())
+                    .count { it.instructions.last() is Instruction.Branch }
+            }
+            assertEquals(3, decisions("choose"))
+            assertEquals(2, decisions("scan"))
+            val loop = app.functions.single { app.strings[it.name.value.toInt()].toString() == "countdown" }
+            val guard = app.blocks.drop(loop.firstBlock.value.toInt()).take(loop.blockCount.toInt())
+                .mapNotNull { it.instructions.last() as? Instruction.Branch }.single()
+            assertTrue(app.blocks[guard.trueTarget.value.toInt()].instructions.last() is Instruction.Jump)
+        }
+    }
+
+    @Test
     fun `nested records share mutable children and honor the expansion budget`() {
         for (limit in listOf(0L, 1L, 65_536L)) {
             probe(
@@ -732,6 +772,32 @@ class GuestInlineIntegrationTest {
                 p.x += 5
                 return if (flag) p else Point(p.y, p.x)
             }
+            fun checkBranches() {
+                val count = Counter(0)
+                if (!(next(count) == 1 && (next(count) == 2 || next(count) == 9))) verify(false)
+                verify(count.value == 2)
+                var n = 0
+                while (n < 4 && next(count) <= 6) {
+                    n++
+                    if (n == 2) continue
+                }
+                verify(n == 4 && count.value == 6)
+                do { n-- } while (n > 0 && next(count) < 20)
+                verify(n == 0 && count.value == 9)
+                var caught = false
+                try {
+                    if (n > 0 && 5 / n > 1) verify(false)
+                    if (n == 0 || 5 / n > 1) n++
+                } catch (failure: Throwable) { caught = true }
+                verify(!caught && n == 1)
+                try {
+                    while (true) {
+                        if (n > 0 && 5 / (n - 1) > 0) break
+                        break
+                    }
+                } catch (failure: Throwable) { caught = true }
+                verify(caught)
+            }
             fun graphValues() {
                 val child = Point(2, 3)
                 val root = PairBox(Box(child), Box(child))
@@ -786,6 +852,7 @@ class GuestInlineIntegrationTest {
                 val counter = Counter(0)
                 scalarValues()
                 graphValues()
+                checkBranches()
                 verify(twice(next(counter)) == 2 && counter.value == 1)
                 verify(first(next(counter), next(counter)) == 2 && counter.value == 3)
                 verify(digits(second = next(counter), first = next(counter)) == 54 && counter.value == 5)
