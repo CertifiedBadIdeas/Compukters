@@ -598,9 +598,11 @@ the stable parameter index by symbol. This lets a loop retain its logical bound 
 when the helper is too large to expand. An index copy can stand for the tested index only when
 created inside the same iteration, under the existing single-increment proof.
 
-Small single-statement helpers of at most 48 IR nodes can expose eligible operations to the
-existing scalar passes. These include default primitive field reads and map lookups through
-immutable bindings to known hash-map factories. A map interface never supplies a list stability
+Helpers of at most 48 IR nodes can expose eligible operations to the scalar passes. Collection
+helpers must have a single statement. Object helpers can have up to eight statements, including
+branches, default primitive field reads and writes, and immutable copies of the parameter. Every
+use of a copy must satisfy the same proof, including temporary receivers of compound assignments.
+Map lookups require immutable bindings to known hash-map factories. A map interface never supplies a list stability
 proof. Expansion uses the common Kotlin inliner in reverse dependency order. Each layer counts
 all its call sites after copying the outer helpers and charges the shared budget before expansion.
 The argument temporaries preserve evaluation order. A sole final return can deliver its value
@@ -632,18 +634,18 @@ checks for those operations.
 `GuestScalarReplacement` considers immutable local bindings to primary
 constructor calls of final, top-level project classes. The class must have only an Any superclass,
 no type parameters or initializer blocks and one to eight non-null primitive constructor properties
-with default accessors. Every parameter is supplied explicitly. A `var` property is eligible only
-when no use writes it.
+with default accessors. Every parameter is supplied explicitly. A written `var` property requires a default setter.
 
 The analysis counts all reads of the local symbol across the module. Each read must be the receiver
-of a default getter or a small parameterless arithmetic method in the same function. The method must
+of a default getter, default setter or small parameterless arithmetic method in the same function. The method must
 return a single expression of at most 48 nodes containing only scalar constants, reads of this object's
-properties and selected primitive arithmetic or bitwise operations. Passing, returning, storing,
-comparing references, capturing, or mutating the object prevents replacement at that allocation site.
+properties and selected primitive arithmetic or bitwise operations. Any remaining reference escape or identity comparison
+prevents replacement at that allocation site.
 
 For each admitted site, synthetic locals evaluate all arguments once in call-site order, including
-unused arguments. Getter reads use the stored values and admitted method expressions use the same
-locals. Existing lowering and liveness handle these values across branches, exceptions and suspension.
+unused arguments. A field that receives a write uses a mutable local shared by all folded aliases.
+A setter evaluates its argument before updating that local. Earlier reads retain their values even
+when a later operand changes the field. Admitted method expressions read the same locals. Existing lowering and liveness handle these values across branches, exceptions and suspension.
 There is no partially materialized object or runtime reconstruction step.
 
 The serialized program determines the accounting. Eliminating a construction removes its heap request,

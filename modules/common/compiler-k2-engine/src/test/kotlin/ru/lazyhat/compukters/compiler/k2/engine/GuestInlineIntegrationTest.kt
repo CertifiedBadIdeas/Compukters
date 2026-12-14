@@ -551,7 +551,44 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
-    fun `scalar replacement retains objects with identity captures writes or initialization effects`() {
+    fun `borrowed mutable records scalarize across branches and helpers within budget`() {
+        val helpers =
+            """
+            class PairOfInts(var x: Int, var y: Int)
+            fun update(p: PairOfInts, n: Int): Int {
+                val old = p.x
+                if (n < 0) p.x += p.y else p.y = n + old
+                return old + p.y
+            }
+            fun forward(p: PairOfInts, n: Int): Int = update(p, n)
+            """.trimIndent()
+        for (limit in listOf(0L, 1L, 65_536L)) {
+            probe(
+                source =
+                    """
+                    fun main() {
+                        val point = PairOfInts(7, 11)
+                        val alias = point
+                        val old = point.x
+                        alias.x += point.y + 1
+                        val result = forward(alias, old)
+                        val value = result + point.x + point.y
+                    }
+                    """.trimIndent(),
+                additionalSource = helpers,
+                maximumAutomaticExpansionNodes = limit,
+            ) { main, _, diagnostics, artifact ->
+                val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+                val optimized = limit == 65_536L
+                assertEquals(!optimized, app.blocks.flatMap { it.instructions }.any { it is Instruction.NewObject })
+                assertEquals(!optimized, "forward" in callNames(main))
+                assertTrue(ArtifactWriter.write(LibraryModuleLinker.link(artifact, emptyMap<String, Module>())) is ArtifactWriteResult.Success)
+            }
+        }
+    }
+
+    @Test
+    fun `scalar replacement retains objects with identity captures or initialization effects`() {
         probe(
             """
             class Point(var x: Int)
@@ -586,7 +623,7 @@ class GuestInlineIntegrationTest {
                     .mapNotNull { (it.type as? TypeRef.Local)?.id?.value?.toInt() }
                     .map { app.types[it].name }
                     .map { app.strings[it.value.toInt()].toString() }
-            assertEquals(4, types.count { it == "Point" })
+            assertEquals(3, types.count { it == "Point" })
             assertTrue("WithInit" in types && "Custom" in types)
         }
     }
@@ -602,6 +639,11 @@ class GuestInlineIntegrationTest {
                 fun square(): Int = x * x + y * y
             }
             fun combine(p: Point, amount: Int, unused: Int): Int = p.x + amount + amount
+            fun adjust(p: Point, delta: Int): Int {
+                val previous = p.x
+                if (delta < 0) p.x += p.y else p.x = delta
+                return previous + p.x
+            }
             fun scalarValues() {
                 val counter = Counter(0)
                 val p = Point(y = next(counter), x = next(counter))
@@ -621,6 +663,12 @@ class GuestInlineIntegrationTest {
                 } catch (failure: Throwable) { failed = true }
                 verify(failed && counter.value == 6)
                 verify(combine(p, next(counter), next(counter)) == 16 && counter.value == 8)
+                verify(first.x + adjust(second, -1) + p.x == 10)
+                verify(p.x == 3 && second.square() == 10)
+                failed = false
+                try { first.x = 1 / (counter.value - 8) } catch (failure: Throwable) { failed = true }
+                verify(failed && p.x == 3)
+                verify(adjust(first, 9) == 12 && second.x == 9)
             }
             fun twice(value: Int): Int = value + value
             fun first(value: Int, ignored: Int): Int = value

@@ -114,7 +114,15 @@ internal object GuestLocalAliases {
             val source = declaration.initializer ?: return
             if (declaration.isVar || declaration.parent !== function || declaration.type != source.type) return
             val local = declaration.origin == IrDeclarationOrigin.DEFINED
-            if (!local && declaration !in arguments) return
+            if (!local && declaration !in arguments) {
+                // A compound property assignment can copy its receiver. Only follow
+                // project constructors here. Library temporaries can have other
+                // uses that would block folding unrelated collection aliases.
+                if (declaration.origin != IrDeclarationOrigin.IR_TEMPORARY_VARIABLE || source !is IrGetValue) return
+                val call = owners[source.symbol]?.root?.initializer as? IrConstructorCall ?: return
+                val owner = call.symbol.owner.parent as? IrClass ?: return
+                if (owner.parent !in files) return
+            }
             val proof = if (source is IrCall) ForwardingProof(files) else null
             val read = source as? IrGetValue ?: proof?.source(source)
             if (read != null) {

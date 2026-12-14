@@ -110,10 +110,11 @@ call-site order, followed by omitted defaults in parameter order; the constructo
 before its property and `init` work. Constructor references retain their declared full arity unless an
 expected function type selects supported trailing defaults. Secondary constructors remain unsupported.
 
-When a local `val` holds a simple object and only reads its primitive fields or calls small arithmetic
-methods, the compiler may keep the fields as local values. Constructor arguments still run once in
-source order. If the object escapes, has initialization effects or is mutated, it retains its heap
-allocation. Recompilation can change heap usage and instruction costs. A removed allocation can no
+When a local `val` holds a simple object, the compiler may keep its primitive fields in local
+variables. This also works for writes through a default setter, including some writes through a
+second `val` or a small helper function. All aliases see each update. Constructor arguments still
+run once in source order. The object keeps its heap allocation when its identity is observed,
+a reference escapes, or initialization has side effects. Recompilation can change heap usage and instruction costs. A removed allocation can no
 longer fail for lack of heap space.
 
 **Evidence:**
@@ -131,8 +132,8 @@ and earlier parameters` paired with `testKotlinConstructorDefaultsVmConformance`
 constructor references lower to managed function values` paired with
 `testKotlinAdaptedConstructorsVmConformance`.
 `GuestInlineIntegrationTest` covers allocation removal, deterministic output and escape fallbacks in
-its two `scalar replacement` cases. `testKotlinSmallInliningVmConformance` executes named arguments,
-unused argument effects, overflow and exceptions for scalarized locals.
+its scalar replacement cases. `testKotlinSmallInliningVmConformance` executes named arguments,
+unused argument effects, updates through aliases, overflow and exceptions for scalarized locals.
 
 **Related work:** [#637](https://github.com/CertifiedBadIdeas/Compukters/issues/637),
 [#638](https://github.com/CertifiedBadIdeas/Compukters/issues/638),

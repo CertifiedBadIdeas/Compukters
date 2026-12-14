@@ -28,6 +28,7 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.symbols.IrFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
+import org.jetbrains.kotlin.ir.symbols.IrValueSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classOrNull
@@ -44,6 +45,8 @@ internal object GuestCallEscape {
     private const val MAX_NODES = 48
     private const val MAX_DEPTH = 4
 
+    private val comparisons = setOf(IrStatementOrigin.LT, IrStatementOrigin.GT, IrStatementOrigin.LTEQ, IrStatementOrigin.GTEQ)
+
     private fun scalar(type: IrType) = !type.isNullable() && GuestPrimitive.scalar(type) != null
 
     private class Summary(
@@ -58,6 +61,7 @@ internal object GuestCallEscape {
                 ?.asString()
         val list = typeName == LIST
         val map = typeName == "kotlin.collections.Map" || typeName == "kotlin.collections.MutableMap"
+        private val borrowed = mutableSetOf<IrValueSymbol>(parameter.symbol)
         private var uses = 0
         private var matched = 0
         private var expandable = true
@@ -66,7 +70,14 @@ internal object GuestCallEscape {
             private set
         val dependencies = mutableSetOf<IrSimpleFunctionSymbol>()
         val safe get() = !nested && uses > 0 && matched == uses
-        val small get() = expandable && nodes <= MAX_NODES && (function.body as IrBlockBody).statements.size == 1
+        val small: Boolean
+            get() {
+                val statements = (function.body as IrBlockBody).statements
+                // A short record helper can read, update and return several
+                // fields. All uses must still pass the non-retention proof.
+                val limit = if (list || map) 1 else 8
+                return expandable && nodes <= MAX_NODES && statements.size in 1..limit
+            }
 
         override fun visitElement(element: IrElement) {
             nodes++
@@ -81,18 +92,31 @@ internal object GuestCallEscape {
             nested = true
         }
 
+        override fun visitVariable(declaration: IrVariable) {
+            val read = declaration.initializer as? IrGetValue
+            if (!list && !map && !declaration.isVar && read?.symbol in borrowed &&
+                declaration.type == parameter.type && declaration.parent === function
+            ) {
+                // Compound assignments may introduce an immutable copy of the
+                // receiver. Check every later use of that copy as well.
+                borrowed += declaration.symbol
+                matched++
+            }
+            super.visitVariable(declaration)
+        }
+
         override fun visitGetValue(expression: IrGetValue) {
-            if (expression.symbol == parameter.symbol) uses++
+            if (expression.symbol in borrowed) uses++
             super.visitGetValue(expression)
         }
 
         override fun visitCall(expression: IrCall) {
             val target = expression.symbol.owner
             val receiver = expression.dispatchReceiver as? IrGetValue
-            if (receiver?.symbol == parameter.symbol && receiver.type == parameter.type && allowedReceiver(target)) {
+            if (receiver != null && receiver.symbol in borrowed && receiver.type == parameter.type && allowedReceiver(target)) {
                 matched++
             } else if (target.parent is IrFile && target.origin == IrDeclarationOrigin.DEFINED && !target.isExternal) {
-                val index = expression.arguments.indexOfFirst { (it as? IrGetValue)?.symbol == parameter.symbol }
+                val index = expression.arguments.indexOfFirst { (it as? IrGetValue)?.symbol in borrowed }
                 if (index >= 0 && target.parameters.getOrNull(index)?.type == parameter.type) {
                     matched++
                     dependencies += target.symbol
@@ -100,6 +124,7 @@ internal object GuestCallEscape {
                     expandable = false
                 }
             } else if (expression.origin != IrStatementOrigin.EQEQ &&
+                !scalarComparison(expression) &&
                 !(target.isExternal && target.dispatchReceiverParameter?.type?.let(::scalar) == true)
             ) {
                 expandable = false
@@ -107,13 +132,20 @@ internal object GuestCallEscape {
             super.visitCall(expression)
         }
 
+        private fun scalarComparison(call: IrCall): Boolean =
+            !list && !map && call.origin in comparisons && call.arguments.all { it != null && scalar(it.type) }
+
         private fun allowedReceiver(target: IrSimpleFunction): Boolean {
             val name = target.fqNameWhenAvailable?.asString()
             if (list) return name == "$LIST.get" || name == "$LIST.set" || name == "$LIST.<get-size>"
             if (map) return name == "kotlin.collections.Map.get" || name == "kotlin.collections.MutableMap.get"
-            return target.origin == IrDeclarationOrigin.DEFAULT_PROPERTY_ACCESSOR &&
-                target.correspondingPropertySymbol?.owner?.getter === target && target.modality == Modality.FINAL &&
-                scalar(target.returnType)
+            if (target.origin != IrDeclarationOrigin.DEFAULT_PROPERTY_ACCESSOR || target.modality != Modality.FINAL) return false
+            val property = target.correspondingPropertySymbol?.owner ?: return false
+            return when (target) {
+                property.getter -> scalar(target.returnType)
+                property.setter -> target.parameters.size == 2 && scalar(target.parameters.last().type)
+                else -> false
+            }
         }
     }
 

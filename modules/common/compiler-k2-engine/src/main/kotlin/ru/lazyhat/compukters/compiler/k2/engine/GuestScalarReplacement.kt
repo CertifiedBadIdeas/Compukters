@@ -30,6 +30,7 @@ import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.expressions.impl.IrCompositeImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrGetValueImpl
+import org.jetbrains.kotlin.ir.expressions.impl.IrSetValueImpl
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.IrValueSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
@@ -42,13 +43,14 @@ import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.name.Name
 
-/** A local reference disappears only if every use can be expressed in terms of constructor snapshots. */
+/** A local reference disappears only if every use can be expressed in terms of local field slots. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal object GuestScalarReplacement {
     private fun scalar(type: IrType): Boolean = !type.isNullable() && GuestPrimitive.scalar(type) != null
 
     private class Layout(
         val getters: Map<IrSimpleFunctionSymbol, Int>,
+        val setters: Map<IrSimpleFunctionSymbol, Int>,
     ) {
         val methods = mutableMapOf<IrSimpleFunctionSymbol, Leaf?>()
     }
@@ -62,6 +64,7 @@ internal object GuestScalarReplacement {
         val variable: IrVariable,
         val layout: Layout,
     ) {
+        val written = mutableSetOf<Int>()
         var reads = 0
         var sites = 0
         var cost = layout.getters.size * 2L
@@ -114,9 +117,15 @@ internal object GuestScalarReplacement {
                     super.visitCall(expression)
                     val receiver = expression.dispatchReceiver as? IrGetValue ?: return
                     val candidate = candidates[receiver.symbol] ?: return
-                    if (candidate.variable.parent !== function || expression.arguments.size != 1) return
+                    if (candidate.variable.parent !== function) return
                     val layout = candidate.layout
-                    if (expression.symbol !in layout.getters) {
+                    val written = layout.setters[expression.symbol]
+                    if (written != null) {
+                        if (expression.arguments.size != 2 || expression.arguments[1] == null) return
+                        candidate.written += written
+                    } else if (expression.arguments.size != 1) {
+                        return
+                    } else if (expression.symbol !in layout.getters) {
                         val target = expression.symbol
                         if (target !in layout.methods) layout.methods[target] = leaf(target.owner, layout)
                         candidate.cost += (layout.methods[target] ?: return).nodes
@@ -146,6 +155,7 @@ internal object GuestScalarReplacement {
                                 IrDeclarationOrigin.IR_TEMPORARY_VARIABLE,
                                 Name.identifier("scalar$index"),
                                 parameter.type,
+                                isVar = index in candidate.written,
                             )
                         slot.initializer = argument
                         candidate.slots += slot
@@ -164,6 +174,19 @@ internal object GuestScalarReplacement {
                         IrGetValueImpl(expression.startOffset, expression.endOffset, candidate.slots[index].symbol)
 
                     layout.getters[expression.symbol]?.let { return read(it) }
+                    layout.setters[expression.symbol]?.let { index ->
+                        // Evaluate the RHS before overwriting the slot. Mutable local
+                        // reads retain their snapshots even across nested mutations.
+                        val value = requireNotNull(expression.arguments[1]).transform(this, null)
+                        return IrSetValueImpl(
+                            expression.startOffset,
+                            expression.endOffset,
+                            unitType,
+                            candidate.slots[index].symbol,
+                            value,
+                            expression.origin,
+                        )
+                    }
                     val leaf = requireNotNull(layout.methods[expression.symbol])
                     val substitute =
                         object : IrElementTransformerVoid() {
@@ -198,6 +221,7 @@ internal object GuestScalarReplacement {
             return null
         }
         val getters = mutableMapOf<IrSimpleFunctionSymbol, Int>()
+        val setters = mutableMapOf<IrSimpleFunctionSymbol, Int>()
         for (property in owner.declarations.filterIsInstance<IrProperty>()) {
             val field = property.backingField ?: return null
             val argument = field.initializer?.expression as? IrGetValue ?: return null
@@ -209,8 +233,9 @@ internal object GuestScalarReplacement {
                 return null
             }
             getters[getter.symbol] = index
+            property.setter?.let { setters[it.symbol] = index }
         }
-        return Layout(getters).takeIf { getters.size == parameters.size }
+        return Layout(getters, setters).takeIf { getters.size == parameters.size }
     }
 
     private fun leaf(
