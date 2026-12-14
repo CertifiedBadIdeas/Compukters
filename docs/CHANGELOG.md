@@ -170,7 +170,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   loops over private lists of primitive or nullable elements reuse the logical size and backing array.
   Local `val` copies of the same type can now share the original receiver for list operations,
   map lookups and reads of temporary object fields. Changes through any copy remain visible.
-  The compiler follows direct helper calls that only access a list or read scalar fields.
+  The compiler follows direct helper calls that only access a list, read scalar fields or
+  return the original reference unchanged to another local binding.
   Eligible programs can now avoid boxing list elements or allocating short-lived objects even
   when a helper performs the operation. Loops can also reuse list bounds across calls that
   cannot retain or resize the list.

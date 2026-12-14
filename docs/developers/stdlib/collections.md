@@ -173,8 +173,11 @@ can use a wider slot to distinguish null from every integer. Wider slots can cos
 sparse lists. An additional local `val` of the same type can still use these optimizations when
 it supplies a receiver, another such binding or a call that provably preserves the list.
 The compiler can follow small top-level helper functions across up to four levels of direct
-calls. It can reuse a stable size across larger helpers that only check size or access
-individual elements and never keep the list. Both names see the same updates. Structural
+calls. A local `val` can also receive the same list through a helper such as
+`fun same(a: ArrayList<Int?>) = a`. This requires proof that the helper only forwards its
+argument and that the caller uses the result locally. The compiler can reuse a stable size
+across larger helpers that only check size or access individual elements and never keep the list.
+Both names see the same updates. Structural
 changes through either name prevent reusing a stale loop size. Captures and observable element
 references keep ordinary storage.
 
@@ -186,7 +189,7 @@ existing 256 class/function specialization limits still apply. Available in `std
 **Evidence:** `primitive lists preserve storage mutation nullable and Any views` inspects every backing array
 and executes four programs through `testKotlinMutableListVmConformance`. The same task runs
 `mutable ArrayList preserves growth mutation and read only views`, covering spare capacity,
-local aliases, helper chains, index snapshots, checked fallback for structural changes,
+local aliases, returned lists, helper chains, index snapshots, checked fallback for structural changes,
 negative indices, explicit setter results, primitive and
 mixed nullable storage, lazy defaults, extreme integers and the identity of nullable elements.
 

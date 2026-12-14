@@ -6427,6 +6427,55 @@ class MinimalScriptLoweringTest {
                 fun forwardRead(numbers: ArrayList<Int?>, index: Int): Int = readNumber(numbers, index)
                 fun writeNumber(numbers: ArrayList<Int?>, index: Int, value: Int) { numbers[index] = value }
                 fun forwardWrite(numbers: ArrayList<Int?>, index: Int, value: Int) { writeNumber(numbers, index, value) }
+                fun sameList(a: ArrayList<Int?>): ArrayList<Int?> = a
+                fun relayList(a: ArrayList<Int?>): ArrayList<Int?> = sameList(a)
+                fun returnedList() {
+                    val numbers = ArrayList<Int?>(2)
+                    val view = relayList(numbers)
+                    val copy = sameList(view)
+                    numbers.add(3)
+                    view.add(7)
+                    var i = 0
+                    var sum = 0
+                    while (i < numbers.size) {
+                        copy[i] = 2 * (view[i] ?: 0)
+                        sum += numbers[i] ?: 0
+                        i++
+                    }
+                    require(sum == 20)
+                }
+                fun resizeReturnedList() {
+                    val numbers = ArrayList<Int?>(2)
+                    val view = sameList(numbers)
+                    numbers.add(3)
+                    numbers.add(7)
+                    var i = 0
+                    var sum = 0
+                    while (i < numbers.size) {
+                        sum += numbers[i] ?: 0
+                        view.clear()
+                        i++
+                    }
+                    require(sum == 3 && numbers.size == 0)
+                }
+                fun clearAndReturn(a: ArrayList<Int?>): ArrayList<Int?> {
+                    a.clear()
+                    return a
+                }
+                fun chooseList(a: ArrayList<Int?>): ArrayList<Int?> =
+                    if (a.size == 0) ArrayList<Int?>(2) else a
+                fun observableReturns() {
+                    val a = ArrayList<Int?>(2)
+                    val other = chooseList(a)
+                    other.add(7)
+                    require(a.size == 0 && other.size == 1)
+                    val cleared = clearAndReturn(other)
+                    require(cleared.size == 0 && other.size == 0)
+                    val copy = sameList(a)
+                    val capture = { copy.size }
+                    a.add(42)
+                    require(capture() == 1 && copy === a)
+                }
                 fun throughCalls() {
                     val numbers = ArrayList<Int?>(0)
                     val view = numbers
@@ -6629,6 +6678,9 @@ class MinimalScriptLoweringTest {
                     require(privateLoop() == 11 && aliasLoop() == 3 && mutateLoop() == 10)
                     scalarNumbers()
                     mixedNumbers()
+                    returnedList()
+                    resizeReturnedList()
+                    observableReturns()
                     throughCalls()
                     helperExits()
                     checkedLoop()
@@ -6776,6 +6828,7 @@ class MinimalScriptLoweringTest {
                     "scalarNumbers" to "Int",
                     "mixedNumbers" to "Long",
                     "aliasNumbers" to "Int",
+                    "returnedList" to "Int",
                     "throughCalls" to "Int",
                     "aliasNulls" to "Long",
                 )
@@ -6784,6 +6837,8 @@ class MinimalScriptLoweringTest {
                 val type = app.types[(allocation.type as TypeRef.Local).id.value.toInt()] as NominalType.Class
                 assertEquals("kotlin.collections.ArrayList<$element>", app.strings[type.name.value.toInt()].toString(), name)
             }
+            assertTrue(instructions("returnedList").any { it is Instruction.ArrayLoad })
+            assertTrue(instructions("returnedList").any { it is Instruction.ArrayStore })
             assertTrue(instructions("throughCalls").any { it is Instruction.ArrayLoad })
             assertTrue(instructions("throughCalls").any { it is Instruction.ArrayStore })
             assertTrue(instructions("checkedLoop").any { it is Instruction.ArrayLoad })

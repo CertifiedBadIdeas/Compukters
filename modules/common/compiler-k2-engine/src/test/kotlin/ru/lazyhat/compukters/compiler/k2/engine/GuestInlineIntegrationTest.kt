@@ -479,13 +479,42 @@ class GuestInlineIntegrationTest {
     }
 
     @Test
-    fun `return capture store and recursion keep references materialized`() {
+    fun `pure reference returns expose local field reads within budget`() {
+        val helpers =
+            """
+            class Cell(val x: Int)
+            fun same(cell: Cell): Cell = cell
+            fun forward(cell: Cell): Cell {
+                val local = cell
+                return same(local)
+            }
+            """.trimIndent()
+        for (limit in listOf(0L, 1L, 65_536L)) {
+            probe(
+                source = "fun main() { val cell = Cell(9); val copy = forward(cell); val value = copy.x }",
+                additionalSource = helpers,
+                maximumAutomaticExpansionNodes = limit,
+            ) { main, _, diagnostics, artifact ->
+                val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+                val optimized = limit == 65_536L
+                assertEquals(!optimized, "forward" in callNames(main))
+                assertEquals(!optimized, app.blocks.flatMap { it.instructions }.any { it is Instruction.NewObject })
+            }
+        }
+    }
+
+    @Test
+    fun `escaping returns capture store and recursion keep references materialized`() {
         probe(
             """
             class Cell(val x: Int)
             object Sink { var held: Cell? = null }
             fun store(cell: Cell) { Sink.held = cell }
             fun returnIt(cell: Cell): Cell = cell
+            fun retain(cell: Cell): Cell {
+                Sink.held = cell
+                return cell
+            }
             fun capture(cell: Cell): () -> Int = { cell.x }
             fun cycle(cell: Cell, n: Int): Int = if (n == 0) cell.x else cycle(cell, n - 1)
             fun main() {
@@ -494,18 +523,21 @@ class GuestInlineIntegrationTest {
                 val c = Cell(3)
                 val d = Cell(4)
                 store(a)
+                val e = Cell(5)
+                val held = retain(e)
                 val other = returnIt(b)
+                store(other)
                 val later = capture(c)
-                val sum = cycle(d, 1) + other.x + later()
+                val sum = cycle(d, 1) + other.x + later() + held.x
             }
             """.trimIndent(),
             throughSharedEntry = true,
         ) { main, _, diagnostics, artifact ->
             val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
-            assertTrue(callNames(main).containsAll(listOf("store", "returnIt", "capture", "cycle")))
+            assertTrue(callNames(main).containsAll(listOf("store", "returnIt", "retain", "capture", "cycle")))
             val allocations = app.blocks.flatMap { it.instructions }.filterIsInstance<Instruction.NewObject>()
             assertEquals(
-                4,
+                5,
                 allocations.count {
                     val type = it.type as? TypeRef.Local ?: return@count false
                     app.strings[

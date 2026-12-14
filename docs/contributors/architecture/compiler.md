@@ -593,9 +593,16 @@ directly. Multiple exits retain their original return targets.
 ### Local bindings
 
 `GuestLocalAliases` groups immutable local bindings by their original
-constructor or compiler-recognized factory call. Each subsequent binding must be a bare read of
-the same type in the same function. The analysis records the root directly for every link. A
-copy may feed further eligible copies, dispatch receivers and proven stable list arguments.
+constructor or compiler-recognized factory call. Each subsequent binding must resolve to a
+same-type read in the same function. An initializer can pass this read through up to four
+calls to top-level project functions. Each must return its sole non-null parameter unchanged
+and have at most eight statements, consisting of optional immutable copies followed by one
+return. The proof checks nested arguments and the full body, so it cannot discard effects,
+other inputs, alternate results or recursive calls. Every removed call counts against the
+shared budget. A returned reference is still subject to the same use checks as a bare copy.
+
+The analysis records the root directly for every link. A copy may feed further eligible copies,
+dispatch receivers and proven stable list arguments.
 Passing a copy to an unknown target, comparing its identity, returning it, capturing it or assigning it to a mutable variable leaves
 the group unchanged. The pass shares the automatic expansion budget and runs before layout.
 
