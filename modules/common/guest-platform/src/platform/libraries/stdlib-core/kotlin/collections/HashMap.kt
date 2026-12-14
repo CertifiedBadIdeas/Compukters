@@ -97,25 +97,44 @@ public class HashMap<K, V>(
     public override fun put(
         key: K,
         value: V,
+    ): V? = update(key, value, returnPrevious = true)
+
+    // Indexed assignment never consumes the nullable result. Keep the scalar unboxed on that path.
+    @PublishedApi
+    internal fun update(
+        key: K,
+        value: V,
+        returnPrevious: Boolean,
     ): V? {
         val hash = keyHash(key)
-        var index = bucketIndex(hash)
-        var node = buckets[index]
+        val table = buckets
+        var node = table[hash and (table.size - 1)]
         while (node != null) {
-            if (node.hash == hash && key == node.key) return node.setValue(value)
+            if (node.hash == hash && key == node.key) {
+                val previous = node.setValue(value)
+                return if (returnPrevious) previous else null
+            }
             node = node.next
         }
+        insert(key, value, hash)
+        return null
+    }
+
+    private fun insert(
+        key: K,
+        value: V,
+        hash: Int,
+    ) {
         require(size < Int.MAX_VALUE)
         val inserted = HashMapNode(key, value, hash, null)
         if (size >= buckets.size - buckets.size / 4) {
             grow()
-            index = bucketIndex(hash)
         }
+        val index = bucketIndex(hash)
         inserted.next = buckets[index]
         buckets[index] = inserted
         size += 1
         modificationCount += 1
-        return null
     }
 
     /**
@@ -438,18 +457,23 @@ internal class HashMapEntryIterator<K, V>(
 /**
  * Associates [key] with [value] using indexed assignment, discarding the previous value.
  *
- * Delegates to [MutableMap.put]. Use put directly when the previous value is needed.
+ * Use [MutableMap.put] directly when the previous value is needed.
  *
  * @receiver mutable map to update.
  * @param key key to insert or update.
  * @param value value to associate with the key.
  * @see MutableMap.put
  */
-public operator fun <K, V> MutableMap<K, V>.set(
+@Suppress("NOTHING_TO_INLINE")
+public inline operator fun <K, V> MutableMap<K, V>.set(
     key: K,
     value: V,
 ) {
-    put(key, value)
+    if (this is HashMap<K, V>) {
+        update(key, value, returnPrevious = false)
+    } else {
+        put(key, value)
+    }
 }
 
 /**

@@ -165,8 +165,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   with direct calls when immutable local references prove the concrete implementation. This also covers
   a single immediate call after an `if` selects between two known implementations.
   The compiler can keep the primitive fields of a temporary object in local variables when all uses
-  are simple reads or arithmetic. It also reads primitive array-list storage directly and avoids temporary
-  boxes for eligible map lookups and safe calls with `?:`. Recompiled programs can use less heap space
+  are simple reads or arithmetic. It can read and write primitive array-list storage directly. Indexed
+  hash-map assignment avoids boxing a discarded previous value. Eligible map lookups and safe calls
+  with `?:` also avoid temporary boxes. Recompiled programs can use less heap space
   and instruction budget.
   Library generic implementations specialize with the final program, and covariance discovery avoids
   generating unused type combinations that could exhaust the specialization limit in collection programs.

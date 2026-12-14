@@ -5827,6 +5827,14 @@ class MinimalScriptLoweringTest {
                     var index = 0
                     while (index < 80) { store(map, Key(index), "v" + index); index += 1 }
                     check(Calls.hashes == 80)
+                    val numeric = HashMap<Key, Int>(4)
+                    val original = Key(7)
+                    store(numeric, original, 1)
+                    val live = numeric.entries.iterator().next()
+                    val before = Calls.hashes
+                    store(numeric, Key(7), 2)
+                    check(Calls.hashes == before + 1 && live.key === original && live.value == 2)
+                    check(numeric.put(Key(7), 3) == 2 && live.value == 3 && numeric.size == 1)
                     check(map.size == 81 && keys.size == 81 && entries.size == 81)
                     check(map[Key(79)] == "v79" && Key(5) in view)
                     check(map.put(Key(5), "changed") == "v5" && map.size == 81)
@@ -6135,7 +6143,8 @@ class MinimalScriptLoweringTest {
                 fun read(cell: Cell?): Int = cell?.value ?: 5
                 fun main() {
                     val list = ArrayList<Int>()
-                    list.add(fast(2))
+                    list.add(4)
+                    check(list.set(0, fast(2)) == 4)
                     val map = HashMap<Int, Int?>()
                     check(list[0] == 5 && read(Cell(3)) == 3 && nullable(map, 1) == 5)
                     check(unknown(mapOf(1 to 2), 1) == 2)
@@ -6150,6 +6159,15 @@ class MinimalScriptLoweringTest {
                 val start = function.firstBlock.value.toInt()
                 return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
             }
+            // The list setter itself reaches the typed array, without dispatching to the storage interface.
+            assertTrue(
+                app.functions.any { function ->
+                    if (app.strings[function.name.value.toInt()].toString() != "set") return@any false
+                    val start = function.firstBlock.value.toInt()
+                    val code = app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
+                    code.any { it is Instruction.ArrayStore } && code.none { it is Instruction.CallInterface }
+                },
+            )
             assertTrue(body("fast").none { it is Instruction.CallInterface })
             assertTrue(body("fast").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
             assertTrue(body("unknown").any { it is Instruction.CallInterface })
@@ -6308,7 +6326,15 @@ class MinimalScriptLoweringTest {
 
                 class Item(val value: Int)
                 fun <T> append(list: MutableList<T>, value: T) { list.add(value) }
+                fun grow(target: MutableList<Int>): Int {
+                    target.add(12)
+                    return 17
+                }
                 fun main() {
+                    val growing = ArrayList<Int>(1)
+                    growing.add(5)
+                    require(growing.set(0, grow(growing)) == 5)
+                    require(growing[0] == 17 && growing[1] == 12 && growing.size == 2)
                     val ints = ArrayList<Int>(0)
                     val mutable: MutableList<Int> = ints
                     var index = 0
@@ -6318,6 +6344,9 @@ class MinimalScriptLoweringTest {
                         var caught = false
                         try { ints[invalid] } catch (failure: IllegalArgumentException) { caught = true }
                         require(caught)
+                        caught = false
+                        try { ints[invalid] = 123 } catch (failure: IllegalArgumentException) { caught = true }
+                        require(caught && ints.size == 40 && ints[0] == 0 && ints[39] == 39)
                     }
                     val read: List<Int> = mutable
                     val universal: List<Any?> = read

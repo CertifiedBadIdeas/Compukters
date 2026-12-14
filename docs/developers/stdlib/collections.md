@@ -163,9 +163,9 @@ list and boxes reads`, and `spread arguments preserve order copies and typed ele
 **Status:** Supported.
 
 `List<T>`, `MutableList<T>`, and `ArrayList<T>` support all twelve primitive element types. Non-null storage
-uses the corresponding primitive array, including compact byte/short arrays. The compiler can read a
-primitive element directly after checking the index against the current list size. Nullable storage holds nominal
-boxes or null. Growth, mutation, removal, iteration, and search preserve values through specialized helpers
+uses the corresponding primitive array, including compact byte/short arrays. The compiler can access
+primitive storage directly for both reads and writes. Indexed replacement checks the logical list size.
+Nullable storage holds nominal boxes or null. Growth, mutation, removal, iteration, and search preserve values through specialized helpers
 and `List<T?>` / `List<Any?>` views without copying the list. Generic floating equality and collection search
 equate NaNs and distinguish signed zeros, while direct primitive floating equality retains IEEE behavior. The
 existing 256 class/function specialization limits still apply. Available in `stdlib:core` 1.9.0.
@@ -311,7 +311,9 @@ destination operations, enclosing generic class parameters and receiver evaluati
 
 `HashMap<K, V>(initialCapacity = 16)` implements `Map<K, V>` and `MutableMap<K, V>` with `size`, `isEmpty`,
 `containsKey`, `containsValue`, indexed lookup, `put`, indexed assignment, `remove` and `clear`. `get`, `put`
-and `remove` return nullable values; use `containsKey` to distinguish an absent key from a stored null.
+and `remove` return nullable values. Use `containsKey` to distinguish an absent key from a stored null.
+On a hash map, `map[key] = value` can avoid boxing the previous scalar value. Explicit `put` still
+returns the previous value. Both forms preserve the original key and the identity of a live entry.
 `key in map` tests key membership; `isNotEmpty()` and `for ((key, value) in map)` are also supported.
 `keys`, `values` and `entries` are live read-only views, including views
 obtained before a map mutation. `Map.Entry` exposes `key` and `value`; a hash-map entry can be cast to the
@@ -389,7 +391,9 @@ and value class keys`, with and without attached platform sources.
 `MinimalScriptLoweringTest` verifies the generated paths in
 `primitive collection reads avoid intermediate objects only for proven receivers`.
 The primitive storage conformance case checks lazy fallback effects, collisions and removal.
-`testKotlinMutableListVmConformance` checks negative, extreme and past-end indices after list growth.
+The live views case checks that indexed replacement hashes once and preserves the original key.
+`testKotlinMutableListVmConformance` checks negative, extreme and past-end reads and writes after
+growth, including replacement when the value expression itself grows the list.
 
 Factory/default evidence: `hash collection factories preserve arguments pairs and defaults` and
 `hash collections support all twelve primitive families`, executed by `testKotlinHashCollectionsVmConformance`.

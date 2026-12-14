@@ -456,13 +456,15 @@ Nullable reference arrays have distinct nominal types with nullable element desc
 `List<Int?>` store the same managed Int boxes or null, while `List<Int>` retains scalar storage. Nullable and non-null
 lists expose `Any?` bridges for reads, iteration, and searches.
 
-## Typed collection reads
+## Typed collection access
 
 The trusted `ArrayList<T>` storage field is an immutable reference. For a non-null primitive element
 the compiler records the concrete storage class chosen by the factory. The storage object survives
-growth, while its array field can change. Reads reload that field and use the ordinary typed array
-instruction. The list checks its logical size using unsigned comparison, which also rejects every
-negative index. Reference, nullable and universal element views retain their existing conversion paths.
+growth, while its array field can change. For both reads and writes, lowering evaluates the receiver,
+index and any assigned value in order, then reloads the array field. The ordinary typed array
+instructions retain their storage checks and packing rules. The list checks its logical size using
+unsigned comparison, which also rejects every negative index. Reference, nullable and
+universal element views retain their existing conversion paths.
 
 An overridden default getter declared by a final class can read its own backing field directly. The
 virtual getter remains available for calls through an interface. An implicit cast that immediately
@@ -474,6 +476,11 @@ immediate Elvis expression with a non-null primitive result, the compiler can ca
 specialized `find` once and load the value field on a hit. It requires a concrete hash map or an
 immutable local initialized by a matching trusted map factory. Both type arguments must be known.
 Unknown receivers, stored nullable values and escaping lookup results keep the public getter path.
+
+The inline indexed assignment extension uses the standard hash map update routine when the receiver
+is a `HashMap`. The update can skip converting the old scalar to a nullable result. Explicit `put`
+requests that result. Both paths use the same hashing, equality, node replacement and insertion code.
+Other mutable map implementations receive their usual `put` call.
 
 `GuestNullBranch` recognizes the Kotlin IR null test and single-use result temporary. A safe call with
 a non-null primitive success result followed by Elvis can branch directly to the fallback. The receiver

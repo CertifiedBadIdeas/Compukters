@@ -6930,8 +6930,24 @@ private class FunctionCompiler(
                 call.symbol.owner.resolveFakeOverrideMaybeAbstract() ?: call.symbol.owner
             }
         val targetName = target.fqNameWhenAvailable?.asString()
-        if (targetName == "kotlin.collections.MutableListStorage.get") {
-            compilePrimitiveListRead(call)?.let { return it }
+        val store = targetName == "kotlin.collections.MutableListStorage.set"
+        if (store || targetName == "kotlin.collections.MutableListStorage.get") {
+            val receiver = call.dispatchReceiver as? IrCall
+            val access = receiver?.let(::primitiveListArray)
+            if (access != null) {
+                val (primitive, array) = access
+                val storage = compileExpression(receiver)
+                val index = compileExpression(requireNotNull(call.arguments[1]))
+                val value = if (store) compileExpression(requireNotNull(call.arguments[2])) else null
+                // Evaluate the arguments before loading the array. Growth can replace it.
+                val values = allocate(array.type)
+                emit(Instruction.FieldGet(values, storage, FieldRef.Local(array.id)))
+                if (value != null) {
+                    emit(Instruction.ArrayStore(values, index, value))
+                    return null
+                }
+                return allocate(primitive.scalar).also { emit(Instruction.ArrayLoad(it, values, index)) }
+            }
         }
         if (targetName in setOf("${RuntimeImports.enumBase.name}.<get-name>", "${RuntimeImports.enumBase.name}.<get-ordinal>")) {
             val argument = call.dispatchReceiver ?: throw UnsupportedKotlinIr(call, "enum identity receiver is missing")
@@ -7840,9 +7856,8 @@ private class FunctionCompiler(
 
     /** Only the immutable storage selected by the trusted ArrayList factory has a known concrete array. */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun compilePrimitiveListRead(call: IrCall): RegisterId? {
+    private fun primitiveListArray(receiver: IrCall): Pair<GuestPrimitive, GuestFieldLayout>? {
         val owner = currentClassInstance ?: return null
-        val receiver = call.dispatchReceiver as? IrCall ?: return null
         val field = genericFieldsByGetter[receiver.symbol to owner] ?: return null
         if (!field.exactStorage) return null
         val element = owner.arguments.singleOrNull()?.takeUnless { it.isNullable() } ?: return null
@@ -7852,12 +7867,7 @@ private class FunctionCompiler(
         if (field.type != ValueType.Ref(false, target.ownerType)) return null
         val array = target.layout?.fields?.singleOrNull() ?: return null
         if (array.type != ValueType.Ref(false, primitive.array.imported)) return null
-        val index = call.arguments.getOrNull(1) ?: return null
-        val storage = compileExpression(receiver)
-        val offset = compileExpression(index)
-        val values = allocate(array.type)
-        emit(Instruction.FieldGet(values, storage, FieldRef.Local(array.id)))
-        return allocate(primitive.scalar).also { emit(Instruction.ArrayLoad(it, values, offset)) }
+        return primitive to array
     }
 
     private fun storageTarget(
