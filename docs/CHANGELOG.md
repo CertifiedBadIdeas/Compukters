@@ -52,8 +52,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 - In-game computers share compiled code for frequently executed arithmetic, loops and collection
   reads. The JIT can now inline integer map lookups and reuse checked memory ranges when reading
   lists, arrays and object fields. Tight arithmetic loops can check several iterations together
-  while charging only the work performed. Programs retain their instruction budgets and can resume
-  after unloading.
+  while charging only the work performed. Floating-point loops can skip repeated NaN checks
+  when intermediate bits are unobservable. Programs retain their instruction budgets and can
+  resume after unloading.
 
 - Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
   shallow copies, `distinct` and the `associate` family. Copying into a supplied destination supports
