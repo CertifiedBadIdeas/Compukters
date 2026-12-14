@@ -49,8 +49,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   unique within their network. The network itself can share a device’s name. The full-width Close
   button discards the edit.
 
-- In-game computers can share compiled code for frequently executed arithmetic, loops and checked
-  collection storage access. Programs retain their instruction budgets and can resume after unloading.
+- In-game computers share compiled code for frequently executed arithmetic, loops and collection
+  reads. The JIT can now inline integer map lookups and reuse checked memory ranges when reading
+  lists, arrays and object fields. Programs retain their instruction budgets and can resume after unloading.
 
 - Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
   shallow copies, `distinct` and the `associate` family. Copying into a supplied destination supports
