@@ -6,6 +6,7 @@
 
 package ru.lazyhat.compukters.impl.network
 
+import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
@@ -194,6 +195,52 @@ class WireInteractionTest {
         val lifted = marked.toMutableList()
         lifted[4] = lifted[4].add(.0, .06, .0)
         assertEquals(lifted, WireMesh.socketPath(lifted, a.jack, null))
+    }
+
+    @Test
+    fun tinyFilletDoesNotCollapseTheFollowingJacket() {
+        val corner = CablePoint(1.0, .0, .0)
+        val step = corner.copy(z = .0003)
+        val finish = step.copy(x = 2.0)
+        val span = CableSpan(listOf(a, corner, step, finish))
+        val run = line.copy(end = CableEnd(finish, Termination.CUT), spans = listOf(span))
+        for (cable in listOf(run, run.reversed())) {
+            val end = cable.end.point.vec()
+            val ring = WireMesh.build(cable, 0).map { it.point }.filter { it.distanceTo(end) < .1 }
+            assertTrue(ring.isNotEmpty())
+            assertTrue(ring.all { kotlin.math.abs(it.distanceTo(end) - CableRouting.RADIUS) < .00001 })
+        }
+    }
+
+    @Test
+    fun perpendicularSocketLeadsKeepBothHalvesOfTheJacket() {
+        val south = WireTarget(CablePoint(.66, .4, 1.01), EthernetJack(0, 0, false))
+        val west = WireTarget(CablePoint(.99, .4, 1.34), EthernetJack(BlockPos(1, 0, 1).asLong(), 1, false))
+        for ((from, to) in listOf(south to west, west to south)) {
+            val span = requireNotNull(WireGeometry.leg(from, to, emptyList()))
+            val run =
+                EthernetRun(
+                    1,
+                    CableEnd(from.point, Termination.PLUG, from.jack),
+                    CableEnd(to.point, Termination.PLUG, to.jack),
+                    listOf(span),
+                )
+            val restored = EthernetCodec.decode(EthernetCodec.encode(run))
+            val preview = WireMesh.preview(span, to, 0, false, from.jack, connecting = true)
+            for (mesh in listOf(WireMesh.build(restored, 0), preview.vertices)) {
+                val jacket = mesh.map { it.point }.filter { it.y in 0.12..0.28 }
+                assertTrue(jacket.any { it.z + it.x < 1.98 }, "south lead disappeared")
+                assertTrue(jacket.any { it.z + it.x > 2.02 }, "west lead disappeared")
+            }
+            val raw = span.points.map { it.vec() }
+            val path = WireMesh.socketPath(raw, from.jack, to.jack)
+            assertEquals(path, WireMesh.socketPath(raw.asReversed(), to.jack, from.jack).asReversed())
+            assertEquals(span.metres, path.zipWithNext { x, y -> x.distanceTo(y) }.sum(), .0001)
+            assertTrue(path.all { it.y >= CableRouting.RADIUS - .00001 })
+            for ((p, q, r) in path.windowed(3)) {
+                assertTrue(q.subtract(p).normalize().dot(r.subtract(q).normalize()) > .9, "kink at $q")
+            }
+        }
     }
 
     @Test

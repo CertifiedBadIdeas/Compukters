@@ -96,7 +96,12 @@ internal class WireMesh(
         radius: Double,
         shade: Int,
     ) {
-        val points = rounded(path, radius)
+        // Vec3.normalize returns zero on sub-0.1 mm edges. A tiny fillet must not
+        // collapse the transported cross section for the rest of the cable.
+        val points = ArrayList<Vec3>()
+        for (p in rounded(path, radius)) {
+            if (points.isEmpty() || points.last().distanceToSqr(p) > 1e-8) points.add(p)
+        }
         if (points.size < 2) return
         var previous: List<Vec3>? = null
         var tangent = points[1].subtract(points[0]).normalize()
@@ -376,15 +381,19 @@ internal class WireMesh(
             end: EthernetJack?,
         ): List<Vec3> {
             if (start == null && end == null) return points
-            val first = start?.let { socketBend(points, it) }
-            val last = end?.let { socketBend(points.asReversed(), it) }
+            val first = start?.let { socketBend(points, it, end) }
+            val last = end?.let { socketBend(points.asReversed(), it, start) }
             val low = first?.replaced ?: 0
             val high = points.size - (last?.replaced ?: 0)
             if (low > high || (first == null && last == null)) return points
             return buildList {
                 if (first != null) addAll(first.path)
                 addAll(points.subList(low, high))
-                if (last != null) addAll(last.path.asReversed())
+                if (last != null) {
+                    val reverse = last.path.asReversed()
+                    val overlap = low == high && first?.path?.last() == reverse.first()
+                    addAll(if (overlap) reverse.subList(1, reverse.size) else reverse)
+                }
             }
         }
 
@@ -396,6 +405,7 @@ internal class WireMesh(
         private fun socketBend(
             points: List<Vec3>,
             jack: EthernetJack,
+            opposite: EthernetJack?,
         ): Bend? {
             val socket = points.first()
             val lead = cableLead(socket.point(), jack)
@@ -405,12 +415,30 @@ internal class WireMesh(
             val floor = points[n - 1]
             val edge = points[n].subtract(floor)
             if (abs(edge.y) > .00001 || edge.lengthSqr() < 1e-8) return null
-            val trim = min(.15, edge.length() * .48)
             val forward = points[1].subtract(socket).normalize()
-            val lateral = edge.normalize()
+            // At an inside corner the two descents can cross by less than a jacket
+            // width. Meet one diameter above the floor with a shared tangent instead of
+            // turning back along the tiny edge between them.
+            val shared =
+                if (opposite != null && edge.length() < 2 * WireGeometry.MIN_BEND_RADIUS && points.size == 2 * n) {
+                    val other = cableLead(points.last().point(), opposite)
+                    val outgoing = points.last().subtract(points[points.lastIndex - 1]).normalize()
+                    forward.add(outgoing).normalize().takeIf { axis ->
+                        axis.lengthSqr() > .0 && other.indices.all { points[points.lastIndex - it].distanceToSqr(other[it].vec()) <= 1e-10 }
+                    }
+                } else {
+                    null
+                }
+            val trim = if (shared != null) edge.length() * .5 else min(.15, edge.length() * .48)
+            val lateral = shared ?: edge.normalize()
             // The rigid sleeve ends just beyond the last rib.
             val start = socket.add(forward.scale(WireGeometry.SLEEVE_LENGTH))
-            val finish = floor.add(lateral.scale(trim))
+            val finish =
+                if (shared != null) {
+                    floor.add(points[n]).scale(.5).add(.0, 2 * CableRouting.RADIUS, .0)
+                } else {
+                    floor.add(lateral.scale(trim))
+                }
             val target = (1 until n).sumOf { points[it].distanceTo(points[it - 1]) } + trim - WireGeometry.SLEEVE_LENGTH
             val delta = finish.subtract(start)
             val steps = 20
@@ -446,7 +474,8 @@ internal class WireMesh(
                 n,
                 buildList {
                     add(socket)
-                    for (i in 0..steps) add(start.add(sample(i, high)))
+                    for (i in 0 until steps) add(start.add(sample(i, high)))
+                    add(finish)
                 },
             )
         }
