@@ -313,7 +313,7 @@ internal object WireClient {
         instruction = null
         if (base != null && target != null) {
             val route = span ?: base
-            val preview = WireMesh.preview(route, target, state.color, invalid)
+            val preview = WireMesh.preview(route, target, state.color, invalid, from.jack)
             tail = preview.vertices
             previewEnd = preview.feed
         }

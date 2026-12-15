@@ -10,6 +10,7 @@ import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.CableSpan
+import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.peripheral.ConfiguratorOutlineMesh.Vertex
@@ -244,7 +245,13 @@ internal class WireMesh(
         val points = mutableListOf<Vec3>()
         for ((i, span) in run.spans.withIndex()) {
             if ((held == run.id && i == run.spans.lastIndex) || (held == -run.id && i == 0)) continue
-            points.addAll(span.points.drop(if (points.isEmpty()) 0 else 1).map { it.vec() })
+            val path =
+                socketPath(
+                    span.points.map { it.vec() },
+                    run.start.jack.takeIf { i == 0 },
+                    run.end.jack.takeIf { i == run.spans.lastIndex },
+                )
+            points.addAll(if (points.isEmpty()) path else path.subList(1, path.size))
         }
         if (held != 0L && points.isEmpty()) return
         if (points.size > 1) {
@@ -317,6 +324,88 @@ internal class WireMesh(
     )
 
     companion object {
+        /** Blend each socket into its own first floor edge without moving a player mark. */
+        fun socketPath(
+            points: List<Vec3>,
+            start: EthernetJack?,
+            end: EthernetJack?,
+        ): List<Vec3> {
+            if (start == null && end == null) return points
+            val first = start?.let { socketBend(points, it) }
+            val last = end?.let { socketBend(points.asReversed(), it) }
+            val low = first?.replaced ?: 0
+            val high = points.size - (last?.replaced ?: 0)
+            if (low > high || (first == null && last == null)) return points
+            return buildList {
+                if (first != null) addAll(first.path)
+                addAll(points.subList(low, high))
+                if (last != null) addAll(last.path.asReversed())
+            }
+        }
+
+        private class Bend(
+            val replaced: Int,
+            val path: List<Vec3>,
+        )
+
+        private fun socketBend(
+            points: List<Vec3>,
+            jack: EthernetJack,
+        ): Bend? {
+            val socket = points.first()
+            val lead = cableLead(socket.point(), jack)
+            val n = lead.size
+            // A crossover or a partially lifted lead must retain its existing path.
+            if (points.size <= n || lead.indices.any { points[it].distanceToSqr(lead[it].vec()) > 1e-10 }) return null
+            val floor = points[n - 1]
+            val edge = points[n].subtract(floor)
+            if (abs(edge.y) > .00001 || edge.lengthSqr() < 1e-8) return null
+            val trim = min(.15, edge.length() * .48)
+            val forward = points[1].subtract(socket).normalize()
+            val lateral = edge.normalize()
+            // The rigid sleeve ends just beyond the last rib.
+            val start = socket.add(forward.scale(.174))
+            val finish = floor.add(lateral.scale(trim))
+            val target = (1 until n).sumOf { points[it].distanceTo(points[it - 1]) } + trim - .174
+            val delta = finish.subtract(start)
+            val steps = 20
+
+            // Fit a cubic with the socket and floor tangents to the original length.
+            // Relative coordinates keep the fit stable far from the world origin.
+            fun sample(
+                i: Int,
+                handle: Double,
+            ): Vec3 {
+                val t = i.toDouble() / steps
+                val u = 1 - t
+                return delta
+                    .scale(t * t * (1 + 2 * u))
+                    .add(forward.scale(3 * t * u * u * handle))
+                    .subtract(lateral.scale(3 * t * t * u * handle))
+            }
+
+            var low = .0
+            var high = .32
+            repeat(16) {
+                val handle = (low + high) / 2
+                var previous = Vec3.ZERO
+                var length = .0
+                for (i in 1..steps) {
+                    val point = sample(i, handle)
+                    length += previous.distanceTo(point)
+                    previous = point
+                }
+                if (length < target) low = handle else high = handle
+            }
+            return Bend(
+                n,
+                buildList {
+                    add(socket)
+                    for (i in 0..steps) add(start.add(sample(i, high)))
+                },
+            )
+        }
+
         // With no fixed spans yet, the socket is the only stable reference for the plug.
         fun startPlug(
             from: WireTarget?,
@@ -394,6 +483,7 @@ internal class WireMesh(
             target: WireTarget,
             index: Int,
             bad: Boolean,
+            start: EthernetJack? = null,
         ): Preview {
             val mesh = WireMesh(colors[index])
             val points = span.points
@@ -408,7 +498,8 @@ internal class WireMesh(
                 }
             val floor = split.coerceAtLeast(0)
             val shade = if (bad) 0xff4949 else mesh.color
-            mesh.tube(points.take(floor + 1).map { it.vec() }, CableRouting.RADIUS, shade)
+            val path = socketPath(points.take(floor + 1).map { it.vec() }, start, null)
+            mesh.tube(path, CableRouting.RADIUS, shade)
             if (floor < points.lastIndex) {
                 val guide = if (bad) shade else 0xffc258
                 for (i in 2 until lead.lastIndex step 2) {

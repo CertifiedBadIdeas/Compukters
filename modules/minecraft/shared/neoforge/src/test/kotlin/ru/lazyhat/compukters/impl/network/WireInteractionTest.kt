@@ -144,6 +144,35 @@ class WireInteractionTest {
     }
 
     @Test
+    fun socketBendsAreSmoothAndPreserveLengthAndAnchors() {
+        val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
+        val (a, b) = ports
+        val route = requireNotNull(WireGeometry.leg(a, b, emptyList()))
+        val raw = route.points.map { it.vec() }
+        val path = WireMesh.socketPath(raw, a.jack, b.jack)
+        assertEquals(raw.first(), path.first())
+        assertEquals(raw.last(), path.last())
+        assertEquals(path, WireMesh.socketPath(raw.asReversed(), b.jack, a.jack).asReversed())
+        assertEquals(route.metres, path.zipWithNext { x, y -> x.distanceTo(y) }.sum(), .0001)
+        assertTrue(path.all { it.y >= CableRouting.RADIUS - .00001 })
+        for ((p, q, r) in path.windowed(3)) {
+            val incoming = q.subtract(p).normalize()
+            val outgoing = r.subtract(q).normalize()
+            assertTrue(incoming.dot(outgoing) > .95, "sharp turn at $q")
+            val radius = p.distanceTo(r) / (2 * incoming.cross(outgoing).length())
+            assertTrue(radius > CableRouting.RADIUS * 2, "folded jacket at $q")
+        }
+        val mark = Vec3(.8, CableRouting.RADIUS, 2.0)
+        val marked = cableLead(a.point, a.jack).map { it.vec() } + mark
+        val rendered = WireMesh.socketPath(marked, a.jack, null)
+        assertEquals(mark, rendered.last())
+        assertEquals(marked.zipWithNext { x, y -> x.distanceTo(y) }.sum(), rendered.zipWithNext { x, y -> x.distanceTo(y) }.sum(), .0001)
+        val lifted = marked.toMutableList()
+        lifted[4] = lifted[4].add(.0, .06, .0)
+        assertEquals(lifted, WireMesh.socketPath(lifted, a.jack, null))
+    }
+
+    @Test
     fun adjacentSocketsUseTheSpaceInFrontInEitherDirection() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
