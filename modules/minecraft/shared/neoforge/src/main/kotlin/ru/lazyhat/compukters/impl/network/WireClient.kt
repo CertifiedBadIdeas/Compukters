@@ -79,6 +79,8 @@ internal object WireClient {
             val old = heldEnd
             heldEnd = packet.heldEnd
             onFloor = packet.onFloor
+            caption = null
+            instruction = null
             lines[kotlin.math.abs(old)]?.let { meshes[it.id] = WireMesh.build(it, it.color) }
             if (!onFloor) lines[kotlin.math.abs(heldEnd)]?.let { meshes[it.id] = WireMesh.gripped(it, heldEnd) }
             return
@@ -184,7 +186,7 @@ internal object WireClient {
         val player = client.player ?: return out
         if (line != null && !onFloor) {
             val hand = WireTension.hand(player, if (client.options.cameraType.isFirstPerson) camera else player.eyePosition)
-            add(WireMesh.inHand(line, heldEnd > 0, hand))
+            add(WireMesh.inHand(line, heldEnd > 0, WireTension.reach(line, heldEnd > 0, hand)))
         } else if (client.options.cameraType.isFirstPerson && !client.options.hideGui) {
             val stack = if (plan != null) player.offhandItem else WireParts.windingSource(player)
             val stock = WireParts.stock(stack, true)
@@ -272,6 +274,10 @@ internal object WireClient {
                 held?.kind ?: if (stack.isEmpty || WireParts.finishing(stack)) WireParts.stock(player.offhandItem)?.outer else null
             caption =
                 when {
+                    held != null && onFloor -> {
+                        Component.translatable("message.compukters.wire.selected_floor")
+                    }
+
                     working == Termination.STRIPPED -> {
                         Component.translatable("message.compukters.wire.stripped")
                     }

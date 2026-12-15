@@ -495,7 +495,7 @@ internal class WireMesh(
             } else {
                 mesh.cap(end.copy(point = shoulder.point()), shoulder.add(direction))
             }
-            val points = WireTension.path(run, atEnd, hand.grip).toMutableList()
+            val points = WireTension.path(run, atEnd, hand).toMutableList()
             if (run.spans.size == 1) {
                 val far = if (atEnd) run.start else run.end
                 mesh.fittings(points, far, null)

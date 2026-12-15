@@ -102,6 +102,27 @@ class WireInteractionTest {
     }
 
     @Test
+    fun shortGripRespectsBothSleevesAndDoesNotStretchTheJumper() {
+        val socket = EthernetJack(0, 0, false)
+        val start = CablePoint(.66, .4, 1.01)
+        val lead = cableLead(start, socket)
+        val floor = lead.last().copy(x = .52)
+        val run =
+            EthernetRun(9, CableEnd(start, Termination.PLUG, socket), CableEnd(floor, Termination.PLUG), listOf(CableSpan(lead + floor)))
+        val hand = WireTension.Hand(Vec3(.18, .99, 2.23), Vec3(.0, .0, 1.0))
+        val pose = WireTension.reach(run, true, hand)
+        assertEquals(pose, WireTension.reach(run.reversed(), false, hand))
+        assertTrue(pose.shoulder.distanceTo(hand.shoulder) in .1..1.15)
+        assertTrue(pose.shoulder.y > start.y)
+        val path = WireTension.path(run, true, pose)
+        assertEquals(lead[1].vec(), path[1])
+        assertEquals(run.metres, path.zipWithNext { x, y -> x.distanceTo(y) }.sum() + pose.sleeve, .00001)
+        assertTrue(WireMesh.inHand(run, true, pose).isNotEmpty())
+        val resting = WireTension.Hand(Vec3(.5, .0, .1), Vec3(1.0, .0, .0))
+        assertTrue(WireTension.reach(line, false, resting) === resting)
+    }
+
+    @Test
     fun rightAngleKeepsItsDiameterUntilTheBend() {
         for (run in listOf(line, line.reversed())) {
             val vertices = WireMesh.build(run, 0)

@@ -60,6 +60,7 @@
   "message.compukters.wire.tension": "Cable taut · End released",
   "message.compukters.wire.attached": "Attached",
   "message.compukters.wire.offhand": "Free your off hand first",
+  "message.compukters.wire.selected_floor": "End selected on floor",
   "message.compukters.wire.held": "Use port · %s to wind",
   "message.compukters.wire.step": "%s · Wind · RMB lay",
   "message.compukters.wire.tape": "RMB mark · Shift+RMB measure",

@@ -151,6 +151,7 @@
   "message.compukters.wire.tension": "Кабель натянулся · Конец отпущен",
   "message.compukters.wire.attached": "На линии",
   "message.compukters.wire.offhand": "Освободите вторую руку",
+  "message.compukters.wire.selected_floor": "Выбран конец на полу",
   "message.compukters.wire.held": "ПКМ в порт · %s смотать",
   "message.compukters.wire.step": "%s · Смотать · ПКМ укладка",
   "message.compukters.wire.tape": "ПКМ точка · Shift+ПКМ замер",

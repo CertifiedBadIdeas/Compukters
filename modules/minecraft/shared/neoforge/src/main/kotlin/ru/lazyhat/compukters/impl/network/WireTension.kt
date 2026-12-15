@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
@@ -23,12 +24,14 @@ import kotlin.math.roundToInt
 internal object WireTension {
     private const val RADIUS = 4.0
     private const val TOLERANCE = .125
+    private const val ARM_REACH = 1.15
 
     data class Hand(
         val shoulder: Vec3,
         val axis: Vec3,
+        val sleeve: Double = .19,
     ) {
-        val grip = shoulder.add(axis.scale(.19))
+        val grip = shoulder.add(axis.scale(sleeve))
     }
 
     fun hand(
@@ -47,6 +50,43 @@ internal object WireTension {
                 .subtract(up.scale(.5))
                 .normalize(),
         )
+    }
+
+    /** Move the virtual hand towards the cable. The seated plug and the last mark stay put. */
+    fun reach(
+        run: EthernetRun,
+        end: Boolean,
+        desired: Hand,
+    ): Hand {
+        val span = if (end) run.spans.last() else run.spans.first()
+        val path = if (end) span.points else span.points.asReversed()
+        val far = if (end) run.start else run.end
+        val held = if (end) run.end else run.start
+        val boot = if (run.spans.size == 1 && far.jack != null && path[0].distance(path[1]) <= .15) 1 else 0
+        val anchor = path[boot].vec()
+        val free = span.metres + run.coilMm / 1000.0 - path[0].distance(path[boot])
+        if (anchor.distanceTo(desired.grip) + desired.sleeve <= free) return desired
+        val delta = desired.shoulder.subtract(anchor)
+        val away = if (delta.lengthSqr() < 1e-8) desired.axis else delta.normalize()
+        val length = minOf(free, delta.length()).coerceAtLeast(.0)
+        val sleeve = if (held.kind == Termination.PLUG) minOf(.19, length) else .0
+        return Hand(anchor.add(away.scale(length)), away.scale(-1.0), sleeve)
+    }
+
+    private fun reachable(
+        player: ServerPlayer,
+        line: EthernetRun,
+        end: Boolean,
+        desired: Hand,
+    ): Hand? {
+        val actual = reach(line, end, desired)
+        if (actual !== desired) {
+            val extension = actual.shoulder.distanceTo(desired.shoulder)
+            if (extension > ARM_REACH || ray(player, desired.shoulder, actual.shoulder).type != HitResult.Type.MISS) return null
+        }
+        val route = path(line, end, actual)
+        if (ray(player, route[route.lastIndex - 1], actual.grip).type != HitResult.Type.MISS) return null
+        return actual
     }
 
     /** Examine only the open end. A removed mark ceases to be a span boundary.
@@ -99,6 +139,12 @@ internal object WireTension {
         return if (spare < 0) null else run.copy(spans = spans, coilMm = spare)
     }
 
+    fun path(
+        run: EthernetRun,
+        end: Boolean,
+        hand: Hand,
+    ) = path(run, end, hand.grip, hand.sleeve)
+
     /** Keep as much as possible on the floor. The rest lifts from a point on one edge.
      * Floor distance plus distance to the hand is monotonic along the polyline.
      */
@@ -106,11 +152,12 @@ internal object WireTension {
         run: EthernetRun,
         end: Boolean,
         hand: Vec3,
+        sleeve: Double = .0,
     ): List<Vec3> {
         val span = if (end) run.spans.last() else run.spans.first()
         val path = if (end) span.points else span.points.asReversed()
         val result = mutableListOf(path.first().vec())
-        var remaining = span.metres + run.coilMm / 1000.0
+        var remaining = span.metres + run.coilMm / 1000.0 - sleeve
         for (i in 1 until path.size) {
             val a = result.last()
             val b = path[i].vec()
@@ -167,12 +214,18 @@ internal object WireTension {
         session: Installer,
         line: EthernetRun,
     ) {
-        val grip = hand(player).grip
-        val last = line.spans.last()
-        val available = last.metres + line.coilMm / 1000.0
-        val route = path(line, true, grip)
-        session.onFloor = route.zipWithNext { a, b -> a.distanceTo(b) }.sum() > available + TOLERANCE ||
-            ray(player, route[route.lastIndex - 1], grip).type != HitResult.Type.MISS
+        session.onFloor = !liftSelected(player, session, line, true)
+    }
+
+    private fun liftSelected(
+        player: ServerPlayer,
+        session: Installer,
+        line: EthernetRun,
+        end: Boolean,
+    ): Boolean {
+        val actual = reachable(player, line, end, hand(player)) ?: return false
+        session.lastGrip = actual.shoulder
+        return true
     }
 
     fun tick(
@@ -196,24 +249,30 @@ internal object WireTension {
                 ray(player, player.eyePosition, tip).type != HitResult.Type.MISS
             ) {
                 session.grip = null
+            } else if (liftSelected(player, session, line, end)) {
+                session.onFloor = false
             }
             return
         }
-        val grip = hand(player).grip
+        val desired = hand(player)
+        val actual = reachable(player, line, end, desired)
+        if (actual != null) {
+            session.lastGrip = actual.shoulder
+            return
+        }
         val fitted =
-            fit(line, end, grip, player.position()) { a, b ->
+            fit(line, end, desired.grip, player.position()) { a, b ->
                 ray(player, a, b).type == HitResult.Type.MISS
             }
-        if (fitted == null) {
+        val held = if (fitted != null && fitted !== line) reachable(player, fitted, end, desired) else null
+        if (fitted == null || held == null) {
             drop(player, session, book)
             player.hint("tension")
             return
         }
-        if (line !== fitted) {
-            book.put(fitted)
-            session.grip = fitted to end
-        }
-        session.lastGrip = grip
+        book.put(fitted)
+        session.grip = fitted to end
+        session.lastGrip = held.shoulder
     }
 
     fun drop(

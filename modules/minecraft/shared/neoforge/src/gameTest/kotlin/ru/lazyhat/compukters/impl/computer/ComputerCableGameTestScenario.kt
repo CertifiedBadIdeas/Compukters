@@ -464,6 +464,12 @@ internal object ComputerCableGameTestScenario {
                 player.setPos(a.x + .5, a.y.toDouble(), a.z + 2.6)
                 aim(mark.vec())
                 WireParking.tick(player, session, book)
+                helper.assertTrue(
+                    session.grip?.first === installed && !session.onFloor && book[id] === installed,
+                    "short tail pulled out a mark within arm reach",
+                )
+                player.setPos(a.x + 1.9, a.y.toDouble(), a.z + 2.6)
+                WireParking.tick(player, session, book)
                 val pulled = requireNotNull(book[id])
                 helper.assertTrue(
                     session.grip != null && pulled.spans.size == 1 && pulled.mm == installed.mm,
@@ -583,7 +589,7 @@ internal object ComputerCableGameTestScenario {
                         ?.socket == 1,
                     "measuring did not select the second socket",
                 )
-                player.setPos(a.x + 1.7, a.y.toDouble(), a.z + 3.05)
+                player.setPos(a.x + 1.7, a.y.toDouble(), a.z + 4.2)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
                 aim(Vec3.atCenterOf(a).add(-.16, -.1, .5))
                 WireInstall.act(player, WireAction.USE)
@@ -594,6 +600,10 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(line.mm == 758 && line.end.jack == null && line.end.kind == Termination.CUT, "wrong cut")
                 helper.assertTrue(line.end.point.y < a.y + .05 && book.at(socket.copy(socket = 1)) == null, "bare end in socket")
                 helper.assertTrue(session.onFloor && session.grip?.first === line, "short end lost after cutting to socket")
+                player.setPos(a.x + .5, a.y.toDouble(), a.z + 2.4)
+                aim(line.end.point.vec())
+                WireParking.tick(player, session, book)
+                helper.assertTrue(!session.onFloor && session.lastGrip != null, "selected end did not lift when approached")
                 WireInstall.act(player, WireAction.USE)
             }.thenExecuteAfter(2) {
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.CRIMPER.get()))
@@ -609,6 +619,12 @@ internal object ComputerCableGameTestScenario {
             }.thenExecuteAfter(2) {
                 val released = requireNotNull(book.at(socket))
                 helper.assertTrue(released.end.jack == null && released.mm == 758, "short jumper could not be unplugged")
+                val session = WireInstall.session(player, level)
+                WireParking.tick(player, session, book)
+                helper.assertTrue(
+                    session.grip?.first === released && !session.onFloor && session.lastGrip != null,
+                    "nearby short jumper stayed on the floor",
+                )
                 click(a, true)
                 helper.assertTrue(book.at(socket.copy(socket = 1))?.mm == 758, "short jumper could not be reconnected")
                 book.remove(released.id)
