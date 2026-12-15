@@ -21,7 +21,6 @@ import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
-import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.CableStock
 import ru.lazyhat.compukters.core.network.EthernetJack
@@ -448,11 +447,12 @@ internal object WireInstall {
         }
         val from = draft.current
         val last = dest.point.distance(from.point) < .015
+        val obstacles = if (parked == null) nearby else nearby.filterNot { it === parked }
         val segment =
             if (last) {
                 null
             } else {
-                WireGeometry.leg(from, dest, if (parked == null) nearby else nearby.filterNot { it === parked })
+                WireGeometry.leg(from, dest, obstacles)
                     ?: return fail("blocked")
             }
         val total = draft.length + (segment?.metres ?: 0.0)
@@ -503,10 +503,7 @@ internal object WireInstall {
                 segment
             } else {
                 segment?.let {
-                    CableRouting.slack(
-                        it,
-                        required / 1000.0 - total,
-                    )
+                    WireGeometry.fit(from, dest, it, required / 1000.0 - draft.length, obstacles)
                 } ?: return fail("slack")
             }
         if ((1000 * (draft.length + (tail?.metres ?: 0.0))).roundToInt() != required) return fail("slack")
@@ -697,6 +694,9 @@ internal object WireInstall {
             book.put(placed)
             if (stack.isEmpty && !placed.parked && placed.winding == 0L) {
                 s.grip = placed to (s.grip?.second ?: pick.second)
+                if (run.start.jack?.block == end.jack?.block && run.spans.size == 1) {
+                    WireTension.selectMeasuredEnd(player, s, released)
+                }
             } else {
                 s.grip = null
             }
@@ -750,10 +750,11 @@ internal object WireInstall {
         socketError(s, run.start.jack, jack)?.let { return fail(it) }
         val prefix = run.spans.dropLast(1)
         val start = if (prefix.isEmpty()) WireTarget(run.start.point, run.start.jack) else WireTarget(prefix.last().points.last())
-        val base = WireGeometry.leg(start, target, nearby.filterNot { it.id == run.id }) ?: return fail("blocked")
-        val excess = run.mm / 1000.0 - prefix.sumOf { it.metres } - base.metres
-        if (excess < -.0005) return fail("short")
-        val span = CableRouting.slack(base, excess) ?: return fail("slack")
+        val obstacles = nearby.filterNot { it.id == run.id }
+        val base = WireGeometry.leg(start, target, obstacles) ?: return fail("blocked")
+        val length = run.mm / 1000.0 - prefix.sumOf { it.metres }
+        if (length < base.metres - .0005) return fail("short")
+        val span = WireGeometry.fit(start, target, base, length, obstacles) ?: return fail("slack")
         if (!validSpan(s.level, player, span, start, target)) return fail("blocked")
         if (prefix.sumOf { it.points.size } + span.points.size > 4096) return fail("blocked")
         val joined = run.copy(end = CableEnd(target.point, Termination.PLUG, jack), spans = prefix + span, coilMm = 0)

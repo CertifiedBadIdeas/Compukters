@@ -590,7 +590,7 @@ internal object ComputerCableGameTestScenario {
                 val session = WireInstall.session(player, level)
                 WireParking.tick(player, session, book)
                 val line = requireNotNull(book.at(socket))
-                helper.assertTrue(line.mm == 1469 && line.end.jack == null && line.end.kind == Termination.CUT, "wrong cut")
+                helper.assertTrue(line.mm == 800 && line.end.jack == null && line.end.kind == Termination.CUT, "wrong cut")
                 helper.assertTrue(line.end.point.y < a.y + .05 && book.at(socket.copy(socket = 1)) == null, "bare end in socket")
                 helper.assertTrue(session.onFloor && session.grip?.first === line, "short end lost after cutting to socket")
                 WireInstall.act(player, WireAction.USE)
@@ -601,8 +601,16 @@ internal object ComputerCableGameTestScenario {
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
                 click(a, true)
                 val joined = requireNotNull(book.at(socket.copy(socket = 1)))
-                helper.assertTrue(joined.mm == 1469 && joined.start.jack == socket, "measured cut did not fit after crimping")
-                book.remove(joined.id)
+                helper.assertTrue(joined.mm == 800 && joined.start.jack == socket, "measured cut did not fit after crimping")
+            }.thenExecuteAfter(2) {
+                aim(requireNotNull(book.at(socket)).end.point.vec())
+                click(a, true)
+            }.thenExecuteAfter(2) {
+                val released = requireNotNull(book.at(socket))
+                helper.assertTrue(released.end.jack == null && released.mm == 800, "short jumper could not be unplugged")
+                click(a, true)
+                helper.assertTrue(book.at(socket.copy(socket = 1))?.mm == 800, "short jumper could not be reconnected")
+                book.remove(released.id)
             }.thenSucceed()
     }
 }

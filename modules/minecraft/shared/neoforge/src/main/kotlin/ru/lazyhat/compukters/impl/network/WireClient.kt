@@ -15,7 +15,6 @@ import net.minecraft.world.phys.Vec3
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.common.NeoForge
-import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
@@ -309,7 +308,7 @@ internal object WireClient {
             }
         val span =
             base?.let {
-                if (extra <= 0) it else CableRouting.slack(it, (used + extra) / 1000.0 - fixed - it.metres)
+                if (extra <= 0 || target == null) it else WireGeometry.fit(from, target, it, (used + extra) / 1000.0 - fixed, lines.values)
             }
         val invalid = used + maxOf(0, extra) > state.available || (base != null && span == null)
         previewLength = if (invalid) 0.0 else span?.metres ?: 0.0

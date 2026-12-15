@@ -57,6 +57,21 @@ fun releasePlug(
     val span = line.spans.last()
     val drop = cableLead(line.end.point, jack).last()
     val index = span.points.indexOfLast { it.distance(drop) < .00001 }
+    // An unseated jumper has no floor point. Let it fall from the remaining plug
+    // and lay out the rest towards the released socket without changing its length.
+    if (index < 0 && line.spans.size == 1 && line.start.jack?.block == jack.block) {
+        val lead = cableLead(line.start.point, line.start.jack)
+        val spare = line.mm / 1000.0 - CableSpan(lead).metres
+        if (spare > .0) {
+            val direction = (line.end.point - line.start.point)
+            val tip = lead.last() + direction * (spare / direction.norm())
+            return line.copy(
+                end = line.end.copy(point = tip, jack = null),
+                spans = listOf(CableSpan(lead + tip)),
+                coilMm = 0,
+            )
+        }
+    }
     if (index < 1) return line.copy(end = line.end.copy(jack = null))
     val kept = CableSpan(span.points.take(index + 1))
     val spans = line.spans.dropLast(1) + kept

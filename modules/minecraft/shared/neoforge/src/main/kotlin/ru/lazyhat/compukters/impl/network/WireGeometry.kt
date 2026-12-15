@@ -79,11 +79,104 @@ internal object WireGeometry {
         return WireTarget(p.point(), EthernetJack(pos.asLong(), index, hub))
     }
 
+    private const val MIN_JUMPER = .800
+
+    private fun adjacent(
+        a: WireTarget,
+        b: WireTarget,
+    ): Boolean {
+        val first = a.jack ?: return false
+        val second = b.jack ?: return false
+        return !first.switch && !second.switch && first.block == second.block && first.socket != second.socket
+    }
+
+    /** Two symmetric curves leave the sleeves straight and meet with a common tangent.
+     * More stock increases both the projection and the sag until the cable reaches the floor. */
+    private fun jumper(
+        a: WireTarget,
+        b: WireTarget,
+        length: Double,
+    ): CableSpan? {
+        val axis = cableLead(a.point, a.jack)[1].vec().subtract(a.point.vec()).normalize()
+        val across =
+            b.point
+                .vec()
+                .subtract(a.point.vec())
+                .normalize()
+        val halfWidth = a.point.distance(b.point) / 2
+        val sleeve = .174
+        val steps = 16
+
+        fun sample(
+            i: Int,
+            sag: Double,
+        ): Vec3 {
+            val t = i.toDouble() / steps
+            val u = 1 - t
+            val blend = t * t * (1 + 2 * u)
+            val outward = (.11 + .145 * sag) * blend + 3 * t * u * u * (.085 + .117 * sag)
+            val sideways = halfWidth * blend - 3 * t * t * u * (.085 + .122 * sag)
+            return Vec3(sideways, -(.4 - CableRouting.RADIUS) * sag * blend, sleeve + outward)
+        }
+        var low = .0
+        var high = 1.0
+        repeat(18) {
+            val sag = (low + high) / 2
+            var previous = Vec3.ZERO
+            var distance = .0
+            for (i in 0..steps) {
+                val point = sample(i, sag)
+                distance += point.distanceTo(previous)
+                previous = point
+            }
+            if (distance * 2 < length) low = sag else high = sag
+        }
+        val points =
+            buildList {
+                add(a.point)
+                for (i in 0..2 * steps) {
+                    val left = i <= steps
+                    val relative = sample(if (left) i else 2 * steps - i, high)
+                    val origin = if (left) a.point else b.point
+                    add(
+                        origin
+                            .vec()
+                            .add(axis.scale(relative.z))
+                            .add(across.scale(if (left) relative.x else -relative.x))
+                            .add(.0, relative.y, .0)
+                            .point(),
+                    )
+                }
+                add(b.point)
+            }
+        return CableSpan(points).takeIf { abs(it.metres - length) < .00001 }
+    }
+
     fun leg(
         a: WireTarget,
         b: WireTarget,
         near: Collection<EthernetRun>,
-        extra: Double = 0.0,
+    ): CableSpan? = if (adjacent(a, b)) jumper(a, b, MIN_JUMPER) else floorLeg(a, b, near)
+
+    fun fit(
+        a: WireTarget,
+        b: WireTarget,
+        base: CableSpan,
+        length: Double,
+        near: Collection<EthernetRun>,
+    ): CableSpan? {
+        if (length < base.metres - .0005) return null
+        if (length < base.metres + .0005) return base
+        if (!adjacent(a, b)) return CableRouting.slack(base, length - base.metres)
+        val floor = floorLeg(a, b, near)
+        if (floor == null || length < floor.metres - .0005) return jumper(a, b, length)
+        return CableRouting.slack(floor, length - floor.metres)
+    }
+
+    private fun floorLeg(
+        a: WireTarget,
+        b: WireTarget,
+        near: Collection<EthernetRun>,
     ): CableSpan? {
         val points = cableLead(a.point, a.jack) + cableLead(b.point, b.jack).asReversed()
         val minX = points.minOf { it.x } - .06
@@ -117,7 +210,7 @@ internal object WireGeometry {
                 }
                 support
             } ?: return null
-        return CableRouting.slack(base, extra)
+        return base
     }
 
     fun nearest(

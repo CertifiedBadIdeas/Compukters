@@ -91,7 +91,9 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    measure and Shift-right-click to read the length.
 3. Right-click the destination jack to select a length. **R** cycles extra slack through 5, 20,
    150 and 0 cm. **B** uses the entire cable. Only the final span takes up slack.
-   You can connect neighbouring jacks directly. Leave clear space in front for the return bend.
+   Measuring between the two jacks on one computer without marks gives an 80 cm jumper.
+   Add a floor mark to route the cable down instead. Extra length deepens the curve and
+   eventually rests on the floor, so leave space in front of the computer.
    The dotted guide counts towards the measured length. The port stays free until you insert a plug.
 4. Right-click the jack again to install a whole patch cable. Shift-right-click to finish on
    the floor. To cut from a reel, switch to a stripper or shears and right-click. A sword

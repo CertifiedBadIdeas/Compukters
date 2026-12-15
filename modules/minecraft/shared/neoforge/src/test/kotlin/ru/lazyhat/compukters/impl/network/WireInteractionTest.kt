@@ -15,6 +15,7 @@ import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.minecraft.network.cableLead
+import ru.lazyhat.compukters.minecraft.network.releasePlug
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -147,7 +148,8 @@ class WireInteractionTest {
     fun socketBendsAreSmoothAndPreserveLengthAndAnchors() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         val (a, b) = ports
-        val route = requireNotNull(WireGeometry.leg(a, b, emptyList()))
+        val direct = requireNotNull(WireGeometry.leg(a, b, emptyList()))
+        val route = requireNotNull(WireGeometry.fit(a, b, direct, 1.469, emptyList()))
         val raw = route.points.map { it.vec() }
         val path = WireMesh.socketPath(raw, a.jack, b.jack)
         assertEquals(raw.first(), path.first())
@@ -173,15 +175,52 @@ class WireInteractionTest {
     }
 
     @Test
+    fun directJumperClearsTheFloorUntilAMarkIsPlaced() {
+        val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
+        val mark = WireTarget(CablePoint(.5, CableRouting.RADIUS, 1.75))
+        for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
+            val direct = requireNotNull(WireGeometry.leg(from, to, emptyList()))
+            assertEquals(800, direct.mm)
+            assertEquals(null, WireGeometry.fit(from, to, direct, .799, emptyList()))
+            for (mm in listOf(800, 801, 850, 1000, 1200, 1468)) {
+                val path = requireNotNull(WireGeometry.fit(from, to, direct, mm / 1000.0, emptyList()))
+                assertEquals(mm, path.mm)
+                assertTrue(path.points.all { it.y > CableRouting.RADIUS && it.z >= 1.01 })
+                assertEquals(from.point, path.points.first())
+                assertEquals(to.point, path.points.last())
+                val preview = WireMesh.preview(path, to, 0, false, from.jack)
+                assertTrue(preview.feed.distanceTo(to.point.vec()) > .15)
+                val run =
+                    EthernetRun(
+                        1,
+                        CableEnd(from.point, Termination.PLUG, from.jack),
+                        CableEnd(to.point, Termination.PLUG, to.jack),
+                        listOf(path),
+                    )
+                val released = releasePlug(run, requireNotNull(to.jack))
+                assertEquals(mm, released.mm)
+                assertEquals(null, released.end.jack)
+                assertEquals(CableRouting.RADIUS, released.end.point.y, .00001)
+                assertEquals(run.start, released.start)
+            }
+            val first = requireNotNull(WireGeometry.leg(from, mark, emptyList()))
+            val last = requireNotNull(WireGeometry.leg(mark, to, emptyList()))
+            assertEquals(mark.point, first.points.last())
+            assertEquals(mark.point, last.points.first())
+            assertTrue(first.mm + last.mm > 1469)
+        }
+    }
+
+    @Test
     fun adjacentSocketsUseTheSpaceInFrontInEitherDirection() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
             val base = requireNotNull(WireGeometry.leg(from, to, emptyList()))
-            assertEquals(1469, base.mm)
+            assertEquals(800, base.mm)
             val start = cableLead(from.point, from.jack).last()
             val floor = cableLead(to.point, to.jack).last()
             for (mm in listOf(1470, 1519, 1600, 1669, 1983, 2969, 3037, 8000, 10000)) {
-                val route = requireNotNull(CableRouting.slack(base, mm / 1000.0 - base.metres)) { "failed to fit $mm mm" }
+                val route = requireNotNull(WireGeometry.fit(from, to, base, mm / 1000.0, emptyList())) { "failed to fit $mm mm" }
                 assertEquals(mm, route.mm)
                 assertEquals(from.point, route.points.first())
                 assertEquals(to.point, route.points.last())

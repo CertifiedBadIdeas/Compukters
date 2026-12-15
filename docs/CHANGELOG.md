@@ -31,7 +31,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Install individual Ethernet cables on rear jacks, measure and cut from a reel, crimp plugs and
   wind one marked section at a time with Left Alt. Right-click with tools to cut, strip or crimp
   the end you hold. Reels and coils stay in your off hand while you switch tools.
-  Connect adjacent ports directly or measure to a jack and finish a short cut end on the floor.
+  Start a reel straight from the off hand after crimping. Connect adjacent ports with an
+  80 cm jumper or mark the floor to route the cable down. Finish a short cut end by the port.
   Tension lifts nearby marks and releases your grip at the length limit.
   Only the outer end of a reel is accessible. Loose coils over 10 m require a reel. Legacy cable blocks and items are
   removed without conversion.
