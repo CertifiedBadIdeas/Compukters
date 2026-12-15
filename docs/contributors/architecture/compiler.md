@@ -566,8 +566,23 @@ conditions retain their ordinary result registers.
 After mandatory inline normalization, `GuestStableLocals` scans project IR for assignments by symbol.
 An initialized local `var` declared in a function becomes immutable in IR only if no assignment targets
 it anywhere, including in loops, branches and nested functions. The pass excludes synthetic declarations
-and `lateinit` locals. Writes to fields or collection entries leave the binding stable. Reassigning it
-even on one path prevents this conversion for its entire lifetime.
+and `lateinit` locals. Writes to fields or collection entries leave the binding stable.
+
+After small scalar helpers expand, `GuestLocalVersions` applies local static single assignment (SSA)
+to eligible non-null reference variables. When every assignment is a separate statement in the
+declaring block, each write becomes a fresh immutable local at its original position. Reads in its
+initializer still use the previous definition. This lets separate allocations qualify independently
+for scalar replacement. The pass charges the shared budget for each new local. Captures and uses
+outside the declaring statement list prevent splitting.
+
+For other eligible bindings the compiler keeps the mutable slot and records reaching definitions
+per read. A direct assignment replaces the incoming definitions. A compound statement conservatively
+joins its input with all writes inside it, covering skipped branches, loop back edges and exceptional
+exits. If every arm of an exhaustive selection assigns the same local, the incoming definition
+cannot reach the next statement. Above 16 inputs the analysis waits for a definite write to
+start a new proof. A join can prove a common
+type or factory but cannot identify which instance was selected. Inlined argument copies are analyzed
+again before scalar lowering. No join metadata is emitted in the artifact.
 
 `GuestConcreteReceivers` preserves concrete class information through stable local aliases. It refines
 the local declaration and its reads together before specialization and capture layout. Constructors and
@@ -575,8 +590,8 @@ non-null final reference types provide proofs. Aliases retain them only
 when their declared generic view has the same inherited type arguments. A covariant view requiring boxing or
 other result adaptation keeps its original type. A selection with a final unconditional arm retains
 a concrete type only if every arm proves the same type with the same generic arguments. The condition
-and the selected object stay in place. Reassigned broad references and unknown interface results provide
-no proof. Alias traversal is bounded to 64 levels.
+and the selected object stay in place. Mixed or unresolved inputs retain ordinary dispatch.
+Alias traversal is bounded to 64 levels.
 
 An interface or virtual call may then select a unique concrete implementation declared in the proven final
 class, following override symbols rather than method spelling. Effective argument and result types must agree,
@@ -626,8 +641,8 @@ Helpers of at most 48 IR nodes can expose eligible operations to the scalar pass
 helpers must have a single statement. Object helpers can have up to eight statements, including
 branches, default primitive field reads and writes, and immutable copies of the parameter. Every
 use of a copy must satisfy the same proof, including temporary receivers of compound assignments.
-Map lookups require stable bindings to known hash-map factories. Both helper expansion and nullable
-scalar lowering follow up to 64 expressions through aliases and exhaustive selections. Every arm must
+Map lookups require every reaching definition to prove a known hash-map factory. Both helper
+expansion and nullable scalar lowering follow up to 64 expressions through aliases and exhaustive selections. Every arm must
 agree on the implementation, type arguments and receiver view. This proof grants no list stability.
 Expansion uses the common Kotlin inliner in reverse dependency order. Each layer charges the shared
 budget for eligible call sites after copying the outer helpers. A call with an unknown receiver keeps

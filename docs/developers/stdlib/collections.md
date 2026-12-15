@@ -172,6 +172,8 @@ element immediately becomes a scalar through `?:`. For `Int?`, explicit nulls an
 can use a wider slot to distinguish null from every integer. Wider slots can cost more memory for
 sparse lists. An additional local `val` of the same type can still use these optimizations when
 it supplies a receiver, another such binding or a call that provably preserves the list.
+When a local reference is reassigned in straight-line code, each version can qualify independently.
+A conditional alias that could still modify an earlier list keeps the original storage checks.
 The compiler can follow small top-level helper functions across up to four levels of direct
 calls. A local `val` can also receive the same list through a helper such as
 `fun same(a: ArrayList<Int?>) = a`. This requires proof that the helper only forwards its
@@ -412,10 +414,11 @@ and value class keys`, with and without attached platform sources.
 
 `MinimalScriptLoweringTest` verifies the generated paths in
 `primitive collection reads avoid intermediate objects only for proven receivers`.
-Calls to the same lookup helper can use different paths. An initialized local that is never reassigned
-can retain the factory proof through aliases or branches that all select compatible hash maps.
-An unknown argument keeps the ordinary lookup. The primitive storage conformance case checks lazy
-fallback effects, argument evaluation, reassignment, mutations through aliases, collisions and removal.
+Calls to the same lookup helper can use different paths. After reassignment the compiler can still
+avoid boxing when all possible values come from compatible hash-map factories. This includes earlier
+iterations of a loop. A possible unknown implementation keeps the ordinary lookup until overwritten.
+The primitive storage conformance case checks lazy fallback effects, argument evaluation,
+reassignment, mutations through aliases, collisions and removal.
 The twelve primitive families case checks the previous value returned by `put` with an immediate default.
 The live views case checks that indexed replacement hashes once and preserves the original key.
 `testKotlinMutableListVmConformance` checks negative, extreme and past-end reads and writes after

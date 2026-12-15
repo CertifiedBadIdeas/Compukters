@@ -71,6 +71,7 @@ class CompilationSession(
     internal fun platformFunctionsFor(symbol: String?): List<PlatformFunctionLink> = platformFunctionsBySymbol[symbol].orEmpty()
 
     internal var expansionBudget = GuestIrOptimizations.ExpansionBudget(0)
+    internal val localVersions = GuestLocalVersions()
     internal val stableListParameters = mutableMapOf<IrSimpleFunctionSymbol, Int>()
     internal val normalizedGuestModules = java.util.Collections.newSetFromMap(IdentityHashMap<IrModuleFragment, Boolean>())
     private val specializationNames = linkedSetOf<String>()

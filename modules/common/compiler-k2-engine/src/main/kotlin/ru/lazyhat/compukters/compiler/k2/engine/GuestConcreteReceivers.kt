@@ -42,6 +42,7 @@ internal object GuestConcreteReceivers {
     fun lower(
         files: List<IrFile>,
         budget: GuestIrOptimizations.ExpansionBudget,
+        versions: GuestLocalVersions,
     ) {
         val choices = GuestReceiverChoices(budget)
         val variables = mutableSetOf<IrVariable>()
@@ -73,7 +74,7 @@ internal object GuestConcreteReceivers {
                 null,
             )
         }
-        val facts = Proof(variables)
+        val facts = Proof(variables, versions)
         choices.lower { call, receiver ->
             val exact = facts.exact(receiver)
             exact != null && facts.sameView(exact, requireNotNull(call.dispatchReceiver).type) && directTarget(call, exact) != null
@@ -164,7 +165,9 @@ internal object GuestConcreteReceivers {
 
     private class Proof(
         val variables: Set<IrVariable>,
+        val versions: GuestLocalVersions,
     ) {
+        private val reads = mutableMapOf<IrGetValue, IrType?>()
         private val aliases = mutableMapOf<IrValueSymbol, IrType?>()
 
         fun exact(
@@ -181,6 +184,15 @@ internal object GuestConcreteReceivers {
             return when (expression) {
                 is IrGetValue -> {
                     val variable = expression.symbol.owner as? IrVariable ?: return null
+                    if (variable.isVar) {
+                        if (expression !in reads) {
+                            // Cyclic loop inputs supply no proof until independently resolved.
+                            reads[expression] = null
+                            reads[expression] =
+                                versions.common(expression) { exact(it, depth + 1) }?.takeIf { sameView(it, variable.type) }
+                        }
+                        return reads[expression]
+                    }
                     if (variable !in variables) return null
                     if (variable.symbol !in aliases) {
                         aliases[variable.symbol] = null

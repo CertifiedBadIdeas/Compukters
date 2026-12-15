@@ -72,7 +72,10 @@ internal object GuestStableLocals {
         val arguments: List<IrType?>,
     )
 
-    fun collectionFactory(read: IrGetValue): Factory? {
+    fun collectionFactory(
+        read: IrGetValue,
+        versions: GuestLocalVersions,
+    ): Factory? {
         var remaining = 64
 
         fun prove(value: IrExpression): Factory? {
@@ -80,7 +83,8 @@ internal object GuestStableLocals {
             return when (value) {
                 is IrGetValue -> {
                     val variable = value.symbol.owner as? IrVariable ?: return null
-                    if (variable.isVar || variable.type != read.type) return null
+                    if (variable.type != read.type) return null
+                    if (variable.isVar) return versions.common(value, ::prove)
                     prove(variable.initializer ?: return null)
                 }
 

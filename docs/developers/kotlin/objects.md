@@ -66,10 +66,11 @@ bound and unbound method references. Its virtual declaration remains available t
 and interfaces. Inherited fake overrides retain their existing dispatch path. Nullable receiver checks and
 exceptions from reading an uninitialized non-null field still precede method execution.
 Final ordinary class/object methods with their own type parameters support direct and inherited calls.
-The compiler tracks concrete types through local `val` references and initialized local `var` references
-that are never reassigned. Changing a field on the object leaves the reference stable. Assigning to the
-variable inside a callback counts as reassignment. If every branch selects the same concrete type and
-generic arguments, later calls through a matching interface can use that final class directly.
+The compiler tracks concrete types through local references. Reassigning a local `var` can start
+a new version with a different concrete type. Earlier copies still point to the original object.
+Changing a field on the object leaves the reference stable. A call through an interface can use a
+final class directly when every possible assignment at that point proves the same implementation
+and generic arguments. Reassigned locals captured by callbacks keep their shared mutable storage.
 A single immediate call on a local selected by `if` can use a direct call in each branch when both
 implementations are proven. Only the chosen branch evaluates the arguments.
 Uncertain receivers and generic views requiring value adaptation retain normal dispatch. This preserves
@@ -95,7 +96,10 @@ inherited fallbacks and failed casts. The `GuestInlineIntegrationTest` case
 `receiver choices specialize exact branches within the expansion budget` checks call targets and
 deterministic output. The cases `stable var receivers share a concrete implementation across join and alias reads`
 and `scalar replacement distinguishes a stable var from an escaping reference` check dispatch and allocation.
-The ordinary task conformance keeps a proven receiver live across a blocking call.
+The tests `receiver versions distinguish assignments branch joins and loop carried values` and
+`straight line object versions can be replaced independently` cover reassignment. The receiver
+conformance case also checks captures and assignments around exceptions. The ordinary task
+conformance keeps a proven receiver live across a blocking call.
 
 **Related work:** [#626](https://github.com/CertifiedBadIdeas/Compukters/issues/626)
 [#641](https://github.com/CertifiedBadIdeas/Compukters/issues/641), and

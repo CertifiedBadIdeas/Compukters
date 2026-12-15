@@ -164,8 +164,11 @@ internal object GuestCallEscape {
 
     // An interface lookup may invoke a user implementation. Expose it only for a proven
     // factory result. It never grants the list stability proof used by loop lowering.
-    private fun factoryMap(argument: IrExpression?): Boolean {
-        val factory = GuestStableLocals.collectionFactory(argument as? IrGetValue ?: return false) ?: return false
+    private fun factoryMap(
+        argument: IrExpression?,
+        versions: GuestLocalVersions,
+    ): Boolean {
+        val factory = GuestStableLocals.collectionFactory(argument as? IrGetValue ?: return false, versions) ?: return false
         return factory.implementation == "kotlin.collections.HashMap"
     }
 
@@ -220,7 +223,7 @@ internal object GuestCallEscape {
         for (candidates in layers.asReversed()) {
             GuestSmallFunctionInlining.expand(files, context, budget, candidates) { call ->
                 val index = maps[call.symbol]
-                index == null || factoryMap(call.arguments.getOrNull(index))
+                index == null || factoryMap(call.arguments.getOrNull(index), session.localVersions)
             }
         }
         val helpers = layers.flatMapTo(mutableSetOf()) { it.keys }

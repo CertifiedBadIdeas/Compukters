@@ -6163,6 +6163,42 @@ class MinimalScriptLoweringTest {
                     return knownLookup(read, key)
                 }
                 fun dynamicCaller(table: MutableMap<Int, Int>): Int = knownLookup(table, 0)
+                fun recoveredRead(other: MutableMap<Int, Int>, key: Int): Int {
+                    var table = other
+                    if (key == 0) table = mutableMapOf<Int, Int>() else table = mutableMapOf<Int, Int>()
+                    return knownLookup(table, key)
+                }
+                fun mixedLoop(other: MutableMap<Int, Int>, count: Int): Int {
+                    var table = mutableMapOf<Int, Int>()
+                    var n = 0
+                    var result = 0
+                    while (n < count) {
+                        result += table[0] ?: 5
+                        table = other
+                        n++
+                    }
+                    return result
+                }
+                fun linearRead(key: Int): Int {
+                    var table = mutableMapOf<Int, Int>()
+                    val before = knownLookup(table, key)
+                    table = mutableMapOf<Int, Int>()
+                    return before + knownLookup(table, key)
+                }
+                fun branchRead(key: Int): Int {
+                    var table = mutableMapOf<Int, Int>()
+                    if (key == 0) table = mutableMapOf<Int, Int>()
+                    return knownLookup(table, key)
+                }
+                fun loopRead(key: Int): Int {
+                    var table = mutableMapOf<Int, Int>()
+                    var n = 0
+                    while (n < key) {
+                        table = mutableMapOf<Int, Int>()
+                        n++
+                    }
+                    return table[key] ?: 5
+                }
                 fun stableCaller(key: Int): Int {
                     var table = mutableMapOf<Int, Int>()
                     var view = table
@@ -6207,6 +6243,8 @@ class MinimalScriptLoweringTest {
                     unknownWrite(numbers, 3)
                     rebound(numbers, true)
                     check(numbers[0] == 7 && numbers[3] == 2)
+                    check(recoveredRead(numbers, 1) == 5 && mixedLoop(numbers, 2) == 12)
+                    check(linearRead(1) == 10 && branchRead(1) == 5 && loopRead(1) == 5)
                     check(stableCaller(0) == 4 && joinedCaller(1) == 5)
                     check(mixedCaller(numbers, false) == 7 && dynamicCaller(numbers) == 7)
                     check(knownCaller(0) == 5)
@@ -6254,12 +6292,13 @@ class MinimalScriptLoweringTest {
             assertTrue(lookup.any { it is Instruction.FieldGet && it.field is FieldRef.Local })
             assertTrue(body("knownCaller").none { it is Instruction.CallInterface })
             assertTrue(body("knownCaller").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
-            for (name in listOf("stableCaller", "joinedCaller")) {
+            for (name in listOf("stableCaller", "joinedCaller", "linearRead", "branchRead", "loopRead", "recoveredRead")) {
                 val instructions = body(name)
                 assertTrue(instructions.none { it is Instruction.CallInterface }, name)
                 assertTrue(instructions.none { it is Instruction.FieldGet && it.field is FieldRef.Imported }, name)
                 assertTrue(instructions.any { it is Instruction.FieldGet && it.field is FieldRef.Local }, name)
             }
+            assertTrue(body("mixedLoop").any { it is Instruction.CallInterface })
             assertTrue(body("mixedCaller").any { it is Instruction.CallInterface })
             assertTrue(body("dynamicCaller").any { it is Instruction.Call })
             assertTrue(body("knownLookup").any { it is Instruction.CallInterface })
@@ -6312,6 +6351,29 @@ class MinimalScriptLoweringTest {
                     table[1] = 1234
                     return table[key]
                 }
+                fun reassignedReads(pick: Boolean) {
+                    val left = mutableMapOf<Int, Int>()
+                    val right = mutableMapOf<Int, Int>()
+                    left[0] = 8
+                    right[0] = 12
+                    var changing = left
+                    val value = changing[if (pick) { changing = right; 0 } else 0] ?: -1
+                    check(value == 8 && lookup(changing, 0) == (if (pick) 12 else 8))
+                    var current = left
+                    val original = current
+                    if (pick) current = right
+                    check(lookup(current, 0) == (if (pick) 12 else 8))
+                    current[0] = 16
+                    check(lookup(original, 0) == (if (pick) 8 else 16))
+                    var i = 0
+                    while (i < 2) {
+                        check(lookup(current, 0) == (if (i == 0) 16 else 22))
+                        current = left
+                        current[0] = 22
+                        i++
+                    }
+                    check(current === original && (current[0] ?: 0) == 22)
+                }
                 fun stableReads(first: Boolean) {
                     var left = mutableMapOf<Int, Int>()
                     val right = mutableMapOf<Int, Int>()
@@ -6339,6 +6401,8 @@ class MinimalScriptLoweringTest {
                 }
                 fun main() {
                     check(escaping(1) == 1234 && escaping(0) == null)
+                    reassignedReads(true)
+                    reassignedReads(false)
                     stableReads(true)
                     stableReads(false)
                     val calls = Probe(0)
@@ -6743,6 +6807,15 @@ class MinimalScriptLoweringTest {
                     target.add(7)
                     require((first[0] ?: -1) == 42 && (target[0] ?: -1) == 7)
                 }
+                fun conditionalNumbers(replace: Boolean) {
+                    val first = ArrayList<Int?>(2)
+                    var target = first
+                    first.add(2000)
+                    if (replace) target = ArrayList<Int?>(1)
+                    target.add(7)
+                    require(first.size == (if (replace) 1 else 2))
+                    require((first[0] ?: -1) == 2000 && (target[target.size - 1] ?: -1) == 7)
+                }
                 fun sharedNumber(value: Int?) {
                     val numbers = ArrayList<Int?>(1)
                     numbers.add(1000)
@@ -6833,6 +6906,8 @@ class MinimalScriptLoweringTest {
                     aliasNulls()
                     escapedNumbers()
                     reassignedNumbers()
+                    conditionalNumbers(true)
+                    conditionalNumbers(false)
                     sharedNumber(2000)
                     sharedNumber(null)
                     nullableLoop()
@@ -6966,6 +7041,15 @@ class MinimalScriptLoweringTest {
                 val start = function.firstBlock.value.toInt()
                 return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
             }
+
+            fun allocationTypes(name: String): List<String> =
+                instructions(name)
+                    .filterIsInstance<Instruction.NewObject>()
+                    .map { allocation ->
+                        val type = app.types[(allocation.type as TypeRef.Local).id.value.toInt()] as NominalType.Class
+                        app.strings[type.name.value.toInt()].toString()
+                    }
+
             val expectedStorage =
                 listOf(
                     "scalarNumbers" to "Int",
@@ -6976,9 +7060,7 @@ class MinimalScriptLoweringTest {
                     "aliasNulls" to "Long",
                 )
             for ((name, element) in expectedStorage) {
-                val allocation = instructions(name).filterIsInstance<Instruction.NewObject>().single()
-                val type = app.types[(allocation.type as TypeRef.Local).id.value.toInt()] as NominalType.Class
-                assertEquals("kotlin.collections.ArrayList<$element>", app.strings[type.name.value.toInt()].toString(), name)
+                assertEquals(listOf("kotlin.collections.ArrayList<$element>"), allocationTypes(name), name)
             }
             assertTrue(instructions("returnedList").any { it is Instruction.ArrayLoad })
             assertTrue(instructions("returnedList").any { it is Instruction.ArrayStore })
@@ -6989,7 +7071,8 @@ class MinimalScriptLoweringTest {
             assertTrue(instructions("staleIndex").none { it is Instruction.ArrayLoad })
             assertTrue(instructions("aliasNumbers").any { it is Instruction.ArrayLoad })
             assertTrue(instructions("aliasNumbers").any { it is Instruction.ArrayStore })
-            assertTrue(instructions("reassignedNumbers").count { it is Instruction.NewObject } > 2)
+            assertEquals(List(2) { "kotlin.collections.ArrayList<Int>" }, allocationTypes("reassignedNumbers"))
+            assertTrue(instructions("conditionalNumbers").count { it is Instruction.NewObject } > 2)
             for (name in listOf("escapedNumbers", "sharedNumber")) {
                 assertTrue(instructions(name).count { it is Instruction.NewObject } >= 2, name)
             }

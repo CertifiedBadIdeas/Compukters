@@ -232,6 +232,38 @@ class GuestInlineIntegrationTest {
                 verify(view.add(3) == 10 && choice.read() == 10 && counter.value == 7)
                 verify(left.read() == 10 && right.read() == 19)
             }
+            fun versions(pick: Boolean) {
+                val effects = Counter(0)
+                var watched: Source = Counter(2)
+                val watch = { watched.read() }
+                verify(watch() == 2)
+                watched = Other(6)
+                verify(watch() == 6)
+                var current: Source = Counter(next(effects))
+                val snapshot = current
+                current = Other(current.read() + next(effects))
+                verify(snapshot.read() == 1 && current.read() == 3 && effects.value == 2)
+                if (pick) current = Counter(next(effects)) else current = Counter(10 + next(effects))
+                verify(current.add(1) == (if (pick) 4 else 14) && effects.value == 3)
+                var i = 0
+                while (i < 2) {
+                    verify(current.read() == (if (i == 0) (if (pick) 4 else 14) else 7))
+                    current = Other(7)
+                    i++
+                }
+                verify(current.read() == 7)
+                current = Counter(8)
+                try {
+                    current = Other(9)
+                    if (pick) effects.fail(0)
+                    current = Counter(11)
+                } catch (failure: Throwable) {
+                    verify(current.read() == 9)
+                }
+                verify(current.read() == (if (pick) 9 else 11))
+                current = Counter(23)
+                verify(current.read() == 23)
+            }
             fun fallbackScopes() {
                 var mutable: Source = Counter(1)
                 val snapshot = mutable
@@ -282,6 +314,8 @@ class GuestInlineIntegrationTest {
                 verify(caught && counter.value == 11)
                 verify((exactReceiver(counter) as Source).add(next(counter)) == 26 && counter.value == 26)
                 branchEffects()
+                versions(true)
+                versions(false)
                 fallbackScopes()
                 genericViews()
                 var allocation = 0
@@ -400,6 +434,63 @@ class GuestInlineIntegrationTest {
                 dispatchCalls(main, "read").map { (it.symbol.owner.parent as IrClass).name.asString() },
             )
             assertNotNull(artifact)
+        }
+    }
+
+    @Test
+    fun `receiver versions distinguish assignments branch joins and loop carried values`() {
+        probe(
+            """
+            interface Source { fun read(): Int }
+            class First(val x: Int): Source { override fun read(): Int = x }
+            class Second: Source { override fun read(): Int = 9 }
+            fun flag(): Boolean = false
+            fun main() {
+                var current: Source = First(1)
+                val before = current.read()
+                current = Second()
+                val after = current.read()
+                if (flag()) current = First(2) else current = First(3)
+                val both = current.read()
+                if (flag()) current = Second()
+                val mixed = current.read()
+                current = First(4)
+                val recovered = current.read()
+                while (flag()) {
+                    val head = current.read()
+                    current = Second()
+                }
+                val exit = current.read()
+            }
+            """.trimIndent(),
+            throughSharedEntry = true,
+        ) { main, _, diagnostics, artifact ->
+            assertTrue(diagnostics.isEmpty(), diagnostics.toString())
+            assertNotNull(artifact)
+            assertEquals(
+                listOf("First", "Second", "First", "Source", "First", "Source", "Source"),
+                dispatchCalls(main, "read").map { (it.symbol.owner.parent as IrClass).name.asString() },
+            )
+        }
+    }
+
+    @Test
+    fun `straight line object versions can be replaced independently`() {
+        probe(
+            """
+            class Point(var x: Int)
+            fun main() {
+                var p = Point(4)
+                val old = p
+                p = Point(p.x + 5)
+                p.x += old.x
+                val result = p.x + old.x
+            }
+            """.trimIndent(),
+            throughSharedEntry = true,
+        ) { _, _, diagnostics, artifact ->
+            val linked = LibraryModuleLinker.link(assertNotNull(artifact, diagnostics.toString()), emptyMap<String, Module>())
+            assertTrue("Point" !in allocatedTypes(linked.modules.single { it.kind == ModuleKind.APPLICATION }))
         }
     }
 

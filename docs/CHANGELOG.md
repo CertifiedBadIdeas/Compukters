@@ -177,7 +177,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   loops over private lists of primitive or nullable elements reuse the logical size and backing array.
   Local `val` copies and initialized `var` copies that are never reassigned can share the original
   receiver for list operations, map lookups and reads of temporary object fields. Changes through
-  any copy remain visible. Branches selecting the same implementation can preserve direct calls.
+  any copy remain visible. The compiler tracks successive assignments to a local reference separately.
+  Branches and loops selecting compatible implementations can preserve direct calls and unboxed reads.
   A helper can avoid boxing for a known map even when other calls pass an unknown implementation.
   The compiler follows direct helper calls that only access a list, read scalar fields or
   return the original reference unchanged to another local binding.
