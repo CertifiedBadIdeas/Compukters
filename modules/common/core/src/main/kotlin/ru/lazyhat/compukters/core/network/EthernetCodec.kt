@@ -26,12 +26,13 @@ object EthernetCodec {
     fun encode(run: EthernetRun): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeByte(1)
+            out.writeByte(2)
             out.writeLong(run.id)
             out.writeByte(run.color)
             out.writeShort(run.coilMm)
             out.writeBoolean(run.reel)
             out.writeLong(run.winding)
+            out.writeShort(run.parkedMm)
             for (e in listOf(run.start, run.end)) {
                 out.point(e.point)
                 out.writeByte(e.kind.ordinal)
@@ -54,12 +55,14 @@ object EthernetCodec {
     fun decode(bytes: ByteArray): EthernetRun {
         require(bytes.size <= MAX_BYTES)
         return DataInputStream(ByteArrayInputStream(bytes)).use { b ->
-            require(b.readUnsignedByte() == 1)
+            val version = b.readUnsignedByte()
+            require(version in 1..2)
             val id = b.readLong()
             val color = b.readUnsignedByte()
             val coil = b.readUnsignedShort()
             val reel = b.readBoolean()
             val winding = b.readLong()
+            val parked = if (version >= 2) b.readUnsignedShort() else null
 
             fun end(): CableEnd {
                 val p = b.point()
@@ -74,7 +77,7 @@ object EthernetCodec {
                     CableSpan(List(b.readUnsignedShort().also { require(it in 2..384) }) { b.point() })
                 }
             require(b.available() == 0)
-            EthernetRun(id, first, last, spans, color, coil, reel, winding)
+            EthernetRun(id, first, last, spans, color, coil, reel, winding, parked ?: if (reel || spans.isEmpty()) coil else 0)
         }
     }
 }

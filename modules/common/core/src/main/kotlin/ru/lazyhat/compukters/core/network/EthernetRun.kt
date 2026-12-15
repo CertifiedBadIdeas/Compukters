@@ -145,11 +145,14 @@ data class EthernetRun(
     val coilMm: Int = 0,
     val reel: Boolean = false,
     val winding: Long = 0,
+    // Portion of coilMm actually resting in a coil or on a reel. Excludes slack from unplugging.
+    val parkedMm: Int = if (reel || spans.isEmpty()) coilMm else 0,
 ) {
     val metres = spans.sumOf { it.metres }
     val mm = (metres * 1000).roundToInt() + coilMm
 
     init {
+        require(parkedMm in 0..coilMm && (parkedMm == 0 || winding == 0L))
         require(id > 0 && color in 0..4 && coilMm in 0..50000 && mm in 1..50000)
         require(spans.size <= 256 && spans.sumOf { it.points.size } <= 4096)
         require(start.jack == null || start.jack.block != end.jack?.block)
@@ -160,6 +163,14 @@ data class EthernetRun(
             require(spans.first().points.first() == start.point && spans.last().points.last() == end.point)
             require(spans.zipWithNext().all { (a, b) -> a.points.last() == b.points.first() })
         }
+    }
+
+    val parked get() = parkedMm > 0 || reel
+
+    /** Store the recovered portion at the working end without cutting or rerouting the cable. */
+    fun parkRecovery(held: CableStock): EthernetRun {
+        require(winding != 0L && start.jack == null && !parked)
+        return reversed().copy(coilMm = coilMm + held.mm, parkedMm = held.mm, reel = held.reel, winding = 0)
     }
 
     fun reversed() = copy(start = end, end = start, spans = spans.asReversed().map { CableSpan(it.points.asReversed()) })

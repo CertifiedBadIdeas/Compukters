@@ -69,4 +69,20 @@ class EthernetRunTest {
         assertEquals(5, CableStock(50000, reel = false).slots)
         assertEquals(1, CableStock(10000, reel = false).slots)
     }
+
+    @Test fun legacySlackIsNotAParkedCoil() {
+        val span = CableSpan(listOf(a, b))
+        val slack = EthernetRun(7, CableEnd(a, Termination.PLUG), CableEnd(b, Termination.CUT), listOf(span), coilMm = 700)
+        for (line in listOf(slack, slack.copy(reel = true, parkedMm = 700))) {
+            // v1 ended the fixed header at the winding token, before the new unsigned short.
+            val bytes = EthernetCodec.encode(line)
+            val legacy = byteArrayOf(1) + bytes.copyOfRange(1, 21) + bytes.copyOfRange(23, bytes.size)
+            assertEquals(line, EthernetCodec.decode(legacy))
+        }
+        val loose = slack.copy(winding = 41L).parkRecovery(CableStock(15230, reel = false))
+        assertEquals(15230, loose.parkedMm)
+        assertEquals(20930, loose.mm)
+        assertTrue(loose.parked)
+        assertEquals(loose, EthernetCodec.decode(EthernetCodec.encode(loose)))
+    }
 }
