@@ -36,7 +36,11 @@ internal class WireMesh(
         d: Vec3,
         shade: Int,
     ) {
-        val normal = b.subtract(a).cross(d.subtract(a)).normalize()
+        // Tiny contact faces can be below Vec3.normalize's zero-vector threshold.
+        val cross = b.subtract(a).cross(d.subtract(a))
+        val length = cross.length()
+        if (length < 1e-12) return
+        val normal = cross.scale(1.0 / length)
         val light = .78 + normal.y * .17 + normal.x * .05
         val rgb =
             (0xff shl 24) or (((shade shr 16 and 255) * light).toInt() shl 16) or (((shade shr 8 and 255) * light).toInt() shl 8) or
@@ -110,6 +114,10 @@ internal class WireMesh(
             val u = tangent.cross(axis).normalize()
             axis = u.cross(tangent).normalize()
             val ring = List(8) { j -> p.add(u.scale(radius * cos(PI * j / 4))).add(axis.scale(radius * sin(PI * j / 4))) }
+            if (i == 0 || i == points.lastIndex) {
+                val end = if (i == 0) ring else ring.asReversed()
+                for (j in 1..5 step 2) face(end[0], end[j], end[j + 1], end[j + 2], shade)
+            }
             val old = previous
             if (old != null) {
                 for (j in ring.indices) {

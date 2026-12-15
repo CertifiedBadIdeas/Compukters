@@ -28,6 +28,11 @@ internal object ConfiguratorOverlayBootstrap {
         net.minecraft.util.context
             .ContextKey<List<ConfiguratorOutlineMesh.Vertex>>(Identifier.fromNamespaceAndPath("compukters", "configurator_overlay"))
 
+    private val wireKey =
+        net.minecraft.util.context.ContextKey<List<ConfiguratorOutlineMesh.Vertex>>(
+            Identifier.fromNamespaceAndPath("compukters", "ethernet"),
+        )
+
     private fun extract(event: net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent) {
         val partialTick = event.deltaTracker.getGameTimeDeltaPartialTick(true)
         event.renderState.setRenderData(
@@ -39,13 +44,26 @@ internal object ConfiguratorOverlayBootstrap {
             ) {
                 ru.lazyhat.compukters.minecraft.peripheral.PeripheralWorldPositions
                     .projectForRender(event.level, it, partialTick)
-            } +
-                ru.lazyhat.compukters.impl.network.WireClient
-                    .frame(event.renderState.cameraRenderState.pos),
+            },
+        )
+        event.renderState.setRenderData(
+            wireKey,
+            ru.lazyhat.compukters.impl.network.WireClient
+                .frame(event.renderState.cameraRenderState.pos),
         )
     }
 
     private fun submit(event: net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent) {
+        val wires = event.levelRenderState.getRenderData(wireKey)
+        if (!wires.isNullOrEmpty()) {
+            event.submitNodeCollector.submitCustomGeometry(
+                event.poseStack,
+                net.minecraft.client.renderer.rendertype.RenderTypes
+                    .entitySolid(texture),
+            ) { saved, vertices ->
+                ConfiguratorOutlineMesh.draw(saved, vertices, wires)
+            }
+        }
         val frame = event.levelRenderState.getRenderData(key) ?: return
         if (frame.isEmpty()) return
         val pose = event.poseStack

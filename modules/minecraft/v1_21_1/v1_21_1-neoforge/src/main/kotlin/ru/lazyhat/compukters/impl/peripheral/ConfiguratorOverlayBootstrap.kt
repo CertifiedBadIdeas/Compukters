@@ -38,6 +38,13 @@ internal object ConfiguratorOverlayBootstrap {
         val pose = event.poseStack
         pose.pushPose()
         val buffers = minecraft.renderBuffers().bufferSource()
+        if (cables.isNotEmpty()) {
+            val solid =
+                net.minecraft.client.renderer.RenderType
+                    .entitySolid(texture)
+            ConfiguratorOutlineMesh.draw(pose.last(), buffers.getBuffer(solid), cables)
+            buffers.endBatch(solid)
+        }
         val type =
             net.minecraft.client.renderer.RenderType
                 .entityTranslucentEmissive(texture)
@@ -49,7 +56,6 @@ internal object ConfiguratorOverlayBootstrap {
                     .projectForRender(level, it, partialTick)
             },
         )
-        ConfiguratorOutlineMesh.draw(pose.last(), buffers.getBuffer(type), cables)
         pose.popPose()
         buffers.endBatch(type)
     }
