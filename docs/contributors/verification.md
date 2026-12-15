@@ -232,27 +232,28 @@ classes during the Jekyll build.
 
 ### Release and nightly versions
 
-The documentation selector offers `0.5.1` at `/Compukters/0.5.1/` and `Nightly` at `/Compukters/nightly/` on both guides
-and generated API pages. The release site uses the exact `v0.5.1` checkout, including its addon revisions and API
+The documentation selector offers `0.6.0` at `/Compukters/0.6.0/` and `Nightly` at `/Compukters/nightly/` on both guides
+and generated API pages. The release site uses the exact `v0.6.0` checkout, including its addon revisions and API
 sources. Nightly uses the current `dev` commit and displays a link to that commit. The Pages workflow runs on every
 `dev` push and on manual dispatch; both versions are published together in one artifact.
 
 Switching versions opens the same page when present, retaining its fragment with JavaScript enabled. If the page is
 absent, the selector opens the chosen version's home. The links work without JavaScript. Existing unversioned URLs
-redirect to `0.5.1`; pages available only in nightly redirect there. Redirects preserve query strings and fragments
+redirect to `0.6.0`; pages available only in nightly redirect there. Redirects preserve query strings and fragments
 with JavaScript enabled. A failed build prevents publication of either version.
 
-For a full local preview, use a separate `v0.5.1` checkout and initialize its pinned addon submodules. Generate and
-stage Dokka output and the syntax palette in **both** checkouts using their own build commands above. Then run the
+For a full local preview, use a separate `v0.6.0` checkout and initialize its pinned addon submodules. Run
+`generateAddonDocumentationSources` only in the nightly checkout. Generate and stage Dokka output and the
+syntax palette in **both** checkouts using each version's own tools. Then run the
 current documentation tooling from the nightly checkout (`/path/to/release-checkout` is the separate tag checkout):
 
 ```sh
-python3 -m unittest discover -s docs/_tools -p 'test_versioned_docs.py'
+python3 -m unittest discover -s docs/_tools
 python3 docs/_tools/build_versioned_docs.py prepare --checkout . --version nightly --output build/docs-sources/nightly
-python3 docs/_tools/build_versioned_docs.py prepare --checkout /path/to/release-checkout --version 0.5.1 --output build/docs-sources/0.5.1
-jekyll build --source build/docs-sources/0.5.1 --config build/docs-sources/0.5.1/_config.yml --destination build/docs-sites/0.5.1
+python3 docs/_tools/build_versioned_docs.py prepare --checkout /path/to/release-checkout --version 0.6.0 --output build/docs-sources/0.6.0
+jekyll build --source build/docs-sources/0.6.0 --config build/docs-sources/0.6.0/_config.yml --destination build/docs-sites/0.6.0
 jekyll build --source build/docs-sources/nightly --config build/docs-sources/nightly/_config.yml --destination build/docs-sites/nightly
-python3 docs/_tools/build_versioned_docs.py compose --release-source build/docs-sources/0.5.1 --release-site build/docs-sites/0.5.1 --nightly-source build/docs-sources/nightly --nightly-site build/docs-sites/nightly --output build/docs-published
+python3 docs/_tools/build_versioned_docs.py compose --release-source build/docs-sources/0.6.0 --release-site build/docs-sites/0.6.0 --nightly-source build/docs-sources/nightly --nightly-site build/docs-sites/nightly --output build/docs-published
 ```
 
 Use fresh staging and composition output directories for each run; the tooling refuses to overwrite existing ones.

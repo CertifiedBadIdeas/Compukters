@@ -32,7 +32,12 @@ jobs:
           git submodule update --init addons/create addons/sable addons/propulsion
           git -C build/docs-release-checkout submodule update --init addons/create addons/sable addons/propulsion
       - name: Verify documentation tooling
-        run: python3 -m unittest discover -s docs/_tools -p 'test_versioned_docs.py'
+        run: python3 -m unittest discover -s docs/_tools
+      - name: Stage syntax palettes
+        run: |
+          python3 docs/_tools/build_ide_palette.py
+          cd build/docs-release-checkout
+          python3 docs/_tools/build_ide_palette.py
       - name: Record source revisions
         id: revisions
         run: |
@@ -43,23 +48,30 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+          cache: gradle
       - name: Configure Pages
         id: pages
         uses: actions/configure-pages@v5
       - name: Generate nightly addon Guest sources
-        run: ./gradlew generateAddonDocumentationSources --no-daemon
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/addon-docs.log"
+          if ! ./gradlew generateAddonDocumentationSources --no-daemon 2>&1 | tee "$log"; then
+            grep -Fq "could not resolve plugin artifact" "$log" || exit 1
+            echo "::warning::Gradle plugin resolution failed. Retrying once in 10 seconds."
+            sleep 10
+            ./gradlew generateAddonDocumentationSources --no-daemon
+          fi
       - name: Generate nightly API reference
         run: ./gradlew -p api-build dokkaGeneratePublicationHtml --no-daemon
       - name: Generate release API reference
         working-directory: build/docs-release-checkout
         run: ./gradlew -p api-build dokkaGeneratePublicationHtml --no-daemon
-      - name: Stage both API references and syntax palettes
+      - name: Stage both API references
         run: |
           python3 docs/_tools/build_guest_api.py
-          python3 docs/_tools/build_ide_palette.py
           cd build/docs-release-checkout
           python3 docs/_tools/build_guest_api.py
-          python3 docs/_tools/build_ide_palette.py
       - name: Prepare versioned Jekyll sources
         run: |
           python3 docs/_tools/build_versioned_docs.py prepare --checkout . --version nightly --output build/docs-sources/nightly
