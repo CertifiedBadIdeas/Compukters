@@ -63,6 +63,11 @@ internal object WireParts {
         EthernetStorage.selected(player).takeIf { player.inventory.getItem(it).isEmpty }
             ?: (0..35).firstOrNull { player.inventory.getItem(it).isEmpty }
 
+    fun restoreLooseTip(stack: ItemStack) {
+        if (stack.item !== Items.REEL.get() || !hasAttachedModel(stack)) return
+        stock(stack)?.let { setReelTip(stack, it.outer) }
+    }
+
     fun stow(
         player: ServerPlayer,
         source: ItemStack,
@@ -70,6 +75,7 @@ internal object WireParts {
         if (source !== player.offhandItem || source.isEmpty) return false
         val slot = freeSlot(player) ?: return false
         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY)
+        restoreLooseTip(source)
         player.inventory.setItem(slot, source)
         player.inventory.setChanged()
         return true

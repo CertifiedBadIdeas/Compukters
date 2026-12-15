@@ -11,6 +11,9 @@ import net.minecraft.world.item.ItemStack
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.compat.Identifier
 
+internal fun hasAttachedModel(stack: ItemStack) =
+    stack.get(DataComponents.ITEM_MODEL) == Identifier.fromNamespaceAndPath("compukters", "ethernet_reel_attached")
+
 internal fun setReelTip(
     stack: ItemStack,
     outer: Termination?,
@@ -20,7 +23,7 @@ internal fun setReelTip(
             null -> "ethernet_reel_attached"
             Termination.STRIPPED -> "ethernet_reel_stripped"
             Termination.PLUG -> "ethernet_reel_plug"
-            else -> return
+            else -> "ethernet_reel"
         }
     stack.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("compukters", variant))
 }

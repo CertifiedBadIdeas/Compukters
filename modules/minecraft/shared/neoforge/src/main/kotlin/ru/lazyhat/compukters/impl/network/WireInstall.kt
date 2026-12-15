@@ -120,6 +120,8 @@ internal object WireInstall {
             sessions[player] = session
             // Restore outstanding partial windings after reconnect, even with another slot selected.
             for (item in sequenceOf(player.offhandItem) + (0..35).asSequence().map(player.inventory::getItem)) {
+                // Fresh drafts are transient. Only a saved winding can still be attached after login.
+                WireParts.restoreLooseTip(item)
                 val key = WireParts.winding(item) ?: continue
                 val id = key.substringAfter('w').substringBefore('_').toLongOrNull() ?: continue
                 val token = key.substringAfter('_').toLongOrNull() ?: continue
@@ -373,6 +375,7 @@ internal object WireInstall {
                 return true
             }
             if (!tape && !WireParts.equip(player, stack)) return fail("offhand")
+            if (stock?.reel == true) setReelTip(stack, null)
             session.drawing = Drawing(target, stock ?: CableStock(50000), tape, source = stack.takeUnless { tape })
             session.drawing?.lastStep = player.position()
             session.grip = null

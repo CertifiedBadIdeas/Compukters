@@ -26,6 +26,7 @@ import ru.lazyhat.compukters.impl.network.WireInstall
 import ru.lazyhat.compukters.impl.network.WireParking
 import ru.lazyhat.compukters.impl.network.WireParts
 import ru.lazyhat.compukters.impl.network.WireTarget
+import ru.lazyhat.compukters.impl.network.hasAttachedModel
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
@@ -172,7 +173,15 @@ internal object ComputerCableGameTestScenario {
                 val reel = requireNotNull(WireParts.stock(player.mainHandItem))
                 helper.assertTrue(reel.outer == Termination.PLUG && reel.inner == Termination.CUT, "V exposed the reel hub")
                 click(a)
-            }.thenExecuteAfter(2) { click(b) }
+                helper.assertTrue(hasAttachedModel(player.offhandItem), "plug duplicated on attached reel")
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.BACK)
+                helper.assertTrue(
+                    !hasAttachedModel(player.mainHandItem) && WireParts.stock(player.mainHandItem)?.outer == Termination.PLUG,
+                    "cancelling failed to restore the reel tip",
+                )
+            }.thenExecuteAfter(2) { click(a) }
+            .thenExecuteAfter(2) { click(b) }
             .thenExecuteAfter(2) { WireInstall.act(player, WireAction.EXTRA) }
             .thenExecuteAfter(2) {
                 click(b)
