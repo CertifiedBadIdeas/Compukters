@@ -45,6 +45,7 @@ internal class Drawing(
     val stock: CableStock,
     val measure: Boolean = false,
     val source: ItemStack? = null,
+    val startedInOffhand: Boolean = false,
     val parked: EthernetRun? = null,
     val spans: MutableList<CableSpan> = mutableListOf(),
 ) {
@@ -225,10 +226,18 @@ internal object WireInstall {
         val target = valid?.let { WireGeometry.target(level, it) }
         val book = EthernetStorage.get(level)
         WireParking.tick(player, session, book)
-        val stack = player.mainHandItem
-        val stock = WireParts.stock(stack)
-        val binding = WireParts.winding(WireParts.windingSource(player))
         val draft = session.drawing
+        val binding = WireParts.winding(WireParts.windingSource(player))
+        val canStart = draft == null && binding == null && session.grip == null
+        val offhand =
+            when {
+                !canStart -> null
+                action == WireAction.MODE -> WireParts.readyOffhand(player, true)
+                action == WireAction.USE && target != null -> WireParts.readyOffhand(player, target.jack != null)
+                else -> null
+            }
+        val stack = offhand ?: player.mainHandItem
+        val stock = WireParts.stock(stack)
         val pos = player.chunkPosition()
         val nearby = book.near(pos.x, pos.z, 1)
         val reach =
@@ -294,7 +303,13 @@ internal object WireInstall {
                 }
 
                 else -> {
-                    if (draft.parked == null && draft.source != null && !WireParts.stow(player, draft.source)) return fail("slots")
+                    if (draft.parked == null && draft.source != null) {
+                        if (draft.startedInOffhand) {
+                            WireParts.restoreLooseTip(draft.source)
+                        } else if (!WireParts.stow(player, draft.source)) {
+                            return fail("slots")
+                        }
+                    }
                     session.drawing = null
                     session.chunk = Long.MIN_VALUE
                 }
@@ -379,9 +394,16 @@ internal object WireInstall {
                 book.put(run)
                 return true
             }
-            if (!tape && !WireParts.equip(player, stack)) return fail("offhand")
+            if (!tape && offhand == null && !WireParts.equip(player, stack)) return fail("offhand")
             if (stock?.reel == true) setReelTip(stack, null)
-            session.drawing = Drawing(target, stock ?: CableStock(50000), tape, source = stack.takeUnless { tape })
+            session.drawing =
+                Drawing(
+                    target,
+                    stock ?: CableStock(50000),
+                    tape,
+                    source = stack.takeUnless { tape },
+                    startedInOffhand = offhand != null,
+                )
             session.drawing?.lastStep = player.position()
             session.grip = null
             session.revision++

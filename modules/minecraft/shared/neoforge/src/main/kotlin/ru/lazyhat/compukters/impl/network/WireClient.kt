@@ -114,6 +114,7 @@ internal object WireClient {
     fun targetsWire(hit: BlockHitResult): Boolean {
         val player = Minecraft.getInstance().player ?: return false
         if (plan != null || heldEnd != 0L || WireParts.winding(player.offhandItem) != null) return true
+        if (WireParts.readyOffhand(player, false) != null && WireGeometry.target(player.level(), hit) != null) return true
         return WireGeometry.nearest(
             lines.values,
             player.eyePosition,
@@ -124,9 +125,10 @@ internal object WireClient {
     }
 
     fun labels(): List<Component> {
-        val main = Minecraft.getInstance().player?.mainHandItem ?: return emptyList()
+        val player = Minecraft.getInstance().player ?: return emptyList()
+        val main = player.mainHandItem
         val mode =
-            if (plan?.color != 5 && (plan != null || WireParts.stock(main) != null)) {
+            if (plan?.color != 5 && (plan != null || WireParts.stock(main) != null || WireParts.readyOffhand(player, true) != null)) {
                 Component.translatable(
                     if (automatic) "message.compukters.wire.automatic" else "message.compukters.wire.manual",
                     WireKeys.bindings.getValue(WireAction.MODE).translatedKeyMessage,
@@ -221,6 +223,7 @@ internal object WireClient {
             val pressed = key.consumeClick()
             if (client.screen != null || !pressed) continue
             if (plan == null && WireParts.winding(player.offhandItem) == null && heldEnd == 0L &&
+                !(action == WireAction.MODE && WireParts.readyOffhand(player, true) != null) &&
                 !WireParts.tool(
                     stack,
                 ) && stack.item !== Parts.SPOOL.get() && !(stack.isEmpty && lines.isNotEmpty())
@@ -234,7 +237,8 @@ internal object WireClient {
         if (state == null || from == null) {
             val stock = WireParts.stock(stack)
             val held = lines[kotlin.math.abs(heldEnd)]?.let { if (heldEnd > 0) it.end else it.start }
-            val working = held?.kind ?: if (WireParts.finishing(stack)) WireParts.stock(player.offhandItem)?.outer else null
+            val working =
+                held?.kind ?: if (stack.isEmpty || WireParts.finishing(stack)) WireParts.stock(player.offhandItem)?.outer else null
             caption =
                 when {
                     working == Termination.STRIPPED -> {
@@ -245,7 +249,7 @@ internal object WireClient {
                         Component.translatable("message.compukters.wire.stripper")
                     }
 
-                    held != null && !stack.isEmpty -> {
+                    working == Termination.PLUG && (held == null || !stack.isEmpty) -> {
                         Component.translatable("message.compukters.wire.ready")
                     }
 

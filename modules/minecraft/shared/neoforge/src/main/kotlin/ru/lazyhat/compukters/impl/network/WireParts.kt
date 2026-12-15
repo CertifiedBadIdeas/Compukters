@@ -49,6 +49,18 @@ internal object WireParts {
 
     fun windingSource(player: Player): ItemStack = player.offhandItem.takeIf { winding(it) != null } ?: player.mainHandItem
 
+    /** The main-hand click also starts a cable prepared without swapping hands. */
+    fun readyOffhand(
+        player: Player,
+        atJack: Boolean,
+    ): ItemStack? {
+        val main = player.mainHandItem
+        if (!main.isEmpty && (!atJack || main.item !== Items.CRIMPER.get())) return null
+        val source = player.offhandItem
+        val stock = stock(source) ?: return null
+        return source.takeIf { main.isEmpty || stock.outer == Termination.PLUG }
+    }
+
     fun equip(
         player: ServerPlayer,
         source: ItemStack,

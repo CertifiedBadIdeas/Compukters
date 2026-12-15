@@ -80,9 +80,11 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    A reel exposes only the outer end. The first end wound onto the hub stays inside until
    the reel is unwound. To prepare a bare end, put
    the cable in your off hand with **F**. Right-click with a stripper, then with a crimper.
-   Each crimp uses one RJ45 plug from your inventory. Switch the cable back to your main hand.
-2. Leave your off hand free. Right-click a jack with a crimped end, or start on the floor with
-   any end. Your reel or cable moves to the off hand. Changing hotbar slots keeps it there.
+   Each crimp uses one RJ45 plug from your inventory.
+2. Right-click a jack with the prepared cable in either hand. With the cable in your off hand,
+   keep the crimper selected or empty your main hand. You can also start on the floor with
+   any end and an empty main hand. A cable started from the main hand moves to your free
+   off hand. Changing hotbar slots keeps it there.
    Right-click the floor with an empty main hand to fix the path in steps of 1/16 block.
    Mark a point at least every eight blocks.
    **Backspace** undoes a point or cancels an empty draft. Use the same controls with a tape

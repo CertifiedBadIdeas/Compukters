@@ -263,8 +263,27 @@ internal object ComputerCableGameTestScenario {
                 player.inventory.setItem(4, ItemStack(CompuktersRegistry.CONNECTOR.get()))
                 tool(true)
             }.thenExecuteAfter(2) {
-                takeReel()
+                val source = player.offhandItem
                 click(a)
+                helper.assertTrue(
+                    WireInstall.session(player, level).drawing?.source === source &&
+                        player.offhandItem === source && player.mainHandItem.item === CompuktersRegistry.CRIMPER.get(),
+                    "could not start from the off hand immediately after crimping",
+                )
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.BACK)
+                helper.assertTrue(
+                    WireParts.stock(player.offhandItem)?.outer == Termination.PLUG && !hasAttachedModel(player.offhandItem) &&
+                        player.mainHandItem.item === CompuktersRegistry.CRIMPER.get(),
+                    "cancellation moved the off-hand reel or lost the plug",
+                )
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+            }.thenExecuteAfter(2) {
+                click(a)
+                helper.assertTrue(
+                    WireInstall.session(player, level).drawing?.source === player.offhandItem && hasAttachedModel(player.offhandItem),
+                    "empty main hand did not start the off-hand reel",
+                )
                 leaveReach()
                 val reel = requireNotNull(book.at(socket))
                 helper.assertTrue(reel.mm == 50000 && reel.reel && reel.parkedMm in 49000..49999, "jack-only reel drop failed")
