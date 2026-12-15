@@ -238,6 +238,24 @@ internal class WireMesh(
         }
     }
 
+    /** Only real cable ends have fittings. Cursor points and intermediate marks are continuous jacket. */
+    private fun loosePath(
+        path: List<Vec3>,
+        shade: Int,
+        first: Termination?,
+        last: Termination?,
+    ) {
+        if (path.size < 2) return
+        val points = path.toMutableList()
+        val start = first?.let { CableEnd(path.first().point(), it) }
+        val end = last?.let { CableEnd(path.last().point(), it) }
+        if (start != null) cap(start, path[1])
+        if (end != null) cap(end, path[path.lastIndex - 1])
+        if (start != null) seatJacket(points, start, false)
+        if (end != null) seatJacket(points, end, true)
+        tube(points, CableRouting.RADIUS, shade)
+    }
+
     private fun draw(
         run: EthernetRun,
         held: Long = 0L,
@@ -287,21 +305,20 @@ internal class WireMesh(
                 tube(points, CableRouting.RADIUS, color)
             }
             tube(coil, .026, color)
-            val exposed = if (run.reel && run.spans.isEmpty()) run.start else run.end
-            if ((!run.reel || run.spans.isEmpty()) && (exposed.kind == Termination.PLUG || run.reel)) {
-                val tangent =
-                    coil
-                        .last()
-                        .subtract(coil[n - 1])
-                        .multiply(1.0, .0, 1.0)
-                        .normalize()
-                val tip = coil.last().add(tangent.scale(.17)).add(.0, if (run.reel) .085 else .0, .0)
-                val tail = mutableListOf(coil.last(), tip)
-                val end = exposed.copy(point = tip.point())
-                cap(end, coil.last())
-                seatJacket(tail, end, true)
-                tube(tail, .026, color)
+
+            fun tail(
+                at: Vec3,
+                previous: Vec3,
+                kind: Termination,
+            ) {
+                if (!run.reel && kind != Termination.PLUG && kind != Termination.STRIPPED) return
+                val tangent = at.subtract(previous).multiply(1.0, .0, 1.0).normalize()
+                val tip = at.add(tangent.scale(.17)).add(.0, if (run.reel) .085 else .0, .0)
+                loosePath(listOf(at, tip), color, null, kind)
             }
+            // Both loose tips are accessible on a coil. The hub of a reel stays covered.
+            if (!run.reel && run.spans.isEmpty()) tail(coil.first(), coil[1], run.start.kind)
+            if (!run.reel || run.spans.isEmpty()) tail(coil.last(), coil[n - 1], if (run.reel) run.start.kind else run.end.kind)
             if (run.reel) {
                 val height = 2 * base + turns * .052
                 tube(listOf(p, p.add(.0, height, .0)), .173, 0x424e60)
@@ -487,6 +504,8 @@ internal class WireMesh(
             index: Int,
             available: Double,
             toCut: Double? = null,
+            first: Termination? = null,
+            last: Termination? = null,
         ): List<Vertex> {
             val length = from.distanceTo(reel)
             if (length < .001 || available <= .0) return emptyList()
@@ -495,7 +514,8 @@ internal class WireMesh(
             val sag = min(.18, min((mid.y - from.y).coerceAtLeast(.0), (available - length).coerceAtLeast(.0) * .5))
             val mesh = WireMesh(colors[index])
             val bend = mid.add(.0, -sag, .0)
-            mesh.tube(listOf(from, bend, tip), CableRouting.RADIUS, mesh.color)
+            val path = if (sag > .0) listOf(from, bend, tip) else listOf(from, tip)
+            mesh.loosePath(path, mesh.color, first, last.takeIf { available < length })
             if (toCut != null) {
                 val first = from.distanceTo(bend)
                 val a = if (toCut <= first) from else bend
@@ -517,13 +537,16 @@ internal class WireMesh(
             start: EthernetJack? = null,
             cutting: Boolean = false,
             connecting: Boolean = false,
+            first: Termination? = null,
+            last: Termination? = null,
         ): Preview {
             val mesh = WireMesh(colors[index])
             val points = span.points
+            val looseStart = first.takeIf { start == null && index != 5 && !bad }
             if (connecting && !bad && target.jack != null) {
                 val end = CableEnd(target.point, Termination.PLUG, target.jack)
                 mesh.cap(end, points[points.lastIndex - 1].vec())
-                mesh.tube(socketPath(points.map { it.vec() }, start, target.jack), CableRouting.RADIUS, mesh.color)
+                mesh.loosePath(socketPath(points.map { it.vec() }, start, target.jack), mesh.color, looseStart, null)
                 return Preview(mesh.vertices, target.point.vec())
             }
             val lead = cableLead(target.point, target.jack)
@@ -539,7 +562,7 @@ internal class WireMesh(
             val floor = if (split < 0) points.lastIndex - 1 else split
             val shade = if (bad) 0xff4949 else mesh.color
             val path = socketPath(points.take(floor + 1).map { it.vec() }, start, null)
-            mesh.tube(path, CableRouting.RADIUS, shade)
+            mesh.loosePath(path, shade, looseStart, last.takeIf { target.jack == null && index != 5 && !bad })
             if (cutting && floor < points.lastIndex) {
                 val guide = if (bad) shade else 0xffc258
                 if (split < 0) {

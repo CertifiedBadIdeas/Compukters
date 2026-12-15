@@ -177,9 +177,8 @@ internal object WireNetwork {
                             if (draft.spans.isEmpty()) {
                                 byteArrayOf()
                             } else {
-                                EthernetCodec.encode(
-                                    draft.run(1, CableEnd(draft.current.point, Termination.CUT), null),
-                                )
+                                val tip = if (!draft.measure && draft.mm == draft.stock.mm) draft.stock.inner else Termination.CUT
+                                EthernetCodec.encode(draft.run(1, CableEnd(draft.current.point, tip), null))
                             }
                         WireSnapshot(
                             -1,

@@ -292,6 +292,42 @@ class WireInteractionTest {
     }
 
     @Test
+    fun loosePlugFollowsTheRealEndDuringPlacement() {
+        val span = line.spans.first()
+        val plug = Termination.PLUG
+        val cut = Termination.CUT
+        val target = WireTarget(b)
+
+        fun preview(
+            first: Termination?,
+            last: Termination?,
+        ) = WireMesh.preview(span, target, 0, false, first = first, last = last).vertices
+
+        val loose = line.copy(start = CableEnd(a, plug), end = CableEnd(b, plug), spans = listOf(span))
+        assertEquals(WireMesh.build(loose, 0), preview(plug, plug))
+        assertEquals(WireMesh.build(loose.copy(end = CableEnd(b, cut)), 0), preview(plug, null))
+        assertEquals(WireMesh.build(loose.copy(start = CableEnd(a, cut)), 0), preview(null, plug))
+        assertEquals(preview(null, null), preview(cut, cut))
+
+        val hand = Vec3(6.0, .0, .0)
+        assertEquals(preview(plug, plug), WireMesh.feed(a.vec(), hand, 0, 4.0, first = plug, last = plug))
+        assertEquals(preview(null, plug), WireMesh.feed(a.vec(), hand, 0, 4.0, last = plug))
+        assertEquals(WireMesh.feed(a.vec(), hand, 0, 8.0), WireMesh.feed(a.vec(), hand, 0, 8.0, last = plug))
+    }
+
+    @Test
+    fun looseCoilExposesBothPlugsAndReelOnlyItsOutsidePlug() {
+        val tip = CableEnd(a, Termination.PLUG)
+        val coil = EthernetRun(1, tip, tip, emptyList(), coilMm = 2500)
+
+        fun contacts(run: EthernetRun) = WireMesh.build(run, 0).count { (it.color shr 16 and 255) > 120 && (it.color and 255) < 110 }
+        assertEquals(2 * 8 * 24, contacts(coil))
+        assertEquals(8 * 24, contacts(coil.copy(end = line.start)))
+        assertEquals(8 * 24, contacts(coil.copy(reel = true)))
+        assertEquals(0, contacts(coil.copy(start = line.start, reel = true)))
+    }
+
+    @Test
     fun plugHasFlatSidesAndRaisedLatch() {
         val plug = line.copy(start = line.start.copy(kind = Termination.PLUG))
         val loose = WireMesh.build(plug, 0)
