@@ -28,6 +28,7 @@ internal object WireClient {
     private val lines = linkedMapOf<Long, EthernetRun>()
     private val meshes = linkedMapOf<Long, List<Vertex>>()
     private var plan: WireSnapshot? = null
+    private var startPlug: WireMesh.StartPlug? = null
     private var fixed = 0.0
     private var tail = emptyList<Vertex>()
     private var previewLength = 0.0
@@ -50,6 +51,7 @@ internal object WireClient {
         lines.clear()
         meshes.clear()
         plan = null
+        startPlug = null
         tail = emptyList()
         lastTarget = null
         caption = null
@@ -74,6 +76,7 @@ internal object WireClient {
         if (packet.id < 0) {
             automatic = packet.automatic
             plan = packet.takeIf { it.from != null }
+            startPlug = if (run == null) WireMesh.startPlug(packet.from, packet.color) else null
             fixed = run?.metres ?: 0.0
             previewLength = 0.0
             tail = emptyList()
@@ -156,6 +159,7 @@ internal object WireClient {
             for (v in vertices)out += v.copy(point = v.point.subtract(camera))
         }
         meshes.values.forEach(::add)
+        startPlug?.let { add(it.vertices) }
         add(tail)
         val line = lines[kotlin.math.abs(heldEnd)]
         val client = Minecraft.getInstance()
@@ -185,7 +189,9 @@ internal object WireClient {
                     val side = forward.cross(up).scale(if (left) -1.0 else 1.0)
                     val spool = camera.add(forward.scale(.68)).add(side.scale(.57)).subtract(up.scale(.34))
                     val remaining = if (state == null) stock.mm / 1000.0 else state.available / 1000.0 - fixed - previewLength
-                    add(WireMesh.feed(from.vec(), spool, stock.color, remaining))
+                    val origin = from.vec()
+                    val feed = if (preview == null) startPlug?.boot ?: origin else origin
+                    add(WireMesh.feed(feed, spool, stock.color, remaining - origin.distanceTo(feed)))
                 }
             }
         }

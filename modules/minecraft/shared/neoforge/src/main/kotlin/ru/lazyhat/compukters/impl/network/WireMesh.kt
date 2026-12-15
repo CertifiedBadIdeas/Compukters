@@ -13,6 +13,7 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.peripheral.ConfiguratorOutlineMesh.Vertex
+import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.PI
@@ -305,7 +306,25 @@ internal class WireMesh(
         }
     }
 
+    class StartPlug(
+        val vertices: List<Vertex>,
+        val boot: Vec3,
+    )
+
     companion object {
+        // With no fixed spans yet, the socket is the only stable reference for the plug.
+        fun startPlug(
+            from: WireTarget?,
+            index: Int,
+        ): StartPlug? {
+            val jack = from?.jack ?: return null
+            if (index == 5) return null // tape measure
+            val boot = cableLead(from.point, jack)[1].vec()
+            val mesh = WireMesh(colors[index])
+            mesh.cap(CableEnd(from.point, Termination.PLUG, jack), boot)
+            return StartPlug(mesh.vertices, boot)
+        }
+
         val colors = intArrayOf(0x42c7ff, 0xffa245, 0x66e5af, 0xbb90ff, 0xfc637b, 0xffde74)
 
         fun build(

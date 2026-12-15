@@ -14,6 +14,7 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -112,6 +113,34 @@ class WireInteractionTest {
                 assertEquals(1.0, n.length(), .00001)
             }
         }
+    }
+
+    @Test
+    fun socketShowsTheSamePlugBeforeTheFirstMarkAndAfterIt() {
+        for ((i, point) in listOf(
+            CablePoint(.66, .4, 1.01),
+            CablePoint(.34, .4, -.01),
+            CablePoint(1.01, .5, .5),
+            CablePoint(-.01, .5, .5),
+        ).withIndex()) {
+            val jack = EthernetJack(0, i, i >= 2)
+            val target = WireTarget(point, jack)
+            val lead = cableLead(point, jack)
+            val plug = requireNotNull(WireMesh.startPlug(target, i))
+            val fixed =
+                EthernetRun(
+                    1,
+                    CableEnd(point, Termination.PLUG, jack),
+                    CableEnd(lead.last(), Termination.CUT),
+                    listOf(CableSpan(lead)),
+                )
+            assertTrue(plug.vertices.isNotEmpty())
+            assertEquals(lead[1].vec(), plug.boot)
+            assertEquals(plug.vertices, WireMesh.build(fixed, i).take(plug.vertices.size))
+            assertEquals(null, WireMesh.startPlug(target, 5))
+        }
+        assertEquals(null, WireMesh.startPlug(WireTarget(a), 0))
+        assertEquals(null, WireMesh.startPlug(null, 0))
     }
 
     @Test
