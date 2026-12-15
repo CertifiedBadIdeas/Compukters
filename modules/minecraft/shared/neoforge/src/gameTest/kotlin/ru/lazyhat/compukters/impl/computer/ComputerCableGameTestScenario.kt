@@ -477,7 +477,7 @@ internal object ComputerCableGameTestScenario {
                     "winding moved the inside plug to the outside",
                 )
                 helper.assertTrue(
-                    WireParts.replace(player, player.mainHandItem, CableStock(1600, Termination.PLUG, Termination.PLUG, false)),
+                    WireParts.replace(player, player.mainHandItem, CableStock(3037, Termination.PLUG, Termination.PLUG, false)),
                     "could not prepare local patch",
                 )
             }.thenExecuteAfter(2) { click(a) }
@@ -488,6 +488,7 @@ internal object ComputerCableGameTestScenario {
             .thenExecuteAfter(2) { click(a, true) }
             .thenExecuteAfter(2) {
                 val loop = requireNotNull(book.at(socket))
+                helper.assertTrue(loop.mm == 3037 && loop.spans.size == 1, "adjacent ports needed extra marks or lost length")
                 helper.assertTrue(book.at(socket.copy(socket = 1)) === loop, "second jack on same computer rejected")
                 val ports = ComputerCableMessages.interfaces(level, a)
                 helper.assertTrue(
@@ -546,6 +547,43 @@ internal object ComputerCableGameTestScenario {
                     book[next] == null && WireParts.stock(player.mainHandItem)?.mm == 50000,
                     "standalone reel drop must be left to vanilla",
                 )
+                helper.assertTrue(
+                    WireParts.replace(player, player.mainHandItem, CableStock(23500, Termination.PLUG)),
+                    "reel for measured cut",
+                )
+                player.inventory.setItem(4, ItemStack(CompuktersRegistry.CONNECTOR.get()))
+            }.thenExecuteAfter(2) { click(a) }
+            .thenExecuteAfter(2) { click(a, true) }
+            .thenExecuteAfter(2) {
+                val session = WireInstall.session(player, level)
+                helper.assertTrue(
+                    session.drawing
+                        ?.locked
+                        ?.jack
+                        ?.socket == 1,
+                    "measuring did not select the second socket",
+                )
+                player.setPos(a.x + 1.7, a.y.toDouble(), a.z + 3.05)
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
+                aim(Vec3.atCenterOf(a).add(-.16, -.1, .5))
+                WireInstall.act(player, WireAction.USE)
+            }.thenExecuteAfter(2) {
+                val session = WireInstall.session(player, level)
+                WireParking.tick(player, session, book)
+                val line = requireNotNull(book.at(socket))
+                helper.assertTrue(line.mm == 1469 && line.end.jack == null && line.end.kind == Termination.CUT, "wrong cut")
+                helper.assertTrue(line.end.point.y < a.y + .05 && book.at(socket.copy(socket = 1)) == null, "bare end in socket")
+                helper.assertTrue(session.onFloor && session.grip?.first === line, "short end lost after cutting to socket")
+                WireInstall.act(player, WireAction.USE)
+            }.thenExecuteAfter(2) {
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.CRIMPER.get()))
+                WireInstall.act(player, WireAction.USE)
+            }.thenExecuteAfter(2) {
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+                click(a, true)
+                val joined = requireNotNull(book.at(socket.copy(socket = 1)))
+                helper.assertTrue(joined.mm == 1469 && joined.start.jack == socket, "measured cut did not fit after crimping")
+                book.remove(joined.id)
             }.thenSucceed()
     }
 }

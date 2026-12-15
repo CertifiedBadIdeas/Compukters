@@ -226,6 +226,55 @@ object CableRouting {
         return if (out.size in 2..384) CableSpan(out) else null
     }
 
+    /** A U with straight legs. Longer cables take full turns at one jacket spacing per revolution. */
+    private fun returnBend(
+        a: CablePoint,
+        b: CablePoint,
+        outward: CablePoint,
+        length: Double,
+    ): List<CablePoint>? {
+        val mid = a.toward(b, .5)
+        val across = b - mid
+        val r = across.norm()
+        val steps = 32
+        val step = 2 * PI / steps
+        val chord = 2 * r * sin(step / 2)
+        val half = steps / 2 * chord
+        if (length <= half) {
+            // A shallow half ellipse fits even a few millimetres of extra cable.
+            var low = .0
+            var high = r
+            repeat(20) {
+                val depth = (low + high) / 2
+                var distance = .0
+                for (j in 1..steps / 2) {
+                    val t = (j - .5) * step
+                    val dx = chord * sin(t)
+                    val dz = chord * cos(t) * depth / r
+                    distance += sqrt(dx * dx + dz * dz)
+                }
+                if (distance < length) low = depth else high = depth
+            }
+            return (1 until steps / 2).map { j ->
+                mid - across * cos(j * step) + outward * (high * sin(j * step))
+            }
+        }
+        val rise = SPACING / steps
+        val lap = steps * sqrt(chord * chord + rise * rise)
+        val turns = ((length - half - .55) / (lap + SPACING)).toInt().coerceAtLeast(0)
+        if (turns > 8) return null
+        val count = turns * steps + steps / 2
+        val pitch = if (turns == 0) .0 else rise
+        val height = pitch * count
+        val spare = length - count * sqrt(chord * chord + pitch * pitch)
+        // The return leg descends to the floor, so the two legs differ in length.
+        val reach = (spare * spare - height * height) / (2 * spare)
+        return (0..count).map { j ->
+            val t = j * step
+            mid - across * cos(t) + outward * (reach + r * sin(t)) + CablePoint(.0, j * pitch, .0)
+        }
+    }
+
     /** Fit the cable allowance entirely between the last anchor and destination. */
     fun slack(
         span: CableSpan,
@@ -233,7 +282,7 @@ object CableRouting {
         side: Int = 1,
     ): CableSpan? {
         if (metres < .0005) return span
-        if (metres > 5.001) return null
+        if (span.metres + metres > 50.001) return null
         val pts = span.points
         val i =
             (1 until pts.size)
@@ -248,6 +297,21 @@ object CableRouting {
         if (len < .28) return null
         val dir = (b - a) * (1 / len)
         val normal = CablePoint(-dir.z, 0.0, dir.x) * side.toDouble()
+        // Parallel descents from closely spaced sockets leave very little room across
+        // the cable. Carry slack out in front of both leads, regardless of wiring order.
+        if (len <= .8 && i + 1 < pts.size) {
+            val right = b - pts[i + 1]
+            val facing = right.dot(normal)
+            val left = pts.getOrNull(i - 2)?.let { a - it }
+            val parallel = left != null && left.y < 0 && facing * left.dot(normal) > 0
+            if (right.y < 0 && (parallel || (left == null && abs(facing) > .001 && metres < .79))) {
+                val turn = returnBend(a, b, normal * kotlin.math.sign(facing), len + metres) ?: return null
+                val route = pts.take(i) + turn + pts.drop(i)
+                if (route.size > 384) return null
+                return CableSpan(route).takeIf { abs(it.metres - span.metres - metres) < .00001 }
+            }
+        }
+        if (metres > 5.001) return null
         val mid = a.toward(b, .5)
         val half = min(.5, len * .38)
         val turns = ceil(metres / 2.5).toInt()

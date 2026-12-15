@@ -51,6 +51,7 @@ internal data class WireSnapshot(
     val extra: Int = 0,
     val color: Int = 0,
     val heldEnd: Long = 0L,
+    val onFloor: Boolean = false,
     val automatic: Boolean = false,
 ) : CustomPacketPayload {
     override fun type() = TYPE
@@ -90,7 +91,10 @@ internal data class WireSnapshot(
                 StreamEncoder { b, p ->
                     b.writeLong(p.id)
                     b.writeByteArray(p.bytes)
-                    if (p.id == GRIP) b.writeLong(p.heldEnd)
+                    if (p.id == GRIP) {
+                        b.writeLong(p.heldEnd)
+                        b.writeBoolean(p.onFloor)
+                    }
                     if (p.id == -1L) {
                         writeTarget(b, p.from)
                         writeTarget(b, p.to)
@@ -104,7 +108,7 @@ internal data class WireSnapshot(
                     val id = b.readLong()
                     val bytes = b.readByteArray(EthernetCodec.MAX_BYTES)
                     if (id == GRIP) {
-                        WireSnapshot(id, heldEnd = b.readLong())
+                        WireSnapshot(id, heldEnd = b.readLong(), onFloor = b.readBoolean())
                     } else if (id == -1L) {
                         WireSnapshot(
                             id,
@@ -149,13 +153,15 @@ internal object WireNetwork {
             val key = chunkKey(pos.x, pos.z)
             // Signed line ID identifies the held end. The installed geometry remains authoritative.
             val heldEnd = s.grip?.let { (line, end) -> if (end) line.id else -line.id } ?: 0L
-            if (s.seen == book.revision && s.chunk == key && s.revision == s.sentRevision && s.sentGrip == heldEnd) continue
+            val gripChanged = s.sentGrip != heldEnd || s.sentOnFloor != s.onFloor
+            if (s.seen == book.revision && s.chunk == key && s.revision == s.sentRevision && !gripChanged) continue
             if (!NetworkRegistry.hasChannel(player.connection, WireSnapshot.TYPE.id())) continue
 
             fun send(packet: WireSnapshot) = PacketDistributor.sendToPlayer(player, packet)
             if (s.seen < 0) send(WireSnapshot(0))
-            if (s.sentGrip != heldEnd) {
-                send(WireSnapshot(WireSnapshot.GRIP, heldEnd = heldEnd))
+            if (gripChanged) {
+                send(WireSnapshot(WireSnapshot.GRIP, heldEnd = heldEnd, onFloor = s.onFloor))
+                s.sentOnFloor = s.onFloor
                 s.sentGrip = heldEnd
             }
             if (s.revision != s.sentRevision) {

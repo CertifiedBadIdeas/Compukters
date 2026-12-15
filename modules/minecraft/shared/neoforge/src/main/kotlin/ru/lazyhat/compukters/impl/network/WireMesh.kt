@@ -306,6 +306,11 @@ internal class WireMesh(
         }
     }
 
+    class Preview(
+        val vertices: List<Vertex>,
+        val feed: Vec3,
+    )
+
     class StartPlug(
         val vertices: List<Vertex>,
         val boot: Vec3,
@@ -383,14 +388,34 @@ internal class WireMesh(
             return mesh.vertices
         }
 
-        fun span(
+        /** Measure right up to the socket, but keep the jacket on the floor until the plug is seated. */
+        fun preview(
             span: CableSpan,
+            target: WireTarget,
             index: Int,
             bad: Boolean,
-        ): List<Vertex> =
-            WireMesh(colors[index])
-                .apply {
-                    tube(span.points.map { it.vec() }, CableRouting.RADIUS, if (bad) 0xff4949 else color)
-                }.vertices
+        ): Preview {
+            val mesh = WireMesh(colors[index])
+            val points = span.points
+            val lead = cableLead(target.point, target.jack)
+            val split =
+                if (index == 5 ||
+                    target.jack == null
+                ) {
+                    points.lastIndex
+                } else {
+                    points.indexOfLast { it.distance(lead.last()) < .00001 }
+                }
+            val floor = split.coerceAtLeast(0)
+            val shade = if (bad) 0xff4949 else mesh.color
+            mesh.tube(points.take(floor + 1).map { it.vec() }, CableRouting.RADIUS, shade)
+            if (floor < points.lastIndex) {
+                val guide = if (bad) shade else 0xffc258
+                for (i in 2 until lead.lastIndex step 2) {
+                    mesh.tube(listOf(lead[i].vec(), lead[i + 1].vec()), .011, guide)
+                }
+            }
+            return Preview(mesh.vertices, points[floor].vec())
+        }
     }
 }

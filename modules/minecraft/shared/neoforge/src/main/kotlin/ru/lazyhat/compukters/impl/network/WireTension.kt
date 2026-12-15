@@ -161,6 +161,20 @@ internal object WireTension {
         b: Vec3,
     ) = player.level().clip(ClipContext(a, b, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
 
+    /** A measured cut must not pull out marks just to reach the player's hand. */
+    fun selectMeasuredEnd(
+        player: ServerPlayer,
+        session: Installer,
+        line: EthernetRun,
+    ) {
+        val grip = hand(player).grip
+        val last = line.spans.last()
+        val available = last.metres + line.coilMm / 1000.0
+        val route = path(line, true, grip)
+        session.onFloor = route.zipWithNext { a, b -> a.distanceTo(b) }.sum() > available + TOLERANCE ||
+            ray(player, route[route.lastIndex - 1], grip).type != HitResult.Type.MISS
+    }
+
     fun tick(
         player: ServerPlayer,
         session: Installer,
@@ -173,6 +187,16 @@ internal object WireTension {
         }
         if (!player.isAlive || !player.offhandItem.isEmpty) {
             drop(player, session, book)
+            return
+        }
+        if (session.onFloor) {
+            val tip = (if (end) line.end else line.start).point.vec()
+            val reach = player.blockInteractionRange() + .35
+            if (tip.distanceToSqr(player.eyePosition) > reach * reach ||
+                ray(player, player.eyePosition, tip).type != HitResult.Type.MISS
+            ) {
+                session.grip = null
+            }
             return
         }
         val grip = hand(player).grip

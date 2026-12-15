@@ -32,11 +32,14 @@ internal object WireClient {
     private var fixed = 0.0
     private var tail = emptyList<Vertex>()
     private var previewLength = 0.0
+    private var previewEnd: Vec3? = null
+    private var instruction: Component? = null
     private var lastTarget: WireTarget? = null
     private var lastCutting = false
     private var caption: Component? = null
     private var world: Any? = null
     private var heldEnd = 0L
+    private var onFloor = false
     private var automatic = false
 
     fun register(bus: IEventBus) {
@@ -47,6 +50,7 @@ internal object WireClient {
 
     private fun clear() {
         heldEnd = 0L
+        onFloor = false
         automatic = false
         lines.clear()
         meshes.clear()
@@ -55,6 +59,8 @@ internal object WireClient {
         tail = emptyList()
         lastTarget = null
         caption = null
+        instruction = null
+        previewEnd = null
         fixed = 0.0
     }
 
@@ -68,8 +74,9 @@ internal object WireClient {
         if (packet.id == WireSnapshot.GRIP) {
             val old = heldEnd
             heldEnd = packet.heldEnd
+            onFloor = packet.onFloor
             lines[kotlin.math.abs(old)]?.let { meshes[it.id] = WireMesh.build(it, it.color) }
-            lines[kotlin.math.abs(heldEnd)]?.let { meshes[it.id] = WireMesh.gripped(it, heldEnd) }
+            if (!onFloor) lines[kotlin.math.abs(heldEnd)]?.let { meshes[it.id] = WireMesh.gripped(it, heldEnd) }
             return
         }
         val run = if (packet.bytes.isEmpty()) null else EthernetCodec.decode(packet.bytes)
@@ -79,6 +86,8 @@ internal object WireClient {
             startPlug = if (run == null) WireMesh.startPlug(packet.from, packet.color) else null
             fixed = run?.metres ?: 0.0
             previewLength = 0.0
+            instruction = null
+            previewEnd = null
             tail = emptyList()
             caption = null
         } else if (run != null) {
@@ -90,7 +99,7 @@ internal object WireClient {
             meshes.remove(
                 packet.id,
             )
-        } else if (packet.id > 0 && packet.id == kotlin.math.abs(heldEnd)) {
+        } else if (!onFloor && packet.id > 0 && packet.id == kotlin.math.abs(heldEnd)) {
             meshes[packet.id] = WireMesh.gripped(run, heldEnd)
         } else {
             meshes[packet.id] = WireMesh.build(run, if (packet.id < 0) packet.color else run.color)
@@ -125,7 +134,7 @@ internal object WireClient {
             } else {
                 null
             }
-        return listOfNotNull(caption, mode)
+        return listOfNotNull(caption, instruction ?: mode)
     }
 
     /** Consume the player's actual drop binding before vanilla tosses the selected stack. */
@@ -164,7 +173,7 @@ internal object WireClient {
         val line = lines[kotlin.math.abs(heldEnd)]
         val client = Minecraft.getInstance()
         val player = client.player ?: return out
-        if (line != null) {
+        if (line != null && !onFloor) {
             val hand = WireTension.hand(player, if (client.options.cameraType.isFirstPerson) camera else player.eyePosition)
             add(WireMesh.inHand(line, heldEnd > 0, hand))
         } else if (client.options.cameraType.isFirstPerson && !client.options.hideGui) {
@@ -180,8 +189,8 @@ internal object WireClient {
                         ?.toLongOrNull()
                         ?.let(lines::get)
                         ?.takeIf { key == "w${it.id}_${it.winding}" }
-                val preview = lastTarget?.takeIf { state != null && tail.isNotEmpty() && previewLength > 0 }
-                val from = preview?.point ?: state?.from?.point ?: winding?.start?.point
+                val preview = previewEnd?.takeIf { state != null && previewLength > 0 }
+                val from = preview ?: state?.from?.point?.vec() ?: winding?.start?.point?.vec()
                 if (from != null && state?.color != 5) {
                     val forward = player.lookAngle
                     val up = player.getUpVector(1f)
@@ -189,7 +198,7 @@ internal object WireClient {
                     val side = forward.cross(up).scale(if (left) -1.0 else 1.0)
                     val spool = camera.add(forward.scale(.68)).add(side.scale(.57)).subtract(up.scale(.34))
                     val remaining = if (state == null) stock.mm / 1000.0 else state.available / 1000.0 - fixed - previewLength
-                    val origin = from.vec()
+                    val origin = from
                     val feed = if (preview == null) startPlug?.boot ?: origin else origin
                     add(WireMesh.feed(feed, spool, stock.color, remaining - origin.distanceTo(feed)))
                 }
@@ -294,22 +303,43 @@ internal object WireClient {
                 state.extra < 0 -> if (cutting) 0 else state.available - used
                 else -> state.extra
             }
-        val span = base?.let { CableRouting.slack(it, extra / 1000.0) }
+        val span =
+            base?.let {
+                if (extra <= 0) it else CableRouting.slack(it, (used + extra) / 1000.0 - fixed - it.metres)
+            }
         val invalid = used + maxOf(0, extra) > state.available || (base != null && span == null)
         previewLength = if (invalid) 0.0 else span?.metres ?: 0.0
-        if (base != null) tail = WireMesh.span(span ?: base, state.color, invalid)
+        previewEnd = null
+        instruction = null
+        if (base != null && target != null) {
+            val route = span ?: base
+            val preview = WireMesh.preview(route, target, state.color, invalid)
+            tail = preview.vertices
+            previewEnd = preview.feed
+        }
+        if (target?.jack != null && state.color != 5 && !invalid) {
+            val key =
+                when {
+                    cutting -> "cut_here"
+                    state.to == null -> "select_port"
+                    state.available > used + extra -> "cutters"
+                    WireParts.stock(player.offhandItem, true)?.inner == Termination.PLUG -> "connect_here"
+                    else -> "finish_floor"
+                }
+            instruction = Component.translatable("message.compukters.wire.$key")
+        }
         caption =
             when {
                 invalid -> {
                     Component.translatable("message.compukters.wire.slack")
                 }
 
-                state.to != null -> {
+                target?.jack != null -> {
                     Component.translatable(
                         "message.compukters.wire.lock",
-                        metres(used),
+                        metres(used + extra),
+                        WireKeys.bindings.getValue(WireAction.EXTRA).translatedKeyMessage,
                         metres(extra),
-                        metres(state.available - used - extra),
                     )
                 }
 

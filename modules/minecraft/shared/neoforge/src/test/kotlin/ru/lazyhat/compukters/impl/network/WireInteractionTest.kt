@@ -144,6 +144,29 @@ class WireInteractionTest {
     }
 
     @Test
+    fun adjacentSocketsUseTheSpaceInFrontInEitherDirection() {
+        val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
+        for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
+            val base = requireNotNull(WireGeometry.leg(from, to, emptyList()))
+            assertEquals(1469, base.mm)
+            val start = cableLead(from.point, from.jack).last()
+            val floor = cableLead(to.point, to.jack).last()
+            for (mm in listOf(1470, 1519, 1600, 1669, 1983, 2969, 3037, 8000, 10000)) {
+                val route = requireNotNull(CableRouting.slack(base, mm / 1000.0 - base.metres)) { "failed to fit $mm mm" }
+                assertEquals(mm, route.mm)
+                assertEquals(from.point, route.points.first())
+                assertEquals(to.point, route.points.last())
+                val bend = route.points.dropWhile { it != start }.takeWhile { it != floor }
+                assertTrue(bend.size > 2)
+                assertTrue(bend.all { it.z >= floor.z - .0001 && it.x in 0.3399..0.6601 })
+                val preview = WireMesh.preview(route, to, 0, false)
+                assertEquals(floor.vec(), preview.feed)
+                assertTrue(preview.vertices.none { it.point.distanceTo(to.point.vec()) < .12 })
+            }
+        }
+    }
+
+    @Test
     fun plugHasFlatSidesAndRaisedLatch() {
         val plug = line.copy(start = line.start.copy(kind = Termination.PLUG))
         val loose = WireMesh.build(plug, 0)

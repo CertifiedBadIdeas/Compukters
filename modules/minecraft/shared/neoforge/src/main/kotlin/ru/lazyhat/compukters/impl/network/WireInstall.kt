@@ -84,12 +84,17 @@ internal class Installer(
     var drawing: Drawing? = null
     val recoveries = mutableMapOf<Long, Long>()
     var lastGrip: Vec3? = null
+    var onFloor = false
     var grip: Pair<EthernetRun, Boolean>? = null
         set(value) {
-            if (value == null || value.first.id != field?.first?.id) lastGrip = null
+            if (value == null || value.first.id != field?.first?.id || value.second != field?.second) {
+                lastGrip = null
+                onFloor = false
+            }
             field = value
         }
     var sentGrip = 0L
+    var sentOnFloor = false
 
     var lastAction = Long.MIN_VALUE
     var revision = 0L
@@ -499,8 +504,20 @@ internal object WireInstall {
         book.put(run)
         session.drawing = null
         session.revision++
-        if (!park && second != Termination.PLUG) session.grip = run to true
-        player.hint(if (second == Termination.PLUG) "done" else "cut", metres(required))
+        if (!park && second != Termination.PLUG) {
+            session.grip = run to true
+            if (endJack != null) {
+                WireTension.selectMeasuredEnd(player, session, run)
+            }
+        }
+        player.hint(
+            when {
+                session.onFloor -> "cut_floor"
+                second == Termination.PLUG -> "done"
+                else -> "cut"
+            },
+            metres(required),
+        )
         return true
     }
 
