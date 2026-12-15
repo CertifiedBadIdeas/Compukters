@@ -18,6 +18,7 @@
 
 import compukter.filesystem.FileSystem
 import compukter.filesystem.Path
+import compukter.network.Messages
 import compukter.network.NetworkDaemon
 import compukter.network.Sockets
 import compukter.process.Process
@@ -64,7 +65,38 @@ private fun parse(text: String): Settings {
     return Settings(address, prefix, gateway, dns)
 }
 
+private fun simple(args: Array<String>) {
+    if (args[0] == "ping") {
+        require(args.size == 2)
+        val target = args[1]
+        val ticks = if (target.indexOf('.') >= 0) Messages.ping(ip(target)) else Messages.ping(target)
+        println("reply from " + target + " in " + ticks + " ticks")
+        return
+    }
+    require(args.size >= 2)
+    if (args[1] == "name") {
+        require(args.size <= 3)
+        if (args.size == 3) Messages.setName(args[2])
+        println("name " + Messages.name())
+    } else if (args[1] == "info" && args.size == 2) {
+        println("name " + Messages.name())
+        val info = Sockets().info(0)
+        println("eth0 " + format(info.address) + "/" + info.prefixLength)
+    } else if (args[1] == "discover" && args.size == 2) {
+        val hosts = Messages.discover()
+        if (hosts.size == 0) println("no other computers found")
+        for (host in hosts) {
+            println(host.name + " " + format(host.address))
+            for (service in host.services) println("  " + host.name + "/" + service.name)
+        }
+    } else throw IllegalArgumentException("Invalid command")
+}
+
 private fun command(args: Array<String>) {
+    if (args.size > 0 && (args[0] == "net" || args[0] == "ping")) {
+        simple(args)
+        return
+    }
     require(args.size >= 2 && (args[1] == "eth0" || args[1] == "eth1"))
     val nic = if (args[1] == "eth0") 0 else 1
     val path = Path("/etc/netd" + nic + ".conf")
@@ -104,6 +136,8 @@ fun main(args: Array<String>) {
         command(args)
     } catch (failure: IllegalArgumentException) {
         println("invalid settings or arguments")
+        println("net info | net name [NAME] | net discover")
+        println("ping HOST|IP")
         println("netd status|auto|dhcp eth0|eth1")
         println("netd static ethN IP/PREFIX [GATEWAY [DNS]]")
         println("netd lookup ethN NAME")

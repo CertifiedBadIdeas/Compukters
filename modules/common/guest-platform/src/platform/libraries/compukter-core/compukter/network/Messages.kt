@@ -1,0 +1,186 @@
+/*
+ * The Compukters Developers
+ *
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package compukter.network
+
+import compukter.filesystem.FileSystem
+import compukter.filesystem.Path
+import compukter.filesystem.decodeUtf8
+import compukter.filesystem.encodeUtf8
+import compukter.io.IOException
+import compukter.process.Ipc
+
+public class LanService internal constructor(public val name: String, public val port: Int, private val token: Int) {
+    internal fun packet(kind: Int, data: ByteArray): ByteArray = Lan.frame(kind, token, data)
+}
+
+public class LanHost internal constructor(
+    public val name: String,
+    public val address: Int,
+    public val services: List<LanService>,
+)
+
+public class LanMessage internal constructor(
+    public val source: Int,
+    public val bytes: ByteArray,
+    public val isText: Boolean,
+) {
+    public fun text(): String {
+        if (!isText) throw IOException("Binary message")
+        return decodeUtf8(bytes, "message")
+    }
+}
+
+public class MessageChannel internal constructor(private val socket: Socket) {
+    public fun receive(ticks: Int): LanMessage? {
+        require(ticks in 0..65535)
+        val until = Network.tick + ticks
+        var left = ticks
+        while (true) {
+            val d = socket.receive(left) ?: return null
+            val kind = Lan.kind(d.payload)
+            if ((kind == Lan.TEXT || kind == Lan.BYTES) && Wire.get32(d.payload, 4) == socket.bindingId()) {
+                return LanMessage(d.source, Lan.body(d.payload), kind == Lan.TEXT)
+            }
+            left = (until - Network.tick).toInt()
+            if (left <= 0) return null
+        }
+    }
+
+    public fun receive(): LanMessage {
+        while (true) {
+            val message = receive(65535)
+            if (message != null) return message
+        }
+    }
+
+    public fun close() { socket.close() }
+}
+
+/** Share the same Sockets reader with other IPC consumers in the process. */
+public class MessageClient(private val sockets: Sockets, private val nic: Int) {
+    public fun open(service: String): MessageChannel {
+        require(Lan.valid(service))
+        return MessageChannel(sockets.bindService(nic, 0, encodeUtf8(service, "service")))
+    }
+
+    public fun discover(): List<LanHost> {
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val response = sockets.request(nic, pid, NetProtocol.DISCOVER, 0, 0, 0, ByteArray(0))
+        val hosts = ArrayList<LanHost>()
+        for (row in decodeUtf8(NetProtocol.payload(response), "LAN").split('\n')) {
+            if (row.isEmpty()) continue
+            val address = row.substringBefore(' ').toInt()
+            val host = Lan.parse(address, row.substringAfter(' ')) ?: throw IOException("Invalid LAN directory")
+            hosts.add(host)
+        }
+        return hosts
+    }
+
+    private fun find(hosts: List<LanHost>, name: String): LanHost {
+        require(Lan.valid(name))
+        var found: LanHost? = null
+        for (host in hosts) {
+            if (host.name == name) {
+                if (found != null) throw IOException("Ambiguous computer name")
+                found = host
+            }
+        }
+        return found ?: throw IOException("Computer not found")
+    }
+
+    public fun ping(name: String): Long = ping(find(discover(), name).address)
+
+    /** Round trip to a live netd, in link ticks. */
+    public fun ping(address: Int): Long {
+        require(address != 0 && address != -1)
+        val socket = sockets.bind(nic, 0)
+        try {
+            val start = Network.tick
+            val id = start.toInt() xor socket.bindingId()
+            socket.send(address, Lan.PORT, Lan.frame(Lan.PING, id, ByteArray(0)))
+            while (true) {
+                val left = start + 80 - Network.tick
+                if (left <= 0L) throw IOException("Ping timeout")
+                val d = socket.receive(left.toInt()) ?: throw IOException("Ping timeout")
+                if (d.source == address && d.port == Lan.PORT && d.payload.size == 8 &&
+                    Lan.kind(d.payload) == Lan.PONG && Wire.get32(d.payload, 4) == id) return Network.tick - start
+            }
+        } finally {
+            socket.close()
+        }
+    }
+
+    public fun send(target: String, text: String) { deliver(target, Lan.TEXT, encodeUtf8(text, "message")) }
+    public fun send(target: String, bytes: ByteArray) { deliver(target, Lan.BYTES, bytes) }
+
+    private fun deliver(target: String, kind: Int, data: ByteArray) {
+        val name = target.substringAfter('/')
+        require(data.size <= 4050 && Lan.valid(name))
+        val hosts = discover()
+        val qualified = if (name == target) null else find(hosts, target.substringBefore('/'))
+        var address = 0
+        var match: LanService? = null
+        for (host in hosts) {
+            if (qualified != null && qualified.address != host.address) continue
+            for (service in host.services) {
+                if (service.name == name) {
+                    if (match != null) throw IOException("Ambiguous service")
+                    address = host.address
+                    match = service
+                }
+            }
+        }
+        val destination = match ?: throw IOException("Service not found")
+        val socket = sockets.bind(nic, 0)
+        try {
+            socket.send(address, destination.port, destination.packet(kind, data))
+        } finally {
+            socket.close()
+        }
+    }
+}
+
+/** Simple programs using only LAN messages can use the primary cable directly. */
+public object Messages {
+    private fun client(): MessageClient = MessageClient(Sockets(), 0)
+    public fun open(service: String): MessageChannel = client().open(service)
+    public fun send(target: String, text: String) { client().send(target, text) }
+    public fun send(target: String, bytes: ByteArray) { client().send(target, bytes) }
+    public fun discover(): List<LanHost> = client().discover()
+    public fun ping(name: String): Long = client().ping(name)
+    public fun ping(address: Int): Long = client().ping(address)
+
+    public fun name(): String {
+        val path = Path("/etc/hostname")
+        if (FileSystem.statOrNull(path) != null) {
+            val value = FileSystem.readText(path, 64).trim()
+            if (Lan.valid(value)) return value
+        }
+        return "pc-" + (Network.mac(0) and 4294967295L)
+    }
+
+    public fun setName(name: String) {
+        require(Lan.valid(name))
+        FileSystem.writeText(Path("/etc/hostname"), name + "\n")
+        for (nic in 0 until 2) {
+            val pid = Ipc.lookup(NetProtocol.name(nic))
+            if (pid > 0) Ipc.send(pid, NetProtocol.packet(NetProtocol.RENAMED, 0, 0, 0, 0, ByteArray(0)))
+        }
+    }
+}

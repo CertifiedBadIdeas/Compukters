@@ -1,0 +1,215 @@
+/*
+ * The Compukters Developers
+ *
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package compukter.network
+
+import compukter.filesystem.decodeUtf8
+import compukter.filesystem.encodeUtf8
+import compukter.io.IOException
+import compukter.process.Ipc
+import compukter.process.Process
+
+/** Private Guest protocol, not DNS. All wire packets start with CM, version, kind and a transaction ID. */
+internal object Lan {
+    val PORT: Int get() = 5353
+    val QUERY: Int get() = 1
+    val RESPONSE: Int get() = 2
+    val PING: Int get() = 3
+    val PONG: Int get() = 4
+    val TEXT: Int get() = 5
+    val BYTES: Int get() = 6
+    val CHANGED: Int get() = 7
+
+    // A restarted daemon can reuse the same local handle and UDP port.
+    fun token(pid: Int, handle: Int): Int = ((pid * 65537 + handle) and 1073741823) + 1
+
+    fun frame(kind: Int, id: Int, payload: ByteArray): ByteArray {
+        require(payload.size <= 4050)
+        val b = ByteArray(8 + payload.size)
+        b[0] = 67
+        b[1] = 77
+        b[2] = 1
+        b[3] = kind.toByte()
+        Wire.put32(b, 4, id)
+        payload.copyInto(b, 8)
+        return b
+    }
+
+    fun kind(b: ByteArray): Int {
+        if (b.size < 8 || b[0].toInt() != 67 || b[1].toInt() != 77 || b[2].toInt() != 1) return 0
+        return b[3].toInt()
+    }
+
+    fun body(b: ByteArray): ByteArray {
+        val bytes = ByteArray(b.size - 8)
+        b.copyInto(bytes, 0, 8, b.size)
+        return bytes
+    }
+
+    fun valid(name: String): Boolean {
+        if (name.length !in 1..32) return false
+        for (c in name) {
+            if (c !in 'a'..'z' && c !in 'A'..'Z' && c !in '0'..'9' && c != '-' && c != '_') return false
+        }
+        return true
+    }
+
+    // One record per host: hostname followed by at most 16 name:port:handle triples.
+    fun parse(address: Int, record: String): LanHost? {
+        val fields = record.split(' ')
+        if (fields.size !in 1..17 || !valid(fields[0])) return null
+        val services = ArrayList<LanService>()
+        for (i in 1 until fields.size) {
+            val entry = fields[i].split(':')
+            if (entry.size != 3 || !valid(entry[0])) return null
+            val port = entry[1].toIntOrNull() ?: return null
+            val token = entry[2].toIntOrNull() ?: return null
+            if (port !in 1..65535 || port == PORT || token <= 0) return null
+            services.add(LanService(entry[0], port, token))
+        }
+        return LanHost(fields[0], address, services)
+    }
+}
+
+internal class ScanRequest(private val pid: Int, private val id: Int) {
+    fun answer(op: Int, data: ByteArray) {
+        Ipc.send(pid, NetProtocol.packet(op, id, 0, 0, 0, data))
+    }
+}
+
+/** Per-link snapshot. No timer or broadcast when nobody is looking for peers. */
+internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
+    private val control = net.bind(Lan.PORT)
+    private val waiting = ArrayList<ScanRequest>()
+    private val peers = ArrayList<Long>()
+    private var records = ""
+    private var overflow = false
+    private var expires = 0L
+    private var transaction = 0
+    private var changed = false
+    private var stale = false
+    var deadline = -1L
+
+    fun invalidatePeers() {
+        changed = true
+    }
+
+    // Coalesce local registration and name changes from the same dispatch batch.
+    fun announce() {
+        if (!changed) return
+        changed = false
+        try {
+            control.send(-1, Lan.PORT, Lan.frame(Lan.CHANGED, 0, ByteArray(0)))
+        } catch (failure: IOException) {
+            // Missed hints are covered by the cache lifetime.
+        }
+    }
+
+    private fun answer(request: ScanRequest) {
+        if (stale) {
+            request.answer(NetProtocol.ERROR, encodeUtf8("LAN changed, retry discovery", "LAN"))
+            return
+        }
+        val op = if (overflow) NetProtocol.ERROR else NetProtocol.DISCOVER
+        val text = if (overflow) "Too many LAN services" else records
+        request.answer(op, encodeUtf8(text, "LAN"))
+    }
+
+    fun discover(pid: Int, id: Int) {
+        val now = Network.tick
+        if (now < expires) {
+            answer(ScanRequest(pid, id))
+            return
+        }
+        if (waiting.size >= 8) throw IOException("Discovery busy")
+        if (waiting.size == 0) {
+            transaction++
+            control.send(-1, Lan.PORT, Lan.frame(Lan.QUERY, transaction, ByteArray(0)))
+            stale = false
+            records = ""
+            overflow = false
+            peers.clear()
+            deadline = now + 16
+        }
+        waiting.add(ScanRequest(pid, id))
+    }
+
+    private fun reply(d: Datagram, kind: Int, id: Int, text: String) {
+        // Reply directly on the incoming link. Blocking on ARP would stall unrelated sockets.
+        val packet = control.encode(d.port, Lan.frame(kind, id, encodeUtf8(text, "LAN")))
+        Network.unicast(net.nic, d.peer, Ipv4.encode(net.address, d.source, 17, 1, packet))
+    }
+
+    private fun accept(d: Datagram) {
+        val b = d.payload
+        val kind = Lan.kind(b)
+        if (kind == 0 || !net.onLink(d.source) || d.source == 0 || d.source == -1 || d.source == net.address || d.port == 0) return
+        val id = Wire.get32(b, 4)
+        if (kind == Lan.CHANGED && b.size == 8 && d.port == Lan.PORT) {
+            expires = 0L
+            if (waiting.size > 0) {
+                for (peer in peers) if (peer == d.peer) stale = true
+            }
+        } else if (kind == Lan.PING && b.size == 8) {
+            reply(d, Lan.PONG, id, "")
+        } else if (kind == Lan.QUERY && d.port == Lan.PORT && b.size == 8) {
+            var text = Messages.name()
+            for (c in clients) {
+                if (c.service.isNotEmpty()) text += " " + c.service + ":" + c.socket.port + ":" + Lan.token(Process.pid, c.handle)
+            }
+            reply(d, Lan.RESPONSE, id, text)
+        } else if (kind == Lan.RESPONSE && d.port == Lan.PORT && id == transaction && waiting.size > 0) {
+            if (overflow || b.size !in 9..840) return
+            for (peer in peers) if (peer == d.peer) return
+            for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
+            val text = decodeUtf8(Lan.body(b), "LAN")
+            if (Lan.parse(d.source, text) == null) return
+            val row = d.source.toString() + " " + text + "\n"
+            if (peers.size >= 32 || records.length + row.length > 4058) {
+                overflow = true
+                return
+            }
+            peers.add(d.peer)
+            records += row
+        }
+    }
+
+    fun progress() {
+        val d = control.poll()
+        if (d != null) {
+            try {
+                accept(d)
+            } catch (failure: IOException) {
+                // A failed best-effort reply must not disconnect local clients.
+            }
+        }
+        if (deadline >= 0L && Network.tick >= deadline) {
+            deadline = -1L
+            expires = if (stale) 0L else Network.tick + 60
+            for (request in waiting) answer(request)
+            waiting.clear()
+        }
+    }
+
+    fun disconnect() {
+        for (request in waiting) {
+            request.answer(NetProtocol.ERROR, encodeUtf8("Link changed", "LAN"))
+        }
+        waiting.clear()
+    }
+}

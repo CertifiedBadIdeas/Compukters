@@ -682,7 +682,12 @@ at offsets 3, 7, 11, 13 and 17 carry request ID, socket handle, port or timeout,
 64-bit peer or expiry. Payload starts at offset 25. The service keys handles by VM-supplied
 sender PID and clients pin the endpoint PID. This protocol adds no native operations.
 
-`compukter:core` 13.2.0 emits `compukter:process` ABI 4.0 with 19 operations. Native sessions still
+Guest core 13.3.0 adds an optional ASCII service name to BIND and operation 8 for a
+cached LAN directory. Operation 9 signals a name change without a reply. The private UDP protocol on port 5353 uses a CM prefix, version 1,
+a kind byte and a big-endian 32-bit transaction ID. Named text and binary datagrams use
+the same header with a token derived from the daemon PID and socket handle. No host capabilities change.
+
+`compukter:core` 13.3.0 emits `compukter:process` ABI 4.0 with 19 operations. Native sessions still
 accept process ABI 2 and 3. Selectors 0 through 3 retain their existing signatures.
 
 | Selector | Arguments | Result |

@@ -12137,6 +12137,85 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-lan" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            Messages.setName("pc-" + id)
+                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve", "eth0"))
+                            check(pid > 0)
+                            while (Ipc.lookup("system.netd0") != pid) {
+                                check(Process.status(pid) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                val inbox = Messages.open("reply")
+                                Tasks.sleepTicks(25)
+                                check(Messages.discover().size == 2)
+                                try {
+                                    Messages.send("door", "wrong")
+                                    error("ambiguous service")
+                                } catch (expected: IOException) {
+                                    check(expected.message == "Ambiguous service")
+                                }
+                                check(Messages.ping("pc-2") >= 0L)
+                                Messages.send("pc-2/door", "открыть")
+                                val response = inbox.receive(100)!!
+                                check(!response.isText && response.bytes[0].toInt() == 42)
+                                // A new name and binding must invalidate the earlier snapshot.
+                                Messages.send("station/gate", "confirm")
+                                check(inbox.receive(100)!!.text() == "done")
+                                Tasks.sleepTicks(5)
+                                check(Messages.discover().size == 2)
+                                Tasks.sleepTicks(70)
+                                check(Messages.discover().size == 1)
+                                Messages.send("door", "stop")
+                                inbox.close()
+                                try {
+                                    Messages.send("missing", "ignored")
+                                    error("missing service")
+                                } catch (expected: IOException) {
+                                    check(expected.message == "Service not found")
+                                }
+                            } else {
+                                val door = Messages.open("door")
+                                try {
+                                    Messages.open("door")
+                                    error("duplicate local registration")
+                                } catch (expected: IOException) {
+                                    check(Sockets().info(0).sockets == 1)
+                                }
+                                val request = door.receive(350)!!
+                                check(request.isText)
+                                door.close()
+                                if (id == 2) {
+                                    check(request.text() == "открыть")
+                                    val reply = ByteArray(1)
+                                    reply[0] = 42
+                                    Messages.setName("station")
+                                    val gate = Messages.open("gate")
+                                    Messages.send("reply", reply)
+                                    check(gate.receive(100)!!.text() == "confirm")
+                                    Messages.send("reply", "done")
+                                    // Leave without explicitly withdrawing gate to test expiry.
+                                } else check(request.text() == "stop")
+                            }
+                            check(Process.terminate(pid))
+                            while (Process.status(pid) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(pid) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-interrupt" to
                         """
                         import compukter.io.IOException

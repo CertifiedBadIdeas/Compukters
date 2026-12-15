@@ -81,15 +81,65 @@ interfaces. Loops are rejected. Keep the tree and its neighboring chunks loaded.
 
 Cable membership provides no peripheral privileges. Use a configurator to bind remote peripherals.
 
+## Send a message over a cable
+
+Connect two computers with a Computer Cable. On first boot with an empty `/home` and no
+`/etc`, the system enables automatic addressing on the first cable. Give one computer a
+name with `net name station`. The name persists in `/etc/hostname`. Without a custom name
+the system uses a name derived from the first interface. Run this program on the station.
+
+```kotlin
+import compukter.network.Messages
+
+fun main() {
+    val door = Messages.open("door")
+    try {
+        println(door.receive().text())
+    } finally {
+        door.close()
+    }
+}
+```
+
+On the other computer, use `net info` to see its own name and address, `net discover` to
+list nearby computers and services, and `ping station` to check the round trip in ticks.
+Then run this program. The station should print `open`.
+
+```kotlin
+import compukter.network.Messages
+
+fun main() {
+    Messages.send("door", "open")
+}
+```
+
+- Names are case-sensitive and use 1–32 ASCII letters, digits, underscores or hyphens.
+  If two neighbors offer `door`, choose one with `Messages.send("station/door", "open")`.
+  Ambiguous names in the directory raise `IOException`. Choose unique computer names.
+- Send a `ByteArray` for binary data. A message carries up to 4050 bytes, including UTF-8
+  text. Check `isText` before using `text()`, or read `bytes` directly. A timed call such
+  as `door.receive(100)` returns null on timeout. Closing the channel or exiting releases the name.
+- `Messages.discover()` lists other computers running the service on this link. A scan
+  takes 16 link ticks. Results are shared for up to 60 ticks. Name and service changes
+  normally invalidate the cache sooner. Retry if the list changed during a scan.
+  A snapshot fits up to 32 neighbors and 4058 encoded bytes. Overflow produces an error.
+  Messages use best-effort UDP. Sending does not confirm delivery. Names are unauthenticated.
+- For programs also reading local IPC, pass the same `Sockets` instance to
+  `MessageClient(sockets, 0)` and use its methods throughout. Pass 1 for the second cable.
+
 ## Share a cable between applications
 
-On an updated system, `netd0` manages `eth0` and `netd1` manages `eth1`. Both start disabled
-so standalone network programs keep their own receive loop. Choose one owner per interface.
-Use these commands on the sender to reach the echo program below.
+`netd0` manages `eth0` and `netd1` manages `eth1`. The second service is opt-in. Existing
+installations keep their service choices. Use `service enable --now netd0` to turn on
+automatic startup and start the service. Before using a standalone stack or raw frames,
+run `service disable --now netd0`. Choose one owner per interface. UDP port 5353 belongs
+to the discovery service on managed interfaces.
+
+Use these commands on a managed sender to reach the echo program below.
 
 ```text
 netd static eth0 10.0.0.1/24
-service enable --now netd0
+service restart netd0
 netd status eth0
 ```
 

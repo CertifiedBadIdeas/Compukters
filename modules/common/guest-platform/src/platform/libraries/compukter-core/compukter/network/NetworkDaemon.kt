@@ -19,12 +19,13 @@
 package compukter.network
 
 import compukter.concurrent.Tasks
+import compukter.filesystem.decodeUtf8
 import compukter.filesystem.encodeUtf8
 import compukter.io.IOException
 import compukter.process.Ipc
 import compukter.process.Process
 
-internal class Binding(val owner: Int, val handle: Int, val socket: UdpSocket) {
+internal class Binding(val owner: Int, val handle: Int, val socket: UdpSocket, val service: String) {
     var waiting = false
     var request = 0
     var deadline = 0L
@@ -36,6 +37,7 @@ internal class Binding(val owner: Int, val handle: Int, val socket: UdpSocket) {
 /** A single Guest process owns one NIC. Each client socket has one pending operation. */
 public class NetworkDaemon(private val nic: Int) {
     private val clients = ArrayList<Binding>()
+    private var directory: LanDirectory? = null
     private var nextHandle = 1
     private var ephemeral = 49152
 
@@ -46,6 +48,7 @@ public class NetworkDaemon(private val nic: Int) {
     private fun release(index: Int) {
         val c = clients.removeAt(index)
         c.socket.close()
+        if (c.service.isNotEmpty()) directory?.invalidatePeers()
         if (c.waiting) problem(c.owner, c.request, "Socket disconnected")
     }
 
@@ -75,12 +78,22 @@ public class NetworkDaemon(private val nic: Int) {
             Ipc.send(pid, reply)
             return
         }
+        if (op == NetProtocol.DISCOVER) {
+            directory!!.discover(pid, id)
+            return
+        }
         if (op == NetProtocol.BIND) {
+            val service = decodeUtf8(NetProtocol.payload(b), "service")
+            if (service.isNotEmpty()) {
+                if (port != 0 || !Lan.valid(service)) throw IOException("Invalid service name")
+                for (other in clients) if (other.service == service) throw IOException("Service already open")
+            }
             val local = if (port == 0) freePort() else port
             val socket = net.bind(local)
             val token = nextHandle++
             if (Ipc.send(pid, NetProtocol.packet(op, id, token, local, 0, empty))) {
-                clients.add(Binding(pid, token, socket))
+                clients.add(Binding(pid, token, socket, service))
+                if (service.isNotEmpty()) directory?.invalidatePeers()
             } else socket.close()
             return
         }
@@ -119,6 +132,10 @@ public class NetworkDaemon(private val nic: Int) {
             if (!NetProtocol.valid(b)) continue
             val pid = message.sender
             val id = Wire.get32(b, 3)
+            if (b[2].toInt() == NetProtocol.RENAMED) {
+                directory?.invalidatePeers()
+                continue
+            }
             if (net == null) {
                 problem(pid, id, "Interface offline")
             } else {
@@ -156,8 +173,8 @@ public class NetworkDaemon(private val nic: Int) {
     private fun nextWait(): Int {
         // With no bindings only a frame, mail, lease expiry or a stop matters.
         // Reap abandoned ports periodically, and before dispatch on every wake.
-        if (clients.size == 0) return 65535
-        var first = -1L
+        var first = directory!!.deadline
+        if (clients.size == 0 && first < 0L) return 65535
         for (c in clients) {
             if (!c.waiting) continue
             val due = if (c.outbound != null && c.probeAt < c.deadline) c.probeAt else c.deadline
@@ -170,6 +187,7 @@ public class NetworkDaemon(private val nic: Int) {
     }
 
     private fun serve(net: IpStack) {
+        directory = LanDirectory(net, clients)
         while (true) {
             net.pump(nextWait(), true)
             if (Process.isStopping) return
@@ -177,7 +195,9 @@ public class NetworkDaemon(private val nic: Int) {
             while (i < clients.size) {
                 if (Process.status(clients[i].owner) != -1) release(i) else i++
             }
+            directory!!.progress()
             dispatch(net)
+            directory!!.announce()
             for (c in clients) {
                 if (c.waiting) {
                     try {
@@ -209,11 +229,18 @@ public class NetworkDaemon(private val nic: Int) {
                 } catch (failure: IOException) {
                     println(failure.message ?: "Network offline")
                 } finally {
+                    directory?.disconnect()
+                    directory = null
                     while (clients.size > 0) release(clients.size - 1)
                 }
                 if (!Process.isStopping) {
                     dispatch(null)
-                    Tasks.sleepTicks(1)
+                    // Park while unplugged, but still answer status calls and stop promptly.
+                    try {
+                        Network.awaitMessage(10, 0)
+                    } catch (failure: IOException) {
+                        Tasks.sleepTicks(1)
+                    }
                 }
             }
         } finally {

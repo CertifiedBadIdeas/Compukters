@@ -33,6 +33,8 @@ internal object NetProtocol {
     val INFO: Int get() = 5
     val ERROR: Int get() = 6
     val TIMEOUT: Int get() = 7
+    val DISCOVER: Int get() = 8
+    val RENAMED: Int get() = 9
     val HEADER: Int get() = 25
 
     fun name(nic: Int): String {
@@ -90,6 +92,8 @@ public class Socket internal constructor(
     private val handle: Int,
 ) {
     private var closed = false
+
+    internal fun bindingId(): Int = Lan.token(owner, handle)
 
     public fun send(destination: Int, remotePort: Int, payload: ByteArray) {
         if (closed) throw IOException("Socket closed")
@@ -187,10 +191,12 @@ public class Sockets {
     }
 
     /** Port zero requests a free ephemeral port. */
-    public fun bind(nic: Int, port: Int): Socket {
+    public fun bind(nic: Int, port: Int): Socket = bindService(nic, port, ByteArray(0))
+
+    internal fun bindService(nic: Int, port: Int, service: ByteArray): Socket {
         require(port in 0..65535)
         val pid = Ipc.lookup(NetProtocol.name(nic))
-        val b = request(nic, pid, NetProtocol.BIND, 0, port, 0, ByteArray(0))
+        val b = request(nic, pid, NetProtocol.BIND, 0, port, 0, service)
         return Socket(this, nic, Wire.get16(b, 11), pid, Wire.get32(b, 7))
     }
 

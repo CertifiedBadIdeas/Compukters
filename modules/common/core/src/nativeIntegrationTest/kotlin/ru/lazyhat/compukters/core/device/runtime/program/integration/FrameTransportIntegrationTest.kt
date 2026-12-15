@@ -87,9 +87,17 @@ class FrameTransportIntegrationTest {
         runNetworkPair(temp, false)
     }
 
+    @Test
+    fun `netd discovers named services and exchanges text and bytes on automatic addresses`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("lan", "lan", "lan"))
+    }
+
     private fun runNetworkPair(
         temp: Path,
         singleGrant: Boolean,
+        roles: List<String> = if (singleGrant) listOf("turn", "turn") else listOf("parent", "peer"),
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
@@ -107,7 +115,7 @@ class FrameTransportIntegrationTest {
         WorldFileSystemStore.open(temp.toRealPath()).use { store ->
             VmRuntime.openExperimentalFleet(config).use { fleet ->
                 val machines =
-                    (if (singleGrant) listOf("turn", "turn") else listOf("parent", "peer")).mapIndexed { index, name ->
+                    roles.mapIndexed { index, name ->
                         val id = ComputerId.fromLongs(1, index + 1L)
                         val app = root.resolve("netd-$name.cpkt").readBytes()
                         VmSession.openInStore(app, store, id, rom, listOf(WiredNetworkHost.SCHEMA)).use { it.transferToFleet(fleet) }

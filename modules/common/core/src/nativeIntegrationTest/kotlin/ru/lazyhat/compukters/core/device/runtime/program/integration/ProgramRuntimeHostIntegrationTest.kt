@@ -511,7 +511,7 @@ class ProgramRuntimeHostIntegrationTest {
                 replies.addLast(ProgramAddonCompletion(request.identity, response))
                 true
             }
-        withShell(detached) { host ->
+        withShell(detached, fresh = true) { host ->
             fun command(
                 line: String,
                 expected: String,
@@ -533,7 +533,9 @@ class ProgramRuntimeHostIntegrationTest {
                 }
                 error(terminalText(requireNotNull(host.terminalFullState())))
             }
-            command("service enable --now netd0", "netd0 running yes")
+            command("service status netd0", "netd0 running yes")
+            command("net name station", "name station")
+            command("net info", "Interface offline")
             command("netd status eth0", "Interface offline")
             command("service disable --now netd0", "netd0 stopped no")
             command("netd status eth0", "Network service unavailable")
@@ -552,6 +554,11 @@ class ProgramRuntimeHostIntegrationTest {
             }
             expect("service status netd0", "netd0 stopped no")
             expect("service status netd1", "netd1 stopped no")
+            expect("net name station", "name station")
+            expect("net name bad/name", "invalid settings")
+            expect("cat /etc/hostname", "station")
+            expect("net discover", "Network service unavailable")
+            expect("ping station", "Network service unavailable")
             expect("netd static eth0 10.1.0.2/24 10.1.0.1 10.1.0.3", "saved eth0 static 10.1.0.2/24")
             expect("netd static eth0 10.1.0.2/24 10.2.0.1", "invalid settings")
             expect("netd status eth0", "eth0 saved static 10.1.0.2/24 10.1.0.1 10.1.0.3")
@@ -611,6 +618,7 @@ class ProgramRuntimeHostIntegrationTest {
 
     private fun withShell(
         network: ProgramAddonRequestPort? = null,
+        fresh: Boolean = false,
         block: (ProgramRuntimeHost) -> Unit,
     ) {
         VmRuntime.loadNativeLibrary(Path.of(requiredProperty("compukters.ffi.library")))
@@ -627,12 +635,14 @@ class ProgramRuntimeHostIntegrationTest {
         try {
             WorldFileSystemStore.open(root).use { store ->
                 val computerId = ComputerId.fromLongs(3, 4)
-                val generation =
-                    VmSession.openInStore(installer, store, computerId, rom).use { session ->
-                        assertEquals(VmOutcome.Halted(VmValue.I32(0)), advanceUntilHalted(session))
-                        session.filesystemGeneration()
-                    }
-                store.flush(computerId, generation)
+                if (!fresh) {
+                    val generation =
+                        VmSession.openInStore(installer, store, computerId, rom).use { session ->
+                            assertEquals(VmOutcome.Halted(VmValue.I32(0)), advanceUntilHalted(session))
+                            session.filesystemGeneration()
+                        }
+                    store.flush(computerId, generation)
+                }
                 ProgramRuntimeHost(
                     store = store,
                     computerId = computerId,
@@ -641,7 +651,7 @@ class ProgramRuntimeHostIntegrationTest {
                     addonRequestPort = network ?: ProgramAddonRequestPort { false },
                 ).use { host ->
                     assertEquals(ProgramStartResult.Started, host.startBoot())
-                    advanceUntil(host) { it == ProgramRuntimeState.WaitingForInput }
+                    if (!fresh) advanceUntil(host) { it == ProgramRuntimeState.WaitingForInput }
                     block(host)
                 }
             }

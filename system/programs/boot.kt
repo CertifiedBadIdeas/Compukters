@@ -228,9 +228,18 @@ private class Supervisor {
     fun run() {
         check(Ipc.bind("system.init"))
         try {
+            // Older installations can have Guest programs but no service directory yet.
+            var fresh = false
+            if (FileSystem.statOrNull(Path("/etc")) == null) {
+                val home = FileSystem.openDirectory(Path("/home"))
+                try {
+                    fresh = home.read() == null
+                } finally {
+                    home.close()
+                }
+            }
             FileSystem.createDirectories(Path("/etc/services"))
             FileSystem.createDirectories(Path("/etc/autostart"))
-            // Install definitions only. A raw network program may already own the cable.
             if (FileSystem.statOrNull(Path("/bin/netd")) != null) {
                 for (nic in 0 until 2) {
                     val file = definition("netd" + nic)
@@ -238,6 +247,7 @@ private class Supervisor {
                         FileSystem.writeText(file, "exec = \"/bin/netd\"\nargs = [\"serve\", \"eth" + nic + "\"]\n")
                     }
                 }
+                if (fresh) FileSystem.writeText(marker("netd0"), "")
             }
             discover()
             for (i in 0 until services.size) {

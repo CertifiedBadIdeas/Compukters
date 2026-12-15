@@ -265,7 +265,7 @@ public class IpStack(public val nic: Int) {
     public fun bind(port: Int): UdpSocket {
         require(port in 1..65535)
         for (socket in sockets) if (socket.port == port) throw IOException("UDP port in use")
-        if (sockets.size >= 16) throw IOException("Too many sockets")
+        if (sockets.size >= (if (udpOnly) 17 else 16)) throw IOException("Too many sockets")
         val socket = UdpSocket(this, port)
         sockets.add(socket)
         return socket

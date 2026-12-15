@@ -472,7 +472,7 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 13.2.0 exposes `compukter.network.Network` over capability ABI 3.0.
+`compukter:core` 13.3.0 exposes `compukter.network.Network` over capability ABI 3.0.
 See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the packet
 layout, two interface selectors, deadlines and observation behavior. All higher protocols use
 ordinary metered Guest Kotlin and have no access to the operating system network.
@@ -483,6 +483,12 @@ mail, stop and the nearest protocol deadline. It reaps exited owners before disp
 up to eight IPC requests and advances pending socket operations. With outstanding bindings
 the service also checks for abandoned ports at least every 20 link ticks while running.
 The socket client waits for mail or peer exit and reuses the remaining timeout on unrelated mail.
+
+[Named messages](../players/peripherals.md#send-a-message-over-a-cable) share the same
+socket owner. Up to eight callers can share a pending discovery scan on one interface.
+Replies go directly to the requesting neighbor. The daemon drops the directory on disconnect.
+`ping` measures a live UDP echo from the peer's daemon on this link. It accepts a computer
+name or dotted IPv4 address.
 
 On the native fleet, `Network.readOrMessage(nic, ticks)` reads at most one envelope. It returns
 an empty array on timeout, stop or local mail. `Network.awaitMessage(ticks, peerPid)` watches
