@@ -27,11 +27,14 @@ internal object ConfiguratorOverlayBootstrap {
         // Chunk-layer stages provide an empty pose; this stage retains the world camera transform.
         if (event.stage != net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) return
         val outlines = ConfiguratorOverlayClient.outlines()
-        if (outlines.isEmpty()) return
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level ?: return
         val partialTick = event.partialTick.getGameTimeDeltaPartialTick(true)
         val camera = event.camera.position
+        val cables =
+            ru.lazyhat.compukters.impl.network.WireClient
+                .frame(camera)
+        if (cables.isEmpty() && outlines.isEmpty()) return
         val pose = event.poseStack
         pose.pushPose()
         val buffers = minecraft.renderBuffers().bufferSource()
@@ -46,6 +49,7 @@ internal object ConfiguratorOverlayBootstrap {
                     .projectForRender(level, it, partialTick)
             },
         )
+        ConfiguratorOutlineMesh.draw(pose.last(), buffers.getBuffer(type), cables)
         pose.popPose()
         buffers.endBatch(type)
     }
@@ -60,7 +64,9 @@ internal object ConfiguratorOverlayBootstrap {
             minecraft.font,
             ru.lazyhat.compukters.impl.input.KeyboardInputClient
                 .caption(),
-            ConfiguratorOverlayClient.labels(),
+            ConfiguratorOverlayClient.labels() +
+                ru.lazyhat.compukters.impl.network.WireClient
+                    .labels(),
             ru.lazyhat.compukters.impl.ide
                 .IdeFillCanvas { r, color -> graphics.fill(r.left, r.top, r.right, r.bottom, color) },
         ) { line, x, y, color -> graphics.drawString(minecraft.font, line, x, y, color, true) }

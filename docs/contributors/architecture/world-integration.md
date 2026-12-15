@@ -374,3 +374,16 @@ notifies active transfer scopes before retiring metadata, proving source vacancy
 chunk or construction unload must never send that signal. Journal recovery uses the coordinator's
 existing address map and selected authority to relocate saved attached surfaces, without a second
 persisted manifest or a Sable dependency in the host.
+
+## Ethernet installation
+
+Each dimension stores completed and parked runs in `EthernetStorage`. Its `EthernetBook` indexes
+physical sockets and occupied chunks. Only complete runs with loaded chunks can carry traffic.
+Removing a device detaches its plugs. Direct lines get individual segments. Lines terminating
+at a powered switch share a segment with a port number per face.
+
+The server checks stock, jack availability, reach, placement and the last span on confirmation.
+Drafts belong to the installing player. Cursor movement previews the open span locally and reuses
+the committed mesh. Replication tracks nearby runs by identity. Length is accounted in millimetres,
+including spare material on a parked reel. A winding token binds a partial inventory stack to the
+remaining line until the player collects its final section.

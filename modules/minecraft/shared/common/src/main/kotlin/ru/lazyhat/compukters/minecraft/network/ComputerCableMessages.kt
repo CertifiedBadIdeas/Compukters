@@ -23,7 +23,10 @@ import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
+import ru.lazyhat.compukters.core.network.EthernetJack
+import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.WiredAttachment
+import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -44,6 +47,25 @@ object ComputerCableMessages {
     ): List<WiredAttachment?> {
         check(level.server.isSameThread)
         val world = worlds.getOrPut(level) { World() }
+        val book = EthernetStorage.get(level)
+        if (!world.bound) {
+            book.onChange = world::invalidateRun
+            world.bound = true
+        }
+        val slots = (0..1).map { EthernetJack(position.asLong(), it, false) }
+        if (slots.any { book.at(it) != null }) {
+            return slots.map { jack ->
+                val line = book.at(jack) ?: return@map null
+                val remote = (if (line.start.jack == jack) line.end else line.start).jack ?: return@map null
+                if (!book.loaded(level, line.id)) return@map null
+                val dest = BlockPos.of(remote.block)
+                val block = level.getBlockState(dest).block
+                if (if (remote.switch) block !is NetworkSwitchBlock else block !is ComputerBlock) return@map null
+                val key = remote.switch to if (remote.switch) remote.block else line.id
+                val record = world.manual.getOrPut(key) { Record(level, emptySet(), dest.takeIf { remote.switch }, emptyMap()) }
+                record.attachment(level, position, remote.socket + 1)
+            }
+        }
         val wires = world.terminals.getOrPut(position) { ComputerCableLinks.cables(level, position) }
         if (wires.size > 2) return emptyList()
         return wires.map { cable ->
@@ -78,6 +100,8 @@ object ComputerCableMessages {
         check(level.server.isSameThread)
         val world = worlds[level] ?: return
         world.terminals.clear()
+        val book = EthernetStorage.get(level)
+        book.near(chunk.x, chunk.z, 0).forEach(world::invalidateRun)
         world.chunks[chunk.x to chunk.z]?.toList()?.forEach(world::remove)
     }
 
@@ -100,9 +124,10 @@ object ComputerCableMessages {
         fun attachment(
             level: ServerLevel,
             position: BlockPos,
+            port: Int? = null,
         ): WiredAttachment? {
             val hub = switch ?: return WiredAttachment(base, 0)
-            val branch = branches[position] ?: return null
+            val branch = port ?: branches[position] ?: return null
             if (sampled != level.gameTime) {
                 val current = level.hasNeighborSignal(hub)
                 if (powered != null && powered != current) base = nextSegment.getAndAdd(7)
@@ -144,6 +169,14 @@ object ComputerCableMessages {
     }
 
     private class World {
+        var bound = false
+        val manual = hashMapOf<Pair<Boolean, Long>, Record>()
+
+        fun invalidateRun(run: EthernetRun) {
+            manual.remove(false to run.id)
+            for (j in listOfNotNull(run.start.jack, run.end.jack))if (j.switch) manual.remove(true to j.block)
+        }
+
         val nodes = hashMapOf<BlockPos, Record>()
         val terminals = hashMapOf<BlockPos, List<BlockPos>>()
 

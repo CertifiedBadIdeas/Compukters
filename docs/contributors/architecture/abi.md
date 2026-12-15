@@ -909,11 +909,10 @@ metadata and is excluded from canonical device identity. See [world integration]
 
 `compukter:core` 12.0.0 replaces the two-peer capability with the [native frame ABI](#native-fleet-frame-network).
 The server samples the loaded cable generation before granting the next fleet clock. Positive
-segment IDs identify cable trees across levels. Each unattached machine gets a separate negative
+segment IDs identify individual links and switched networks across levels. Each unattached machine gets a separate negative
 ID. The first eight bytes of SHA-256 over the persisted big-endian computer ID form the interface
 address. The second interface toggles the high bit. Duplicate addresses on the same segment are isolated. A topology change retires affected
-ports even when a cable is repaired within a tick. The topology index tracks up to 65,536 positions
-per level. The native network owns all queues. IP is a Guest library and adds no host operations.
+ports even when a cable is repaired within a tick. Saved Ethernet runs are indexed by socket and chunk. The optional addon bus index tracks up to 65,536 positions per level. The native network owns all queues. IP is a Guest library and adds no host operations.
 
 ## Guest math module identity
 

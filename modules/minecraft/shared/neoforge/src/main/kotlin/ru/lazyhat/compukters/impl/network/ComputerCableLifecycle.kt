@@ -30,6 +30,7 @@ object ComputerCableLifecycle {
 
     fun onLevelUnload(event: net.neoforged.neoforge.event.level.LevelEvent.Unload) {
         val level = event.level as? ServerLevel ?: return
+        WireInstall.clear(level)
         ComputerCableMessages.clear(level)
         ComputerCableLinks.invalidate(level)
     }

@@ -1,0 +1,543 @@
+/*
+ * The Compukters Developers
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ * Licensed under the Apache License, Version 2.0.
+ */
+
+package ru.lazyhat.compukters.impl.network
+
+import net.minecraft.core.BlockPos
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
+import ru.lazyhat.compukters.core.network.CableEnd
+import ru.lazyhat.compukters.core.network.CablePoint
+import ru.lazyhat.compukters.core.network.CableRouting
+import ru.lazyhat.compukters.core.network.CableSpan
+import ru.lazyhat.compukters.core.network.CableStock
+import ru.lazyhat.compukters.core.network.EthernetJack
+import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.minecraft.network.EthernetBook
+import ru.lazyhat.compukters.minecraft.network.EthernetStorage
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
+import ru.lazyhat.compukters.minecraft.network.releasePlug
+import ru.lazyhat.compukters.minecraft.network.vec
+import java.util.WeakHashMap
+import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.math.roundToInt
+import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Parts
+
+internal enum class WireAction { USE, PREPARE, CUT, ROUGH, EXTRA, BACK, PARK, WIND, FLIP, FILL }
+
+internal class Drawing(
+    val start: WireTarget,
+    val stock: CableStock,
+    val measure: Boolean = false,
+    val parked: EthernetRun? = null,
+    val spans: MutableList<CableSpan> = mutableListOf(),
+) {
+    var locked: WireTarget? = null
+    var extra = 0
+    var whole = !stock.reel
+    val current get() = spans.lastOrNull()?.let { WireTarget(it.points.last()) } ?: start
+    var length = spans.sumOf { it.metres }
+    val mm get() = (length * 1000).roundToInt()
+
+    fun run(
+        id: Long,
+        end: CableEnd,
+        tail: CableSpan?,
+        park: Boolean = false,
+    ): EthernetRun {
+        val route = if (tail == null) spans.toList() else spans + tail
+        val remaining = if (park) stock.mm - (route.sumOf { it.metres } * 1000).roundToInt() else 0
+        return EthernetRun(id, CableEnd(start.point, stock.outer, start.jack), end, route, stock.color, remaining, park && stock.reel)
+    }
+}
+
+internal class Installer(
+    val level: ServerLevel,
+) {
+    var drawing: Drawing? = null
+    var selected: Pair<Long, Boolean>? = null
+    var lastAction = Long.MIN_VALUE
+    var winding: Winding? = null
+    var revision = 0L
+    var sentRevision = -1L
+    var installed = mapOf<Long, EthernetRun>()
+    var seen = -1L
+    var chunk = Long.MIN_VALUE
+}
+
+internal fun ServerPlayer.hint(
+    key: String,
+    vararg args: Any,
+) {
+    sendSystemMessage(Component.translatable("message.compukters.wire.$key", *args), true)
+}
+
+internal object WireInstall {
+    private val sessions = WeakHashMap<ServerPlayer, Installer>()
+    private val reserves = intArrayOf(0, 50, 200, 1500)
+
+    fun session(
+        player: ServerPlayer,
+        level: ServerLevel,
+    ): Installer {
+        val old = sessions[player]
+        if (old != null && old.level === level) return old
+        return Installer(level).also { sessions[player] = it }
+    }
+
+    fun clear(level: ServerLevel) {
+        sessions.values.removeIf { it.level === level }
+    }
+
+    fun logout(player: ServerPlayer) {
+        sessions.remove(player)
+    }
+
+    fun click(event: PlayerInteractEvent.RightClickBlock) {
+        val player = event.entity
+        if (event.hand != InteractionHand.MAIN_HAND || player.isSpectator) return
+        val level = event.level
+        val stack = player.mainHandItem
+        if (!WireParts.tool(stack) && !stack.isEmpty && stack.item !== Parts.SPOOL.get()) return
+        if (level is ServerLevel) {
+            if (!act(player as ServerPlayer, WireAction.USE, event.hitVec)) return
+        } else if (!WireParts.tool(stack) && !WireClient.targetsWire(event.hitVec)) {
+            return
+        }
+        event.isCanceled = true
+        event.cancellationResult = InteractionResult.CONSUME
+    }
+
+    private fun unoccupied(
+        level: ServerLevel,
+        jack: EthernetJack,
+        except: Installer,
+    ): Boolean =
+        EthernetStorage.get(level).at(jack).let { it == null || it === except.drawing?.parked } &&
+            sessions.values.none { it !== except && it.level === level && it.drawing?.start?.jack == jack && it.drawing?.measure == false }
+
+    fun act(
+        player: ServerPlayer,
+        action: WireAction,
+        request: BlockHitResult? = null,
+    ): Boolean {
+        val level = player.level() as? ServerLevel ?: return false
+        if (!player.isAlive || player.isSpectator || !player.mayBuild()) return false
+        val session = session(player, level)
+        if (session.lastAction == level.gameTime) return false
+        val hit = request ?: player.pick(5.0, 1f, false) as? BlockHitResult
+        val valid =
+            hit?.takeIf {
+                it.type == HitResult.Type.BLOCK && level.hasChunkAt(it.blockPos) && level.mayInteract(player, it.blockPos) &&
+                    player.eyePosition.distanceTo(it.location) <= player.blockInteractionRange() + .25
+            }
+        if (request != null && valid == null) return false
+        val target = valid?.let { WireGeometry.target(level, it) }
+        val book = EthernetStorage.get(level)
+        val stack = player.mainHandItem
+        val stock = WireParts.stock(stack)
+        val draft = session.drawing
+        val pos = player.chunkPosition()
+        val nearby = book.near(pos.x, pos.z, 1)
+        val closest =
+            WireGeometry.nearest(
+                nearby,
+                player.eyePosition,
+                player.lookAngle,
+                min(
+                    player.blockInteractionRange(),
+                    valid?.location?.distanceTo(player.eyePosition)?.plus(.18) ?: player.blockInteractionRange(),
+                ),
+            )
+        val selected = session.selected?.let { (id, reverse) -> book[id]?.let { it to reverse } }
+        if (action == WireAction.USE && stack.isEmpty && draft == null && closest == null) {
+            if (selected == null || target?.jack == null) return false
+        }
+        session.lastAction = level.gameTime
+
+        fun fail(key: String): Boolean {
+            player.hint(key)
+            return true
+        }
+        if (action == WireAction.WIND) {
+            WireRecovery.advance(player, session, book, closest)
+            return true
+        }
+        if (action == WireAction.BACK) {
+            if (draft == null) {
+                session.selected = null
+                return true
+            }
+            when {
+                draft.locked != null -> draft.locked = null
+                draft.spans.size > (draft.parked?.spans?.size ?: 0) -> draft.length -= draft.spans.removeLast().metres
+                else -> session.drawing = null
+            }
+            session.revision++
+            return true
+        }
+        if (action == WireAction.PREPARE && draft == null && selected == null && stock != null) {
+            val crimp = stock.outer == Termination.STRIPPED
+            val next = stock.prepare(crimp) ?: return fail("ready")
+            if (!prepareTools(player, crimp, false)) return true
+            if (!WireParts.replace(player, stack, next)) return fail("slots")
+            prepareTools(player, crimp, true)
+            return fail(if (crimp) "ready" else "stripped")
+        }
+        if (action == WireAction.FLIP && draft == null && stock != null) {
+            if (!WireParts.replace(player, stack, stock.copy(outer = stock.inner, inner = stock.outer))) return fail("slots")
+            return true
+        }
+        if (action == WireAction.FILL && draft == null) {
+            WireRecovery.spool(player, stock)
+            return true
+        }
+        if (draft == null &&
+            (
+                action == WireAction.PREPARE || stack.isEmpty || stack.item === Parts.CRIMPER.get() ||
+                    stack.item === Parts.STRIPPER.get() ||
+                    stack.item === Parts.TESTER.get() ||
+                    stack.item === Parts.SPOOL.get()
+            )
+        ) {
+            val pick = if (action == WireAction.PREPARE) selected ?: closest else closest ?: selected
+            if (pick == null) return false
+            return interact(player, session, book, pick, target, action, nearby)
+        }
+        val tape = stack.item === Parts.TAPE.get()
+        if (draft == null) {
+            if (action != WireAction.USE || target == null) return false
+            if (!tape && stock == null) return fail("group")
+            if (!tape && target.jack != null) {
+                if (stock?.outer != Termination.PLUG) return fail("plug")
+                if (!unoccupied(level, target.jack, session)) return fail("busy")
+            }
+            if (!tape && player.isShiftKeyDown && target.jack == null) {
+                val item = stock ?: return false
+                val block = BlockPos.containing(target.point.vec())
+                val here = nearby.filter { (it.spans.isEmpty() || it.reel) && BlockPos.containing(it.end.point.vec()) == block }
+                if (here.any { it.reel } ||
+                    if (item.reel) here.isNotEmpty() else here.size >= 4 || here.sumOf { it.mm } + item.mm > 20000
+                ) {
+                    return fail("full")
+                }
+                val p = CablePoint(block.x + .5, block.y + .06 + here.size * .16, block.z + .5)
+                val run =
+                    EthernetRun(book.nextId, CableEnd(p, item.outer), CableEnd(p, item.inner), emptyList(), item.color, item.mm, item.reel)
+                if (!WireParts.replace(player, stack, null)) return fail("group")
+                book.put(run)
+                return true
+            }
+            session.drawing = Drawing(target, stock ?: CableStock(50000), tape)
+            session.selected = null
+            session.revision++
+            return fail("lay")
+        }
+        val parked = draft.parked
+        if (parked != null) {
+            if (book[parked.id] !== parked) {
+                session.drawing = null
+                session.revision++
+                return fail("busy")
+            }
+            if (!stack.isEmpty) return fail("resume")
+        } else if (draft.measure != tape || (!tape && stock != draft.stock)) {
+            return fail("resume")
+        }
+        if (action == WireAction.EXTRA) {
+            draft.whole = false
+            draft.extra = reserves[(reserves.indexOf(draft.extra) + 1) % reserves.size]
+            session.revision++
+            player.hint("extra", metres(draft.extra))
+            return true
+        }
+        if (action == WireAction.FILL) {
+            draft.whole = true
+            session.revision++
+            return fail("whole")
+        }
+        val dest = draft.locked ?: target ?: return fail("floor")
+        if (dest.point.vec().distanceTo(player.eyePosition) > player.blockInteractionRange() + .3) return fail("closer")
+        val endJack = dest.jack
+        if (!tape && endJack != null &&
+            (
+                !validJack(level, endJack) ||
+                    !unoccupied(
+                        level,
+                        endJack,
+                        session,
+                    ) || endJack.block == draft.start.jack?.block || (endJack.switch && draft.start.jack?.switch == true)
+            )
+        ) {
+            return fail("busy")
+        }
+        val from = draft.current
+        val last = dest.point.distance(from.point) < .015
+        val segment = if (last) null else WireGeometry.leg(from, dest, nearby) ?: return fail("blocked")
+        val total = draft.length + (segment?.metres ?: 0.0)
+        val base = (total * 1000).roundToInt()
+        if (base > draft.stock.mm) return fail("short")
+        if (action == WireAction.USE && draft.locked == null) {
+            if (last) return true
+            if (endJack != null) {
+                draft.locked = dest
+                player.hint("measure", metres(base))
+            } else {
+                if (segment == null || !validSpan(level, player, segment, from, dest) || draft.spans.size >= 255 ||
+                    draft.spans.sumOf { it.points.size } + segment.points.size > 3800
+                ) {
+                    return fail("blocked")
+                }
+                draft.spans += segment
+                draft.length = total
+                player.hint("fixed", metres(base), metres(draft.stock.mm - base))
+            }
+            session.revision++
+            return true
+        }
+        if (action !in listOf(WireAction.CUT, WireAction.ROUGH, WireAction.USE, WireAction.PARK)) return false
+        if (tape) {
+            player.hint("measure", metres(base))
+            session.drawing = null
+            session.revision++
+            return true
+        }
+        if (base < 100) return fail("short")
+        val park = action == WireAction.PARK
+        if (park) {
+            if (endJack != null || !draft.stock.reel || base == draft.stock.mm) return fail("floor")
+            val block = BlockPos.containing(dest.point.vec())
+            if (nearby.any { it !== parked && it.coilMm > 0 && BlockPos.containing(it.end.point.vec()) == block }) return fail("full")
+        }
+        val required =
+            when {
+                park -> base
+                draft.whole -> draft.stock.mm
+                else -> base + draft.extra
+            }
+        if (required > draft.stock.mm) return fail("short")
+        val tail =
+            if (required == base) {
+                segment
+            } else {
+                segment?.let {
+                    CableRouting.slack(
+                        it,
+                        required / 1000.0 - total,
+                    )
+                } ?: return fail("slack")
+            }
+        if ((1000 * (draft.length + (tail?.metres ?: 0.0))).roundToInt() != required) return fail("slack")
+        if (tail != null && !validSpan(level, player, tail, from, dest)) return fail("blocked")
+        val (wire, rest) = draft.stock.cut(required, action == WireAction.ROUGH)
+        if (rest != null && !park && !has(player, Parts.STRIPPER.get()) && !has(player, Items.SHEARS)) return fail("cutters")
+        val first = draft.start.jack
+        if (first != null && (!validJack(level, first) || !unoccupied(level, first, session))) return fail("busy")
+        val second = if (park) draft.stock.inner else wire.inner
+        val end = CableEnd(dest.point, second, endJack.takeIf { second == Termination.PLUG })
+        if (draft.spans.sumOf { it.points.size } + (tail?.points?.size ?: 0) > 4096) return fail("blocked")
+        var run = draft.run(parked?.id ?: book.nextId, end, tail, park)
+        if (endJack != null && second != Termination.PLUG) run = releasePlug(run, endJack)
+        if (!WireParts.replace(player, stack.takeIf { parked == null }, if (park) null else rest)) return fail("group")
+        if (!park && rest == null && draft.stock.reel) give(player, ItemStack(Parts.SPOOL.get()))
+        book.put(run)
+        session.drawing = null
+        session.revision++
+        if (endJack != null && second != Termination.PLUG) session.selected = run.id to true
+        player.hint(if (second == Termination.PLUG) "done" else "cut", metres(required))
+        return true
+    }
+
+    private fun validJack(
+        level: ServerLevel,
+        jack: EthernetJack,
+    ): Boolean {
+        val pos = BlockPos.of(jack.block)
+        if (!level.hasChunkAt(pos)) return false
+        val block = level.getBlockState(pos).block
+        return if (jack.switch) block is NetworkSwitchBlock else block is ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+    }
+
+    private fun validSpan(
+        level: ServerLevel,
+        player: ServerPlayer,
+        span: CableSpan,
+        from: WireTarget,
+        to: WireTarget,
+    ): Boolean {
+        for ((a, b) in span.points.zipWithNext()) {
+            val count = ceil(a.distance(b) * 16).toInt().coerceAtLeast(1)
+            for (i in 0..count) {
+                val p = a.toward(b, i.toDouble() / count)
+                val pos = BlockPos.containing(p.vec())
+                if (!level.hasChunkAt(pos) || !level.mayInteract(player, pos) || !level.worldBorder.isWithinBounds(pos)) return false
+                if (pos.asLong() == from.jack?.block || pos.asLong() == to.jack?.block) continue
+                val shape = level.getBlockState(pos).getCollisionShape(level, pos)
+                if (!shape.isEmpty && shape.toAabbs().any { it.contains(p.x - pos.x, p.y - pos.y, p.z - pos.z) }) return false
+            }
+        }
+        return true
+    }
+
+    fun give(
+        player: ServerPlayer,
+        stack: ItemStack,
+    ) {
+        if (!player.inventory.add(stack)) player.drop(stack, false)
+    }
+
+    private fun find(
+        player: ServerPlayer,
+        item: Item,
+    ) = (0..35).map(player.inventory::getItem).firstOrNull { it.item === item }
+
+    private fun has(
+        player: ServerPlayer,
+        item: Item,
+    ) = find(player, item) != null || player.offhandItem.item === item
+
+    private fun prepareTools(
+        player: ServerPlayer,
+        crimp: Boolean,
+        consume: Boolean,
+    ): Boolean {
+        if (!has(player, if (crimp) Parts.CRIMPER.get() else Parts.STRIPPER.get())) {
+            player.hint(if (crimp) "crimper" else "stripper")
+            return false
+        }
+        if (crimp) {
+            val cap = find(player, Parts.CONNECTOR.get()) ?: player.offhandItem.takeIf { it.item === Parts.CONNECTOR.get() }
+            if (cap == null) {
+                player.hint("connector")
+                return false
+            }
+            if (consume) cap.shrink(1)
+        }
+        return true
+    }
+
+    private fun interact(
+        player: ServerPlayer,
+        s: Installer,
+        book: EthernetBook,
+        pick: Pair<EthernetRun, Boolean>,
+        target: WireTarget?,
+        action: WireAction,
+        nearby: Collection<EthernetRun>,
+    ): Boolean {
+        val stack = player.mainHandItem
+        val original = pick.first
+        val run = if (pick.second) original else original.reversed()
+        val end = run.end
+        val focus = run.id to pick.second
+
+        fun fail(key: String): Boolean {
+            player.hint(key)
+            return true
+        }
+        if (end.point.vec().distanceTo(player.eyePosition) > player.blockInteractionRange() + .35 ||
+            !s.level.mayInteract(player, BlockPos.containing(end.point.vec()))
+        ) {
+            return fail("closer")
+        }
+
+        fun store(value: EthernetRun) {
+            book.put(if (pick.second) value else value.reversed())
+        }
+        if (stack.item === Parts.TESTER.get()) {
+            player.hint("status", metres(run.mm), run.start.kind.name, end.kind.name)
+            return true
+        }
+        if (end.jack != null && stack.isEmpty && action == WireAction.USE) {
+            store(releasePlug(run, end.jack!!))
+            s.selected = focus
+            return fail("unplug")
+        }
+        if (original.winding != 0L) return fail("resume")
+        if (original.spans.isEmpty()) {
+            if (!stack.isEmpty && stack.item !== Parts.SPOOL.get()) return false
+            val onto = stack.item === Parts.SPOOL.get() && !original.reel
+            if (!stack.isEmpty && !onto) return false
+            if (!WireParts.replace(
+                    player,
+                    stack.takeIf { onto },
+                    original.stock().copy(reel = original.reel || onto),
+                    onto,
+                )
+            ) {
+                return fail("slots")
+            }
+            book.remove(original.id)
+            return true
+        }
+        if (original.reel) {
+            if (!pick.second) return fail("closer")
+            if (!stack.isEmpty) return false
+            if (sessions.values.any { it.drawing?.parked === original }) return fail("busy")
+            s.drawing =
+                Drawing(
+                    WireTarget(original.start.point, original.start.jack),
+                    original.stock(),
+                    parked = original,
+                    spans = original.spans.toMutableList(),
+                )
+            s.selected = null
+            s.revision++
+            return fail("lay")
+        }
+        if (action == WireAction.PREPARE || stack.item === Parts.STRIPPER.get() || stack.item === Parts.CRIMPER.get()) {
+            val crimp = if (action == WireAction.PREPARE) end.kind == Termination.STRIPPED else stack.item === Parts.CRIMPER.get()
+            val next = CableStock(1, end.kind).prepare(crimp) ?: return fail(if (end.kind == Termination.PLUG) "ready" else "stripper")
+            if (!prepareTools(player, crimp, true)) return true
+            store(run.copy(end = end.copy(kind = next.outer)))
+            s.selected = focus
+            return fail(if (crimp) "ready" else "stripped")
+        }
+        if (!stack.isEmpty) return false
+        if (end.kind != Termination.PLUG) {
+            s.selected = focus
+            return fail("plug")
+        }
+        val jack = target?.jack
+        if (s.selected != focus || jack == null) {
+            s.selected = focus
+            return fail("select")
+        }
+        if (!unoccupied(
+                s.level,
+                jack,
+                s,
+            ) || run.start.jack?.block == jack.block || (run.start.jack?.switch == true && jack.switch)
+        ) {
+            return fail("busy")
+        }
+        val prefix = run.spans.dropLast(1)
+        val start = if (prefix.isEmpty()) WireTarget(run.start.point, run.start.jack) else WireTarget(prefix.last().points.last())
+        val base = WireGeometry.leg(start, target, nearby.filterNot { it.id == run.id }) ?: return fail("blocked")
+        val excess = run.mm / 1000.0 - prefix.sumOf { it.metres } - base.metres
+        if (excess < -.0005) return fail("short")
+        val span = CableRouting.slack(base, excess) ?: return fail("slack")
+        if (!validSpan(s.level, player, span, start, target)) return fail("blocked")
+        if (prefix.sumOf { it.points.size } + span.points.size > 4096) return fail("blocked")
+        val joined = run.copy(end = CableEnd(target.point, Termination.PLUG, jack), spans = prefix + span, coilMm = 0)
+        if (joined.mm != run.mm) return fail("short")
+        store(joined)
+        s.selected = null
+        player.hint("done", metres(run.mm))
+        return true
+    }
+}

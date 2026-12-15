@@ -28,7 +28,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Guest Kotlin arrays can contain other arrays, including nullable rows and primitive buffers.
   Collections such as `ArrayList<ByteArray>` preserve the identity of stored buffers.
 
-- Computer Cables form passive buses. The four-port Network Switch learns sender addresses and shows
+- Install individual Ethernet cables on rear jacks, measure and cut from a reel, crimp plugs and
+  wind loose ends back into inventory. Legacy cable blocks and items are removed without conversion.
+  The four-port Network Switch learns sender addresses and shows
   link and traffic indicators while powered by redstone. Computers support two independent interfaces,
   timed receives and passive observation. Guest Kotlin adds IPv4 neighbor discovery and conflict probes,
   UDP sockets, static routing, address leases and local DNS. Recompile programs for network ABI 3.

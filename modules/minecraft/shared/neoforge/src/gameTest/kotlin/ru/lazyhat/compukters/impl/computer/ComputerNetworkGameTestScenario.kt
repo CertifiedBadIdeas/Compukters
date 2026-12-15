@@ -22,17 +22,27 @@ import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.level.block.Blocks
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
+import ru.lazyhat.compukters.core.network.CableEnd
+import ru.lazyhat.compukters.core.network.CablePoint
+import ru.lazyhat.compukters.core.network.CableSpan
+import ru.lazyhat.compukters.core.network.EthernetJack
+import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
+import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import java.util.concurrent.CompletableFuture
 
 /** A passive bus and a switched subnet routed to a second cable, on both native transports. */
 internal object ComputerNetworkGameTestScenario {
     fun run(helper: GameTestHelper) {
+        // An external passive bus fixture exercises sniffing without a production bus item.
+        ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableBlocks
+            .register { Blocks.BLUE_WOOL }
         val first = BlockPos(2, 2, 2)
         val second = BlockPos(6, 2, 2)
         val third = BlockPos(4, 2, 4)
@@ -42,7 +52,7 @@ internal object ComputerNetworkGameTestScenario {
         helper.setBlock(third, CompuktersRegistry.COMPUTER.get())
         cables.forEach {
             helper.setBlock(it.below(), Blocks.STONE)
-            helper.setBlock(it, CompuktersRegistry.PERIPHERAL_CABLE.get())
+            helper.setBlock(it, Blocks.BLUE_WOOL)
         }
         val a = helper.compuktersComputerBlockEntity(first)
         val b = helper.compuktersComputerBlockEntity(second)
@@ -55,17 +65,47 @@ internal object ComputerNetworkGameTestScenario {
         var setup: CompletableFuture<Void>? = null
         val snapshots = arrayOfNulls<CompletableFuture<TerminalState?>>(computers.size)
 
+        val lastOutput = Array(computers.size) { "" }
+        val book = EthernetStorage.get(helper.level)
+        val links = mutableListOf<Long>()
+
+        fun link(
+            from: BlockPos,
+            nic: Int,
+            to: BlockPos,
+            port: Int,
+            hub: Boolean,
+        ) {
+            fun plug(
+                pos: BlockPos,
+                socket: Int,
+                switch: Boolean,
+            ): CableEnd {
+                val at = helper.absolutePos(pos)
+                return CableEnd(CablePoint(at.x + .5, at.y + .5, at.z + .5), Termination.PLUG, EthernetJack(at.asLong(), socket, switch))
+            }
+            val left = plug(from, nic, false)
+            val right = plug(to, port, hub)
+            links += book.nextId
+            book.put(EthernetRun(book.nextId, left, right, listOf(CableSpan(listOf(left.point, right.point)))))
+        }
+
         fun output(index: Int): String {
             val computer = computers[index]
             if (snapshots[index] == null) snapshots[index] = computer.terminalFullStateAsync()
             val future = snapshots[index]!!
-            helper.assertTrue(future.isDone, "network terminal snapshot is pending")
+            helper.assertTrue(future.isDone, "terminal $index pending, last output: ${lastOutput[index]}")
             val terminal = future.getNow(null)
             snapshots[index] = null
             helper.assertTrue(terminal != null, "network terminal snapshot is unavailable")
-            return (0 until terminal!!.height).joinToString("\n") { y ->
-                buildString { repeat(terminal.width) { x -> appendCodePoint(terminal.cells[y * terminal.width + x].codePoint) } }.trimEnd()
-            }
+            return (0 until terminal!!.height)
+                .joinToString("\n") { y ->
+                    buildString {
+                        repeat(
+                            terminal.width,
+                        ) { x -> appendCodePoint(terminal.cells[y * terminal.width + x].codePoint) }
+                    }.trimEnd()
+                }.also { lastOutput[index] = it }
         }
 
         fun launch(
@@ -91,6 +131,28 @@ internal object ComputerNetworkGameTestScenario {
                     computers.all { it.runtimeState == ProgramComputerState.WaitingForInput },
                     "network computer shells are not ready",
                 )
+            }.thenExecute {
+                // Raw-frame programs require exclusive ownership of eth0 on fresh installations.
+                setup =
+                    CompletableFuture.allOf(
+                        *computers
+                            .map { computer ->
+                                computer
+                                    .submitTerminalTextAsync("service disable --now netd0")
+                                    .thenCompose { accepted ->
+                                        check(accepted)
+                                        computer.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS)
+                                    }.thenAccept { check(it) }
+                            }.toTypedArray(),
+                    )
+            }.thenWaitUntil {
+                helper.assertTrue(setup?.isDone == true, "service commands pending")
+                setup!!.getNow(null)
+                for (i in computers.indices) {
+                    if ("netd0 stopped no" !in lastOutput[i]) output(i)
+                    helper.assertTrue("netd0 stopped no" in lastOutput[i], "eth0 still in use: ${lastOutput[i]}")
+                }
+                helper.assertTrue(computers.all { it.runtimeState == ProgramComputerState.WaitingForInput }, "shells pending")
             }.thenExecute {
                 setup =
                     CompletableFuture.allOf(
@@ -120,7 +182,7 @@ internal object ComputerNetworkGameTestScenario {
                 val port = helper.absolutePos(first)
                 val old = requireNotNull(ComputerCableMessages.segment(level, port))
                 helper.setBlock(BlockPos(3, 2, 5).below(), Blocks.STONE)
-                helper.setBlock(BlockPos(3, 2, 5), CompuktersRegistry.PERIPHERAL_CABLE.get())
+                helper.setBlock(BlockPos(3, 2, 5), Blocks.BLUE_WOOL)
                 helper.assertTrue(old == ComputerCableMessages.segment(level, port), "unrelated cable interrupted the bus")
                 setup = launch(a, "network-disconnect")
             }.thenWaitUntil {
@@ -131,7 +193,10 @@ internal object ComputerNetworkGameTestScenario {
             }.thenIdle(10)
             .thenExecute {
                 helper.setBlock(cables[1], Blocks.AIR)
-                helper.setBlock(cables[1], CompuktersRegistry.PERIPHERAL_CABLE.get())
+                ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
+                    .invalidate(helper.level)
+                ComputerCableMessages.changed(helper.level, helper.absolutePos(cables[1]), true)
+                helper.setBlock(cables[1], Blocks.BLUE_WOOL)
             }.thenWaitUntil {
                 helper.assertTrue(output(0).contains("NETWORK-INTERRUPTED"), "Guest did not catch cable interruption as IOException")
             }.thenWaitUntil {
@@ -148,9 +213,13 @@ internal object ComputerNetworkGameTestScenario {
             }.thenWaitUntil {
                 helper.assertTrue(computers.all { it.runtimeState == ProgramComputerState.WaitingForInput }, "monitor active")
             }.thenExecute {
+                cables.forEach { helper.setBlock(it, Blocks.AIR) }
                 helper.setBlock(cables[1], CompuktersRegistry.NETWORK_SWITCH.get())
                 helper.setBlock(cables[1].below(), Blocks.REDSTONE_BLOCK)
-                helper.setBlock(BlockPos(7, 2, 2), CompuktersRegistry.PERIPHERAL_CABLE.get())
+                link(first, 0, cables[1], 3, true)
+                link(second, 0, cables[1], 1, true)
+                link(third, 0, cables[1], 2, true)
+                link(second, 1, fourth, 0, false)
             }.thenWaitUntil {
                 val state = helper.getBlockState(cables[1])
                 helper.assertTrue(NetworkSwitchBlock.PORTS.count { state.getValue(it) == 1 } == 3, "switch links pending")
@@ -192,7 +261,8 @@ internal object ComputerNetworkGameTestScenario {
             }.thenWaitUntil {
                 val state = helper.getBlockState(cables[1])
                 helper.assertTrue(NetworkSwitchBlock.PORTS.all { state.getValue(it) == 0 }, "unpowered switch still lit")
-            }.thenSucceed()
+            }.thenExecute { links.forEach(book::remove) }
+            .thenSucceed()
     }
 
     private fun fixture(name: String): ByteArray =

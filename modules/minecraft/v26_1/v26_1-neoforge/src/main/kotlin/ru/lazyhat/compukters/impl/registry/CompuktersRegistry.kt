@@ -22,6 +22,7 @@ import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.CreativeModeTab
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.neoforged.bus.api.IEventBus
@@ -39,8 +40,6 @@ import ru.lazyhat.compukters.minecraft.computer.ComputerAddonCreativeItems
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.display.DisplayBlock
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
-import ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableBlock
-import ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableBlocks
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorItem
 import ru.lazyhat.compukters.minecraft.redstone.RedstonePortBlock
 import java.util.function.Supplier
@@ -88,14 +87,6 @@ object CompuktersRegistry {
 
     val REDSTONE_PORT_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(REDSTONE_PORT)
 
-    val PERIPHERAL_CABLE: DeferredBlock<PeripheralCableBlock> =
-        blocks.registerBlock(
-            "peripheral_cable",
-            ::PeripheralCableBlock,
-            UnaryOperator { properties -> properties.strength(1.0f).noOcclusion() },
-        )
-
-    val PERIPHERAL_CABLE_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(PERIPHERAL_CABLE)
     val NETWORK_SWITCH: DeferredBlock<NetworkSwitchBlock> =
         blocks.registerBlock(
             "network_switch",
@@ -103,6 +94,19 @@ object CompuktersRegistry {
             UnaryOperator { properties -> properties.strength(1.0f).noOcclusion() },
         )
 
+    private fun cableItem(
+        name: String,
+        size: Int = 1,
+    ): DeferredItem<Item> = items.registerItem(name, ::Item, UnaryOperator { props -> props.stacksTo(size) })
+
+    val REEL = cableItem("ethernet_reel")
+    val PATCH = cableItem("ethernet_cable")
+    val SPOOL = cableItem("empty_spool")
+    val STRIPPER = cableItem("cable_stripper")
+    val CRIMPER = cableItem("cable_crimper")
+    val CONNECTOR = cableItem("rj45", 64)
+    val TAPE = cableItem("cable_tape")
+    val TESTER = cableItem("cable_tester")
     val NETWORK_SWITCH_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(NETWORK_SWITCH)
     val PERIPHERAL_CONFIGURATOR_ITEM: DeferredItem<PeripheralConfiguratorItem> =
         items.registerItem(
@@ -110,10 +114,6 @@ object CompuktersRegistry {
             ::NeoForgePeripheralConfiguratorItem,
             UnaryOperator { properties -> properties.stacksTo(1) },
         )
-
-    init {
-        PeripheralCableBlocks.register(Supplier { PERIPHERAL_CABLE.get() })
-    }
 
     val COMPUKTERS_TAB: DeferredHolder<CreativeModeTab, CreativeModeTab> =
         creativeTabs.register(
@@ -127,7 +127,7 @@ object CompuktersRegistry {
                         output.accept(COMPUTER_ITEM.get())
                         output.accept(DISPLAY_ITEM.get())
                         output.accept(REDSTONE_PORT_ITEM.get())
-                        output.accept(PERIPHERAL_CABLE_ITEM.get())
+                        listOf(REEL, PATCH, SPOOL, STRIPPER, CRIMPER, CONNECTOR, TAPE, TESTER).forEach { output.accept(it.get()) }
                         output.accept(NETWORK_SWITCH_ITEM.get())
                         output.accept(PERIPHERAL_CONFIGURATOR_ITEM.get())
                         ComputerAddonCreativeItems.items().forEach { output.accept(it) }

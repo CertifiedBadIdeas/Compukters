@@ -47,7 +47,7 @@ internal object PeripheralCableGameTestScenario {
         val junction = BlockPos(4, 2, 2)
         val firstDevice = BlockPos(5, 2, 3)
         val secondDevice = BlockPos(5, 2, 1)
-        val cable = CompuktersRegistry.PERIPHERAL_CABLE.get()
+        val cable = Blocks.BLUE_WOOL
 
         helper.setBlock(computer, CompuktersRegistry.COMPUTER.get())
         verifyDirectContacts(helper, computer)
@@ -354,8 +354,8 @@ internal object PeripheralCableGameTestScenario {
         helper.setBlock(adjacent, Blocks.BARREL)
         val identity = ComputerPeripheralIdentity(TEST_PROVIDER_ID, helper.absolutePos(adjacent), FIRST_DEVICE_KEY)
         ComputerPeripheralNames.setName(level, identity, "both_paths")
-        helper.setBlock(computer.above(), CompuktersRegistry.PERIPHERAL_CABLE.get())
-        helper.setBlock(adjacent.above(), CompuktersRegistry.PERIPHERAL_CABLE.get())
+        helper.setBlock(computer.above(), Blocks.BLUE_WOOL)
+        helper.setBlock(adjacent.above(), Blocks.BLUE_WOOL)
         assertFound(helper, computer, "both_paths", identity.anchor)
         helper.setBlock(computer.above(), Blocks.AIR)
         assertFound(helper, computer, "both_paths", identity.anchor)

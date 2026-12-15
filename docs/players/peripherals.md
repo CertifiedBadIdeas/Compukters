@@ -62,28 +62,53 @@ fun main() {
 The published image remains visible after the program exits. An adjacent display can instead be opened with `TextDisplay.at(Side.front)`. Follow the
 [display guide]({{ '/DISPLAY/' | relative_url }}) for bounds and output ownership.
 
-## Computer Cables and switches
+## Ethernet cables and switches
 
-A cable tree is a passive shared bus. It can branch, turn and run vertically. Connect up to two
-cables to a computer. Each end belongs to an independent interface. Interfaces are numbered from
-zero in the order down, up, north, south, west, east, skipping empty faces. Recheck the numbering
-after rewiring. The computer only forwards packets if its program implements forwarding.
+A computer has two independent rear Ethernet jacks. Facing the back, the right jack is interface 0
+and the left jack is interface 1. Each cable connects two sockets. Crossings keep the lines separate.
+Connect up to four computers to a Network Switch, one per horizontal face. Power it with redstone.
+Green indicates a live port and amber marks traffic. A switch learns source addresses, floods
+broadcasts and unknown destinations, and forwards known unicast to the destination port.
+For separate subnets, use both interfaces on a computer running a router program.
 
-Place a **Network Switch** between branches to separate traffic. Its four horizontal faces accept
-cables. Supply redstone power, for example from below. Green marks a port with an active computer.
-Amber flashes for three ticks when traffic crosses that port. An unpowered switch separates the
-branches. Computers on the same branch can still communicate.
+The former `peripheral_cable` block and item have been removed. Back up older worlds before
+opening them. Old cable trees have no automatic conversion. Configurator bindings are independent.
 
-Each switch learns a sender address on transmission. Broadcasts and traffic to unknown destinations
-reach every branch. Learned destinations receive traffic through their own branch. Entries age out
-after 600 link ticks. Passive observation teaches no address. A switch separates traffic. Use application-level protection for confidential data. One cable tree supports one switch, 4096 cable or switch blocks and 1024
-interfaces. Loops are rejected. Keep the tree and its neighboring chunks loaded.
+### Install a cable
 
-Cable membership provides no peripheral privileges. Use a configurator to bind remote peripherals.
+1. Take a prepared 8 m Ethernet cable or a 50 m reel. For a reel, carry a stripper, a crimper and
+   RJ45 plugs. Press **J** to strip the outer end, then **J** again to crimp it. **V** swaps ends.
+2. Right-click a jack with a crimped end, or start on the floor with any end. Right-click floor
+   points to fix the path in steps of 1/16 block. Mark a point at least every eight blocks.
+   **Backspace** undoes a point or cancels an empty draft. Use the same controls with a tape
+   measure and press **C** to read the length.
+3. Right-click the destination jack to select a length. **R** cycles extra slack through 5, 20,
+   150 and 0 cm. **B** uses the entire cable. Only the final span takes up slack. If there is
+   too little space, move the last waypoint or shorten the cut.
+4. Confirm with **C** or a second right-click. Cutting requires a stripper or shears. **X** tears
+   the cable. A cut end rests loose. Press **J** twice to prepare the selected end, then use an
+   empty hand on the socket. A ready-made cable plugs straight in. Use the tester on an end to
+   inspect its length and terminations.
+
+During installation the server reserves the first jack and keeps the material in your inventory
+until confirmation. To leave a reel in the world before logging out, aim at the floor and press
+**P**. Right-click the parked reel with an empty hand to continue. Unconfirmed drafts expire on logout.
+
+### Recover and store a cable
+
+Right-click a plug with an empty hand to disconnect it. Select a loose plug and right-click a
+free socket to reconnect. Hold **G** at a loose end and walk along the line with an empty hand or
+an empty spool. **Shift + G** winds the nearby section in place. Keep the recovered stack selected
+as you move. Unplug the far end before finishing.
+
+Loose cable uses one inventory slot per 10 m. Keep every part together and select the first part.
+**B** transfers a cable to or from a spool. Shift-right-click the floor to store up to four loose
+coils totalling 20 m, or a single reel of up to 50 m. Pick up a stored coil with an empty hand.
+Keep the route loaded while using the link.
 
 ## Send a message over a cable
 
-Connect two computers with a Computer Cable. On first boot with an empty `/home` and no
+Connect the first rear jack on each computer with one Ethernet cable. On first boot with an empty `/home` and no
 `/etc`, the system enables automatic addressing on the first cable. Give one computer a
 name with `net name station`. The name persists in `/etc/hostname`. Without a custom name
 the system uses a name derived from the first interface. Run this program on the station.
@@ -230,8 +255,7 @@ disconnect and reopen the interface after checking its new wiring.
 
 ## Routing, address leases and names
 
-Set up two subnets using four computers. Use the west and east faces on the router so west is
-interface 0 and east is interface 1. Connect the client, the service computer and the west port to a
+Set up two subnets using four computers. Call the router’s rear interfaces 0 and 1 west and east, respectively. Connect the client, the service computer and the west port to a
 powered switch. Connect the east port directly to the echo server by a separate cable.
 
 | Computer | Address | Gateway |

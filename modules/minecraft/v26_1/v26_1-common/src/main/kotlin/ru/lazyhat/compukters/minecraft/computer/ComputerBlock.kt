@@ -110,6 +110,9 @@ class ComputerBlock(
         movedByPiston: Boolean,
     ) {
         super.affectNeighborsAfterRemoval(state, level, position, movedByPiston)
+        ru.lazyhat.compukters.minecraft.network.EthernetStorage
+            .get(level)
+            .detach(position)
         ComputerCableLinks.invalidate(level)
         ComputerCableMessages.changed(level, position, false)
     }

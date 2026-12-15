@@ -72,6 +72,17 @@ object ComputerCableLinks {
         level: ServerLevel,
         computer: BlockPos,
     ): BlockPos? {
+        val book = EthernetStorage.get(level)
+        val connected =
+            (0..1).mapNotNull { i ->
+                val jack =
+                    ru.lazyhat.compukters.core.network
+                        .EthernetJack(computer.asLong(), i, false)
+                val run = book.at(jack) ?: return@mapNotNull null
+                val other = (if (jack == run.start.jack) run.end else run.start).jack
+                if (other == null || other.switch || !book.loaded(level, run.id)) null else BlockPos.of(other.block)
+            }
+        if (connected.isNotEmpty()) return connected.singleOrNull()
         val cable = cables(level, computer).singleOrNull() ?: return null
         return line(level, cable)?.computers?.takeIf { it.size == 2 }?.firstOrNull { it != computer }
     }
@@ -84,7 +95,7 @@ object ComputerCableLinks {
             val pos = computer.relative(face)
             if (!level.hasChunkAt(pos)) return@mapNotNull null
             val state = level.getBlockState(pos)
-            pos.takeIf { PeripheralCableBlocks.contains(state) || (state.block is NetworkSwitchBlock && face in NetworkSwitchBlock.FACES) }
+            pos.takeIf { PeripheralCableBlocks.contains(state) }
         }
 
     internal fun line(

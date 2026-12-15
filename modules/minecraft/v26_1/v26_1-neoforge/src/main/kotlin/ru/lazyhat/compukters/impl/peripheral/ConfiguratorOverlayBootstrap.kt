@@ -39,7 +39,9 @@ internal object ConfiguratorOverlayBootstrap {
             ) {
                 ru.lazyhat.compukters.minecraft.peripheral.PeripheralWorldPositions
                     .projectForRender(event.level, it, partialTick)
-            },
+            } +
+                ru.lazyhat.compukters.impl.network.WireClient
+                    .frame(event.renderState.cameraRenderState.pos),
         )
     }
 
@@ -68,7 +70,9 @@ internal object ConfiguratorOverlayBootstrap {
             minecraft.font,
             ru.lazyhat.compukters.impl.input.KeyboardInputClient
                 .caption(),
-            ConfiguratorOverlayClient.labels(),
+            ConfiguratorOverlayClient.labels() +
+                ru.lazyhat.compukters.impl.network.WireClient
+                    .labels(),
             ru.lazyhat.compukters.impl.ide
                 .IdeFillCanvas { r, color -> graphics.fill(r.left, r.top, r.right, r.bottom, color) },
         ) { line, x, y, color -> graphics.text(minecraft.font, line, x, y, color, true) }

@@ -59,6 +59,13 @@ class NetworkSwitchBlock(
         movedByPiston: Boolean,
     ) {
         super.onRemove(state, level, position, newState, movedByPiston)
+        if (level is net.minecraft.server.level.ServerLevel &&
+            newState.block !== state.block
+        ) {
+            ru.lazyhat.compukters.minecraft.network.EthernetStorage
+                .get(level)
+                .detach(position)
+        }
         ComputerCableLinks.invalidate(level)
         if (newState.block !== state.block) ComputerCableMessages.changed(level, position, true)
     }

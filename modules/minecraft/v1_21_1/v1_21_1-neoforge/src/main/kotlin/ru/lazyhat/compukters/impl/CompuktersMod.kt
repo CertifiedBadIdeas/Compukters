@@ -57,6 +57,10 @@ class CompuktersMod(
     init {
         val native = requireNativeRuntime()
         CompuktersRegistry.register(eventBus)
+        eventBus.addListener(ru.lazyhat.compukters.impl.network.WireNetwork::register)
+        NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.network.WireNetwork::logout)
+        NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.network.WireNetwork::tick)
+        NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.network.WireInstall::click)
         DisplayPeripheralIntegration.register()
         ru.lazyhat.compukters.minecraft.redstone.RedstonePortIntegration
             .register()
@@ -84,6 +88,8 @@ class CompuktersMod(
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.input.KeyboardControlLifecycle::stop)
         if (FMLEnvironment.dist == Dist.CLIENT) {
             IdeClientBootstrap.register(eventBus)
+            ru.lazyhat.compukters.impl.network.WireClient
+                .register(eventBus)
             DisplayClientBootstrap.register(eventBus)
             ru.lazyhat.compukters.impl.redstone.RedstonePortClientBootstrap
                 .register(eventBus)
