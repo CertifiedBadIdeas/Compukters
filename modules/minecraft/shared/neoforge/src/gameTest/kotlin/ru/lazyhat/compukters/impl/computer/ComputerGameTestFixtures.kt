@@ -19,8 +19,12 @@
 package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.gametest.framework.GameTestHelper
+import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeActorRequestException
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSubmission
+import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
+import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -91,4 +95,20 @@ internal object ComputerGameTestFixtures {
         requireNotNull(javaClass.getResourceAsStream(name)) {
             "missing GameTest resource $name"
         }.use { it.readAllBytes() }
+}
+
+/** Sample all prompts together and discard the sample before the next assertion. */
+internal class ShellPromptProbe(
+    private val helper: GameTestHelper,
+    private vararg val computers: ComputerBlockEntity,
+) {
+    private var pending: List<CompletableFuture<TerminalState?>>? = null
+
+    fun ready(): Boolean {
+        if (computers.any { it.runtimeState is ProgramComputerState.PoweredOff }) return false
+        val snapshots = pending ?: computers.map { it.terminalFullStateAsync() }.also { pending = it }
+        if (snapshots.any { !it.isDone }) return false
+        pending = null
+        return snapshots.all { ComputerGameTestFixtures.awaitObservation(helper, it) {}?.hasShellPrompt() == true }
+    }
 }

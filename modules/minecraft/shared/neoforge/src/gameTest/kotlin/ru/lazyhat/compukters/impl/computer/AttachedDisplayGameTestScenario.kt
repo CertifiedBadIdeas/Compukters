@@ -14,7 +14,6 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -109,10 +108,11 @@ internal object AttachedDisplayGameTestScenario {
         val computer = helper.compuktersComputerBlockEntity(computerPos)
         computer.prepareTerminalAsync()
         var setup: CompletableFuture<Void>? = null
+        val prompts = ShellPromptProbe(helper, computer)
         helper
             .startSequence()
             .thenWaitUntil {
-                helper.assertTrue(computer.runtimeState == ProgramComputerState.WaitingForInput, "surface shell not ready")
+                helper.assertTrue(prompts.ready(), "surface shell not ready")
             }.thenExecute {
                 val bytes = requireNotNull(javaClass.getResourceAsStream("/fixtures/graphical-display.cpkt")).use { it.readAllBytes() }
                 setup =
@@ -155,7 +155,7 @@ internal object AttachedDisplayGameTestScenario {
                 input.update(player.uuid, 2, false, null)
             }.thenWaitUntil {
                 helper.assertTrue(
-                    computer.runtimeState == ProgramComputerState.WaitingForInput,
+                    prompts.ready(),
                     "surface Guest did not finish pointer input",
                 )
                 helper.assertTrue(

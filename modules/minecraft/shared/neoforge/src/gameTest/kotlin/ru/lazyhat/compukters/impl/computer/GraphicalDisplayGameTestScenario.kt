@@ -173,10 +173,11 @@ internal object GraphicalDisplayGameTestScenario {
         val computer = helper.compuktersComputerBlockEntity(computerPosition)
         computer.prepareTerminalAsync()
         var setup: CompletableFuture<Void>? = null
+        val prompts = ShellPromptProbe(helper, computer)
         helper
             .startSequence()
             .thenWaitUntil {
-                helper.assertTrue(computer.runtimeState == ProgramComputerState.WaitingForInput, "shell is not ready")
+                helper.assertTrue(prompts.ready(), "shell is not ready")
             }.thenExecute {
                 val bytes = requireNotNull(javaClass.getResourceAsStream("/fixtures/graphical-display.cpkt")).use { it.readAllBytes() }
                 setup =
@@ -244,7 +245,7 @@ internal object GraphicalDisplayGameTestScenario {
                 input.update(player.uuid, 2, false, null)
             }.thenWaitUntil {
                 helper.assertTrue(
-                    computer.runtimeState == ProgramComputerState.WaitingForInput,
+                    prompts.ready(),
                     "drawing program did not consume click and exit",
                 )
                 helper.assertTrue(other.displayColor(35, 18) == 0x123456, "composite click did not reach typed Guest coordinates")

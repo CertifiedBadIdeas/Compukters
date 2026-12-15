@@ -29,6 +29,7 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
+import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
@@ -76,6 +77,7 @@ internal object ComputerHibernationGameTestScenario {
         ) {
             sequence.thenExecute { LogUtils.getLogger().info("Hibernation awaiting: {} exact={}", expected.trim(), exact) }
             sequence.thenWaitUntil {
+                helper.assertTrue(computer.runtimeState !is ProgramComputerState.PoweredOff, "waiting for VM startup or restoration")
                 if (snapshot == null) snapshot = computer.terminalFullStateAsync()
                 helper.assertTrue(
                     snapshot!!.isDone,
@@ -91,8 +93,14 @@ internal object ComputerHibernationGameTestScenario {
                             }.trimEnd()
                         }
                     }
+                val ready =
+                    if (expected == ">\n") {
+                        state?.hasShellPrompt() == true
+                    } else {
+                        computer.runtimeState == ProgramComputerState.WaitingForInput
+                    }
                 helper.assertTrue(
-                    computer.runtimeState == ProgramComputerState.WaitingForInput &&
+                    ready &&
                         (if (exact) text?.trimEnd() == expected.trimEnd() else text?.contains(expected) == true),
                     "expected $expected after hibernation; state=${computer.runtimeState}; terminal=$text",
                 )

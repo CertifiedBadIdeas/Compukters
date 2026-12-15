@@ -20,7 +20,6 @@ package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -37,11 +36,12 @@ internal object ComputerSoundGameTestScenario {
         var setup: CompletableFuture<Void>? = null
         var terminal: CompletableFuture<TerminalState?>? = null
 
+        val prompts = ShellPromptProbe(helper, entity)
         helper
             .startSequence()
             .thenWaitUntil {
                 helper.assertTrue(
-                    entity.runtimeState == ProgramComputerState.WaitingForInput,
+                    prompts.ready(),
                     "computer shell did not become ready for the sound program",
                 )
             }.thenExecute {
@@ -82,7 +82,7 @@ internal object ComputerSoundGameTestScenario {
                         output.endsWith("> sound\ntrue\ntrue\n>\n")
                 if (!completed) terminal = null
                 helper.assertTrue(
-                    state == ProgramComputerState.WaitingForInput && completed,
+                    completed && prompts.ready(),
                     "sound program did not complete both asynchronous beep requests: state=$state output=$output",
                 )
             }.thenSucceed()

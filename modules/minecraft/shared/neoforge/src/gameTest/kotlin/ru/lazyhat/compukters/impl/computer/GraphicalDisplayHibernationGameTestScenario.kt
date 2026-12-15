@@ -12,7 +12,6 @@ import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.entity.BlockEntity
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -55,10 +54,11 @@ internal object GraphicalDisplayHibernationGameTestScenario {
         var setup: CompletableFuture<Void>? = null
         var terminal: CompletableFuture<ru.lazyhat.compukters.lang.runtime.vm.TerminalState?>? = null
 
+        val prompts = ShellPromptProbe(helper, computer)
         helper
             .startSequence()
             .thenWaitUntil {
-                helper.assertTrue(computer.runtimeState == ProgramComputerState.WaitingForInput, "computer shell is not ready")
+                helper.assertTrue(prompts.ready(), "computer shell is not ready")
             }.thenExecute {
                 helper.assertTrue(
                     helper.getBlockState(displayPosition).getValue(DisplayBlock.FACING) == Direction.EAST,

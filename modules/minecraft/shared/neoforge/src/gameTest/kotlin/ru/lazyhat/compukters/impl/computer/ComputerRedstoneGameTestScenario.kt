@@ -24,7 +24,6 @@ import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.properties.AttachFace
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -62,11 +61,12 @@ internal object ComputerRedstoneGameTestScenario {
         var setup: CompletableFuture<Void>? = null
         var terminal: CompletableFuture<TerminalState?>? = null
 
+        val prompts = ShellPromptProbe(helper, entity)
         helper
             .startSequence()
             .thenWaitUntil {
                 helper.assertTrue(
-                    entity.runtimeState == ProgramComputerState.WaitingForInput,
+                    prompts.ready(),
                     "computer shell did not become ready for the redstone program",
                 )
             }.thenExecute {
@@ -112,7 +112,7 @@ internal object ComputerRedstoneGameTestScenario {
                 val output = terminalText(terminal!!.getNow(null))
                 if (!output.endsWith("> redstone\n>\n")) terminal = null
                 helper.assertTrue(
-                    state == ProgramComputerState.WaitingForInput && output.endsWith("> redstone\n>\n"),
+                    output.endsWith("> redstone\n>\n") && prompts.ready(),
                     "redstone program did not return successfully after more than 64 writes: state=$state output=$output",
                 )
             }.thenSucceed()

@@ -8,7 +8,6 @@ package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.input.KeyboardInputGate
 import ru.lazyhat.compukters.core.input.KeyboardKeys
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
@@ -50,10 +49,11 @@ internal object ComputerKeyboardGameTestScenario {
             token?.let { ComputerKeyboard.heartbeat(player, it, sequence++, held, false) }
             if (helper.tick >= 4990) cleanup()
         }
+        val prompts = ShellPromptProbe(helper, entity)
         helper
             .startSequence()
             .thenWaitUntil {
-                helper.assertTrue(entity.runtimeState == ProgramComputerState.WaitingForInput, "keyboard shell not ready")
+                helper.assertTrue(prompts.ready(), "keyboard shell not ready")
             }.thenExecute {
                 helper.assertFalse(ComputerKeyboard.toggle(player, absolute), "input consent accepted without a program request")
                 val fixture = requireNotNull(javaClass.getResourceAsStream("/fixtures/keyboard.cpkt")).use { it.readAllBytes() }
@@ -115,15 +115,10 @@ internal object ComputerKeyboardGameTestScenario {
                     releasedCapture = true
                 }
                 val done = "KEYBOARD-TAPPED" in output && "KEYBOARD-DISCONNECTED" in output && "KEYBOARD-CLOSED" in output
-                if (done) {
-                    helper.assertTrue(token == null, "closed program retained player capture")
-                    helper.assertFalse(ComputerKeyboard.toggle(player, absolute), "closed keyboard request was revived")
-                    cleanup()
-                }
-                helper.assertTrue(
-                    done && entity.runtimeState == ProgramComputerState.WaitingForInput,
-                    "keyboard round trip pending: $output",
-                )
+                helper.assertTrue(done && prompts.ready(), "keyboard round trip pending: $output")
+                helper.assertTrue(token == null, "closed program retained player capture")
+                helper.assertFalse(ComputerKeyboard.toggle(player, absolute), "closed keyboard request was revived")
+                cleanup()
             }.thenSucceed()
     }
 

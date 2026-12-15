@@ -21,7 +21,6 @@ package ru.lazyhat.compukters.impl.computer
 import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.level.block.Blocks
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
 import ru.lazyhat.compukters.core.network.CableSpan
@@ -124,11 +123,12 @@ internal object ComputerNetworkGameTestScenario {
                     check(accepted)
                     computer.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS)
                 }.thenAccept { check(it) }
+        val prompts = ShellPromptProbe(helper, *computers.toTypedArray())
         helper
             .startSequence()
             .thenWaitUntil {
                 helper.assertTrue(
-                    computers.all { it.runtimeState == ProgramComputerState.WaitingForInput },
+                    prompts.ready(),
                     "network computer shells are not ready",
                 )
             }.thenExecute {
@@ -152,7 +152,7 @@ internal object ComputerNetworkGameTestScenario {
                     if ("netd0 stopped no" !in lastOutput[i]) output(i)
                     helper.assertTrue("netd0 stopped no" in lastOutput[i], "eth0 still in use: ${lastOutput[i]}")
                 }
-                helper.assertTrue(computers.all { it.runtimeState == ProgramComputerState.WaitingForInput }, "shells pending")
+                helper.assertTrue(prompts.ready(), "shells pending")
             }.thenExecute {
                 setup =
                     CompletableFuture.allOf(
@@ -174,7 +174,7 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(text.contains("NETWORK-OBSERVER-OK"), "IPv4 filtering failed: $text")
             }.thenWaitUntil {
                 helper.assertTrue(
-                    computers.all { it.runtimeState == ProgramComputerState.WaitingForInput },
+                    prompts.ready(),
                     "network programs have not exited",
                 )
             }.thenExecute {
@@ -200,7 +200,7 @@ internal object ComputerNetworkGameTestScenario {
             }.thenWaitUntil {
                 helper.assertTrue(output(0).contains("NETWORK-INTERRUPTED"), "Guest did not catch cable interruption as IOException")
             }.thenWaitUntil {
-                helper.assertTrue(computers.all { it.runtimeState == ProgramComputerState.WaitingForInput }, "shells pending")
+                helper.assertTrue(prompts.ready(), "shells pending")
             }.thenExecute {
                 setup = launch(c, "net-listen")
             }.thenWaitUntil {
@@ -211,7 +211,7 @@ internal object ComputerNetworkGameTestScenario {
             }.thenWaitUntil {
                 helper.assertTrue(output(2).contains("LISTEN-OK"), "passive bus missed unicast")
             }.thenWaitUntil {
-                helper.assertTrue(computers.all { it.runtimeState == ProgramComputerState.WaitingForInput }, "monitor active")
+                helper.assertTrue(prompts.ready(), "monitor active")
             }.thenExecute {
                 cables.forEach { helper.setBlock(it, Blocks.AIR) }
                 helper.setBlock(cables[1], CompuktersRegistry.NETWORK_SWITCH.get())

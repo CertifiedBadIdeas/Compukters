@@ -14,7 +14,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonHost
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.device.runtime.peripheral.PeripheralProgramHost
 import ru.lazyhat.compukters.core.redstone.RedstonePortHost
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
@@ -91,12 +90,12 @@ internal object RedstonePortGameTestScenario {
                 "another process acquired a busy peripheral: $response",
             )
 
+        val prompts = ShellPromptProbe(helper, computer, other)
         helper
             .startSequence()
             .thenWaitUntil {
                 helper.assertTrue(
-                    computer.runtimeState == ProgramComputerState.WaitingForInput &&
-                        other.runtimeState == ProgramComputerState.WaitingForInput,
+                    prompts.ready(),
                     "computer shells are not ready",
                 )
             }.thenExecute {
@@ -247,7 +246,7 @@ internal object RedstonePortGameTestScenario {
                     (0..5).all { port.signals.output(it) == 0 },
                     "Guest close retained port outputs",
                 )
-                helper.assertTrue(computer.runtimeState == ProgramComputerState.WaitingForInput, "Guest port program did not exit")
+                helper.assertTrue(prompts.ready(), "Guest port program did not exit")
             }.thenExecute {
                 // Exercise actual carrier unload and NBT restoration after Guest ownership has been released.
                 val lease = Any()
