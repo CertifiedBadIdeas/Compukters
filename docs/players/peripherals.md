@@ -65,7 +65,7 @@ The published image remains visible after the program exits. An adjacent display
 ## Ethernet cables and switches
 
 A computer has two independent rear Ethernet jacks. Facing the back, the right jack is interface 0
-and the left jack is interface 1. Each cable connects two sockets. Crossings keep the lines separate.
+and the left jack is interface 1. A patch cable can connect these two jacks on the same computer. Crossings keep the lines separate.
 Connect up to four computers to a Network Switch, one per horizontal face. Power it with redstone.
 Green indicates a live port and amber marks traffic. A switch learns source addresses, floods
 broadcasts and unknown destinations, and forwards known unicast to the destination port.
@@ -76,7 +76,9 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
 
 ### Install a cable
 
-1. Take a prepared 8 m cable or a 50 m reel. **V** swaps ends. To prepare a bare end, put
+1. Take a prepared 8 m cable or a 50 m reel. **V** swaps ends on a loose cable.
+   A reel exposes only the outer end. The first end wound onto the hub stays inside until
+   the reel is unwound. To prepare a bare end, put
    the cable in your off hand with **F**. Right-click with a stripper, then with a crimper.
    Each crimp uses one RJ45 plug from your inventory. Switch the cable back to your main hand.
 2. Right-click a jack with a crimped end, or start on the floor with any end. Right-click floor
@@ -90,6 +92,15 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    makes a rough cut. The remaining cable stays on its reel. You hold the cut end and can
    immediately right-click with the stripper, then the crimper. Use the new plug on the jack.
 
+**G** switches between manual placement (default) and laying while walking. Start with a
+right-click in either mode. Walking adds marks underfoot about every three quarters of a block.
+Right-click to mark a precise turn. Selecting a socket or switching to a tool pauses walking
+placement. Changing modes leaves all existing marks intact.
+
+Use the drop key (**Q** by default) to set down a held cable end. During installation
+it parks the remaining stock at the last mark. During recovery it puts the wound portion
+back on the floor, still attached to its cable. Outside these modes a loose reel or coil drops as a normal item.
+
 During installation the server reserves the first jack and keeps the material in your inventory
 until confirmation. Aim at the floor and press **P** to put down the remaining coil or reel.
 Walking more than half a block beyond your interaction range also sets it down at the last
@@ -100,7 +111,10 @@ or reel with an empty hand to continue installation. Unconfirmed drafts expire o
 
 Right-click a plug with an empty hand to hold it. This also disconnects an inserted plug.
 Right-click a free socket to reconnect, or press **Left Alt** to start winding the held end.
-**Backspace**, right-clicking the ground or walking out of reach releases the plug.
+Moving away lifts the free section from the floor. If the cable goes taut, it releases only
+as many marked points as necessary within four blocks of you. If the next point is too far,
+the cable is obstructed, or the remaining length runs out, the end slips out of your hand.
+A plugged-in far end stays connected. **Backspace** or right-clicking the ground releases the end.
 During installation, **Left Alt** and **Backspace** both undo one step.
 
 To wind a laid cable, aim at a loose end with an empty hand or an empty spool. Press **Left Alt**
@@ -112,8 +126,7 @@ One loose cable fits in one slot up to 10 m. If the next section would exceed th
 collected coil stays on the ground, attached to the rest of the line. Aim at it with an empty
 spool and press **Left Alt** to pick it up. Press again to continue. Walking too far also leaves
 the coil or reel at the working end. Pick up a parked reel with an empty hand and **Left Alt**.
-**B** transfers a cable to or from a spool within the same limits. The two labels show the outer
-and inner ends in order.
+**B** transfers a cable to or from a spool within the same limits. A reel label shows its accessible end.
 A reel with two plugs uses the whole cable by default. Choose a cut with **R** only if you intend
 to shorten it. Shift-right-click the floor to store up to four loose
 coils totalling 20 m, or a single reel of up to 50 m. Pick up a stored coil with an empty hand.

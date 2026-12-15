@@ -23,7 +23,11 @@ internal fun metres(mm: Int) = "${mm / 1000}.${(mm % 1000).toString().padStart(3
 
 internal fun CableStock.endsLabel(): Component {
     fun label(end: Termination) = Component.translatable("message.compukters.wire." + end.name.lowercase() + "_end")
-    return label(outer).append(" / ").append(label(inner))
+    return if (reel) {
+        Component.translatable("message.compukters.wire.outer", label(outer))
+    } else {
+        label(outer).append(" / ").append(label(inner))
+    }
 }
 
 internal object WireParts {
@@ -64,6 +68,7 @@ internal object WireParts {
     ): ItemStack {
         val item = if (stock.reel) Items.REEL else Items.PATCH
         val stack = ItemStack(item.get())
+        if (stock.reel) setReelTip(stack, stock.outer)
         val content = listOf(stock.mm, stock.outer, stock.inner, stock.color, 0, key).joinToString(":")
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().apply { putString(KEY, content) }))
         val label = Component.translatable(if (stock.reel) "item.compukters.ethernet_reel" else "item.compukters.ethernet_cable")

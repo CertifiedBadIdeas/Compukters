@@ -17,6 +17,7 @@ internal object WireKeys {
     private val category = "key.category.compukters.ethernet"
     val bindings =
         mapOf(
+            WireAction.MODE to GLFW.GLFW_KEY_G,
             WireAction.EXTRA to GLFW.GLFW_KEY_R,
             WireAction.BACK to GLFW.GLFW_KEY_BACKSPACE,
             WireAction.WIND to GLFW.GLFW_KEY_LEFT_ALT,

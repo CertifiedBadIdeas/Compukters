@@ -70,9 +70,10 @@ internal object WireRecovery {
         }
         val point = line.start.point.vec()
         val level = session.level
-        if (player.eyePosition.distanceTo(
-                point,
-            ) > player.blockInteractionRange() || !level.mayInteract(player, BlockPos.containing(point)) || !book.loaded(level, line.id)
+        val heldEnd = binding == null && session.grip != null && session.grip == hit
+        if ((!heldEnd && player.eyePosition.distanceTo(point) > player.blockInteractionRange()) ||
+            !level.mayInteract(player, BlockPos.containing(point)) ||
+            !book.loaded(level, line.id)
         ) {
             player.hint("closer")
             return
@@ -106,8 +107,13 @@ internal object WireRecovery {
             return
         }
         // Winding never cuts a conductor. Keep the two real terminations, including on partial stacks.
-        // Leave the plug accessible when the player starts at the only prepared end.
-        val firstOutside = line.start.kind == Termination.PLUG && line.end.kind != Termination.PLUG
+        // The end wound first sits at the hub. A stored reel with no spans already has an outer end.
+        val firstOutside =
+            if (reel) {
+                line.spans.isEmpty() && hit?.second == false
+            } else {
+                line.start.kind == Termination.PLUG && line.end.kind != Termination.PLUG
+            }
         val stock =
             CableStock(
                 total,

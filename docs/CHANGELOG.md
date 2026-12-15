@@ -30,7 +30,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 - Install individual Ethernet cables on rear jacks, measure and cut from a reel, crimp plugs and
   wind one marked section at a time with Left Alt. Right-click with tools to cut, strip or crimp
-  the end you hold. Loose coils over 10 m require a reel. Legacy cable blocks and items are
+  the end you hold. Tension lifts nearby marks and releases your grip at the length limit.
+  Only the outer end of a reel is accessible. Loose coils over 10 m require a reel. Legacy cable blocks and items are
   removed without conversion.
   The four-port Network Switch learns sender addresses and shows
   link and traffic indicators while powered by redstone. Computers support two independent interfaces,

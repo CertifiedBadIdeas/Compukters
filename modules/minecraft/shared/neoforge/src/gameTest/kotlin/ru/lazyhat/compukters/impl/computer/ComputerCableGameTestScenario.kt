@@ -16,6 +16,7 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CableSpan
+import ru.lazyhat.compukters.core.network.CableStock
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
@@ -30,6 +31,7 @@ import ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
+import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.atan2
@@ -51,8 +53,11 @@ internal object ComputerCableGameTestScenario {
             player.xRot = Math.toDegrees(atan2(-delta.y, delta.horizontalDistance())).toFloat()
         }
 
-        fun click(pos: BlockPos) {
-            val point = Vec3.atCenterOf(pos).add(.16, -.1, .5)
+        fun click(
+            pos: BlockPos,
+            left: Boolean = false,
+        ) {
+            val point = Vec3.atCenterOf(pos).add(if (left) -.16 else .16, -.1, .5)
             player.setPos(point.x, point.y - .4, point.z + 1.6)
             player.gameMode.useItemOn(
                 player,
@@ -149,6 +154,10 @@ internal object ComputerCableGameTestScenario {
             }.thenExecuteAfter(2) { tool(true) }
             .thenExecuteAfter(2) {
                 takeReel()
+                WireInstall.act(player, WireAction.FLIP)
+            }.thenExecuteAfter(2) {
+                val reel = requireNotNull(WireParts.stock(player.mainHandItem))
+                helper.assertTrue(reel.outer == Termination.PLUG && reel.inner == Termination.CUT, "V exposed the reel hub")
                 click(a)
             }.thenExecuteAfter(2) { click(b) }
             .thenExecuteAfter(2) { WireInstall.act(player, WireAction.EXTRA) }
@@ -295,6 +304,16 @@ internal object ComputerCableGameTestScenario {
                 WireInstall.act(player, WireAction.WIND)
                 helper.assertTrue(WireParts.stock(player.mainHandItem, true)?.mm == 10000, "could not resume dropped reel")
             }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.DROP)
+                val parked = requireNotNull(book[id])
+                helper.assertTrue(
+                    parked.reel && parked.parkedMm == 10000 && parked.mm == 12000 && player.mainHandItem.isEmpty,
+                    "Q detached a partial reel",
+                )
+                aim(parked.end.point.vec())
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+            }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
                 val whole = requireNotNull(WireParts.stock(player.mainHandItem))
                 helper.assertTrue(
@@ -333,6 +352,122 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(
                     book[id] == null && WireParts.stock(player.mainHandItem)?.outer == Termination.PLUG,
                     "could not take last section",
+                )
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+                val origin = Vec3.atCenterOf(a).add(.16, -.1, .51).point()
+                val lead = cableLead(origin, socket)
+                val mark = lead.last().copy(z = a.z + 3.0)
+                val end = mark.copy(x = mark.x + .25)
+                id = book.nextId
+                val installed =
+                    EthernetRun(
+                        id,
+                        CableEnd(origin, Termination.PLUG, socket),
+                        CableEnd(end, Termination.CUT),
+                        listOf(CableSpan(lead + mark), CableSpan(listOf(mark, end))),
+                    )
+                book.put(installed)
+                val session = WireInstall.session(player, level)
+                session.grip = installed to true
+                player.setPos(a.x + .5, a.y.toDouble(), a.z + 2.6)
+                aim(mark.vec())
+                WireParking.tick(player, session, book)
+                val pulled = requireNotNull(book[id])
+                helper.assertTrue(
+                    session.grip != null && pulled.spans.size == 1 && pulled.mm == installed.mm,
+                    "tension did not free the last nearby mark",
+                )
+                player.setPos(a.x + .5, a.y.toDouble(), a.z + 5.0)
+                WireParking.tick(player, session, book)
+                val dropped = requireNotNull(book.at(socket))
+                helper.assertTrue(
+                    session.grip == null && dropped.mm == installed.mm && dropped.end.point.y < a.y + .05,
+                    "tension detached a jack, lost cable or left a hanging end",
+                )
+                helper.assertTrue(EthernetBook(book.snapshot()).at(socket) == dropped, "reloading restored a released mark")
+                book.remove(id)
+                val free = mark.copy(x = mark.x + 1.5)
+                book.put(
+                    EthernetRun(
+                        id,
+                        CableEnd(mark, Termination.PLUG),
+                        CableEnd(free, Termination.CUT),
+                        listOf(CableSpan(listOf(mark, free))),
+                    ),
+                )
+                player.setPos(a.x + 2.0, a.y.toDouble(), a.z + 3.0)
+                aim(mark.vec())
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.SPOOL.get()))
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                val reel = requireNotNull(WireParts.stock(player.mainHandItem))
+                helper.assertTrue(
+                    reel.reel && reel.outer == Termination.CUT && reel.inner == Termination.PLUG,
+                    "winding moved the inside plug to the outside",
+                )
+                helper.assertTrue(
+                    WireParts.replace(player, player.mainHandItem, CableStock(1600, Termination.PLUG, Termination.PLUG, false)),
+                    "could not prepare local patch",
+                )
+            }.thenExecuteAfter(2) { click(a) }
+            .thenExecuteAfter(2) {
+                click(a)
+                helper.assertTrue(WireInstall.session(player, level).drawing?.locked == null, "same jack accepted twice")
+            }.thenExecuteAfter(2) { click(a, true) }
+            .thenExecuteAfter(2) { click(a, true) }
+            .thenExecuteAfter(2) {
+                val loop = requireNotNull(book.at(socket))
+                helper.assertTrue(book.at(socket.copy(socket = 1)) === loop, "second jack on same computer rejected")
+                val ports = ComputerCableMessages.interfaces(level, a)
+                helper.assertTrue(
+                    ports.size == 2 && ports[0] != null && ports[0]?.segment == ports[1]?.segment,
+                    "local ports on different segments",
+                )
+                helper.assertTrue(EthernetBook(book.snapshot()).at(socket.copy(socket = 1)) == loop, "local cable failed to reload")
+                val tip = loop.end.point.vec()
+                aim(tip)
+                click(a, true)
+                helper.assertTrue(book.at(socket) != null && book.at(socket.copy(socket = 1)) == null, "unplug released the wrong port")
+            }.thenExecuteAfter(2) {
+                click(a, true)
+                helper.assertTrue(book.at(socket.copy(socket = 1)) != null, "could not reconnect local loop")
+                book.remove(requireNotNull(book.at(socket)).id)
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
+                val session = WireInstall.session(player, level)
+                helper.assertTrue(!session.automatic, "expected manual mode initially")
+            }.thenExecuteAfter(2) { click(a) }
+            .thenExecuteAfter(2) {
+                val session = WireInstall.session(player, level)
+                player.setPos(a.x + 1.5, a.y.toDouble(), a.z + 2.6)
+                WireInstall.walk(player, session, book)
+                helper.assertTrue(session.drawing?.spans?.isEmpty() == true, "walking placed a mark in manual mode")
+                WireInstall.act(player, WireAction.MODE)
+            }.thenExecuteAfter(2) {
+                val session = WireInstall.session(player, level)
+                player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 2.6)
+                WireInstall.walk(player, session, book)
+                WireInstall.walk(player, session, book)
+                helper.assertTrue(session.drawing?.spans?.size == 1, "walking missed a step or placed duplicate marks")
+                WireInstall.act(player, WireAction.MODE)
+            }.thenExecuteAfter(2) {
+                val session = WireInstall.session(player, level)
+                player.setPos(a.x + 3.5, a.y.toDouble(), a.z + 2.6)
+                WireInstall.walk(player, session, book)
+                helper.assertTrue(session.drawing?.spans?.size == 1, "switching to manual changed the route")
+                WireInstall.act(player, WireAction.DROP)
+                val parked = requireNotNull(book.at(socket))
+                helper.assertTrue(
+                    parked.mm == 8000 && parked.parked && session.drawing == null && player.mainHandItem.isEmpty,
+                    "Q failed to park the same cable",
+                )
+                book.remove(parked.id)
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+            }.thenExecuteAfter(2) {
+                val next = book.nextId
+                WireInstall.act(player, WireAction.DROP)
+                helper.assertTrue(
+                    book[next] == null && WireParts.stock(player.mainHandItem)?.mm == 50000,
+                    "standalone reel drop must be left to vanilla",
                 )
             }.thenSucceed()
     }

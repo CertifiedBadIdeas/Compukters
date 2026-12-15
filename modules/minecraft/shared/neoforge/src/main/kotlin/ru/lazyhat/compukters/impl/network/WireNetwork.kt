@@ -51,6 +51,7 @@ internal data class WireSnapshot(
     val extra: Int = 0,
     val color: Int = 0,
     val heldEnd: Long = 0L,
+    val automatic: Boolean = false,
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
@@ -96,6 +97,7 @@ internal data class WireSnapshot(
                         b.writeVarInt(p.available)
                         b.writeVarInt(p.extra)
                         b.writeVarInt(p.color)
+                        b.writeBoolean(p.automatic)
                     }
                 },
                 StreamDecoder { b ->
@@ -104,7 +106,16 @@ internal data class WireSnapshot(
                     if (id == GRIP) {
                         WireSnapshot(id, heldEnd = b.readLong())
                     } else if (id == -1L) {
-                        WireSnapshot(id, bytes, readTarget(b), readTarget(b), b.readVarInt(), b.readVarInt(), b.readVarInt())
+                        WireSnapshot(
+                            id,
+                            bytes,
+                            readTarget(b),
+                            readTarget(b),
+                            b.readVarInt(),
+                            b.readVarInt(),
+                            b.readVarInt(),
+                            automatic = b.readBoolean(),
+                        )
                     } else {
                         WireSnapshot(id, bytes)
                     }
@@ -133,6 +144,7 @@ internal object WireNetwork {
             val s = WireInstall.session(player, level)
             val book = EthernetStorage.get(level)
             WireParking.tick(player, s, book)
+            WireInstall.walk(player, s, book)
             val pos = player.chunkPosition()
             val key = chunkKey(pos.x, pos.z)
             // Signed line ID identifies the held end. The installed geometry remains authoritative.
@@ -150,7 +162,7 @@ internal object WireNetwork {
                 val draft = s.drawing
                 val packet =
                     if (draft == null) {
-                        WireSnapshot(-1)
+                        WireSnapshot(-1, automatic = s.automatic)
                     } else {
                         val bytes =
                             if (draft.spans.isEmpty()) {
@@ -168,6 +180,7 @@ internal object WireNetwork {
                             draft.stock.mm,
                             if (draft.whole) -1 else draft.extra,
                             if (draft.measure) 5 else draft.stock.color,
+                            automatic = s.automatic,
                         )
                     }
                 send(packet)

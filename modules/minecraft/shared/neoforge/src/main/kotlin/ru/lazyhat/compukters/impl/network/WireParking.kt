@@ -6,7 +6,12 @@
 
 package ru.lazyhat.compukters.impl.network
 
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.phys.HitResult
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
 import ru.lazyhat.compukters.core.network.CableSpan
@@ -29,16 +34,7 @@ internal object WireParking {
 
         fun distant(p: CablePoint) = eye.distanceToSqr(p.vec()) > reach * reach
 
-        session.grip?.let { (line, end) ->
-            val tip = if (end) line.end else line.start
-            if (book[line.id] !== line ||
-                (!player.mainHandItem.isEmpty && !WireParts.finishing(player.mainHandItem) && !WireParts.cutter(player.mainHandItem)) ||
-                !player.isAlive ||
-                distant(tip.point)
-            ) {
-                session.grip = null
-            }
-        }
+        WireTension.tick(player, session, book)
         if (draft != null && !draft.measure && distant(draft.current.point)) {
             leaveDraft(player, session, book, draft)
         }
@@ -60,14 +56,64 @@ internal object WireParking {
                 iterator.remove()
                 continue
             }
-            val stock = WireParts.stock(source, true) ?: continue
-            if (stock.mm + run.mm > 50000 || stock.color != run.color) continue
-            val parked = run.parkRecovery(stock)
-            if (!WireParts.replace(player, source, null)) continue
-            book.put(parked)
-            iterator.remove()
-            player.hint(if (stock.reel) "left_reel" else "left_coil")
+            if (parkWinding(player, book, source, run)) iterator.remove()
         }
+    }
+
+    fun ground(player: net.minecraft.world.entity.player.Player): WireTarget? {
+        val feet = player.position()
+        val level = player.level()
+        val hit =
+            level.clip(
+                ClipContext(feet.add(.0, .25, .0), feet.add(.0, -.35, .0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player),
+            )
+        if (hit.type != HitResult.Type.BLOCK || hit.direction != Direction.UP || !level.mayInteract(player, hit.blockPos)) return null
+        return WireGeometry.target(level, hit)?.takeIf { it.jack == null }
+    }
+
+    fun setDown(
+        player: ServerPlayer,
+        session: Installer,
+        book: EthernetBook,
+        draft: Drawing,
+    ) {
+        val old = draft.parked
+        val line = atAnchor(draft, old?.id ?: book.nextId)
+        val point = BlockPos.containing(line.end.point.vec())
+        val here = book.near(point.x shr 4, point.z shr 4, 0)
+        if (here.any { it !== old && it.parked && BlockPos.containing(it.end.point.vec()) == point }) {
+            player.hint("full")
+            return
+        }
+        leaveDraft(player, session, book, draft)
+    }
+
+    fun leaveRecovery(
+        player: ServerPlayer,
+        session: Installer,
+        book: EthernetBook,
+    ) {
+        val source = player.mainHandItem
+        val key = WireParts.winding(source) ?: return
+        val id = key.substringAfter('w').substringBefore('_').toLongOrNull() ?: return
+        val line = book[id] ?: return
+        if (key != "w${id}_${line.winding}" || line.winding == 0L) return
+        if (parkWinding(player, book, source, line)) session.recoveries.remove(id)
+    }
+
+    private fun parkWinding(
+        player: ServerPlayer,
+        book: EthernetBook,
+        source: ItemStack,
+        line: EthernetRun,
+    ): Boolean {
+        val stock = WireParts.stock(source, true) ?: return false
+        if (stock.mm + line.mm > 50000 || stock.color != line.color) return false
+        val parked = line.parkRecovery(stock)
+        if (!WireParts.replace(player, source, null)) return false
+        book.put(parked)
+        player.hint(if (stock.reel) "left_reel" else "left_coil")
+        return true
     }
 
     private fun leaveDraft(

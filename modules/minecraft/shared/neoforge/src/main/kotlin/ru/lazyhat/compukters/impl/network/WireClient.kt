@@ -9,7 +9,6 @@ package ru.lazyhat.compukters.impl.network
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket
-import net.minecraft.world.entity.HumanoidArm
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.bus.api.IEventBus
@@ -35,14 +34,17 @@ internal object WireClient {
     private var caption: Component? = null
     private var world: Any? = null
     private var heldEnd = 0L
+    private var automatic = false
 
     fun register(bus: IEventBus) {
         bus.addListener(WireKeys::register)
+        NeoForge.EVENT_BUS.addListener(::dropKey)
         NeoForge.EVENT_BUS.addListener(::tick)
     }
 
     private fun clear() {
         heldEnd = 0L
+        automatic = false
         lines.clear()
         meshes.clear()
         plan = null
@@ -68,6 +70,7 @@ internal object WireClient {
         }
         val run = if (packet.bytes.isEmpty()) null else EthernetCodec.decode(packet.bytes)
         if (packet.id < 0) {
+            automatic = packet.automatic
             plan = packet.takeIf { it.from != null }
             fixed = run?.metres ?: 0.0
             tail = emptyList()
@@ -105,7 +108,37 @@ internal object WireClient {
             (WireGeometry.target(player.level(), hit)?.jack != null && lines.isNotEmpty() && player.isShiftKeyDown)
     }
 
-    fun labels(): List<Component> = listOfNotNull(caption)
+    fun labels(): List<Component> {
+        val main = Minecraft.getInstance().player?.mainHandItem ?: return emptyList()
+        val mode =
+            if (plan?.color != 5 && (plan != null || WireParts.stock(main) != null)) {
+                Component.translatable(
+                    if (automatic) "message.compukters.wire.automatic" else "message.compukters.wire.manual",
+                    WireKeys.bindings.getValue(WireAction.MODE).translatedKeyMessage,
+                )
+            } else {
+                null
+            }
+        return listOfNotNull(caption, mode)
+    }
+
+    /** Consume the player's actual drop binding before vanilla tosses the selected stack. */
+    private fun dropKey(
+        @Suppress("UNUSED_PARAMETER") event: ClientTickEvent.Pre,
+    ) {
+        val client = Minecraft.getInstance()
+        val player = client.player ?: return
+        if (client.screen != null || player.isSpectator || !player.mayBuild()) return
+        val stack = player.mainHandItem
+        val attached = plan != null && plan?.color != 5 && (stack.isEmpty || WireParts.stock(stack) != null || WireParts.cutter(stack))
+        if (WireParts.winding(stack) == null && heldEnd == 0L && !attached) return
+        if (client.options.keyDrop.consumeClick()) {
+            while (client.options.keyDrop.consumeClick()) {
+                // Extra repeats in this tick belong to the same cable gesture.
+            }
+            client.connection?.send(ServerboundCustomPayloadPacket(WireInput(WireAction.DROP)))
+        }
+    }
 
     fun frame(camera: Vec3): List<Vertex> {
         if (meshes.isEmpty() && tail.isEmpty()) return emptyList()
@@ -121,21 +154,8 @@ internal object WireClient {
         if (line != null) {
             val client = Minecraft.getInstance()
             val player = client.player ?: return out
-            val left = (player.mainArm == HumanoidArm.LEFT) != !player.mainHandItem.isEmpty
-            val forward = player.lookAngle
-            val up = player.getUpVector(1f)
-            val side = forward.cross(up).scale(if (left) -1.0 else 1.0)
-            val shoulder =
-                if (client.options.cameraType.isFirstPerson) {
-                    camera.add(forward.scale(.72)).add(side.scale(.36)).subtract(up.scale(.24))
-                } else {
-                    player.eyePosition
-                        .add(forward.scale(.34))
-                        .add(side.scale(.35))
-                        .add(.0, -.55, .0)
-                }
-            val axis = side.scale(.48).subtract(forward).subtract(up.scale(.5))
-            add(WireMesh.inHand(if (heldEnd > 0) line.end else line.start, line.color, shoulder, axis))
+            val hand = WireTension.hand(player, if (client.options.cameraType.isFirstPerson) camera else player.eyePosition)
+            add(WireMesh.inHand(line, heldEnd > 0, hand))
         }
         return out
     }
@@ -196,6 +216,10 @@ internal object WireClient {
                         )
                     }
 
+                    stock?.reel == true -> {
+                        Component.literal(metres(stock.mm) + " · ").append(stock.endsLabel())
+                    }
+
                     stock != null -> {
                         Component.translatable(
                             if (stock.outer == Termination.PLUG) "message.compukters.wire.stock" else "message.compukters.wire.prepare",
@@ -215,8 +239,10 @@ internal object WireClient {
             return
         }
         val hit = client.hitResult as? BlockHitResult
-        val target = state.to ?: hit?.let { WireGeometry.target(player.level(), it) }
+        val aimed = state.to ?: hit?.let { WireGeometry.target(player.level(), it) }
         val cutting = WireParts.cutter(stack)
+        val walking = automatic && state.color != 5 && !cutting && !player.isShiftKeyDown && aimed?.jack == null
+        val target = if (walking) WireParking.ground(player) else aimed
         if (lastTarget == target && lastCutting == cutting && caption != null) return
         lastCutting = cutting
         lastTarget = target

@@ -19,6 +19,11 @@
     {"from":[5,2,2],"to":[6.8,14,14],"faces":{"west":{"texture":"#jacket","uv":[5,5,8,8]},"east":{"texture":"#jacket","uv":[5,5,8,8]},"up":{"texture":"#jacket","uv":[5,5,8,8]},"down":{"texture":"#jacket","uv":[5,5,8,8]},"north":{"texture":"#jacket","uv":[5,5,8,8]},"south":{"texture":"#jacket","uv":[5,5,8,8]}}},
     {"from":[7,2,2],"to":[8.8,14,14],"faces":{"west":{"texture":"#jacket","uv":[5,5,8,8]},"east":{"texture":"#jacket","uv":[5,5,8,8]},"up":{"texture":"#jacket","uv":[5,5,8,8]},"down":{"texture":"#jacket","uv":[5,5,8,8]},"north":{"texture":"#jacket","uv":[5,5,8,8]},"south":{"texture":"#jacket","uv":[5,5,8,8]}}},
     {"from":[9,2,2],"to":[10.8,14,14],"faces":{"west":{"texture":"#jacket","uv":[5,5,8,8]},"east":{"texture":"#jacket","uv":[5,5,8,8]},"up":{"texture":"#jacket","uv":[5,5,8,8]},"down":{"texture":"#jacket","uv":[5,5,8,8]},"north":{"texture":"#jacket","uv":[5,5,8,8]},"south":{"texture":"#jacket","uv":[5,5,8,8]}}},
-    {"from":[11,2,2],"to":[12.8,14,14],"faces":{"west":{"texture":"#jacket","uv":[5,5,8,8]},"east":{"texture":"#jacket","uv":[5,5,8,8]},"up":{"texture":"#jacket","uv":[5,5,8,8]},"down":{"texture":"#jacket","uv":[5,5,8,8]},"north":{"texture":"#jacket","uv":[5,5,8,8]},"south":{"texture":"#jacket","uv":[5,5,8,8]}}}
+    {"from":[11,2,2],"to":[12.8,14,14],"faces":{"west":{"texture":"#jacket","uv":[5,5,8,8]},"east":{"texture":"#jacket","uv":[5,5,8,8]},"up":{"texture":"#jacket","uv":[5,5,8,8]},"down":{"texture":"#jacket","uv":[5,5,8,8]},"north":{"texture":"#jacket","uv":[5,5,8,8]},"south":{"texture":"#jacket","uv":[5,5,8,8]}}},
+    {"from":[7.1,13,9.1],"to":[8.9,18,10.9],"faces":{"west":{"texture":"#jacket","uv":[5,5,8,8]},"east":{"texture":"#jacket","uv":[5,5,8,8]},"north":{"texture":"#jacket","uv":[5,5,8,8]},"south":{"texture":"#jacket","uv":[5,5,8,8]},"up":{"texture":"#jacket","uv":[5,5,8,8]},"down":{"texture":"#jacket","uv":[5,5,8,8]}}}
+  ],
+  "overrides": [
+    {"predicate":{"custom_model_data":1},"model":"compukters:item/ethernet_reel_stripped"},
+    {"predicate":{"custom_model_data":2},"model":"compukters:item/ethernet_reel_plug"}
   ]
 }

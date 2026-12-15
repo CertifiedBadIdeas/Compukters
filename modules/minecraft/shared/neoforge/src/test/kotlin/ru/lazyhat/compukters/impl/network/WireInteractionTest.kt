@@ -14,6 +14,7 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -39,6 +40,62 @@ class WireInteractionTest {
             assertEquals(run.spans.first().mm, run.mm - remaining.mm)
             assertEquals(null, remaining.afterRecoveryStep(123L))
         }
+    }
+
+    @Test
+    fun tensionUsesOnlyTheNeededNearbyMarksAndNeverPullsAPlug() {
+        val corner = CablePoint(2.0, .0, 2.0)
+        val route = listOf(a, a.copy(z = 2.0), corner, corner.copy(z = 3.0), corner.copy(z = 3.5))
+        val socket = EthernetJack(1, 0, false)
+        val run =
+            EthernetRun(
+                9,
+                CableEnd(a, Termination.PLUG, socket),
+                CableEnd(route.last(), Termination.CUT),
+                route.zipWithNext { x, y -> CableSpan(listOf(x, y)) },
+            )
+
+        fun pull(
+            hand: Vec3,
+            reverse: Boolean = false,
+        ) = WireTension.fit(if (reverse) run.reversed() else run, !reverse, hand, hand)
+        val once = requireNotNull(pull(Vec3(2.0, .0, 2.0)))
+        assertEquals(3, once.spans.size)
+        val twice = requireNotNull(pull(Vec3(2.0, .0, .3)))
+        assertEquals(2, twice.spans.size)
+        assertTrue(twice.spans.first() === run.spans.first())
+        assertEquals(run.mm, twice.mm)
+        assertEquals(socket, twice.start.jack)
+        assertEquals(twice.reversed(), pull(Vec3(2.0, .0, .3), true))
+        assertEquals(null, pull(Vec3(2.0, .0, -3.0)))
+        val hand = Vec3(2.0, .0, .3)
+        assertEquals(null, WireTension.fit(run, true, hand, hand) { _, _ -> false })
+    }
+
+    @Test
+    fun radiusLimitsReleasingAMarkEvenWhenPlentyOfWireRemains() {
+        val hand = Vec3(2.0, 1.0, 2.0)
+        val mark = b.vec()
+        val limit = mark.add(.0, .0, 4.0)
+        assertEquals(1, WireTension.fit(line, true, hand, limit)?.spans?.size)
+        assertEquals(null, WireTension.fit(line, true, hand, limit.add(.0, .0, .001)))
+    }
+
+    @Test
+    fun longFreeSpanUsesItsLengthAndDropKeepsTheFarEnd() {
+        val far = a.copy(x = 6.0)
+        val run = line.copy(end = line.end.copy(point = far), spans = listOf(CableSpan(listOf(a, far))))
+        val hand = Vec3(0.0, 1.0, 5.6)
+        assertTrue(WireTension.fit(run, true, hand, hand) === run)
+        val path = WireTension.path(run, true, hand)
+        assertEquals(6.0, path.zipWithNext { x, y -> x.distanceTo(y) }.sum(), .0001)
+        assertEquals(hand, path.last())
+        assertTrue(WireTension.fit(run, true, Vec3(6.1, .0, .0), hand) === run)
+        assertEquals(null, WireTension.fit(run, true, Vec3(6.2, .0, .0), hand))
+        val dropped = WireTension.rest(run, true, Vec3(.0, .0, 5.6))
+        assertEquals(run.mm, dropped.mm)
+        assertEquals(run.start, dropped.start)
+        assertEquals(5.6, dropped.end.point.z, .001)
     }
 
     @Test

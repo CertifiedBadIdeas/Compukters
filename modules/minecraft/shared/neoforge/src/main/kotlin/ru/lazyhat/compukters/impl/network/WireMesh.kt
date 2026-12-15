@@ -241,7 +241,11 @@ internal class WireMesh(
         held: Long = 0L,
     ) {
         val points = mutableListOf<Vec3>()
-        for ((i, span) in run.spans.withIndex())points.addAll(span.points.drop(if (i == 0) 0 else 1).map { it.vec() })
+        for ((i, span) in run.spans.withIndex()) {
+            if ((held == run.id && i == run.spans.lastIndex) || (held == -run.id && i == 0)) continue
+            points.addAll(span.points.drop(if (points.isEmpty()) 0 else 1).map { it.vec() })
+        }
+        if (held != 0L && points.isEmpty()) return
         if (points.size > 1) {
             if (held != -run.id) {
                 cap(run.start, points[1])
@@ -275,7 +279,8 @@ internal class WireMesh(
                 tube(points, CableRouting.RADIUS, color)
             }
             tube(coil, .026, color)
-            if (run.end.kind == Termination.PLUG) {
+            val exposed = if (run.reel && run.spans.isEmpty()) run.start else run.end
+            if ((!run.reel || run.spans.isEmpty()) && (exposed.kind == Termination.PLUG || run.reel)) {
                 val tangent =
                     coil
                         .last()
@@ -284,7 +289,7 @@ internal class WireMesh(
                         .normalize()
                 val tip = coil.last().add(tangent.scale(.17)).add(.0, if (run.reel) .085 else .0, .0)
                 val tail = mutableListOf(coil.last(), tip)
-                val end = run.end.copy(point = tip.point())
+                val end = exposed.copy(point = tip.point())
                 cap(end, coil.last())
                 seatJacket(tail, end, true)
                 tube(tail, .026, color)
@@ -315,13 +320,14 @@ internal class WireMesh(
 
         // Only this short visual lead moves with the hand. It never enters the measured route.
         fun inHand(
-            end: CableEnd,
-            index: Int,
-            shoulder: Vec3,
-            axis: Vec3,
+            run: EthernetRun,
+            atEnd: Boolean,
+            hand: WireTension.Hand,
         ): List<Vertex> {
-            val mesh = WireMesh(colors[index])
-            val direction = axis.normalize()
+            val end = if (atEnd) run.end else run.start
+            val mesh = WireMesh(colors[run.color])
+            val direction = hand.axis
+            val shoulder = hand.shoulder
             val up = if (abs(direction.y) < .98) Vec3(.0, 1.0, .0) else Vec3(.0, .0, 1.0)
             val offset = direction.cross(up.cross(direction)).normalize().scale(.037)
             val plug = end.kind == Termination.PLUG
@@ -331,12 +337,14 @@ internal class WireMesh(
             } else {
                 mesh.cap(end.copy(point = shoulder.point()), shoulder.add(direction))
             }
-            val grip = shoulder.add(direction.scale(.19))
-            mesh.tube(
-                listOf(start, grip, grip.add(.0, -.16, .0), end.point.vec()),
-                CableRouting.RADIUS,
-                mesh.color,
-            )
+            val points = WireTension.path(run, atEnd, hand.grip).toMutableList()
+            if (run.spans.size == 1) {
+                val far = if (atEnd) run.start else run.end
+                mesh.cap(far, points[1])
+                mesh.seatJacket(points, far, false)
+            }
+            points.add(start)
+            mesh.tube(points, CableRouting.RADIUS, mesh.color)
             return mesh.vertices
         }
 

@@ -44,6 +44,15 @@ class EthernetRunTest {
         assertFailsWith<IllegalArgumentException> { CableEnd(a, Termination.STRIPPED, EthernetJack(0, 0, false)) }
     }
 
+    @Test fun twoPortsOnTheSameComputer() {
+        val socket = EthernetJack(1L, 0, false)
+        val start = CableEnd(a, Termination.PLUG, socket)
+        val end = CableEnd(b, Termination.PLUG, socket.copy(socket = 1))
+        val loop = EthernetRun(10, start, end, listOf(CableSpan(listOf(a, b))))
+        assertEquals(loop, EthernetCodec.decode(EthernetCodec.encode(loop)))
+        assertFailsWith<IllegalArgumentException> { loop.copy(end = end.copy(jack = socket)) }
+    }
+
     @Test fun overlap() {
         val span = CableRouting.span(listOf(a, b)) { if (kotlin.math.abs(it.x - 2) < .03) .0625 else null }!!
         assertTrue(span.mm > 5000)
