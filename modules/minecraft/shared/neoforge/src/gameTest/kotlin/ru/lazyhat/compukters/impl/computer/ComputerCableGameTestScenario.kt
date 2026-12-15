@@ -332,6 +332,17 @@ internal object ComputerCableGameTestScenario {
                 )
                 helper.assertTrue(requireNotNull(book[id]).mm + held.mm == 12000, "resuming a reel duplicated its contents")
             }.thenExecuteAfter(2) {
+                val draft = requireNotNull(WireInstall.session(player, level).drawing)
+                val point =
+                    draft.current.point
+                        .vec()
+                        .add(1.0, -.026, .0)
+                val before = draft.mm
+                WireInstall.act(player, WireAction.USE, BlockHitResult(point, Direction.UP, BlockPos.containing(point).below(), false))
+                helper.assertTrue(draft.mm - before == 1000, "extension crossed over its own endpoint")
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.BACK)
+            }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
                 val whole = requireNotNull(WireParts.stock(player.mainHandItem))
                 helper.assertTrue(

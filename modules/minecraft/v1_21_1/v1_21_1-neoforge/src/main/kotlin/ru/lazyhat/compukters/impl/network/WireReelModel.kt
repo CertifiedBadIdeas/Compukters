@@ -13,10 +13,11 @@ import ru.lazyhat.compukters.core.network.Termination
 
 internal fun setReelTip(
     stack: ItemStack,
-    outer: Termination,
+    outer: Termination?,
 ) {
     val variant =
         when (outer) {
+            null -> 3
             Termination.STRIPPED -> 1
             Termination.PLUG -> 2
             else -> return

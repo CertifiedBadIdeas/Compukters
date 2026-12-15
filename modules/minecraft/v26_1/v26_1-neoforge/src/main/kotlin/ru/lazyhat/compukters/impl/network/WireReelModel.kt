@@ -13,10 +13,11 @@ import ru.lazyhat.compukters.impl.compat.Identifier
 
 internal fun setReelTip(
     stack: ItemStack,
-    outer: Termination,
+    outer: Termination?,
 ) {
     val variant =
         when (outer) {
+            null -> "ethernet_reel_attached"
             Termination.STRIPPED -> "ethernet_reel_stripped"
             Termination.PLUG -> "ethernet_reel_plug"
             else -> return

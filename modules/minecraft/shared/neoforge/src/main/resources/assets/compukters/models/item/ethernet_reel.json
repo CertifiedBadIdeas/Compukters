@@ -24,6 +24,7 @@
   ],
   "overrides": [
     {"predicate":{"custom_model_data":1},"model":"compukters:item/ethernet_reel_stripped"},
-    {"predicate":{"custom_model_data":2},"model":"compukters:item/ethernet_reel_plug"}
+    {"predicate":{"custom_model_data":2},"model":"compukters:item/ethernet_reel_plug"},
+    {"predicate":{"custom_model_data":3},"model":"compukters:item/ethernet_reel_attached"}
   ]
 }

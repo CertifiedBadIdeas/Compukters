@@ -405,7 +405,13 @@ internal object WireInstall {
         }
         val from = draft.current
         val last = dest.point.distance(from.point) < .015
-        val segment = if (last) null else WireGeometry.leg(from, dest, nearby) ?: return fail("blocked")
+        val segment =
+            if (last) {
+                null
+            } else {
+                WireGeometry.leg(from, dest, if (parked == null) nearby else nearby.filterNot { it === parked })
+                    ?: return fail("blocked")
+            }
         val total = draft.length + (segment?.metres ?: 0.0)
         val base = (total * 1000).roundToInt()
         if (base > draft.stock.mm) return fail("short")
