@@ -94,7 +94,20 @@ internal object ComputerCableGameTestScenario {
             .thenExecuteAfter(2) {
                 helper.assertTrue(book.at(socket) == null && !player.mainHandItem.isEmpty, "untreated cable claimed the port")
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(Blocks.STONE))
                 click(a)
+                helper.assertTrue(
+                    player.offhandItem.item === Blocks.STONE.asItem() && player.mainHandItem.item === CompuktersRegistry.PATCH.get() &&
+                        WireInstall.session(player, level).drawing == null,
+                    "occupied off hand changed",
+                )
+            }.thenExecuteAfter(2) {
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY)
+                click(a)
+                helper.assertTrue(
+                    player.mainHandItem.isEmpty && player.offhandItem.item === CompuktersRegistry.PATCH.get(),
+                    "cable was not moved into the off hand",
+                )
             }.thenExecuteAfter(2) {
                 helper.assertTrue(ComputerCableMessages.segment(level, a) == null, "draft carried traffic")
                 click(b)
@@ -118,7 +131,7 @@ internal object ComputerCableGameTestScenario {
                 helper.setBlock(first, CompuktersRegistry.COMPUTER.get())
                 helper.assertTrue(book.at(socket) == null, "replacement silently stole old plug")
                 id = run.id
-                helper.assertTrue(player.mainHandItem.isEmpty, "installed patch remained in inventory")
+                helper.assertTrue(player.mainHandItem.isEmpty && player.offhandItem.isEmpty, "installed patch remained in inventory")
                 player.yRot = 180f
                 player.xRot = Math.toDegrees(kotlin.math.atan2(player.eyeHeight.toDouble() - .4, 1.59)).toFloat()
                 click(b)
@@ -165,11 +178,18 @@ internal object ComputerCableGameTestScenario {
                 click(b)
                 helper.assertTrue(book.at(socket) == null, "reel cut without holding a tool")
             }.thenExecuteAfter(2) {
-                player.inventory.setItem(5, player.mainHandItem)
+                helper.assertTrue(
+                    player.offhandItem.item === CompuktersRegistry.REEL.get() && player.mainHandItem.isEmpty,
+                    "laying did not free the main hand",
+                )
                 tool()
             }.thenExecuteAfter(2) {
                 val line = requireNotNull(book.at(socket))
-                val stock = requireNotNull(WireParts.stock(player.inventory.getItem(5)))
+                val stock = (0..35).mapNotNull { WireParts.stock(player.inventory.getItem(it)) }.single { it.reel }
+                helper.assertTrue(
+                    player.mainHandItem.item === CompuktersRegistry.STRIPPER.get() && player.offhandItem.isEmpty,
+                    "cut displaced the tool or kept the reel",
+                )
                 helper.assertTrue(
                     WireInstall.session(player, level).grip?.first === line && stock.reel,
                     "cut did not leave the end in hand",
@@ -212,17 +232,20 @@ internal object ComputerCableGameTestScenario {
                 val coil = requireNotNull(book.at(socket))
                 helper.assertTrue(!coil.reel && coil.parkedMm == 8000 - draft.mm && coil.mm == 8000, "wrong loose coil")
                 helper.assertTrue(coil.spans == draft.spans && coil.end.kind == Termination.PLUG, "fixed span or crimp changed")
-                helper.assertTrue(player.mainHandItem.isEmpty, "loose cable stayed in inventory")
+                helper.assertTrue(player.mainHandItem.isEmpty && player.offhandItem.isEmpty, "loose cable stayed in inventory")
                 helper.assertTrue(EthernetBook(book.snapshot())[coil.id] == coil, "loose coil did not survive reload")
                 player.setPos(point.x, point.y, point.z + 1.5)
                 aim(coil.end.point.vec())
                 id = coil.id
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
-                val held = requireNotNull(WireParts.stock(player.mainHandItem, true))
+                val held = requireNotNull(WireParts.stock(player.offhandItem, true))
                 helper.assertTrue(!held.reel && held.mm + requireNotNull(book[id]).mm == 8000, "loose pickup lost length")
                 leaveReach()
-                helper.assertTrue(player.mainHandItem.isEmpty && requireNotNull(book[id]).parked, "wound coil did not drop")
+                helper.assertTrue(
+                    player.mainHandItem.isEmpty && player.offhandItem.isEmpty && requireNotNull(book[id]).parked,
+                    "wound coil did not drop",
+                )
                 book.remove(id)
                 player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(CompuktersRegistry.REEL.get()))
             }.thenExecuteAfter(2) {
@@ -236,7 +259,10 @@ internal object ComputerCableGameTestScenario {
                 leaveReach()
                 val reel = requireNotNull(book.at(socket))
                 helper.assertTrue(reel.mm == 50000 && reel.reel && reel.parkedMm in 49000..49999, "jack-only reel drop failed")
-                helper.assertTrue(player.mainHandItem.isEmpty && reel.end.point.y < a.y + .05, "reel left hanging")
+                helper.assertTrue(
+                    player.mainHandItem.isEmpty && player.offhandItem.isEmpty && reel.end.point.y < a.y + .05,
+                    "reel left hanging",
+                )
                 book.remove(reel.id)
                 val origin = Vec3.atLowerCornerOf(a).add(.5, .026, 1.5)
                 val points =
@@ -262,8 +288,8 @@ internal object ComputerCableGameTestScenario {
                 aim(origin)
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(book[id]?.mm == 9000 && WireParts.stock(player.mainHandItem, true)?.mm == 3000, "first point skipped")
-                helper.assertTrue(WireParts.stock(player.mainHandItem) == null, "partial cable could be deployed")
+                helper.assertTrue(book[id]?.mm == 9000 && WireParts.stock(player.offhandItem, true)?.mm == 3000, "first point skipped")
+                helper.assertTrue(WireParts.stock(player.offhandItem) == null, "partial cable could be deployed")
                 player.xRot = -80f
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
@@ -271,7 +297,7 @@ internal object ComputerCableGameTestScenario {
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
                 helper.assertTrue(
-                    book[id]?.mm == 2000 && WireParts.stock(player.mainHandItem, true)?.mm == 10000,
+                    book[id]?.mm == 2000 && WireParts.stock(player.offhandItem, true)?.mm == 10000,
                     "10 m limit not inclusive",
                 )
             }.thenExecuteAfter(2) {
@@ -279,7 +305,7 @@ internal object ComputerCableGameTestScenario {
                 val parked = requireNotNull(book[id])
                 helper.assertTrue(parked.mm == 12000 && parked.parkedMm == 10000 && !parked.reel, "overflow split or lost the cable")
                 helper.assertTrue(
-                    player.mainHandItem.isEmpty &&
+                    player.mainHandItem.isEmpty && player.offhandItem.isEmpty &&
                         (0..35).none {
                             player.inventory.getItem(it).item === CompuktersRegistry.PATCH.get()
                         },
@@ -289,20 +315,27 @@ internal object ComputerCableGameTestScenario {
                 aim(parked.end.point.vec())
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(player.mainHandItem.isEmpty && book[id]?.parkedMm == 10000, "oversize recovery should wait for a spool")
+                helper.assertTrue(
+                    player.mainHandItem.isEmpty && player.offhandItem.isEmpty && book[id]?.parkedMm == 10000,
+                    "oversize recovery should wait for a spool",
+                )
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.SPOOL.get()))
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
-                val partial = requireNotNull(WireParts.stock(player.mainHandItem, true))
+                val partial = requireNotNull(WireParts.stock(player.offhandItem, true))
+                helper.assertTrue(player.mainHandItem.isEmpty, "empty spool not transferred")
                 helper.assertTrue(partial.reel && partial.mm == 10000, "could not transfer parked coil to empty spool")
                 leaveReach()
                 val reel = requireNotNull(book[id])
-                helper.assertTrue(player.mainHandItem.isEmpty && reel.reel && reel.mm == 12000, "reel failed to drop")
+                helper.assertTrue(
+                    player.mainHandItem.isEmpty && player.offhandItem.isEmpty && reel.reel && reel.mm == 12000,
+                    "reel failed to drop",
+                )
                 player.setPos(a.x + 1.5, a.y.toDouble(), a.z + 3.0)
                 aim(reel.end.point.vec())
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(WireParts.stock(player.mainHandItem, true)?.mm == 10000, "could not resume dropped reel")
+                helper.assertTrue(WireParts.stock(player.offhandItem, true)?.mm == 10000, "could not resume dropped reel")
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.DROP)
                 val parked = requireNotNull(book[id])
@@ -325,9 +358,9 @@ internal object ComputerCableGameTestScenario {
                     BlockHitResult(point, Direction.UP, BlockPos.containing(point).below(), false),
                 )
                 val resumed = requireNotNull(WireInstall.session(player, level).drawing)
-                val held = requireNotNull(WireParts.stock(player.mainHandItem, true))
+                val held = requireNotNull(WireParts.stock(player.offhandItem, true))
                 helper.assertTrue(
-                    resumed.source === player.mainHandItem && held.reel && held.mm == 10000 && WireParts.stock(player.mainHandItem) == null,
+                    resumed.source === player.offhandItem && held.reel && held.mm == 10000 && WireParts.stock(player.offhandItem) == null,
                     "right-click did not equip a bound reel",
                 )
                 helper.assertTrue(requireNotNull(book[id]).mm + held.mm == 12000, "resuming a reel duplicated its contents")
@@ -369,7 +402,7 @@ internal object ComputerCableGameTestScenario {
                 aim(free.vec())
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(WireParts.stock(player.mainHandItem, true)?.mm == 1000, "first section did not wind")
+                helper.assertTrue(WireParts.stock(player.offhandItem, true)?.mm == 1000, "first section did not wind")
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
                 helper.assertTrue(book.at(socket) != null, "attached plug came out without a click")
@@ -473,10 +506,16 @@ internal object ComputerCableGameTestScenario {
                 WireInstall.act(player, WireAction.MODE)
             }.thenExecuteAfter(2) {
                 val session = WireInstall.session(player, level)
+                val held = player.offhandItem
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(Blocks.STONE))
                 player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 2.6)
                 WireInstall.walk(player, session, book)
                 WireInstall.walk(player, session, book)
-                helper.assertTrue(session.drawing?.spans?.size == 1, "walking missed a step or placed duplicate marks")
+                helper.assertTrue(
+                    session.drawing?.spans?.size == 1 && held === player.offhandItem,
+                    "walking missed a step or lost the off hand after switching items",
+                )
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
                 WireInstall.act(player, WireAction.MODE)
             }.thenExecuteAfter(2) {
                 val session = WireInstall.session(player, level)

@@ -49,7 +49,7 @@ internal object WireParking {
             if (session.drawing?.parked === run || !distant(run.start.point)) continue
             val key = "w${id}_$token"
             val source =
-                (0..35).asSequence().map(player.inventory::getItem).firstOrNull {
+                (sequenceOf(player.offhandItem) + (0..35).asSequence().map(player.inventory::getItem)).firstOrNull {
                     WireParts.winding(it) == key && WireParts.stock(it, true) != null
                 }
             if (source == null) {
@@ -93,7 +93,7 @@ internal object WireParking {
         session: Installer,
         book: EthernetBook,
     ) {
-        val source = player.mainHandItem
+        val source = WireParts.windingSource(player)
         val key = WireParts.winding(source) ?: return
         val id = key.substringAfter('w').substringBefore('_').toLongOrNull() ?: return
         val line = book[id] ?: return

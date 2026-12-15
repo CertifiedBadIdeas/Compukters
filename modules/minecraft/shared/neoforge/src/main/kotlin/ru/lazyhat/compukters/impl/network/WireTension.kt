@@ -35,7 +35,7 @@ internal object WireTension {
         player: Player,
         eye: Vec3 = player.eyePosition,
     ): Hand {
-        val left = (player.mainArm == HumanoidArm.LEFT) != !player.mainHandItem.isEmpty
+        val left = player.mainArm != HumanoidArm.LEFT
         val forward = player.lookAngle
         val up = player.getUpVector(1f)
         val side = forward.cross(up).scale(if (left) -1.0 else 1.0)
@@ -171,8 +171,7 @@ internal object WireTension {
             session.grip = null
             return
         }
-        val tool = player.mainHandItem
-        if (!player.isAlive || (!tool.isEmpty && !WireParts.finishing(tool) && !WireParts.cutter(tool))) {
+        if (!player.isAlive || !player.offhandItem.isEmpty) {
             drop(player, session, book)
             return
         }

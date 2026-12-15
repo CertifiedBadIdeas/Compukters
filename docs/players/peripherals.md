@@ -81,31 +81,35 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    the reel is unwound. To prepare a bare end, put
    the cable in your off hand with **F**. Right-click with a stripper, then with a crimper.
    Each crimp uses one RJ45 plug from your inventory. Switch the cable back to your main hand.
-2. Right-click a jack with a crimped end, or start on the floor with any end. Right-click floor
-   points to fix the path in steps of 1/16 block. Mark a point at least every eight blocks.
+2. Leave your off hand free. Right-click a jack with a crimped end, or start on the floor with
+   any end. Your reel or cable moves to the off hand. Changing hotbar slots keeps it there.
+   Right-click the floor with an empty main hand to fix the path in steps of 1/16 block.
+   Mark a point at least every eight blocks.
    **Backspace** undoes a point or cancels an empty draft. Use the same controls with a tape
    measure and Shift-right-click to read the length.
 3. Right-click the destination jack to select a length. **R** cycles extra slack through 5, 20,
    150 and 0 cm. **B** uses the entire cable. Only the final span takes up slack.
 4. Right-click the jack again to install a whole patch cable. Shift-right-click to finish on
    the floor. To cut from a reel, switch to a stripper or shears and right-click. A sword
-   makes a rough cut. The remaining cable stays on its reel. You hold the cut end and can
-   immediately right-click with the stripper, then the crimper. Use the new plug on the jack.
+   makes a rough cut. The remaining stock returns to a free inventory slot. You hold the cut
+   end in your off hand and can immediately right-click with the stripper, then the crimper.
+   Use the new plug on the jack.
 
 **G** switches between manual placement (default) and laying while walking. Start with a
 right-click in either mode. Walking adds marks underfoot about every three quarters of a block.
 Right-click to mark a precise turn. Selecting a socket or switching to a tool pauses walking
 placement. Changing modes leaves all existing marks intact.
 
-Use the drop key (**Q** by default) to set down a held cable end. During installation
+With an empty main hand, press the drop key (**Q** by default) to set down the cable. During installation
 it parks the remaining stock at the last mark. During recovery it puts the wound portion
-back on the floor, still attached to its cable. Outside these modes a loose reel or coil drops as a normal item.
+back on the floor, still attached to its cable. With an item in your main hand, **Q** drops
+that item as usual.
 
 During installation the server reserves the first jack and keeps the material in your inventory
 until confirmation. Aim at the floor and press **P** to put down the remaining coil or reel.
 Walking more than half a block beyond your interaction range also sets it down at the last
 fixed point. A selected destination stays unplugged until you confirm it. Right-click the coil
-or reel with an empty hand to hold it and continue installation. The item shows the remaining
+or reel with both hands empty to take it in your off hand and continue installation. The item shows the remaining
 length and stays attached to the line. **Left Alt** picks it up for winding. Right-click while
 winding to resume installation. Unconfirmed drafts expire on logout.
 
@@ -119,7 +123,8 @@ the cable is obstructed, or the remaining length runs out, the end slips out of 
 A plugged-in far end stays connected. **Backspace** or right-clicking the ground releases the end.
 During installation, **Left Alt** and **Backspace** both undo one step.
 
-To wind a laid cable, aim at a loose end with an empty hand or an empty spool. Press **Left Alt**
+To wind a laid cable, leave your off hand free and aim at a loose end with an empty main
+hand or an empty spool. Partially wound cable stays in the off hand. Press **Left Alt**
 once per section, working back through the marked points. Stay within reach of the working end.
 Right-click the last plug to disconnect it before taking the final section. You can do this
 while holding the recovered cable.

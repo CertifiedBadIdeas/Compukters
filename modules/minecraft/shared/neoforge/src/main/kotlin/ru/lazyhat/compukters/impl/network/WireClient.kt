@@ -101,7 +101,7 @@ internal object WireClient {
 
     fun targetsWire(hit: BlockHitResult): Boolean {
         val player = Minecraft.getInstance().player ?: return false
-        if (plan != null || heldEnd != 0L) return true
+        if (plan != null || heldEnd != 0L || WireParts.winding(player.offhandItem) != null) return true
         return WireGeometry.nearest(
             lines.values,
             player.eyePosition,
@@ -133,8 +133,12 @@ internal object WireClient {
         val player = client.player ?: return
         if (client.screen != null || player.isSpectator || !player.mayBuild()) return
         val stack = player.mainHandItem
-        val attached = plan != null && plan?.color != 5 && (stack.isEmpty || WireParts.stock(stack) != null || WireParts.cutter(stack))
-        if (WireParts.winding(stack) == null && heldEnd == 0L && !attached) return
+        val attached = plan != null && plan?.color != 5
+        if (WireParts.winding(WireParts.windingSource(player)) == null && heldEnd == 0L && !attached) return
+        while (client.options.keySwapOffhand.consumeClick()) {
+            // Keep the connected stock in its working hand until it is set down.
+        }
+        if (!stack.isEmpty && WireParts.winding(stack) == null) return
         if (client.options.keyDrop.consumeClick()) {
             while (client.options.keyDrop.consumeClick()) {
                 // Extra repeats in this tick belong to the same cable gesture.
@@ -160,7 +164,7 @@ internal object WireClient {
             val hand = WireTension.hand(player, if (client.options.cameraType.isFirstPerson) camera else player.eyePosition)
             add(WireMesh.inHand(line, heldEnd > 0, hand))
         } else if (client.options.cameraType.isFirstPerson && !client.options.hideGui) {
-            val stack = player.mainHandItem
+            val stack = if (plan != null) player.offhandItem else WireParts.windingSource(player)
             val stock = WireParts.stock(stack, true)
             if (stock != null) {
                 val state = plan
@@ -177,7 +181,8 @@ internal object WireClient {
                 if (from != null && state?.color != 5) {
                     val forward = player.lookAngle
                     val up = player.getUpVector(1f)
-                    val side = forward.cross(up).scale(if (player.mainArm == HumanoidArm.LEFT) -1.0 else 1.0)
+                    val left = (player.mainArm == HumanoidArm.LEFT) != (stack === player.offhandItem)
+                    val side = forward.cross(up).scale(if (left) -1.0 else 1.0)
                     val spool = camera.add(forward.scale(.68)).add(side.scale(.57)).subtract(up.scale(.34))
                     val remaining = if (state == null) stock.mm / 1000.0 else state.available / 1000.0 - fixed - previewLength
                     add(WireMesh.feed(from.vec(), spool, stock.color, remaining))
@@ -200,7 +205,7 @@ internal object WireClient {
         for ((action, key)in WireKeys.bindings) {
             val pressed = key.consumeClick()
             if (client.screen != null || !pressed) continue
-            if (plan == null &&
+            if (plan == null && WireParts.winding(player.offhandItem) == null && heldEnd == 0L &&
                 !WireParts.tool(
                     stack,
                 ) && stack.item !== Parts.SPOOL.get() && !(stack.isEmpty && lines.isNotEmpty())
@@ -236,7 +241,7 @@ internal object WireClient {
                         )
                     }
 
-                    WireParts.winding(stack) != null -> {
+                    WireParts.winding(WireParts.windingSource(player)) != null -> {
                         Component.translatable(
                             "message.compukters.wire.step",
                             WireKeys.bindings.getValue(WireAction.WIND).translatedKeyMessage,
@@ -268,7 +273,8 @@ internal object WireClient {
         val hit = client.hitResult as? BlockHitResult
         val aimed = state.to ?: hit?.let { WireGeometry.target(player.level(), it) }
         val cutting = WireParts.cutter(stack)
-        val walking = automatic && state.color != 5 && !cutting && !player.isShiftKeyDown && aimed?.jack == null
+        val walking =
+            automatic && state.color != 5 && !cutting && !WireParts.finishing(stack) && !player.isShiftKeyDown && aimed?.jack == null
         val target = if (walking) WireParking.ground(player) else aimed
         if (lastTarget == target && lastCutting == cutting && caption != null) return
         lastCutting = cutting

@@ -119,8 +119,8 @@ internal object WireInstall {
         return Installer(level).also { session ->
             sessions[player] = session
             // Restore outstanding partial windings after reconnect, even with another slot selected.
-            for (slot in 0..35) {
-                val key = WireParts.winding(player.inventory.getItem(slot)) ?: continue
+            for (item in sequenceOf(player.offhandItem) + (0..35).asSequence().map(player.inventory::getItem)) {
+                val key = WireParts.winding(item) ?: continue
                 val id = key.substringAfter('w').substringBefore('_').toLongOrNull() ?: continue
                 val token = key.substringAfter('_').toLongOrNull() ?: continue
                 session.recoveries[id] = token
@@ -220,6 +220,7 @@ internal object WireInstall {
         WireParking.tick(player, session, book)
         val stack = player.mainHandItem
         val stock = WireParts.stock(stack)
+        val binding = WireParts.winding(WireParts.windingSource(player))
         val draft = session.drawing
         val pos = player.chunkPosition()
         val nearby = book.near(pos.x, pos.z, 1)
@@ -229,7 +230,11 @@ internal object WireInstall {
                 hit?.location?.distanceTo(player.eyePosition)?.plus(.12) ?: player.blockInteractionRange(),
             )
         val closest = WireGeometry.nearest(nearby, player.eyePosition, player.lookAngle, reach)
-        if (action == WireAction.USE && stack.isEmpty && draft == null && closest == null && session.grip == null) return false
+        if (action == WireAction.USE && stack.isEmpty && draft == null && closest == null && session.grip == null &&
+            binding == null
+        ) {
+            return false
+        }
         session.lastAction = level.gameTime
 
         fun fail(key: String): Boolean {
@@ -244,16 +249,17 @@ internal object WireInstall {
             return true
         }
         if (action == WireAction.DROP) {
+            if (!stack.isEmpty && WireParts.winding(stack) == null) return false
             when {
                 session.grip != null -> WireTension.drop(player, session, book)
                 draft != null && !draft.measure -> WireParking.setDown(player, session, book, draft)
-                WireParts.winding(stack) != null -> WireParking.leaveRecovery(player, session, book)
+                binding != null -> WireParking.leaveRecovery(player, session, book)
                 else -> return false
             }
             return true
         }
         if (action == WireAction.WIND && draft?.parked != null && draft.locked == null &&
-            draft.spans.size == draft.parked.spans.size && stack === draft.source
+            draft.spans.size == draft.parked.spans.size && player.offhandItem === draft.source
         ) {
             session.drawing = null
             session.chunk = Long.MIN_VALUE
@@ -281,6 +287,7 @@ internal object WireInstall {
                 }
 
                 else -> {
+                    if (draft.parked == null && draft.source != null && !WireParts.stow(player, draft.source)) return fail("slots")
                     session.drawing = null
                     session.chunk = Long.MIN_VALUE
                 }
@@ -306,11 +313,11 @@ internal object WireInstall {
             return true
         }
         if (action == WireAction.FILL && draft == null) {
-            WireRecovery.spool(player, stock)
+            WireRecovery.spool(player)
             return true
         }
-        val binding = WireParts.winding(stack)
         if (draft == null && binding != null) {
+            if (!stack.isEmpty && WireParts.winding(stack) == null) return false
             val jack = target?.jack
             val line = jack?.let(book::at)
             if (action == WireAction.USE && line != null && binding == "w${line.id}_${line.winding}") {
@@ -365,6 +372,7 @@ internal object WireInstall {
                 book.put(run)
                 return true
             }
+            if (!tape && !WireParts.equip(player, stack)) return fail("offhand")
             session.drawing = Drawing(target, stock ?: CableStock(50000), tape, source = stack.takeUnless { tape })
             session.drawing?.lastStep = player.position()
             session.grip = null
@@ -379,11 +387,16 @@ internal object WireInstall {
                 session.revision++
                 return fail("busy")
             }
-            if (stack !== draft.source && !cutting) return fail("resume")
-        } else if (draft.measure != tape ||
-            (!tape && (draft.source?.let { WireParts.stock(it) } != draft.stock || (!cutting && stack !== draft.source)))
-        ) {
-            return fail("resume")
+        }
+        if (draft.measure) {
+            if (!tape) return fail("resume")
+        } else {
+            if (draft.source !== player.offhandItem ||
+                (parked == null && WireParts.stock(player.offhandItem) != draft.stock)
+            ) {
+                return fail("resume")
+            }
+            if (action == WireAction.USE && !cutting && !stack.isEmpty) return false
         }
         if (action == WireAction.EXTRA) {
             draft.whole = false
@@ -477,7 +490,7 @@ internal object WireInstall {
         if (draft.spans.sumOf { it.points.size } + (tail?.points?.size ?: 0) > 4096) return fail("blocked")
         var run = draft.run(parked?.id ?: book.nextId, end, tail, park)
         if (endJack != null && second != Termination.PLUG) run = releasePlug(run, endJack)
-        if (!WireParts.replace(player, draft.source, if (park) null else rest)) return fail("group")
+        if (!WireParts.replace(player, draft.source, if (park) null else rest, stow = true)) return fail("slots")
         if (parked != null) session.recoveries.remove(parked.id)
         if (!park && rest == null && draft.stock.reel) give(player, ItemStack(Parts.SPOOL.get()))
         book.put(run)
@@ -508,10 +521,11 @@ internal object WireInstall {
         }
         if (feet.distanceToSqr(previous) < .75 * .75) return
         draft.lastStep = feet
+        if (WireParts.cutter(player.mainHandItem) || WireParts.finishing(player.mainHandItem)) return
         val original = draft.parked
         if (original != null) {
-            if (player.mainHandItem !== draft.source || book[original.id] !== original) return
-        } else if (player.mainHandItem !== draft.source || WireParts.stock(player.mainHandItem) != draft.stock) {
+            if (player.offhandItem !== draft.source || book[original.id] !== original) return
+        } else if (player.offhandItem !== draft.source || WireParts.stock(player.offhandItem) != draft.stock) {
             return
         }
         val target = WireParking.ground(player) ?: return
@@ -633,7 +647,8 @@ internal object WireInstall {
             return true
         }
         if (isHeld(original, s)) return fail("busy")
-        val sameLine = original.winding != 0L && WireParts.winding(stack) == "w${original.id}_${original.winding}"
+        val sameLine = original.winding != 0L && WireParts.winding(WireParts.windingSource(player)) == "w${original.id}_${original.winding}"
+        if (stack.isEmpty && !player.offhandItem.isEmpty && !sameLine && original.spans.isNotEmpty()) return fail("offhand")
         if (end.jack != null && (stack.isEmpty || sameLine) && action == WireAction.USE) {
             val released = releasePlug(run, end.jack!!)
             val placed = if (pick.second) released else released.reversed()

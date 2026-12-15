@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.ItemTags
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.CustomData
 import ru.lazyhat.compukters.core.network.CableStock
@@ -45,6 +46,34 @@ internal object WireParts {
         stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.let { EthernetStorage.string(it, KEY) } ?: ""
 
     fun winding(stack: ItemStack) = tag(stack).substringAfterLast(':').takeIf { it.startsWith("w") }
+
+    fun windingSource(player: Player): ItemStack = player.offhandItem.takeIf { winding(it) != null } ?: player.mainHandItem
+
+    fun equip(
+        player: ServerPlayer,
+        source: ItemStack,
+    ): Boolean {
+        if (!player.offhandItem.isEmpty || source !== player.mainHandItem || source.isEmpty) return false
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+        player.setItemInHand(InteractionHand.OFF_HAND, source)
+        return true
+    }
+
+    private fun freeSlot(player: ServerPlayer) =
+        EthernetStorage.selected(player).takeIf { player.inventory.getItem(it).isEmpty }
+            ?: (0..35).firstOrNull { player.inventory.getItem(it).isEmpty }
+
+    fun stow(
+        player: ServerPlayer,
+        source: ItemStack,
+    ): Boolean {
+        if (source !== player.offhandItem || source.isEmpty) return false
+        val slot = freeSlot(player) ?: return false
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY)
+        player.inventory.setItem(slot, source)
+        player.inventory.setChanged()
+        return true
+    }
 
     fun stock(
         stack: ItemStack,
@@ -86,18 +115,26 @@ internal object WireParts {
         next: CableStock?,
         consumeSpool: Boolean = false,
         binding: String? = null,
+        stow: Boolean = false,
     ): Boolean {
         if (next != null && !next.fitsInventory) return false
         if (source != null && source === player.offhandItem) {
-            if (stock(source) == null || consumeSpool) return false
-            player.setItemInHand(InteractionHand.OFF_HAND, if (next == null) ItemStack.EMPTY else stack(next, binding ?: "-"))
+            if (stock(source, true) == null || consumeSpool) return false
+            val replacement = if (next == null) ItemStack.EMPTY else stack(next, binding ?: "-")
+            if (stow && next != null) {
+                val slot = freeSlot(player) ?: return false
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY)
+                player.inventory.setItem(slot, replacement)
+                player.inventory.setChanged()
+            } else {
+                player.setItemInHand(InteractionHand.OFF_HAND, replacement)
+            }
             return true
         }
         val inv = player.inventory
         val slot =
             if (source == null) {
-                EthernetStorage.selected(player).takeIf { inv.getItem(it).isEmpty }
-                    ?: (0..35).firstOrNull { inv.getItem(it).isEmpty } ?: return false
+                freeSlot(player) ?: return false
             } else {
                 if (consumeSpool) {
                     if (source.item !== Items.SPOOL.get()) return false

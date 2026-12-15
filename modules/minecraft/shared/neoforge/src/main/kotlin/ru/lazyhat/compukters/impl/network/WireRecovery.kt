@@ -18,12 +18,9 @@ import java.util.UUID
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Parts
 
 internal object WireRecovery {
-    fun spool(
-        player: ServerPlayer,
-        stock: CableStock?,
-    ) {
-        val source = player.mainHandItem
-        val current = stock ?: WireParts.stock(source, true) ?: return
+    fun spool(player: ServerPlayer) {
+        val source = WireParts.windingSource(player)
+        val current = WireParts.stock(source, true) ?: return
         if (current.reel && current.mm > CableStock.HAND_LIMIT_MM) {
             player.hint("limit")
             return
@@ -46,7 +43,7 @@ internal object WireRecovery {
         session: Installer,
         book: EthernetBook,
     ): Boolean {
-        val stack = player.mainHandItem
+        val stack = WireParts.windingSource(player)
         val binding = WireParts.winding(stack) ?: return false
         val id = binding.substringAfter('w').substringBefore('_').toLongOrNull() ?: return false
         val line = book[id] ?: return false
@@ -57,6 +54,10 @@ internal object WireRecovery {
                 .vec()
                 .distanceTo(player.eyePosition) > player.blockInteractionRange() + .5
         ) {
+            return false
+        }
+        if (stack !== player.offhandItem && !WireParts.equip(player, stack)) {
+            player.hint("offhand")
             return false
         }
         val laid = line.reversed()
@@ -81,7 +82,7 @@ internal object WireRecovery {
         hit: Pair<EthernetRun, Boolean>?,
     ) {
         if (session.drawing != null) return
-        val stack = player.mainHandItem
+        val stack = WireParts.windingSource(player)
         val binding = WireParts.winding(stack)
         val spool = stack.item === Parts.SPOOL.get()
         if (binding == null && !spool && !stack.isEmpty) return
@@ -118,6 +119,10 @@ internal object WireRecovery {
         }
         val remaining = line.afterRecoveryStep(token)
         val done = remaining == null
+        if (!done && stack !== player.offhandItem && !player.offhandItem.isEmpty) {
+            player.hint("offhand")
+            return
+        }
         if (done && line.end.jack != null) {
             player.hint("disconnect")
             return
@@ -156,7 +161,15 @@ internal object WireRecovery {
                 reel,
                 line.color,
             )
-        if (!WireParts.replace(player, stack.takeUnless { it.isEmpty }, stock, spool, if (done) null else "w${line.id}_$token")) {
+        if (!WireParts.replace(
+                player,
+                stack.takeUnless { it.isEmpty },
+                stock,
+                spool,
+                if (done) null else "w${line.id}_$token",
+                stow = done,
+            )
+        ) {
             player.hint("slots")
             return
         }
@@ -164,6 +177,9 @@ internal object WireRecovery {
             session.recoveries.remove(line.id)
             book.remove(line.id)
         } else {
+            if (player.offhandItem.isEmpty) {
+                WireParts.equip(player, player.mainHandItem)
+            }
             session.recoveries[line.id] = token
             book.put(remaining)
         }
