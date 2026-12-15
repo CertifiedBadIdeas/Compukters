@@ -21,7 +21,6 @@ package ru.lazyhat.compukters.impl.benchmark
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.impl.computer.compuktersComputerBlockEntity
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
@@ -91,12 +90,6 @@ internal object VmBenchmarkGameTestScenario {
                     helper.fail("VM calibration fell back: $reason")
                 }
                 helper.assertTrue(reason == null, "VM calibration is still pending")
-            }.thenWaitUntil {
-                helper.assertTrue(
-                    first.runtimeState == ProgramComputerState.WaitingForInput &&
-                        second.runtimeState == ProgramComputerState.WaitingForInput,
-                    "physical computers did not reach their shell prompts",
-                )
             }.thenExecute {
                 val from = helper.absolutePos(firstPosition)
                 val to = helper.absolutePos(secondPosition)
@@ -114,9 +107,7 @@ internal object VmBenchmarkGameTestScenario {
                 if (!completed) terminals = null
                 helper.assertTrue(completed, "physical computers did not complete the area benchmark")
                 helper.assertTrue(
-                    VmBenchmarkCommands.areaSnapshot(server)?.status == VmBenchmarkAreaStatus.COMPLETED &&
-                        first.runtimeState == ProgramComputerState.WaitingForInput &&
-                        second.runtimeState == ProgramComputerState.WaitingForInput,
+                    VmBenchmarkCommands.areaSnapshot(server)?.status == VmBenchmarkAreaStatus.COMPLETED,
                     "physical CPU benchmark has not finished returning both computers to their shell prompts",
                 )
             }.thenExecute {
@@ -157,7 +148,7 @@ internal object VmBenchmarkGameTestScenario {
                 val output = terminalText(pending.single().getNow(null))
                 val completed =
                     signal == 0 &&
-                        first.runtimeState == ProgramComputerState.WaitingForInput &&
+                        VmBenchmarkCommands.areaSnapshot(server)?.status == VmBenchmarkAreaStatus.COMPLETED &&
                         output.contains("vmbench redstone: acknowledged transitions=4")
                 if (!completed) terminals = null
                 helper.assertTrue(

@@ -29,8 +29,37 @@ internal class VmBenchmarkAreaRun(
         require(startedTick >= 0) { "area benchmark start tick must not be negative" }
     }
 
+    private var cursor = 0
+    private var finished: VmBenchmarkAreaSnapshot? = null
+
+    /** Bound terminal requests per server tick, rotating through larger groups fairly. */
+    fun tick(worldTick: Long): VmBenchmarkAreaSnapshot {
+        finished?.let { return it }
+        val elapsed = worldTick - startedTick
+        var remaining = MAX_READS_PER_TICK
+        val deliveries = dispatch.deliveries
+        val bootLimit = BOOT_GRACE_TICKS + deliveries.size * 8L
+        for (i in deliveries.indices) {
+            val delivery = deliveries[cursor]
+            cursor = (cursor + 1) % deliveries.size
+            val deadline = if (delivery.accepted.isDone) bootLimit + rounds * 16L else bootLimit
+            if (elapsed >= deadline) {
+                delivery.computer.expire()
+            } else if (delivery.computer.poll(elapsed) && --remaining == 0) {
+                break
+            }
+        }
+        return snapshot(worldTick)
+    }
+
+    private companion object {
+        const val MAX_READS_PER_TICK = 16
+        const val BOOT_GRACE_TICKS = 1200L
+    }
+
     fun snapshot(worldTick: Long): VmBenchmarkAreaSnapshot {
         require(worldTick >= startedTick) { "area benchmark world tick precedes its start" }
+        finished?.let { return it }
         var pending = 0
         var accepted = 0
         var rejected = 0
@@ -49,15 +78,15 @@ internal class VmBenchmarkAreaRun(
             accepted++
             when (delivery.computer.benchmarkState()) {
                 VmBenchmarkAreaComputerState.ACTIVE -> active++
-                VmBenchmarkAreaComputerState.WAITING_FOR_INPUT -> completed++
+                VmBenchmarkAreaComputerState.COMPLETED -> completed++
                 VmBenchmarkAreaComputerState.UNAVAILABLE -> unavailable++
             }
         }
         val status =
-            if (pending == 0 && active == 0) {
-                VmBenchmarkAreaStatus.COMPLETED
-            } else {
-                VmBenchmarkAreaStatus.RUNNING
+            when {
+                pending > 0 || active > 0 -> VmBenchmarkAreaStatus.RUNNING
+                rejected > 0 || unavailable > 0 || dispatch.limitedComputers > 0 -> VmBenchmarkAreaStatus.FAILED
+                else -> VmBenchmarkAreaStatus.COMPLETED
             }
         return VmBenchmarkAreaSnapshot(
             status = status,
@@ -73,7 +102,7 @@ internal class VmBenchmarkAreaRun(
             limitedComputers = dispatch.limitedComputers,
             elapsedTicks = worldTick - startedTick,
             expectedWorldRequests = accepted.toLong() * rounds * workload.worldRequestsPerRound,
-        )
+        ).also { if (status != VmBenchmarkAreaStatus.RUNNING) finished = it }
     }
 }
 
@@ -96,4 +125,5 @@ internal data class VmBenchmarkAreaSnapshot(
 internal enum class VmBenchmarkAreaStatus {
     RUNNING,
     COMPLETED,
+    FAILED,
 }

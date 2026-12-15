@@ -59,7 +59,7 @@ class VmBenchmarkAreaDispatcherTest {
                 override fun computer(position: BlockPos): VmBenchmarkAreaComputer? =
                     if (position.x == 0 || position.x == 2) {
                         VmBenchmarkAreaComputer { command ->
-                            submitted += "${position.x}:$command"
+                            submitted += "${position.x}:${command.line}"
                             CompletableFuture.completedFuture(position.x == 0)
                         }
                     } else {
@@ -111,7 +111,7 @@ class VmBenchmarkAreaDispatcherTest {
 
                 override fun computer(position: BlockPos) =
                     VmBenchmarkAreaComputer { command ->
-                        submitted += command
+                        submitted += command.line
                         CompletableFuture.completedFuture(true)
                     }
             }

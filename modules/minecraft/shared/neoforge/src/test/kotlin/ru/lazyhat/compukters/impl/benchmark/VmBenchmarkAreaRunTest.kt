@@ -28,7 +28,7 @@ class VmBenchmarkAreaRunTest {
         val pending = CompletableFuture<Boolean>()
         val pendingComputer = FakeComputer()
         val active = FakeComputer(VmBenchmarkAreaComputerState.ACTIVE)
-        val completed = FakeComputer(VmBenchmarkAreaComputerState.WAITING_FOR_INPUT)
+        val completed = FakeComputer(VmBenchmarkAreaComputerState.COMPLETED)
         val unavailable = FakeComputer(VmBenchmarkAreaComputerState.UNAVAILABLE)
         val dispatch =
             dispatch(
@@ -53,16 +53,35 @@ class VmBenchmarkAreaRunTest {
         assertEquals(20, running.elapsedTicks)
 
         pending.complete(true)
-        pendingComputer.state = VmBenchmarkAreaComputerState.WAITING_FOR_INPUT
-        active.state = VmBenchmarkAreaComputerState.WAITING_FOR_INPUT
+        pendingComputer.state = VmBenchmarkAreaComputerState.COMPLETED
+        active.state = VmBenchmarkAreaComputerState.COMPLETED
 
         val finished = run.snapshot(40)
 
-        assertEquals(VmBenchmarkAreaStatus.COMPLETED, finished.status)
+        assertEquals(VmBenchmarkAreaStatus.FAILED, finished.status)
         assertEquals(4, finished.acceptedComputers)
         assertEquals(3, finished.completedComputers)
         assertEquals(1, finished.unavailableComputers)
         assertEquals(4_800L, finished.expectedWorldRequests)
+    }
+
+    @Test
+    fun `completion freezes ticks and survives later changes to the computer`() {
+        val computer = FakeComputer()
+        val run =
+            VmBenchmarkAreaRun(
+                dispatch(VmBenchmarkAreaDelivery(computer, CompletableFuture.completedFuture(true))),
+                VmBenchmarkAreaWorkload.CPU,
+                rounds = 4,
+                startedTick = 10,
+            )
+        assertEquals(VmBenchmarkAreaStatus.RUNNING, run.snapshot(11).status)
+        computer.state = VmBenchmarkAreaComputerState.COMPLETED
+        val done = run.snapshot(25)
+        assertEquals(VmBenchmarkAreaStatus.COMPLETED, done.status)
+        assertEquals(15, done.elapsedTicks)
+        computer.state = VmBenchmarkAreaComputerState.UNAVAILABLE
+        assertEquals(done, run.snapshot(110))
     }
 
     private fun dispatch(vararg deliveries: VmBenchmarkAreaDelivery): VmBenchmarkAreaDispatch =
@@ -79,7 +98,7 @@ class VmBenchmarkAreaRunTest {
     private class FakeComputer(
         var state: VmBenchmarkAreaComputerState = VmBenchmarkAreaComputerState.ACTIVE,
     ) : VmBenchmarkAreaComputer {
-        override fun submit(command: String) = CompletableFuture.completedFuture(true)
+        override fun submit(command: VmBenchmarkAreaCommand) = CompletableFuture.completedFuture(true)
 
         override fun benchmarkState(): VmBenchmarkAreaComputerState = state
     }

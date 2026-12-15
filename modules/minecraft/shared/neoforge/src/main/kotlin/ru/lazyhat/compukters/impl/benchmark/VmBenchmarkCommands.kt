@@ -154,8 +154,9 @@ internal object VmBenchmarkCommands {
             }
         }
         areaRuns[event.server]?.let { observation ->
-            if (observation.shouldReport(worldTick)) {
-                val snapshot = observation.run.snapshot(worldTick)
+            if (observation.terminalReported) return@let
+            val snapshot = observation.run.tick(worldTick)
+            if (snapshot.status != VmBenchmarkAreaStatus.RUNNING || worldTick >= observation.nextReportTick) {
                 observation.source.sendSuccess(
                     { Component.literal(snapshot.describeArea(event.server, observation.baseline)) },
                     false,
@@ -247,7 +248,7 @@ internal object VmBenchmarkCommands {
         runCatching {
             val worldTick = source.server.tickCount.toLong()
             val previous = areaRuns[source.server]
-            check(previous == null || previous.run.snapshot(worldTick).status == VmBenchmarkAreaStatus.COMPLETED) {
+            check(previous == null || previous.run.snapshot(worldTick).status != VmBenchmarkAreaStatus.RUNNING) {
                 "a physical VM area benchmark is already active"
             }
             val baseline = NeoForgeVmActorServices.service(source.server).runtimeMetrics()
@@ -360,14 +361,12 @@ internal object VmBenchmarkCommands {
         var nextReportTick: Long,
         var terminalReported: Boolean = false,
     ) {
-        fun shouldReport(worldTick: Long): Boolean = !terminalReported && worldTick >= nextReportTick
-
         fun reported(
             worldTick: Long,
             status: VmBenchmarkAreaStatus,
         ) {
             nextReportTick = worldTick + REPORT_INTERVAL_TICKS
-            terminalReported = status == VmBenchmarkAreaStatus.COMPLETED
+            terminalReported = status != VmBenchmarkAreaStatus.RUNNING
         }
     }
 

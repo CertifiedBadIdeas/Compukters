@@ -20,7 +20,6 @@ package ru.lazyhat.compukters.impl.benchmark
 
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSchedulerConfig
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 import java.util.concurrent.CompletableFuture
@@ -47,6 +46,7 @@ internal class VmBenchmarkAreaDispatcher(
         val positions = volume(minimum, maximum)
         require(positions <= maximumPositions) { "benchmark area contains $positions blocks; maximum is $maximumPositions" }
 
+        val command = VmBenchmarkAreaCommand(workload, rounds)
         var unloaded = 0
         var computers = 0
         var limited = 0
@@ -65,7 +65,7 @@ internal class VmBenchmarkAreaDispatcher(
                         limited++
                         continue
                     }
-                    deliveries += VmBenchmarkAreaDelivery(computer, computer.submit(workload.command(rounds)).exceptionally { false })
+                    deliveries += VmBenchmarkAreaDelivery(computer, computer.submit(command).exceptionally { false })
                 }
             }
         }
@@ -116,14 +116,18 @@ internal interface VmBenchmarkAreaAccess {
 }
 
 internal fun interface VmBenchmarkAreaComputer {
-    fun submit(command: String): CompletableFuture<Boolean>
+    fun submit(command: VmBenchmarkAreaCommand): CompletableFuture<Boolean>
+
+    fun poll(elapsed: Long): Boolean = false
+
+    fun expire() = Unit
 
     fun benchmarkState(): VmBenchmarkAreaComputerState = VmBenchmarkAreaComputerState.ACTIVE
 }
 
 internal enum class VmBenchmarkAreaComputerState {
     ACTIVE,
-    WAITING_FOR_INPUT,
+    COMPLETED,
     UNAVAILABLE,
 }
 
@@ -134,29 +138,16 @@ internal class MinecraftVmBenchmarkAreaAccess(
 
     override fun computer(position: BlockPos): VmBenchmarkAreaComputer? {
         val entity = level.getBlockEntity(position) as? ComputerBlockEntity ?: return null
-        return object : VmBenchmarkAreaComputer {
-            override fun submit(command: String): CompletableFuture<Boolean> =
-                entity.prepareTerminalAsync().thenCompose { terminal ->
-                    if (terminal == null) {
-                        CompletableFuture.completedFuture(false)
-                    } else {
-                        entity.submitCanonicalLineAsync(command.toCharArray())
-                    }
-                }
-
-            override fun benchmarkState(): VmBenchmarkAreaComputerState =
-                when (entity.runtimeState) {
-                    ProgramComputerState.WaitingForInput -> VmBenchmarkAreaComputerState.WAITING_FOR_INPUT
-
-                    ProgramComputerState.Running,
-                    ProgramComputerState.WaitingForCompiler,
-                    -> VmBenchmarkAreaComputerState.ACTIVE
-
-                    is ProgramComputerState.PoweredOff,
-                    ProgramComputerState.Closed,
-                    -> VmBenchmarkAreaComputerState.UNAVAILABLE
-                }
-        }
+        var machine = entity.terminalMachineId
+        return VmBenchmarkTerminal(
+            current = {
+                if (machine == null) machine = entity.terminalMachineId
+                !entity.isRemoved && machine == entity.terminalMachineId
+            },
+            state = { entity.runtimeState },
+            read = entity::terminalFullStateAsync,
+            send = entity::submitCanonicalLineAsync,
+        )
     }
 }
 
