@@ -77,7 +77,7 @@ internal class WireMesh(
                 }
                 val angle = acos(cosine)
                 val ratio = tan(angle / 2)
-                val trim = min(3 * radius * ratio, min(before.length(), after.length()) * .45)
+                val trim = min(WireGeometry.BEND_RADII * radius * ratio, min(before.length(), after.length()) * .45)
                 val bendRadius = trim / ratio
                 val start = p.subtract(incoming.scale(trim))
                 val inward = outgoing.subtract(incoming.scale(cosine)).normalize()
@@ -316,6 +316,7 @@ internal class WireMesh(
     class Preview(
         val vertices: List<Vertex>,
         val feed: Vec3,
+        val toCut: Double = .0,
     )
 
     class StartPlug(
@@ -364,9 +365,9 @@ internal class WireMesh(
             val forward = points[1].subtract(socket).normalize()
             val lateral = edge.normalize()
             // The rigid sleeve ends just beyond the last rib.
-            val start = socket.add(forward.scale(.174))
+            val start = socket.add(forward.scale(WireGeometry.SLEEVE_LENGTH))
             val finish = floor.add(lateral.scale(trim))
-            val target = (1 until n).sumOf { points[it].distanceTo(points[it - 1]) } + trim - .174
+            val target = (1 until n).sumOf { points[it].distanceTo(points[it - 1]) } + trim - WireGeometry.SLEEVE_LENGTH
             val delta = finish.subtract(start)
             val steps = 20
 
@@ -461,11 +462,31 @@ internal class WireMesh(
             return mesh.vertices
         }
 
+        /** Short arcs encircle the jacket in the plane normal to the cut. */
+        fun cutRing(
+            center: Vec3,
+            axis: Vec3,
+        ): List<Vertex> {
+            val mesh = WireMesh(0xffcb58)
+            val direction = axis.normalize()
+            val reference = if (abs(direction.y) > .95) Vec3(1.0, .0, .0) else Vec3(.0, 1.0, .0)
+            val u = direction.cross(reference).normalize().scale(.064)
+            val v = direction.cross(u)
+
+            fun at(t: Double) = center.add(u.scale(cos(t))).add(v.scale(sin(t)))
+            for (i in 0 until 10) {
+                val angle = 2 * PI * i / 10
+                mesh.tube(listOf(at(angle), at(angle + .35)), .008, mesh.color)
+            }
+            return mesh.vertices
+        }
+
         fun feed(
             from: Vec3,
             reel: Vec3,
             index: Int,
             available: Double,
+            toCut: Double? = null,
         ): List<Vertex> {
             val length = from.distanceTo(reel)
             if (length < .001 || available <= .0) return emptyList()
@@ -473,7 +494,17 @@ internal class WireMesh(
             val mid = from.lerp(tip, .5)
             val sag = min(.18, min((mid.y - from.y).coerceAtLeast(.0), (available - length).coerceAtLeast(.0) * .5))
             val mesh = WireMesh(colors[index])
-            mesh.tube(listOf(from, mid.add(.0, -sag, .0), tip), CableRouting.RADIUS, mesh.color)
+            val bend = mid.add(.0, -sag, .0)
+            mesh.tube(listOf(from, bend, tip), CableRouting.RADIUS, mesh.color)
+            if (toCut != null) {
+                val first = from.distanceTo(bend)
+                val a = if (toCut <= first) from else bend
+                val b = if (toCut <= first) bend else tip
+                val distance = if (toCut <= first) toCut else toCut - first
+                val axis = b.subtract(a)
+                val point = a.add(axis.normalize().scale(min(distance, axis.length())))
+                mesh.vertices += cutRing(point, axis)
+            }
             return mesh.vertices
         }
 
@@ -484,9 +515,17 @@ internal class WireMesh(
             index: Int,
             bad: Boolean,
             start: EthernetJack? = null,
+            cutting: Boolean = false,
+            connecting: Boolean = false,
         ): Preview {
             val mesh = WireMesh(colors[index])
             val points = span.points
+            if (connecting && !bad && target.jack != null) {
+                val end = CableEnd(target.point, Termination.PLUG, target.jack)
+                mesh.cap(end, points[points.lastIndex - 1].vec())
+                mesh.tube(socketPath(points.map { it.vec() }, start, target.jack), CableRouting.RADIUS, mesh.color)
+                return Preview(mesh.vertices, target.point.vec())
+            }
             val lead = cableLead(target.point, target.jack)
             val split =
                 if (index == 5 ||
@@ -501,7 +540,7 @@ internal class WireMesh(
             val shade = if (bad) 0xff4949 else mesh.color
             val path = socketPath(points.take(floor + 1).map { it.vec() }, start, null)
             mesh.tube(path, CableRouting.RADIUS, shade)
-            if (floor < points.lastIndex) {
+            if (cutting && floor < points.lastIndex) {
                 val guide = if (bad) shade else 0xffc258
                 if (split < 0) {
                     val tip = points[floor].vec()
@@ -515,7 +554,8 @@ internal class WireMesh(
                     }
                 }
             }
-            return Preview(mesh.vertices, points[floor].vec())
+            val toCut = (floor until points.lastIndex).sumOf { points[it].distance(points[it + 1]) }
+            return Preview(mesh.vertices, points[floor].vec(), toCut)
         }
     }
 }

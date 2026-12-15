@@ -89,18 +89,22 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    Mark a point at least every eight blocks.
    **Backspace** undoes a point or cancels an empty draft. Use the same controls with a tape
    measure and Shift-right-click to read the length.
-3. Right-click the destination jack to select a length. **R** cycles extra slack through 5, 20,
-   150 and 0 cm. **B** uses the entire cable. Only the final span takes up slack.
-   Measuring between the two jacks on one computer without marks gives an 80 cm jumper.
-   Add a floor mark to route the cable down instead. Extra length deepens the curve and
-   eventually rests on the floor, so leave space in front of the computer.
-   The dotted guide counts towards the measured length. The port stays free until you insert a plug.
-4. Right-click the jack again to install a whole patch cable. Shift-right-click to finish on
-   the floor. To cut from a reel, switch to a stripper or shears and right-click. A sword
-   makes a rough cut. The remaining stock returns to a free inventory slot. You hold the cut
-   end in your off hand. If the measured end cannot reach your hand, it stays selected on
-   the floor by the port while you remain within reach. Right-click again with the stripper,
-   then with the crimper and a spare RJ45 plug. Right-click the jack to connect.
+3. If the second end has a plug, aim at a free jack and right-click with an empty main hand
+   to connect the whole cable. The preview places the plug and fits the excess on the last span.
+   Between two jacks on a computer, the shortest jumper depends on port spacing, the two rigid
+   plug sleeves and the bend radius. Add a floor mark to route the cable down.
+4. To cut from a reel, select a stripper, shears or a sword. Aim at a jack or the floor.
+   **R** cycles through 5, 20, 150 and 0 cm of extra cable. The dotted guide includes the rise
+   to the port. A dashed ring marks the cut. Right-click to cut, then use a stripper and
+   crimper to prepare the new end. A sword leaves a rough end. Short ends stay selected
+   by the port while you remain within reach. Right-click the jack to connect.
+   You can also select a target jack for a bare end before switching to a cutting tool.
+
+To divide an installed cable, keep the off hand free, aim a cutting tool at the exposed jacket
+and right-click when the ring appears. The two outer ends retain their plugs. Cutting a live link
+disconnects it. To trim a cable during installation, mark a point past the intended cut,
+then aim back at the fixed section and cut. The remaining section stays attached to the reel.
+Use **Left Alt** to wind it back.
 
 **G** switches between manual placement (default) and laying while walking. Start with a
 right-click in either mode. Walking adds marks underfoot about every three quarters of a block.

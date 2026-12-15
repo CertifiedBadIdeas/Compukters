@@ -22,11 +22,15 @@ import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 internal data class WireTarget(
     val point: CablePoint,
@@ -79,7 +83,17 @@ internal object WireGeometry {
         return WireTarget(p.point(), EthernetJack(pos.asLong(), index, hub))
     }
 
-    private const val MIN_JUMPER = .800
+    // The seated plug stays rigid through the last rib. Use the same bend radius as the jacket mesh.
+    const val SLEEVE_LENGTH = .174
+    const val BEND_RADII = 3.0
+    const val MIN_BEND_RADIUS = BEND_RADII * CableRouting.RADIUS
+
+    /** Two quarter circles replace two radii of the straight bridge. Round up to a usable millimetre. */
+    fun minimumJumperMm(spacing: Double): Int? {
+        val straight = spacing - 2 * MIN_BEND_RADIUS
+        if (straight < 0) return null
+        return ceil((2 * SLEEVE_LENGTH + straight + PI * MIN_BEND_RADIUS) * 1000).toInt()
+    }
 
     private fun adjacent(
         a: WireTarget,
@@ -90,7 +104,7 @@ internal object WireGeometry {
         return !first.switch && !second.switch && first.block == second.block && first.socket != second.socket
     }
 
-    /** Two symmetric curves leave the sleeves straight and meet with a common tangent.
+    /** Two symmetric bends leave the sleeves straight and meet a central bridge.
      * More stock increases both the projection and the sag until the cable reaches the floor. */
     private fun jumper(
         a: WireTarget,
@@ -104,39 +118,46 @@ internal object WireGeometry {
                 .subtract(a.point.vec())
                 .normalize()
         val halfWidth = a.point.distance(b.point) / 2
-        val sleeve = .174
+        val minimum = minimumJumperMm(halfWidth * 2) ?: return null
+        if (length < minimum / 1000.0) return null
+        val clearance = a.point.y - cableLead(a.point, a.jack).last().y
         val steps = 16
 
         fun sample(
             i: Int,
-            sag: Double,
+            looseness: Double,
         ): Vec3 {
             val t = i.toDouble() / steps
             val u = 1 - t
             val blend = t * t * (1 + 2 * u)
-            val outward = (.11 + .145 * sag) * blend + 3 * t * u * u * (.085 + .117 * sag)
-            val sideways = halfWidth * blend - 3 * t * t * u * (.085 + .122 * sag)
-            return Vec3(sideways, -(.4 - CableRouting.RADIUS) * sag * blend, sleeve + outward)
+            // Open the two bends before letting gravity pull the loop down.
+            val radius = MIN_BEND_RADIUS + (halfWidth - MIN_BEND_RADIUS) * looseness
+            val angle = t * PI / 2
+            val sag = looseness * looseness
+            val outward = radius * sin(angle) * (1 - sag) + (.255 * blend + 3 * t * u * u * .202) * sag
+            val sideways = radius * (1 - cos(angle)) * (1 - sag) + (halfWidth * blend - 3 * t * t * u * .207) * sag
+            return Vec3(sideways, -clearance * sag * blend, SLEEVE_LENGTH + outward)
         }
         var low = .0
         var high = 1.0
         repeat(18) {
-            val sag = (low + high) / 2
+            val looseness = (low + high) / 2
             var previous = Vec3.ZERO
             var distance = .0
             for (i in 0..steps) {
-                val point = sample(i, sag)
+                val point = sample(i, looseness)
                 distance += point.distanceTo(previous)
                 previous = point
             }
-            if (distance * 2 < length) low = sag else high = sag
+            val bridge = 2 * (halfWidth - previous.x)
+            if (distance * 2 + bridge < length) low = looseness else high = looseness
         }
         val points =
             buildList {
                 add(a.point)
-                for (i in 0..2 * steps) {
+                for (i in 0..(2 * steps + 1)) {
                     val left = i <= steps
-                    val relative = sample(if (left) i else 2 * steps - i, high)
+                    val relative = sample(if (left) i else 2 * steps + 1 - i, high)
                     val origin = if (left) a.point else b.point
                     add(
                         origin
@@ -156,7 +177,11 @@ internal object WireGeometry {
         a: WireTarget,
         b: WireTarget,
         near: Collection<EthernetRun>,
-    ): CableSpan? = if (adjacent(a, b)) jumper(a, b, MIN_JUMPER) else floorLeg(a, b, near)
+    ): CableSpan? {
+        if (!adjacent(a, b)) return floorLeg(a, b, near)
+        val mm = minimumJumperMm(a.point.distance(b.point)) ?: return null
+        return jumper(a, b, mm / 1000.0)
+    }
 
     fun fit(
         a: WireTarget,

@@ -11,6 +11,7 @@ import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
 import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.CableSpan
+import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
@@ -180,15 +181,22 @@ class WireInteractionTest {
         val mark = WireTarget(CablePoint(.5, CableRouting.RADIUS, 1.75))
         for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
             val direct = requireNotNull(WireGeometry.leg(from, to, emptyList()))
-            assertEquals(800, direct.mm)
-            assertEquals(null, WireGeometry.fit(from, to, direct, .799, emptyList()))
-            for (mm in listOf(800, 801, 850, 1000, 1200, 1468)) {
+            assertEquals(758, direct.mm)
+            assertEquals(858, WireGeometry.minimumJumperMm(.42))
+            assertEquals(null, WireGeometry.minimumJumperMm(.10))
+            assertEquals(null, WireGeometry.fit(from, to, direct, .757, emptyList()))
+            for (mm in listOf(758, 759, 770, 800, 801, 850, 1000, 1200, 1468)) {
                 val path = requireNotNull(WireGeometry.fit(from, to, direct, mm / 1000.0, emptyList()))
                 assertEquals(mm, path.mm)
                 assertTrue(path.points.all { it.y > CableRouting.RADIUS && it.z >= 1.01 })
                 assertEquals(from.point, path.points.first())
                 assertEquals(to.point, path.points.last())
-                val preview = WireMesh.preview(path, to, 0, false, from.jack)
+                val plugged = WireMesh.preview(path, to, 0, false, from.jack, connecting = true)
+                assertEquals(to.point.vec(), plugged.feed)
+                val bare = WireMesh.preview(path, to, 0, false, from.jack)
+                val preview = WireMesh.preview(path, to, 0, false, from.jack, cutting = true)
+                assertTrue(preview.vertices.size > bare.vertices.size)
+                assertEquals(WireGeometry.SLEEVE_LENGTH, preview.toCut, .00001)
                 assertTrue(preview.feed.distanceTo(to.point.vec()) > .15)
                 val run =
                     EthernetRun(
@@ -216,7 +224,7 @@ class WireInteractionTest {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
             val base = requireNotNull(WireGeometry.leg(from, to, emptyList()))
-            assertEquals(800, base.mm)
+            assertEquals(758, base.mm)
             val start = cableLead(from.point, from.jack).last()
             val floor = cableLead(to.point, to.jack).last()
             for (mm in listOf(1470, 1519, 1600, 1669, 1983, 2969, 3037, 8000, 10000)) {
@@ -232,6 +240,55 @@ class WireInteractionTest {
                 assertTrue(preview.vertices.none { it.point.distanceTo(to.point.vec()) < .12 })
             }
         }
+    }
+
+    @Test
+    fun cutsKeepBothOuterEndsAndAllMillimetresEvenAtAMark() {
+        val installed =
+            line.copy(
+                start = CableEnd(a, Termination.PLUG, EthernetJack(1, 0, false)),
+                end = CableEnd(c, Termination.PLUG, EthernetJack(2, 0, false)),
+            )
+
+        fun pick(
+            x: Double,
+            run: EthernetRun = installed,
+            reach: Double = 3.0,
+        ) = WireCut.pick(listOf(run), Vec3(x, 2.0, .0), Vec3(.0, -1.0, .0), reach)
+        assertEquals(null, pick(2.0, reach = 1.0))
+        assertEquals(null, pick(.05))
+        assertEquals(null, pick(2.0, line.copy(winding = 11L)))
+        for (x in listOf(.6, 2.34567, 3.970, 4.0)) {
+            val hit = requireNotNull(pick(x))
+            val (one, two) = hit.split(2, false)
+            assertEquals(installed.start, one.start)
+            assertEquals(installed.end, two.end)
+            assertEquals(installed.mm, one.mm + two.mm)
+            assertEquals(hit.firstMm, one.mm)
+            assertEquals(Termination.CUT, one.end.kind)
+            assertEquals(Termination.CUT, two.start.kind)
+            assertTrue(one.end.point.distance(two.start.point) > .05)
+            for (piece in listOf(one, two)) assertEquals(piece, EthernetCodec.decode(EthernetCodec.encode(piece)))
+        }
+        val parked = line.copy(coilMm = 2500, parkedMm = 2500, reel = true)
+        val (left, right) = requireNotNull(pick(1.0, parked)).split(2, true)
+        assertEquals(parked.mm, left.mm + right.mm)
+        assertEquals(2500, right.parkedMm)
+        assertEquals(Termination.ROUGH, left.end.kind)
+        assertEquals(Termination.ROUGH, right.start.kind)
+        assertTrue(right.reel && !left.reel)
+    }
+
+    @Test
+    fun ringEncirclesTheJacketOnlyWhenThereIsACut() {
+        val origin = Vec3(.0, .1, .0)
+        val reel = Vec3(.0, .1, 1.0)
+        val plain = WireMesh.feed(origin, reel, 0, 1.0)
+        val marked = WireMesh.feed(origin, reel, 0, 1.0, .35)
+        val ring = marked.drop(plain.size)
+        assertTrue(ring.isNotEmpty())
+        assertTrue(ring.all { kotlin.math.abs(it.point.z - .35) < .01 })
+        assertTrue(ring.all { it.point.distanceTo(Vec3(.0, .1, .35)) > CableRouting.RADIUS })
     }
 
     @Test

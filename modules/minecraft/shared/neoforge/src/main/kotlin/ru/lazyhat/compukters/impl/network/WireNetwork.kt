@@ -53,6 +53,7 @@ internal data class WireSnapshot(
     val heldEnd: Long = 0L,
     val onFloor: Boolean = false,
     val automatic: Boolean = false,
+    val plugged: Boolean = false,
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
@@ -102,6 +103,7 @@ internal data class WireSnapshot(
                         b.writeVarInt(p.extra)
                         b.writeVarInt(p.color)
                         b.writeBoolean(p.automatic)
+                        b.writeBoolean(p.plugged)
                     }
                 },
                 StreamDecoder { b ->
@@ -119,6 +121,7 @@ internal data class WireSnapshot(
                             b.readVarInt(),
                             b.readVarInt(),
                             automatic = b.readBoolean(),
+                            plugged = b.readBoolean(),
                         )
                     } else {
                         WireSnapshot(id, bytes)
@@ -187,6 +190,7 @@ internal object WireNetwork {
                             if (draft.whole) -1 else draft.extra,
                             if (draft.measure) 5 else draft.stock.color,
                             automatic = s.automatic,
+                            plugged = draft.stock.inner == Termination.PLUG,
                         )
                     }
                 send(packet)

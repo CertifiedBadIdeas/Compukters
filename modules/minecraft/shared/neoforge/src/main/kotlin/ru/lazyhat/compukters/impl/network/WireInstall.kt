@@ -31,6 +31,7 @@ import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.releasePlug
 import ru.lazyhat.compukters.minecraft.network.vec
+import java.util.UUID
 import java.util.WeakHashMap
 import kotlin.math.ceil
 import kotlin.math.min
@@ -151,7 +152,11 @@ internal object WireInstall {
         val level = event.level
         if (level is ServerLevel) {
             val state = session(player as ServerPlayer, level)
-            if (state.drawing == null && state.grip == null && WireParts.stock(player.offhandItem) == null) return
+            if (state.drawing == null && state.grip == null && WireParts.stock(player.offhandItem) == null &&
+                !WireParts.cutter(tool)
+            ) {
+                return
+            }
             if (!act(player, WireAction.USE)) return
         } else if (!WireClient.usingTool() && WireParts.stock(player.offhandItem) == null) {
             return
@@ -167,8 +172,7 @@ internal object WireInstall {
         val stack = player.mainHandItem
         if (!WireParts.tool(stack) && !stack.isEmpty && stack.item !== Parts.SPOOL.get()) {
             if (!WireParts.cutter(stack)) return
-            if (level is ServerLevel && session(player as ServerPlayer, level).drawing == null) return
-            if (level !is ServerLevel && !WireClient.laying()) return
+            if (level !is ServerLevel && !WireClient.usingTool()) return
         }
         if (level is ServerLevel) {
             if (!act(player as ServerPlayer, WireAction.USE, event.hitVec)) return
@@ -255,6 +259,21 @@ internal object WireInstall {
         fun fail(key: String): Boolean {
             player.hint(key)
             return true
+        }
+        if (action == WireAction.USE && canStart && WireParts.cutter(stack) && WireParts.stock(player.offhandItem, true) == null) {
+            val cut = WireCut.aim(player, nearby)
+            if (cut != null) {
+                val line = cut.line
+                if (isHeld(line, session) || isBeingLaid(line) || !book.loaded(level, line.id)) return fail("busy")
+                val at = BlockPos.containing(cut.point)
+                if (!level.worldBorder.isWithinBounds(at) || !level.mayInteract(player, at)) return fail("blocked")
+                val (first, second) = cut.split(book.nextId, stack.`is`(ItemTags.SWORDS))
+                book.put(first)
+                book.put(second)
+                player.hint("split", metres(first.mm), metres(second.mm))
+                return true
+            }
+            if (!WireParts.finishing(stack)) return false
         }
         if (action == WireAction.MODE) {
             if (draft?.measure == true || (draft == null && stock == null)) return false
@@ -427,7 +446,40 @@ internal object WireInstall {
             }
             if (action == WireAction.USE && !cutting && !stack.isEmpty) return false
         }
+        if (cutting && draft.locked == null && draft.spans.isNotEmpty() && target?.jack == null) {
+            val laid = draft.run(parked?.id ?: book.nextId, CableEnd(draft.current.point, draft.stock.inner), null)
+            val cut = WireCut.aim(player, listOf(laid))
+            if (cut != null) {
+                val at = BlockPos.containing(cut.point)
+                if (!level.worldBorder.isWithinBounds(at) || !level.mayInteract(player, at)) return fail("blocked")
+                val first = draft.start.jack
+                if (first != null && (!validJack(level, first) || !unoccupied(level, first, session))) return fail("busy")
+                val nextId = if (parked == null) book.nextId + 1 else book.nextId
+                val (fixed, loose) = cut.split(nextId, stack.`is`(ItemTags.SWORDS))
+                val left = draft.stock.mm - laid.mm
+                val token = if (left > 0) UUID.randomUUID().mostSignificantBits else 0L
+                val rest = if (left > 0) draft.stock.copy(mm = left, outer = loose.start.kind) else null
+                val key = if (left > 0) "w${nextId}_$token" else null
+                if (!WireParts.replace(player, draft.source, rest, binding = key)) return fail("slots")
+                if (parked != null) session.recoveries.remove(parked.id)
+                session.drawing = null
+                session.revision++
+                session.chunk = Long.MIN_VALUE
+                book.put(fixed)
+                if (left > 0) {
+                    // The reel stays at the last mark. Alt winds back towards the new cut.
+                    book.put(loose.reversed().copy(winding = token))
+                    session.recoveries[nextId] = token
+                } else {
+                    book.put(loose)
+                    if (draft.stock.reel) give(player, ItemStack(Parts.SPOOL.get()))
+                }
+                player.hint("split", metres(fixed.mm), metres(loose.mm + left))
+                return true
+            }
+        }
         if (action == WireAction.EXTRA) {
+            if (draft.measure || !WireParts.cutter(stack)) return false
             draft.whole = false
             draft.extra = reserves[(reserves.indexOf(draft.extra) + 1) % reserves.size]
             session.revision++
@@ -458,11 +510,12 @@ internal object WireInstall {
         val total = draft.length + (segment?.metres ?: 0.0)
         val base = (total * 1000).roundToInt()
         if (base > draft.stock.mm) return fail("short")
-        if (action == WireAction.USE && draft.locked == null && !cutting && !player.isShiftKeyDown) {
+        val connect = !draft.measure && !cutting && endJack != null && draft.stock.inner == Termination.PLUG
+        if (action == WireAction.USE && draft.locked == null && !cutting && !connect && !player.isShiftKeyDown) {
             if (last) return true
             if (endJack != null) {
                 draft.locked = dest
-                player.hint("measure", metres(base))
+                if (draft.measure) player.hint("measure", metres(base)) else player.hint("port_selected")
             } else {
                 if (segment == null || !validSpan(level, player, segment, from, dest) || draft.spans.size >= 255 ||
                     draft.spans.sumOf { it.points.size } + segment.points.size > 3800
@@ -494,7 +547,7 @@ internal object WireInstall {
         val required =
             when {
                 park -> base
-                draft.whole && !cutting -> draft.stock.mm
+                connect || (draft.whole && !cutting) -> draft.stock.mm
                 else -> base + if (draft.whole) 0 else draft.extra
             }
         if (required > draft.stock.mm) return fail("short")
