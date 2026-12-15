@@ -118,6 +118,17 @@ class HeapValueForwardingTest {
         assertEquals(listOf(length, replace, forwarded, end), lower(listOf(length, replace, length.copy(destination = output), end)))
     }
 
+    @Test
+    fun `constant pressure keeps recent heap proofs but still respects intervening writes`() {
+        val constants = List(80) { Instruction.Const(RegisterId.of(6u + it.toUInt()), ConstantId.of(it.toUInt())) }
+        val checked = load.copy(destination = input)
+        val before = listOf(checked) + constants
+        val tail = constants.map { load.copy(index = it.destination) } + end
+        assertEquals(forwarded, lower(before + load + tail, extra = constants.size)[before.size])
+        val modified = before + write.copy(array = other) + load + tail
+        assertEquals(modified, lower(modified, extra = constants.size))
+    }
+
     private fun block(index: Int) = BlockId.of(index.toUInt())
 
     private fun lower(
@@ -125,6 +136,7 @@ class HeapValueForwardingTest {
         storage: ArrayStorage? = ArrayStorage.NATURAL,
         handlers: List<ExceptionEntry> = emptyList(),
         inspect: Int = code.lastIndex,
+        extra: Int = 0,
     ): List<Instruction> {
         val name = StringId.of(0u)
         val function =
@@ -133,7 +145,7 @@ class HeapValueForwardingTest {
                 name,
                 type,
                 setOf(FunctionFlag.STATIC),
-                listOf(ref, ref, integer, integer, integer, FunctionValue.scalar(ValueType.Bool)),
+                listOf(ref, ref, integer, integer, integer, FunctionValue.scalar(ValueType.Bool)) + List(extra) { integer },
                 6u,
                 block(0),
                 code.size.toUInt(),

@@ -754,7 +754,8 @@ evaluation of the operands remain in place. The linker resolves imported array l
 forwarding a stored value. A narrow or unknown element representation requires a fresh load
 because the stored bits may differ from the input register.
 
-The analysis follows register copies and repeated constants. Overwriting a register invalidates
+The analysis follows register copies and repeated constants that can feed a heap access or another
+copy. Arithmetic-only temporaries leave the table available for memory operands. Overwriting a register invalidates
 dependent addresses and values. A field write invalidates that field for all receivers, including
 possible aliases. Imported fields are treated conservatively. Any array write or copy discards
 known elements across all arrays while leaving lengths intact. Calls, allocations, static accesses,
@@ -762,8 +763,9 @@ task operations and unknown instructions discard the whole state.
 
 At a join only facts shared by every incoming path survive. Backedge targets, loop headers and
 resume blocks start empty. Functions with exception handlers bypass the pass. Each state holds
-at most 64 facts and the analysis keeps at most 64 pending block entries. Exceeding either limit
-discards information. `HeapValueForwardingTest` covers the proof and invalidation rules.
+at most 64 facts and the analysis keeps at most 64 pending block entries. When a new fact
+would overflow the table, it evicts the oldest alias first, then a constant, then a checked
+address. A full pending table leaves the additional block without incoming facts. `HeapValueForwardingTest` covers the proof and invalidation rules.
 The existing register allocator removes coalesced copies and rebuilds liveness and roots.
 
 ### Propagating SSA values

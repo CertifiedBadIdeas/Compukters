@@ -63,11 +63,21 @@ internal object HeapValueForwarding {
         ) {
             return
         }
+        // Only remember copies that could feed root(), directly or through another Move.
+        // Scalar arithmetic temporaries are already handled by SsaValues.
+        val relevant = BooleanArray(function.values.size)
         val reset = BooleanArray(function.blockCount.toInt())
         // Forward edges form a DAG in layout order. A backedge or resume edge forces
         // an empty entry regardless of what the other predecessors prove.
         for (index in range) {
             val block = blocks[index]
+            for (op in block.instructions) {
+                if (op is Instruction.Move || op is Instruction.ArrayLoad || op is Instruction.ArrayStore ||
+                    op is Instruction.ArrayLength || op is Instruction.FieldGet || op is Instruction.FieldSet
+                ) {
+                    for (id in op.readRegisters()) relevant[id.value.toInt()] = true
+                }
+            }
             if (block.loopHeaderSafepoint) reset[index - first] = true
             val end = block.instructions.lastOrNull() ?: continue
             for (target in end.successors()) {
@@ -78,7 +88,7 @@ internal object HeapValueForwarding {
         }
         val pending = mutableMapOf<Int, State>()
         for (index in range) {
-            val state = pending.remove(index) ?: State()
+            val state = pending.remove(index) ?: State(relevant)
             val block = blocks[index]
             var changed: MutableList<Instruction>? = null
             block.instructions.forEachIndexed { position, op ->
@@ -110,13 +120,15 @@ internal object HeapValueForwarding {
         val index: RegisterId? = null,
     )
 
-    private class State {
+    private class State(
+        private val relevant: BooleanArray,
+    ) {
         private val aliases = mutableMapOf<RegisterId, RegisterId>()
         private val constants = mutableMapOf<ConstantId, RegisterId>()
         private val available = mutableMapOf<Address, RegisterId>()
 
         fun snapshot(): State =
-            State().also {
+            State(relevant).also {
                 it.aliases.putAll(aliases)
                 it.constants.putAll(constants)
                 it.available.putAll(available)
@@ -148,8 +160,24 @@ internal object HeapValueForwarding {
             function: Function,
             exactStore: (RegisterId) -> Boolean,
         ): Instruction {
-            if (available.size + aliases.size + constants.size >= MAX_FACTS) clear()
+            val result = applyInstruction(op, function, exactStore)
+            // One instruction adds at most one fact. Drop an old copy first:
+            // repeated literal indices still need the same canonical register.
+            if (available.size + aliases.size + constants.size > MAX_FACTS) {
+                when {
+                    aliases.isNotEmpty() -> aliases.remove(aliases.keys.first())
+                    constants.isNotEmpty() -> constants.remove(constants.keys.first())
+                    else -> available.remove(available.keys.first())
+                }
+            }
+            return result
+        }
 
+        private fun applyInstruction(
+            op: Instruction,
+            function: Function,
+            exactStore: (RegisterId) -> Boolean,
+        ): Instruction {
             fun load(
                 address: Address,
                 destination: RegisterId,
@@ -157,7 +185,7 @@ internal object HeapValueForwarding {
                 val source = available[address]
                 kill(destination)
                 if (source != null && function.values[source.value.toInt()] == function.values[destination.value.toInt()]) {
-                    if (source != destination) aliases[destination] = source
+                    if (source != destination && relevant[destination.value.toInt()]) aliases[destination] = source
                     return Instruction.Move(destination, source)
                 }
                 if (address.receiver != destination && address.index != destination) available[address] = destination
@@ -168,13 +196,15 @@ internal object HeapValueForwarding {
                 is Instruction.Move -> {
                     val source = root(op.source)
                     kill(op.destination)
-                    if (source != op.destination) aliases[op.destination] = source
+                    if (source != op.destination && relevant[op.destination.value.toInt()]) aliases[op.destination] = source
                 }
 
                 is Instruction.Const -> {
                     kill(op.destination)
-                    val source = constants.getOrPut(op.constant) { op.destination }
-                    if (source != op.destination) aliases[op.destination] = source
+                    if (relevant[op.destination.value.toInt()]) {
+                        val source = constants.getOrPut(op.constant) { op.destination }
+                        if (source != op.destination) aliases[op.destination] = source
+                    }
                 }
 
                 is Instruction.ArrayLength -> {
