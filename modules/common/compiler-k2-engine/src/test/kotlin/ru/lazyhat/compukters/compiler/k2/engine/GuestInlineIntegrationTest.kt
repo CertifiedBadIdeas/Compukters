@@ -225,6 +225,12 @@ class GuestInlineIntegrationTest {
                 val result = alternate.add(next(counter))
                 verify(result == 26 && counter.value == 6)
                 verify(selectedAdd(first, second, false) == 21)
+                var left: Source = Counter(7)
+                var right: Source = Counter(19)
+                var choice = if (next(counter) == 7) left else right
+                var view = choice
+                verify(view.add(3) == 10 && choice.read() == 10 && counter.value == 7)
+                verify(left.read() == 10 && right.read() == 19)
             }
             fun fallbackScopes() {
                 var mutable: Source = Counter(1)
@@ -232,6 +238,11 @@ class GuestInlineIntegrationTest {
                 val capture = { mutable.read() }
                 mutable = Other(20)
                 verify(snapshot.read() == 1 && mutable.read() == 20 && capture() == 20)
+                var captured: Source = Counter(9)
+                val replace = { captured = Other(17) }
+                val original = captured
+                replace()
+                verify(captured.read() == 17 && original.read() == 9)
                 val merged: Source = if (choose()) Counter(5) else Other(6)
                 verify(merged.read() == 5 && factory().read() == 30)
                 val inherited: Source = Inherited()
@@ -361,6 +372,65 @@ class GuestInlineIntegrationTest {
             )
             val operations = assertNotNull(artifact).modules.flatMap { it.blocks }.flatMap { it.instructions }
             assertTrue(operations.any { it is Instruction.CallInterface })
+        }
+    }
+
+    @Test
+    fun `stable var receivers share a concrete implementation across join and alias reads`() {
+        probe(
+            """
+            interface Source { fun read(): Int }
+            class Counter(var n: Int): Source { override fun read(): Int = n }
+            fun flag(): Boolean = false
+            fun main() {
+                var a: Source = Counter(3)
+                var b: Source = Counter(5)
+                var selected: Source = if (flag()) a else b
+                var alias = selected
+                val first = alias.read()
+                val second = selected.read()
+                val third = b.read()
+            }
+            """.trimIndent(),
+            throughSharedEntry = true,
+        ) { main, _, diagnostics, artifact ->
+            assertTrue(diagnostics.isEmpty(), diagnostics.toString())
+            assertEquals(
+                listOf("Counter", "Counter", "Counter"),
+                dispatchCalls(main, "read").map { (it.symbol.owner.parent as IrClass).name.asString() },
+            )
+            assertNotNull(artifact)
+        }
+    }
+
+    private fun allocatedTypes(app: Module): List<String> =
+        app.blocks
+            .flatMap { it.instructions }
+            .filterIsInstance<Instruction.NewObject>()
+            .mapNotNull { (it.type as? TypeRef.Local)?.id?.value?.toInt() }
+            .map { app.types[it].name }
+            .map { app.strings[it.value.toInt()].toString() }
+
+    @Test
+    fun `scalar replacement distinguishes a stable var from an escaping reference`() {
+        probe(
+            """
+            class Point(var x: Int, val y: Int)
+            fun main() {
+                var escaped = Point(0, 1)
+                val read = { escaped.x }
+                var point = Point(4, 5)
+                var alias = point
+                alias.x += point.y
+                val sum = point.x + alias.y + read()
+            }
+            """.trimIndent(),
+            throughSharedEntry = true,
+        ) { _, _, diagnostics, artifact ->
+            assertTrue(diagnostics.isEmpty(), diagnostics.toString())
+            val linked = LibraryModuleLinker.link(assertNotNull(artifact), emptyMap<String, Module>())
+            val app = linked.modules.single { it.kind == ModuleKind.APPLICATION }
+            assertEquals(1, allocatedTypes(app).count { it == "Point" })
         }
     }
 
@@ -575,17 +645,24 @@ class GuestInlineIntegrationTest {
             """.trimIndent(),
         ) { _, _, diagnostics, artifact ->
             val app = assertNotNull(artifact, diagnostics.toString()).modules.single { it.kind == ModuleKind.APPLICATION }
+
             fun decisions(name: String): Int {
                 val fn = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
                 if (name == "choose") assertTrue(fn.blockCount.toInt() <= 5, "unexpected Boolean joins")
-                return app.blocks.drop(fn.firstBlock.value.toInt()).take(fn.blockCount.toInt())
+                return app.blocks
+                    .drop(fn.firstBlock.value.toInt())
+                    .take(fn.blockCount.toInt())
                     .count { it.instructions.last() is Instruction.Branch }
             }
             assertEquals(3, decisions("choose"))
             assertEquals(2, decisions("scan"))
             val loop = app.functions.single { app.strings[it.name.value.toInt()].toString() == "countdown" }
-            val guard = app.blocks.drop(loop.firstBlock.value.toInt()).take(loop.blockCount.toInt())
-                .mapNotNull { it.instructions.last() as? Instruction.Branch }.single()
+            val guard =
+                app.blocks
+                    .drop(loop.firstBlock.value.toInt())
+                    .take(loop.blockCount.toInt())
+                    .mapNotNull { it.instructions.last() as? Instruction.Branch }
+                    .single()
             assertTrue(app.blocks[guard.trueTarget.value.toInt()].instructions.last() is Instruction.Jump)
         }
     }
@@ -690,7 +767,9 @@ class GuestInlineIntegrationTest {
                 val optimized = limit == 65_536L
                 assertEquals(!optimized, app.blocks.flatMap { it.instructions }.any { it is Instruction.NewObject })
                 assertEquals(!optimized, "forward" in callNames(main))
-                assertTrue(ArtifactWriter.write(LibraryModuleLinker.link(artifact, emptyMap<String, Module>())) is ArtifactWriteResult.Success)
+                assertTrue(
+                    ArtifactWriter.write(LibraryModuleLinker.link(artifact, emptyMap<String, Module>())) is ArtifactWriteResult.Success,
+                )
             }
         }
     }
@@ -724,13 +803,7 @@ class GuestInlineIntegrationTest {
         ) { _, _, diagnostics, artifact ->
             val linked = LibraryModuleLinker.link(assertNotNull(artifact, diagnostics.toString()), emptyMap<String, Module>())
             val app = linked.modules.single { it.kind == ModuleKind.APPLICATION }
-            val types =
-                app.blocks
-                    .flatMap { it.instructions }
-                    .filterIsInstance<Instruction.NewObject>()
-                    .mapNotNull { (it.type as? TypeRef.Local)?.id?.value?.toInt() }
-                    .map { app.types[it].name }
-                    .map { app.strings[it.value.toInt()].toString() }
+            val types = allocatedTypes(app)
             assertEquals(3, types.count { it == "Point" })
             assertTrue("WithInit" in types && "Custom" in types)
         }

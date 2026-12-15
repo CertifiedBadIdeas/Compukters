@@ -175,8 +175,10 @@ headings so this page has one stable URL that can be shared outside the reposito
   The compiler can keep the primitive fields of a temporary object in local variables when all uses
   are simple reads or arithmetic. Each array list stores its backing array directly. Eligible indexed
   loops over private lists of primitive or nullable elements reuse the logical size and backing array.
-  Local `val` copies of the same type can now share the original receiver for list operations,
-  map lookups and reads of temporary object fields. Changes through any copy remain visible.
+  Local `val` copies and initialized `var` copies that are never reassigned can share the original
+  receiver for list operations, map lookups and reads of temporary object fields. Changes through
+  any copy remain visible. Branches selecting the same implementation can preserve direct calls.
+  A helper can avoid boxing for a known map even when other calls pass an unknown implementation.
   The compiler follows direct helper calls that only access a list, read scalar fields or
   return the original reference unchanged to another local binding.
   Eligible programs can now avoid boxing list elements or allocating short-lived objects even

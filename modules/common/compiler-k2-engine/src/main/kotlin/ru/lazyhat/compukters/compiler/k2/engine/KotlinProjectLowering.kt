@@ -10423,14 +10423,10 @@ private class FunctionCompiler(
             } else {
                 // A compiler-owned factory fixes the exact receiver even through an interface.
                 val receiver = call.dispatchReceiver as? IrGetValue ?: return null
-                val local = receiver.symbol.owner as? IrVariable ?: return null
-                val initializer = local.initializer as? IrCall ?: return null
-                val name = compilerSourceDependencies(initializer).singleOrNull() ?: return null
+                val factory = GuestStableLocals.collectionFactory(receiver) ?: return null
                 val view = resolveClassInstance(receiver.type) ?: return null
-                if (local.isVar || initializer.typeArguments.map { it?.let(::resolvedType) } != view.arguments) {
-                    return null
-                }
-                val exact = trustedCollection(name, view.arguments)?.instance ?: return null
+                if (factory.arguments.map { it?.let(::resolvedType) } != view.arguments) return null
+                val exact = trustedCollection(factory.implementation, view.arguments)?.instance ?: return null
                 val method = GuestConcreteReceivers.directTarget(call, exact) ?: return null
                 genericMemberFunctionIds[method.symbol to exact]
             } ?: return null

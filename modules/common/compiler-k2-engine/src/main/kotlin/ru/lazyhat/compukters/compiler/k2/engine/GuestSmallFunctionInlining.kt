@@ -10,6 +10,7 @@ import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
@@ -18,6 +19,8 @@ import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
+import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.inline.FunctionInlining
@@ -67,7 +70,7 @@ internal object GuestSmallFunctionInlining {
     ) {
         if (candidates.isEmpty()) return
         val sites = mutableMapOf<IrFunctionSymbol, Long>()
-        val excluded = mutableSetOf<IrFunctionSymbol>()
+        val approved = mutableSetOf<IrCall>()
         val calls =
             object : IrVisitorVoid() {
                 override fun visitElement(element: IrElement) {
@@ -75,9 +78,9 @@ internal object GuestSmallFunctionInlining {
                 }
 
                 override fun visitCall(expression: IrCall) {
-                    if (expression.symbol in candidates) {
+                    if (expression.symbol in candidates && eligible(expression)) {
                         sites.merge(expression.symbol, 1L, Long::plus)
-                        if (!eligible(expression)) excluded += expression.symbol
+                        approved += expression
                     }
                     super.visitCall(expression)
                 }
@@ -85,7 +88,6 @@ internal object GuestSmallFunctionInlining {
         files.forEach { it.accept(calls, null) }
         val selected = mutableMapOf<IrFunctionSymbol, IrSimpleFunction>()
         candidates.forEach { (symbol, candidate) ->
-            if (symbol in excluded) return@forEach
             val (function, size) = candidate
             val count = sites[symbol] ?: return@forEach
             // Charge body copies and argument/result scaffolding before optional expansion.
@@ -97,7 +99,20 @@ internal object GuestSmallFunctionInlining {
             object : InlineFunctionResolver() {
                 override fun getFunctionDeclaration(symbol: IrFunctionSymbol): IrFunction? = selected[symbol]
             }
-        val inliner = object : FunctionInlining(guestInliningContext(pluginContext) { files.first() }, resolver) {}
+        val inliner =
+            object : FunctionInlining(guestInliningContext(pluginContext) { files.first() }, resolver) {
+                override fun visitFunctionAccess(
+                    expression: IrFunctionAccessExpression,
+                    data: IrDeclaration,
+                ): IrExpression {
+                    // K2 resolves by symbol, but the receiver proof and budget belong to one call.
+                    if (expression.symbol in selected && (expression !is IrCall || expression !in approved)) {
+                        expression.transformChildren(this, data)
+                        return expression
+                    }
+                    return super.visitFunctionAccess(expression, data)
+                }
+            }
         // Visit each body once. Candidates cannot call other candidates, so expansion cannot recurse.
         val bodies =
             object : IrVisitorVoid() {

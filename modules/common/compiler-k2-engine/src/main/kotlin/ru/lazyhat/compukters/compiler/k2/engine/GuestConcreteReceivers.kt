@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
+import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.IrValueSymbol
@@ -189,6 +190,11 @@ internal object GuestConcreteReceivers {
                                 ?.takeIf { sameView(it, variable.type) }
                     }
                     aliases[variable.symbol]
+                }
+
+                is IrWhen -> {
+                    val type = GuestStableLocals.commonBranchFact(expression) { exact(it, depth + 1) }
+                    type?.takeIf { sameView(it, expression.type) }
                 }
 
                 is IrTypeOperatorCall -> {

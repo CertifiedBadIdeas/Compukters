@@ -412,7 +412,10 @@ and value class keys`, with and without attached platform sources.
 
 `MinimalScriptLoweringTest` verifies the generated paths in
 `primitive collection reads avoid intermediate objects only for proven receivers`.
-The primitive storage conformance case checks lazy fallback effects, argument evaluation, collisions and removal.
+Calls to the same lookup helper can use different paths. An initialized local that is never reassigned
+can retain the factory proof through aliases or branches that all select compatible hash maps.
+An unknown argument keeps the ordinary lookup. The primitive storage conformance case checks lazy
+fallback effects, argument evaluation, reassignment, mutations through aliases, collisions and removal.
 The twelve primitive families case checks the previous value returned by `put` with an immediate default.
 The live views case checks that indexed replacement hashes once and preserves the original key.
 `testKotlinMutableListVmConformance` checks negative, extreme and past-end reads and writes after

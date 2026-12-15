@@ -165,15 +165,8 @@ internal object GuestCallEscape {
     // An interface lookup may invoke a user implementation. Expose it only for a proven
     // factory result. It never grants the list stability proof used by loop lowering.
     private fun factoryMap(argument: IrExpression?): Boolean {
-        var read = argument as? IrGetValue ?: return false
-        repeat(64) {
-            val variable = read.symbol.owner as? IrVariable ?: return false
-            val source = variable.initializer ?: return false
-            if (variable.isVar || variable.type != read.type || source.type != variable.type) return false
-            if (source is IrCall) return compilerSourceDependencies(source).singleOrNull() == "kotlin.collections.HashMap"
-            read = source as? IrGetValue ?: return false
-        }
-        return false
+        val factory = GuestStableLocals.collectionFactory(argument as? IrGetValue ?: return false) ?: return false
+        return factory.implementation == "kotlin.collections.HashMap"
     }
 
     private fun inspect(function: IrSimpleFunction): Summary? {

@@ -66,8 +66,10 @@ bound and unbound method references. Its virtual declaration remains available t
 and interfaces. Inherited fake overrides retain their existing dispatch path. Nullable receiver checks and
 exceptions from reading an uninitialized non-null field still precede method execution.
 Final ordinary class/object methods with their own type parameters support direct and inherited calls.
-The compiler also retains proven concrete types through immutable local reference aliases. Calls through a
-matching interface view can select an implementation declared in that final class without runtime lookup.
+The compiler tracks concrete types through local `val` references and initialized local `var` references
+that are never reassigned. Changing a field on the object leaves the reference stable. Assigning to the
+variable inside a callback counts as reassignment. If every branch selects the same concrete type and
+generic arguments, later calls through a matching interface can use that final class directly.
 A single immediate call on a local selected by `if` can use a direct call in each branch when both
 implementations are proven. Only the chosen branch evaluates the arguments.
 Uncertain receivers and generic views requiring value adaptation retain normal dispatch. This preserves
@@ -87,11 +89,13 @@ methods reject unsupported callable shapes`, paired with the `testKotlinDispatch
 execution gate, and test `interface defaults lower to methods and computed accessors` paired with
 `testKotlinInterfaceDefaultsVmConformance`, and test `qualified interface super calls use direct default
 bodies` paired with `testKotlinInterfaceSuperVmConformance`.
-`testKotlinConcreteReceiversVmConformance` additionally executes immutable aliases, captured identity,
+`testKotlinConcreteReceiversVmConformance` additionally executes stable aliases, captured writes, identity,
 branch selection, receiver and argument effects, generic covariant views, defaults, mutable, unknown and
 inherited fallbacks and failed casts. The `GuestInlineIntegrationTest` case
 `receiver choices specialize exact branches within the expansion budget` checks call targets and
-deterministic output. The ordinary task conformance keeps a proven receiver live across a blocking call.
+deterministic output. The cases `stable var receivers share a concrete implementation across join and alias reads`
+and `scalar replacement distinguishes a stable var from an escaping reference` check dispatch and allocation.
+The ordinary task conformance keeps a proven receiver live across a blocking call.
 
 **Related work:** [#626](https://github.com/CertifiedBadIdeas/Compukters/issues/626)
 [#641](https://github.com/CertifiedBadIdeas/Compukters/issues/641), and

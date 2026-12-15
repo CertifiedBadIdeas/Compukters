@@ -6162,6 +6162,25 @@ class MinimalScriptLoweringTest {
                     val read = table
                     return knownLookup(read, key)
                 }
+                fun dynamicCaller(table: MutableMap<Int, Int>): Int = knownLookup(table, 0)
+                fun stableCaller(key: Int): Int {
+                    var table = mutableMapOf<Int, Int>()
+                    var view = table
+                    var read = view
+                    table[0] = 4
+                    return knownLookup(read, key)
+                }
+                fun joinedCaller(key: Int): Int {
+                    val left = mutableMapOf<Int, Int>()
+                    val right = mutableMapOf<Int, Int>()
+                    var table = if (key == 0) left else right
+                    return knownLookup(table, key)
+                }
+                fun mixedCaller(other: MutableMap<Int, Int>, choose: Boolean): Int {
+                    val own = mutableMapOf<Int, Int>()
+                    var table = if (choose) own else other
+                    return table[0] ?: 5
+                }
                 fun unknown(map: Map<Int, Int>, key: Int): Int = map[key] ?: 5
                 fun nullable(map: HashMap<Int, Int?>, key: Int): Int = map[key] ?: 5
                 fun read(cell: Cell?): Int = cell?.value ?: 5
@@ -6188,6 +6207,8 @@ class MinimalScriptLoweringTest {
                     unknownWrite(numbers, 3)
                     rebound(numbers, true)
                     check(numbers[0] == 7 && numbers[3] == 2)
+                    check(stableCaller(0) == 4 && joinedCaller(1) == 5)
+                    check(mixedCaller(numbers, false) == 7 && dynamicCaller(numbers) == 7)
                     check(knownCaller(0) == 5)
                     val map = HashMap<Int, Int?>()
                     check(list[0] == 5 && read(Cell(3)) == 3 && nullable(map, 1) == 5)
@@ -6233,6 +6254,15 @@ class MinimalScriptLoweringTest {
             assertTrue(lookup.any { it is Instruction.FieldGet && it.field is FieldRef.Local })
             assertTrue(body("knownCaller").none { it is Instruction.CallInterface })
             assertTrue(body("knownCaller").any { it is Instruction.FieldGet && it.field is FieldRef.Local })
+            for (name in listOf("stableCaller", "joinedCaller")) {
+                val instructions = body(name)
+                assertTrue(instructions.none { it is Instruction.CallInterface }, name)
+                assertTrue(instructions.none { it is Instruction.FieldGet && it.field is FieldRef.Imported }, name)
+                assertTrue(instructions.any { it is Instruction.FieldGet && it.field is FieldRef.Local }, name)
+            }
+            assertTrue(body("mixedCaller").any { it is Instruction.CallInterface })
+            assertTrue(body("dynamicCaller").any { it is Instruction.Call })
+            assertTrue(body("knownLookup").any { it is Instruction.CallInterface })
             assertTrue(body("unknown").any { it is Instruction.CallInterface })
             assertTrue(body("nullable").any { it is Instruction.FieldGet && it.field is FieldRef.Imported })
             assertTrue(body("read").none { it is Instruction.NewObject })
@@ -6276,7 +6306,41 @@ class MinimalScriptLoweringTest {
                 fun guarded(probe: Probe): Int? {
                     try { return probe.next() } finally { probe.next() }
                 }
+                fun lookup(values: MutableMap<Int, Int>, key: Int): Int = values[key] ?: -1
+                fun escaping(key: Int): Int? {
+                    var table = mutableMapOf<Int, Int>()
+                    table[1] = 1234
+                    return table[key]
+                }
+                fun stableReads(first: Boolean) {
+                    var left = mutableMapOf<Int, Int>()
+                    val right = mutableMapOf<Int, Int>()
+                    val probe = Probe(0)
+                    var table = if (first) left else right
+                    var alias = table
+                    left[1] = 9
+                    right[1] = 11
+                    check(lookup(alias, probe.next()) == (if (first) 9 else 11))
+                    check((table[1] ?: probe.next()) == (if (first) 9 else 11) && probe.calls == 1)
+                    alias[1] = 13
+                    check(lookup(table, 1) == 13 && (table[0] ?: probe.next()) == 2)
+                    var target = left
+                    val replace = { target = right }
+                    val old = target
+                    replace()
+                    check(target === right && old === left)
+                    check(lookup(target, 1) == (if (first) 11 else 13))
+                    var i = 0
+                    while (i < 2) {
+                        if (i == 1) target = left
+                        check(target === (if (i == 0) right else left))
+                        i++
+                    }
+                }
                 fun main() {
+                    check(escaping(1) == 1234 && escaping(0) == null)
+                    stableReads(true)
+                    stableReads(false)
                     val calls = Probe(0)
                     check(fallback(calls, true) == 1 && calls.calls == 2)
                     check(fallback(calls, false) == -4 && calls.calls == 5)

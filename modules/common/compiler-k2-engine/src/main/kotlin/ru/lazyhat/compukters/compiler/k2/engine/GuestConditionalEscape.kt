@@ -20,14 +20,22 @@ import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 /** Only split a local at a decision in its own statement list. In particular,
  * a loop cannot visit the decision twice for the same allocation. */
 internal abstract class GuestConditionalEscape : IrVisitorVoid() {
-    class Path(val choice: IrWhen, val branch: IrBranch)
+    class Path(
+        val choice: IrWhen,
+        val branch: IrBranch,
+    )
 
-    class Plan(val escape: Path?)
+    class Plan(
+        val escape: Path?,
+    )
 
     private val scopes = mutableMapOf<IrElement, IrElement>()
     private val active = mutableMapOf<IrElement, Path>()
 
-    private fun index(scope: IrElement, statements: List<IrStatement>) {
+    private fun index(
+        scope: IrElement,
+        statements: List<IrStatement>,
+    ) {
         for (statement in statements) {
             val value =
                 when (statement) {
@@ -35,8 +43,14 @@ internal abstract class GuestConditionalEscape : IrVisitorVoid() {
                         scopes[statement] = scope
                         statement.initializer
                     }
-                    is IrReturn -> statement.value
-                    else -> statement
+
+                    is IrReturn -> {
+                        statement.value
+                    }
+
+                    else -> {
+                        statement
+                    }
                 }
             if (value is IrWhen) scopes[value] = scope
         }
@@ -70,7 +84,11 @@ internal abstract class GuestConditionalEscape : IrVisitorVoid() {
         private var last: Path? = null
         private var captured = false
 
-        fun read(expression: IrGetValue, path: Path?, sameFunction: Boolean) {
+        fun read(
+            expression: IrGetValue,
+            path: Path?,
+            sameFunction: Boolean,
+        ) {
             reads[expression] = path
             last = path
             if (!sameFunction) captured = true
@@ -93,6 +111,9 @@ internal abstract class GuestConditionalEscape : IrVisitorVoid() {
             return Plan(escape)
         }
 
-        fun inBranch(read: IrGetValue, path: Path): Boolean = reads[read] === path
+        fun inBranch(
+            read: IrGetValue,
+            path: Path,
+        ): Boolean = reads[read] === path
     }
 }

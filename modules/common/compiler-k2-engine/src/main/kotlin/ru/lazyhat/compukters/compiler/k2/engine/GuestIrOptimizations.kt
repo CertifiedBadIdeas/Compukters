@@ -18,6 +18,7 @@ internal object GuestIrOptimizations {
         session: CompilationSession,
     ) {
         val budget = ExpansionBudget(maximumExpansionNodes)
+        GuestStableLocals.lower(files)
         GuestSmallFunctionInlining.lower(files, pluginContext, budget)
         GuestConcreteReceivers.lower(files, budget)
         val copies = if (maximumExpansionNodes > 0) GuestCallEscape.lower(files, pluginContext, budget, session) else emptySet()

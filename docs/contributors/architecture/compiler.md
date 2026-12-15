@@ -563,12 +563,20 @@ conditions retain their ordinary result registers.
 
 ## Proven reference receivers
 
-After inline normalization, `GuestConcreteReceivers` preserves concrete class information through immutable
-project-local reference aliases. It refines the local declaration and its reads together, before specialization
-and capture layout. Constructors and non-null final reference types provide proofs; aliases retain them only
+After mandatory inline normalization, `GuestStableLocals` scans project IR for assignments by symbol.
+An initialized local `var` declared in a function becomes immutable in IR only if no assignment targets
+it anywhere, including in loops, branches and nested functions. The pass excludes synthetic declarations
+and `lateinit` locals. Writes to fields or collection entries leave the binding stable. Reassigning it
+even on one path prevents this conversion for its entire lifetime.
+
+`GuestConcreteReceivers` preserves concrete class information through stable local aliases. It refines
+the local declaration and its reads together before specialization and capture layout. Constructors and
+non-null final reference types provide proofs. Aliases retain them only
 when their declared generic view has the same inherited type arguments. A covariant view requiring boxing or
-other result adaptation keeps its original type. Mutable broad references, unknown interface results and
-interface-typed branch merges provide no proof. Alias traversal is bounded to 64 levels.
+other result adaptation keeps its original type. A selection with a final unconditional arm retains
+a concrete type only if every arm proves the same type with the same generic arguments. The condition
+and the selected object stay in place. Reassigned broad references and unknown interface results provide
+no proof. Alias traversal is bounded to 64 levels.
 
 An interface or virtual call may then select a unique concrete implementation declared in the proven final
 class, following override symbols rather than method spelling. Effective argument and result types must agree,
@@ -618,9 +626,12 @@ Helpers of at most 48 IR nodes can expose eligible operations to the scalar pass
 helpers must have a single statement. Object helpers can have up to eight statements, including
 branches, default primitive field reads and writes, and immutable copies of the parameter. Every
 use of a copy must satisfy the same proof, including temporary receivers of compound assignments.
-Map lookups require immutable bindings to known hash-map factories. A map interface never supplies a list stability
-proof. Expansion uses the common Kotlin inliner in reverse dependency order. Each layer counts
-all its call sites after copying the outer helpers and charges the shared budget before expansion.
+Map lookups require stable bindings to known hash-map factories. Both helper expansion and nullable
+scalar lowering follow up to 64 expressions through aliases and exhaustive selections. Every arm must
+agree on the implementation, type arguments and receiver view. This proof grants no list stability.
+Expansion uses the common Kotlin inliner in reverse dependency order. Each layer charges the shared
+budget for eligible call sites after copying the outer helpers. A call with an unknown receiver keeps
+the original helper even if another call to the same function can expand.
 The argument temporaries preserve evaluation order. A sole final return can deliver its value
 directly. Multiple exits retain their original return targets.
 
