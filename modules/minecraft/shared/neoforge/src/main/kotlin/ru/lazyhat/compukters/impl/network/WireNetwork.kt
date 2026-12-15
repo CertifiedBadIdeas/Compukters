@@ -129,6 +129,7 @@ internal object WireNetwork {
             val level = player.level() as? ServerLevel ?: continue
             val s = WireInstall.session(player, level)
             val book = EthernetStorage.get(level)
+            WireParking.tick(player, s, book)
             val pos = player.chunkPosition()
             val key = chunkKey(pos.x, pos.z)
             if (s.seen == book.revision && s.chunk == key && s.revision == s.sentRevision) continue
@@ -164,7 +165,7 @@ internal object WireNetwork {
                 s.sentRevision = s.revision
             }
             if (s.seen == book.revision && s.chunk == key) continue
-            val nearby = book.near(pos.x, pos.z, 3).associateBy { it.id }
+            val nearby = book.near(pos.x, pos.z, 3).filterNot { it === s.drawing?.parked }.associateBy { it.id }
             val sent = s.installed.toMutableMap()
             var budget = 256 * 1024
             for (id in s.installed.keys) {

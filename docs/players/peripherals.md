@@ -91,16 +91,19 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    inspect its length and terminations.
 
 During installation the server reserves the first jack and keeps the material in your inventory
-until confirmation. To leave a reel in the world before logging out, aim at the floor and press
-**P**. Right-click the parked reel with an empty hand to continue. Unconfirmed drafts expire on logout.
+until confirmation. Aim at the floor and press **P** to put down the remaining coil or reel.
+Walking more than half a block beyond your interaction range also sets it down at the last
+fixed point. A selected destination stays unplugged until you confirm it. Right-click the coil
+or reel with an empty hand to continue installation. Unconfirmed drafts expire on logout.
 
 ### Recover and store a cable
 
 Right-click a plug with an empty hand to disconnect it. Select a loose plug and right-click a
 free socket to reconnect. Aim at a loose end with an empty hand or an empty spool, hold **G**
-and trace the cable with the crosshair. You can stand still. Winding pauses when you look away
-or the loose end leaves your reach. Keep the recovered stack selected to resume. Unplug the far
-end before finishing.
+and trace the cable with the crosshair. You can stand still. Looking away pauses winding.
+If you walk too far, the recovered portion leaves your inventory and stays on the line as
+a coil or reel. Aim at it with an empty hand and hold **G** to resume. Unplug the far end
+before finishing.
 
 Loose cable uses one inventory slot per 10 m. Keep every part together and select the first part.
 **B** transfers a cable to or from a spool. The two labels show the outer and inner ends in order.

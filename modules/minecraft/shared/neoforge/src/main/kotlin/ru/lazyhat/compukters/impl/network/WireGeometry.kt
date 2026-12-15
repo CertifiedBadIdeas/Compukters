@@ -178,10 +178,21 @@ internal object WireGeometry {
         for (line in lines) {
             for (reverse in listOf(false, true)) {
                 val end = if (reverse) line.end else line.start
+                val coil = line.parked && (reverse || line.spans.isEmpty())
                 val p = end.point.vec().subtract(eye)
                 val t = p.dot(look)
-                if (t !in 0.0..reach) continue
-                val gap = p.subtract(look.scale(t)).length()
+                if (t < 0 || t > reach + (if (coil) .5 else .0)) continue
+                val gap =
+                    if (coil) {
+                        // A tall reel can be hit on its side or on the upper flange.
+                        val height = if (line.reel) .47 else .16
+                        val offset = p.subtract(look.scale(t))
+                        val up = Vec3(.0, 1.0, .0).subtract(look.scale(look.y))
+                        val y = (-offset.dot(up) / up.lengthSqr().coerceAtLeast(1e-8)).coerceIn(.0, height)
+                        offset.add(up.scale(y)).length() * .42
+                    } else {
+                        p.subtract(look.scale(t)).length()
+                    }
                 if (gap < distance) {
                     distance = gap
                     selected = line to reverse

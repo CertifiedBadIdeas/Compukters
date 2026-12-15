@@ -60,7 +60,8 @@ internal object WireRecovery {
         } else {
             val pick = hit ?: return
             line = if (pick.second) pick.first.reversed() else pick.first
-            if (line.spans.isEmpty() || line.winding != 0L || line.reel) return
+            if (line.spans.isEmpty() || line.winding != 0L || WireInstall.isBeingLaid(pick.first)) return
+            if (line.parked && (!pick.second || spool)) return
             token = UUID.randomUUID().mostSignificantBits
         }
         val point = line.start.point.vec()
@@ -79,7 +80,7 @@ internal object WireRecovery {
         // Grasp the loose end once. Subsequent requests may only take cable up to the crosshair.
         val amount =
             if (binding == null) {
-                min(line.mm, 250)
+                if (line.parkedMm > 0) line.parkedMm else min(line.mm, 250)
             } else {
                 val aimed = WireGeometry.cursorMm(line, player.eyePosition, player.lookAngle, reach)
                 if (aimed <= 0) return
@@ -100,22 +101,28 @@ internal object WireRecovery {
                 total,
                 if (firstOutside) line.start.kind else line.end.kind,
                 if (firstOutside) line.end.kind else line.start.kind,
-                held?.reel ?: spool,
+                held?.reel ?: (spool || line.reel),
                 line.color,
             )
         val remaining =
             if (done) {
                 null
             } else if (line.coilMm >= amount) {
-                line.copy(coilMm = line.coilMm - amount, winding = token)
+                line.copy(coilMm = line.coilMm - amount, winding = token, parkedMm = 0, reel = false)
             } else {
-                line.copy(coilMm = 0, winding = token).wind(amount - line.coilMm)
+                line.copy(coilMm = 0, winding = token, parkedMm = 0, reel = false).wind(amount - line.coilMm)
             }
         if (!WireParts.replace(player, stack.takeUnless { it.isEmpty }, stock, spool, if (done) null else "w${line.id}_$token")) {
             player.hint("slots")
             return
         }
-        if (remaining == null) book.remove(line.id) else book.put(remaining)
+        if (remaining == null) {
+            session.recoveries.remove(line.id)
+            book.remove(line.id)
+        } else {
+            session.recoveries[line.id] = token
+            book.put(remaining)
+        }
         session.selected = null
         player.hint("wind", metres(total), metres(line.mm - amount))
     }

@@ -136,7 +136,7 @@ internal class WireMesh(
         val reference = if (abs(direction.y) < .98) Vec3(0.0, 1.0, 0.0) else Vec3(0.0, 0.0, 1.0)
         val right = reference.cross(direction).normalize()
         val up = direction.cross(right).normalize()
-        val origin = e.point.vec().add(up.scale(if (e.jack == null) .029 else 0.0))
+        val origin = e.point.vec().add(up.scale(if (e.jack == null) .037 else 0.0))
 
         fun box(
             x: Double,
@@ -170,8 +170,11 @@ internal class WireMesh(
 
         // Rectangular 8P8C shell, contact strip, spring latch and jacket grip.
         box(-.079, -.054, .0, .158, .108, .103, 0xc0d3de)
-        box(-.068, .054, .006, .136, .003, .041, 0x354858)
-        for (i in 0..7) box(-.061 + i * .016, .057, .007, .010, .003, .038, 0xffc258)
+        // The spring latch faces up. The mating surface faces down and slides inside the jack.
+        if (e.jack == null) {
+            box(-.068, -.057, .006, .136, .003, .041, 0x354858)
+            for (i in 0..7) box(-.061 + i * .016, -.060, .007, .010, .003, .038, 0xffc258)
+        }
         box(-.062, -.045, .103, .124, .09, .033, color)
         box(-.027, .054, .050, .054, .014, .036, 0xe6f4fa)
         box(-.023, .068, .071, .046, .017, .065, 0xe6f4fa)
@@ -208,30 +211,27 @@ internal class WireMesh(
         if (points.size > 1) {
             tube(points, CableRouting.RADIUS, color)
             cap(run.start, points[1])
-            cap(run.end, points[points.size - 2])
+            if (!run.parked) cap(run.end, points[points.size - 2])
         }
-        if (run.coilMm > 0 && (run.reel || run.spans.isEmpty())) {
+        if (run.parked) {
             val p = run.end.point.vec()
-            val turns = (run.coilMm / 1800.0).coerceIn(.18, 8.0)
-            val r = if (run.reel) .225 else .29
+            val r = if (run.reel) .212 else .29
+            val turns = (run.parkedMm / (2000 * PI * r)).coerceIn(.18, if (run.reel) 7.0 else 3.0)
             val n = ceil(turns * 32).toInt()
-            tube(
+            val base = if (run.reel) .055 else .0
+            val coil =
                 (0..n).map { i ->
                     val t = i.toDouble() / n * turns
-                    p.add(r * sin(t * 2 * PI), t * .052, r * cos(t * 2 * PI))
-                },
-                .026,
-                color,
-            )
+                    p.add(r * sin(t * 2 * PI), base + t * .052, r * cos(t * 2 * PI))
+                }
+            if (points.isNotEmpty()) tube(listOf(p, coil.first()), .026, color)
+            tube(coil, .026, color)
             if (run.reel) {
-                for (y in listOf(.0, turns * .052)) {
-                    tube(
-                        (0..32).map { i ->
-                            p.add(.265 * sin(PI * i / 16), y, .265 * cos(PI * i / 16))
-                        },
-                        .033,
-                        0x444c60,
-                    )
+                val height = 2 * base + turns * .052
+                tube(listOf(p, p.add(.0, height, .0)), .173, 0x424e60)
+                for (y in listOf(.0, height)) {
+                    tube(listOf(p.add(.0, y - .018, .0), p.add(.0, y + .018, .0)), .273, 0x697b90)
+                    tube(listOf(p.add(.0, y - .026, .0), p.add(.0, y + .026, .0)), .067, 0x222c38)
                 }
             }
         }

@@ -11,6 +11,7 @@ import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
 import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.CableSpan
+import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.minecraft.network.vec
@@ -69,7 +70,15 @@ class WireInteractionTest {
     @Test
     fun plugHasFlatSidesAndRaisedLatch() {
         val plug = line.copy(start = line.start.copy(kind = Termination.PLUG))
-        val points = WireMesh.build(plug, 0).map { it.point }.filter { it.x < .19 }
+        val loose = WireMesh.build(plug, 0)
+        val connected = WireMesh.build(plug.copy(start = plug.start.copy(jack = EthernetJack(1, 0, false))), 0)
+
+        fun gold(color: Int) = (color shr 16 and 255) > 120 && (color and 255) < 110
+        val contacts = loose.filter { gold(it.color) }
+        assertEquals(8 * 24, contacts.size)
+        assertTrue(contacts.all { it.point.y < 0 })
+        assertTrue(connected.none { gold(it.color) })
+        val points = loose.map { it.point }.filter { it.x < .19 }
         assertTrue(points.maxOf { it.z } - points.minOf { it.z } >= .14)
         assertTrue(points.maxOf { it.y } > .08)
         assertTrue(

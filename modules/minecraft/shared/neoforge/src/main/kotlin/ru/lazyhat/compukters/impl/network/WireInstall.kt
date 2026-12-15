@@ -43,6 +43,7 @@ internal class Drawing(
     val start: WireTarget,
     val stock: CableStock,
     val measure: Boolean = false,
+    val source: ItemStack? = null,
     val parked: EthernetRun? = null,
     val spans: MutableList<CableSpan> = mutableListOf(),
 ) {
@@ -61,7 +62,16 @@ internal class Drawing(
     ): EthernetRun {
         val route = if (tail == null) spans.toList() else spans + tail
         val remaining = if (park) stock.mm - (route.sumOf { it.metres } * 1000).roundToInt() else 0
-        return EthernetRun(id, CableEnd(start.point, stock.outer, start.jack), end, route, stock.color, remaining, park && stock.reel)
+        return EthernetRun(
+            id,
+            CableEnd(start.point, stock.outer, start.jack),
+            end,
+            route,
+            stock.color,
+            remaining,
+            park && stock.reel,
+            parkedMm = remaining,
+        )
     }
 }
 
@@ -69,6 +79,7 @@ internal class Installer(
     val level: ServerLevel,
 ) {
     var drawing: Drawing? = null
+    val recoveries = mutableMapOf<Long, Long>()
     var selected: Pair<Long, Boolean>? = null
     var lastAction = Long.MIN_VALUE
     var revision = 0L
@@ -95,7 +106,16 @@ internal object WireInstall {
     ): Installer {
         val old = sessions[player]
         if (old != null && old.level === level) return old
-        return Installer(level).also { sessions[player] = it }
+        return Installer(level).also { session ->
+            sessions[player] = session
+            // Restore outstanding partial windings after reconnect, even with another slot selected.
+            for (slot in 0..35) {
+                val key = WireParts.winding(player.inventory.getItem(slot)) ?: continue
+                val id = key.substringAfter('w').substringBefore('_').toLongOrNull() ?: continue
+                val token = key.substringAfter('_').toLongOrNull() ?: continue
+                session.recoveries[id] = token
+            }
+        }
     }
 
     fun clear(level: ServerLevel) {
@@ -120,6 +140,8 @@ internal object WireInstall {
         event.isCanceled = true
         event.cancellationResult = InteractionResult.CONSUME
     }
+
+    fun isBeingLaid(line: EthernetRun) = sessions.values.any { it.drawing?.parked === line }
 
     private fun unoccupied(
         level: ServerLevel,
@@ -147,6 +169,7 @@ internal object WireInstall {
         if (request != null && valid == null) return false
         val target = valid?.let { WireGeometry.target(level, it) }
         val book = EthernetStorage.get(level)
+        WireParking.tick(player, session, book)
         val stack = player.mainHandItem
         val stock = WireParts.stock(stack)
         val draft = session.drawing
@@ -178,9 +201,18 @@ internal object WireInstall {
                 return true
             }
             when {
-                draft.locked != null -> draft.locked = null
-                draft.spans.size > (draft.parked?.spans?.size ?: 0) -> draft.length -= draft.spans.removeLast().metres
-                else -> session.drawing = null
+                draft.locked != null -> {
+                    draft.locked = null
+                }
+
+                draft.spans.size > (draft.parked?.spans?.size ?: 0) -> {
+                    draft.length -= draft.spans.removeLast().metres
+                }
+
+                else -> {
+                    session.drawing = null
+                    session.chunk = Long.MIN_VALUE
+                }
             }
             session.revision++
             return true
@@ -224,9 +256,9 @@ internal object WireInstall {
             if (!tape && player.isShiftKeyDown && target.jack == null) {
                 val item = stock ?: return false
                 val block = BlockPos.containing(target.point.vec())
-                val here = nearby.filter { (it.spans.isEmpty() || it.reel) && BlockPos.containing(it.end.point.vec()) == block }
+                val here = nearby.filter { it.parked && BlockPos.containing(it.end.point.vec()) == block }
                 if (here.any { it.reel } ||
-                    if (item.reel) here.isNotEmpty() else here.size >= 4 || here.sumOf { it.mm } + item.mm > 20000
+                    if (item.reel) here.isNotEmpty() else here.size >= 4 || here.sumOf { it.parkedMm } + item.mm > 20000
                 ) {
                     return fail("full")
                 }
@@ -237,7 +269,7 @@ internal object WireInstall {
                 book.put(run)
                 return true
             }
-            session.drawing = Drawing(target, stock ?: CableStock(50000), tape)
+            session.drawing = Drawing(target, stock ?: CableStock(50000), tape, source = stack.takeUnless { tape })
             session.selected = null
             session.revision++
             return fail("lay")
@@ -314,9 +346,9 @@ internal object WireInstall {
         if (base < 100) return fail("short")
         val park = action == WireAction.PARK
         if (park) {
-            if (endJack != null || !draft.stock.reel || base == draft.stock.mm) return fail("floor")
+            if (endJack != null || base == draft.stock.mm) return fail("floor")
             val block = BlockPos.containing(dest.point.vec())
-            if (nearby.any { it !== parked && it.coilMm > 0 && BlockPos.containing(it.end.point.vec()) == block }) return fail("full")
+            if (nearby.any { it !== parked && it.parked && BlockPos.containing(it.end.point.vec()) == block }) return fail("full")
         }
         val required =
             when {
@@ -357,7 +389,7 @@ internal object WireInstall {
         return true
     }
 
-    private fun validJack(
+    fun validJack(
         level: ServerLevel,
         jack: EthernetJack,
     ): Boolean {
@@ -479,10 +511,10 @@ internal object WireInstall {
             book.remove(original.id)
             return true
         }
-        if (original.reel) {
+        if (original.parked) {
             if (!pick.second) return fail("closer")
             if (!stack.isEmpty) return false
-            if (sessions.values.any { it.drawing?.parked === original }) return fail("busy")
+            if (isBeingLaid(original)) return fail("busy")
             s.drawing =
                 Drawing(
                     WireTarget(original.start.point, original.start.jack),
@@ -491,6 +523,7 @@ internal object WireInstall {
                     spans = original.spans.toMutableList(),
                 )
             s.selected = null
+            s.chunk = Long.MIN_VALUE
             s.revision++
             return fail("lay")
         }
