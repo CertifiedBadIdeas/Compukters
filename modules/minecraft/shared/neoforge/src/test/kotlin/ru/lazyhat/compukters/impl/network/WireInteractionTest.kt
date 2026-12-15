@@ -177,6 +177,48 @@ class WireInteractionTest {
     }
 
     @Test
+    fun selfCrossingLiftsOnlyTheNewStrokeIncludingOverAFormerMark() {
+        val floor = CableRouting.RADIUS
+
+        fun p(
+            x: Double,
+            z: Double,
+        ) = CablePoint(x, floor, z)
+        val marks = listOf(p(1.3125, 7.5), p(2.1875, 7.5), p(2.875, 7.5), p(2.875, 7.25), p(2.1875, 7.25))
+        val fixed = marks.zipWithNext { x, y -> CableSpan(listOf(x, y)) }
+        val high = p(2.1875, 8.6875)
+        val span = requireNotNull(WireGeometry.leg(WireTarget(marks.last()), WireTarget(high), emptyList(), laid = fixed))
+        assertEquals(marks.last(), span.points.first())
+        assertEquals(high, span.points.last())
+        assertTrue(span.metres > marks.last().distance(high))
+        assertTrue(fixed.all { it.points.all { p -> p.y == floor } })
+        val crossing = marks[1]
+        for ((u, v) in span.points.zipWithNext()) {
+            assertTrue(crossing.distance(crossing.closest(u, v)) >= 2 * CableRouting.RADIUS)
+        }
+        val run = EthernetRun(9, CableEnd(marks.first(), Termination.CUT), CableEnd(high, Termination.CUT), fixed + span)
+        assertEquals(run, EthernetCodec.decode(EthernetCodec.encode(run)))
+    }
+
+    @Test
+    fun markingDirectlyOnASelfCrossingRetainsTheLiftAndThenReturnsToTheFloor() {
+        val marks = listOf(a, b, b.copy(z = 2.0), CablePoint(2.0, .0, 2.0))
+        val fixed = marks.zipWithNext { x, y -> CableSpan(listOf(x, y)) }
+        val crossing = CablePoint(2.0, .0, .0)
+        val incoming = requireNotNull(WireGeometry.leg(WireTarget(marks.last()), WireTarget(crossing), emptyList(), laid = fixed))
+        val lifted = incoming.points.last()
+        assertTrue(lifted.y > 2 * CableRouting.RADIUS)
+        val finish = crossing.copy(z = -1.0)
+        val outgoing = requireNotNull(WireGeometry.leg(WireTarget(lifted), WireTarget(finish), emptyList(), laid = fixed + incoming))
+        assertEquals(lifted, outgoing.points.first())
+        assertEquals(finish, outgoing.points.last())
+        assertTrue(outgoing.points.all { it.y <= lifted.y + .00001 })
+        assertTrue(outgoing.points.any { it.y == .0 && it.z > -.4 })
+        val straight = requireNotNull(WireGeometry.leg(WireTarget(b), WireTarget(c), emptyList(), laid = fixed.take(1)))
+        assertEquals(listOf(b, c), straight.points)
+    }
+
+    @Test
     fun rightAngleKeepsItsDiameterUntilTheBend() {
         for (run in listOf(line, line.reversed())) {
             val vertices = WireMesh.build(run, 0)

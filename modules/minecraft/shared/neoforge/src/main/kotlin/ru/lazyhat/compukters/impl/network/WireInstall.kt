@@ -505,7 +505,7 @@ internal object WireInstall {
             if (last) {
                 null
             } else {
-                WireGeometry.leg(from, dest, obstacles, level)
+                WireGeometry.leg(from, dest, obstacles, level, draft.spans)
                     ?: return fail("blocked")
             }
         val total = draft.length + (segment?.metres ?: 0.0)
@@ -567,7 +567,7 @@ internal object WireInstall {
         val first = draft.start.jack
         if (first != null && (!validJack(level, first) || !unoccupied(level, first, session))) return fail("busy")
         val second = if (park) draft.stock.inner else wire.inner
-        val end = CableEnd(dest.point, second, endJack.takeIf { second == Termination.PLUG })
+        val end = CableEnd(tail?.points?.last() ?: from.point, second, endJack.takeIf { second == Termination.PLUG })
         if (draft.spans.sumOf { it.points.size } + (tail?.points?.size ?: 0) > 4096) return fail("blocked")
         var run = draft.run(parked?.id ?: book.nextId, end, tail, park)
         if (endJack != null && second != Termination.PLUG) run = releasePlug(run, endJack)
@@ -626,7 +626,7 @@ internal object WireInstall {
         val from = draft.current
         if (from.point.distance(target.point) < .1) return
         val pos = player.chunkPosition()
-        val segment = WireGeometry.leg(from, target, book.near(pos.x, pos.z, 1).filterNot { it === original }, session.level)
+        val segment = WireGeometry.leg(from, target, book.near(pos.x, pos.z, 1).filterNot { it === original }, session.level, draft.spans)
         val blocked =
             segment == null || !validSpan(session.level, player, segment, from, target) ||
                 draft.spans.size >= 255 || draft.spans.sumOf { it.points.size } + segment.points.size > 3800
@@ -806,7 +806,7 @@ internal object WireInstall {
         val prefix = run.spans.dropLast(1)
         val start = if (prefix.isEmpty()) WireTarget(run.start.point, run.start.jack) else WireTarget(prefix.last().points.last())
         val obstacles = nearby.filterNot { it.id == run.id }
-        val base = WireGeometry.leg(start, target, obstacles, s.level) ?: return fail("blocked")
+        val base = WireGeometry.leg(start, target, obstacles, s.level, prefix) ?: return fail("blocked")
         val length = run.mm / 1000.0 - prefix.sumOf { it.metres }
         if (length < base.metres - .0005) return fail("short")
         val span = WireGeometry.fit(start, target, base, length, obstacles) ?: return fail("slack")

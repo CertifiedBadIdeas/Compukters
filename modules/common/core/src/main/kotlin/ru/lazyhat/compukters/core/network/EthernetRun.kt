@@ -198,20 +198,28 @@ object CableRouting {
     /** Only the open section is sampled. Contact heights come from nearby occupied cells. */
     fun span(
         via: List<CablePoint>,
+        start: CablePoint = via.first(),
+        liftEnd: Boolean = false,
         support: (CablePoint) -> Double? = { null },
     ): CableSpan? {
-        val out = mutableListOf(via.first())
-        for ((a, b) in via.zipWithNext()) {
+        val out = mutableListOf(start)
+        for (edge in 1 until via.size) {
+            val a = via[edge - 1]
+            val b = via[edge]
             val length = a.distance(b)
             if (length > 8.0) return null
             if (length < .0001) continue
             val samples = if (abs(a.y - b.y) < .001) ceil(length * 32).toInt() else 1
-            if (samples > 1) {
+            val lift = liftEnd && edge == via.lastIndex && abs(a.y - b.y) < .001
+            if (samples > 1 || lift) {
                 val heights = DoubleArray(samples + 1)
-                for (i in 1 until samples) {
+                val first = if (edge == 1 && start.y > a.y) 0 else 1
+                val last = if (lift) samples else samples - 1
+                for (i in first..last) {
                     val p = a.toward(b, i.toDouble() / samples)
-                    val h = support(p) ?: continue
+                    val h = if (i == 0) start.y else support(p) ?: continue
                     if (h > p.y + .26) return null
+                    if (i == samples) heights[i] = h - p.y
                     for (j in max(1, i - 4)..min(samples - 1, i + 4)) {
                         heights[j] = max(heights[j], (h - p.y) * (.5 + .5 * cos((j - i) * PI / 5)))
                     }
@@ -219,6 +227,10 @@ object CableRouting {
                 for (i in 1 until samples) {
                     if (heights[i] == 0.0 && heights[i - 1] == 0.0 && heights[i + 1] == 0.0) continue
                     out += a.toward(b, i.toDouble() / samples).copy(y = a.y + heights[i])
+                }
+                if (lift && heights.last() > .0) {
+                    out += b.copy(y = b.y + heights.last())
+                    continue
                 }
             }
             out += b

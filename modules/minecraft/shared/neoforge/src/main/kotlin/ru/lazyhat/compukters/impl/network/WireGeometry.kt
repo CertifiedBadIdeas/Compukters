@@ -178,8 +178,9 @@ internal object WireGeometry {
         b: WireTarget,
         near: Collection<EthernetRun>,
         level: Level? = null,
+        laid: List<CableSpan> = emptyList(),
     ): CableSpan? {
-        if (!adjacent(a, b)) return floorLeg(a, b, near, level)
+        if (!adjacent(a, b)) return floorLeg(a, b, near, level, laid)
         val mm = minimumJumperMm(a.point.distance(b.point)) ?: return null
         return jumper(a, b, mm / 1000.0)
     }
@@ -204,49 +205,92 @@ internal object WireGeometry {
         b: WireTarget,
         near: Collection<EthernetRun>,
         level: Level? = null,
+        laid: List<CableSpan> = emptyList(),
     ): CableSpan? {
         val left = cableLead(a.point, a.jack)
         val right = cableLead(b.point, b.jack)
+        val edges = crossingEdges(left + right, near, laid)
+        val floor = left.last()
+        // A mark on a crossing is already elevated. Trace the terrain from the
+        // support below it and preserve the exact saved position at the join.
+        val ground = if (a.jack == null && laid.isNotEmpty()) beneathMark(floor, edges) else floor
         val middle =
             if (level == null) {
-                listOf(left.last(), right.last())
+                listOf(ground, right.last())
             } else {
-                WireTerrain.route(level, left.last(), right.last()) ?: return null
+                WireTerrain.route(level, ground, right.last()) ?: return null
             }
         val points = left.dropLast(1) + middle + right.asReversed().drop(1)
-        val minX = points.minOf { it.x } - .06
-        val maxX = points.maxOf { it.x } + .06
-        val minZ = points.minOf { it.z } - .06
-        val maxZ = points.maxOf { it.z } + .06
-        val edges =
-            buildList {
-                for (run in near) {
-                    for (span in run.spans) {
-                        val path = span.points
-                        for (i in 1 until path.size) {
-                            val u = path[i - 1]
-                            val v = path[i]
-                            if (max(u.x, v.x) < minX || min(u.x, v.x) > maxX ||
-                                max(u.z, v.z) < minZ || min(u.z, v.z) > maxZ
-                            ) {
-                                continue
-                            }
-                            add(u to v)
-                        }
-                    }
+        return CableRouting.span(points, start = left.first(), liftEnd = b.jack == null) { p ->
+            var support: Double? = null
+            for ((u, v) in edges) {
+                val q = p.closest(u, v)
+                if (abs(p.y - q.y) < .22 && hypot(p.x - q.x, p.z - q.z) < .054) {
+                    support = maxOf(support ?: p.y, q.y + LIFT)
                 }
             }
-        val base =
-            CableRouting.span(points) { p ->
-                var support: Double? = null
-                for ((u, v) in edges) {
-                    val q = p.closest(u, v)
-                    if (abs(p.y - q.y) < .22 && hypot(p.x - q.x, p.z - q.z) < .054) support = maxOf(support ?: p.y, q.y + .057)
-                }
-                support
-            } ?: return null
-        return base
+            support
+        }
     }
+
+    private const val LIFT = 2 * CableRouting.RADIUS + .005
+
+    private fun beneathMark(
+        p: CablePoint,
+        edges: List<Pair<CablePoint, CablePoint>>,
+    ): CablePoint {
+        var bottom = p.y
+        var raised = false
+        for ((u, v) in edges) {
+            val q = p.closest(u, v)
+            if (q.y >= p.y || p.y - q.y > .26 || hypot(p.x - q.x, p.z - q.z) >= .054) continue
+            if (abs(q.y + LIFT - p.y) < .00001) raised = true
+            bottom = min(bottom, q.y)
+        }
+        return if (raised) p.copy(y = bottom) else p
+    }
+
+    private fun crossingEdges(
+        points: List<CablePoint>,
+        near: Collection<EthernetRun>,
+        laid: List<CableSpan>,
+    ): List<Pair<CablePoint, CablePoint>> =
+        buildList {
+            val minX = points.minOf { it.x } - .06
+            val maxX = points.maxOf { it.x } + .06
+            val minZ = points.minOf { it.z } - .06
+            val maxZ = points.maxOf { it.z } + .06
+
+            fun collect(
+                span: CableSpan,
+                joint: Boolean,
+            ) {
+                val path = span.points
+                // Exclude the continuous joint itself, not earlier bends in the same span.
+                var skip = if (joint) CableRouting.SPACING else .0
+                for (i in path.lastIndex downTo 1) {
+                    val u = path[i - 1]
+                    var v = path[i]
+                    if (skip > .0) {
+                        val length = u.distance(v)
+                        if (length <= skip) {
+                            skip -= length
+                            continue
+                        }
+                        v = v.toward(u, skip / length)
+                        skip = .0
+                    }
+                    if (max(u.x, v.x) < minX || min(u.x, v.x) > maxX ||
+                        max(u.z, v.z) < minZ || min(u.z, v.z) > maxZ
+                    ) {
+                        continue
+                    }
+                    add(u to v)
+                }
+            }
+            for (run in near) for (span in run.spans) collect(span, false)
+            for ((i, span) in laid.withIndex()) collect(span, i == laid.lastIndex)
+        }
 
     fun nearest(
         lines: Collection<EthernetRun>,

@@ -357,7 +357,7 @@ internal object WireClient {
         tail = null
         val base =
             if (target != null && target.point.distance(from.point) > .015) {
-                WireGeometry.leg(from, target, lines.values, player.level())
+                WireGeometry.leg(from, target, lines.values, player.level(), laid?.spans.orEmpty())
             } else {
                 null
             }
