@@ -10,12 +10,13 @@ import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.tags.ItemTags
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.CustomData
 import ru.lazyhat.compukters.core.network.CableStock
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
-import java.util.UUID
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Items
 
 internal fun metres(mm: Int) = "${mm / 1000}.${(mm % 1000).toString().padStart(3,'0')} m"
@@ -27,6 +28,11 @@ internal fun CableStock.endsLabel(): Component {
 
 internal object WireParts {
     private const val KEY = "compukters_cable"
+
+    fun finishing(stack: ItemStack) = stack.item === Items.STRIPPER.get() || stack.item === Items.CRIMPER.get()
+
+    fun cutter(stack: ItemStack) =
+        stack.item === Items.STRIPPER.get() || stack.item === net.minecraft.world.item.Items.SHEARS || stack.`is`(ItemTags.SWORDS)
 
     fun tool(stack: ItemStack) =
         stack.item in listOf(Items.REEL, Items.PATCH, Items.TAPE, Items.STRIPPER, Items.CRIMPER, Items.TESTER).map { it.get() }
@@ -54,39 +60,19 @@ internal object WireParts {
 
     private fun stack(
         stock: CableStock,
-        part: Int,
         key: String,
     ): ItemStack {
         val item = if (stock.reel) Items.REEL else Items.PATCH
         val stack = ItemStack(item.get())
-        val content = listOf(stock.mm, stock.outer, stock.inner, stock.color, part, key).joinToString(":")
+        val content = listOf(stock.mm, stock.outer, stock.inner, stock.color, 0, key).joinToString(":")
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().apply { putString(KEY, content) }))
         val label = Component.translatable(if (stock.reel) "item.compukters.ethernet_reel" else "item.compukters.ethernet_cable")
         label.append(" · " + metres(stock.mm) + " · ").append(stock.endsLabel())
-        if (stock.slots > 1) label.append(" [${part + 1}/${stock.slots}]")
         stack.set(DataComponents.CUSTOM_NAME, label)
         return stack
     }
 
-    /** Secondary slots carry only a group token. No part is separately deployable. */
-    fun members(
-        player: ServerPlayer,
-        source: ItemStack,
-    ): List<Int>? {
-        val stock = stock(source, true) ?: return null
-        val inventory = player.inventory
-        val head = (0..35).firstOrNull { inventory.getItem(it) === source } ?: return null
-        if (stock.slots == 1) return listOf(head)
-        val key = tag(source).substringAfterLast(':')
-        val result = mutableListOf(head)
-        for (i in 1 until stock.slots) {
-            val expected = tag(stack(stock, i, key))
-            result += (0..35).firstOrNull { tag(inventory.getItem(it)) == expected } ?: return null
-        }
-        return result
-    }
-
-    /** Reserve all required slots before modifying any stack. */
+    /** A cable has one authoritative stack. Old continuation markers never contain usable stock. */
     fun replace(
         player: ServerPlayer,
         source: ItemStack?,
@@ -94,20 +80,42 @@ internal object WireParts {
         consumeSpool: Boolean = false,
         binding: String? = null,
     ): Boolean {
-        val inv = player.inventory
-        val slots =
-            when {
-                source == null -> listOf(EthernetStorage.selected(player)).filter { inv.getItem(it).isEmpty }
-                consumeSpool -> listOf((0..35).firstOrNull { inv.getItem(it) === source } ?: return false)
-                else -> members(player, source) ?: return false
-            }.toMutableList()
-        val required = next?.slots ?: 0
-        if (slots.size < required) slots.addAll((0..35).filter { it !in slots && inv.getItem(it).isEmpty }.take(required - slots.size))
-        if (slots.size < required) return false
-        val token = binding ?: if (required > 1) UUID.randomUUID().toString() else "-"
-        for ((i, slot) in slots.withIndex()) {
-            inv.setItem(slot, if (next != null && i < required) stack(next, i, token) else ItemStack.EMPTY)
+        if (next != null && !next.fitsInventory) return false
+        if (source != null && source === player.offhandItem) {
+            if (stock(source) == null || consumeSpool) return false
+            player.setItemInHand(InteractionHand.OFF_HAND, if (next == null) ItemStack.EMPTY else stack(next, binding ?: "-"))
+            return true
         }
+        val inv = player.inventory
+        val slot =
+            if (source == null) {
+                EthernetStorage.selected(player).takeIf { inv.getItem(it).isEmpty }
+                    ?: (0..35).firstOrNull { inv.getItem(it).isEmpty } ?: return false
+            } else {
+                if (consumeSpool) {
+                    if (source.item !== Items.SPOOL.get()) return false
+                } else if (stock(source, true) == null) {
+                    return false
+                }
+                (0..35).firstOrNull { inv.getItem(it) === source } ?: return false
+            }
+        val replacement = if (next == null) ItemStack.EMPTY else stack(next, binding ?: "-")
+        if (source != null && stock(source, true)?.fitsInventory == false) {
+            // Retire only matching legacy markers when the old head is put down or transferred to a reel.
+            val head = tag(source)
+            val group = head.substringAfterLast(':')
+            if (group.isNotEmpty() && group != "-") {
+                val prefix = head.substringBeforeLast(':').substringBeforeLast(':')
+                for (i in 0..35) {
+                    val part = inv.getItem(i)
+                    if (part.item !== Items.PATCH.get()) continue
+                    val value = tag(part)
+                    val index = value.substringBeforeLast(':').substringAfterLast(':').toIntOrNull() ?: continue
+                    if (index in 1..4 && value == "$prefix:$index:$group") inv.setItem(i, ItemStack.EMPTY)
+                }
+            }
+        }
+        inv.setItem(slot, replacement)
         inv.setChanged()
         return true
     }

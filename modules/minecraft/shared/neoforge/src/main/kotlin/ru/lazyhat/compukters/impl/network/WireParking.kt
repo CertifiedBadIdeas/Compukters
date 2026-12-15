@@ -23,12 +23,22 @@ internal object WireParking {
         book: EthernetBook,
     ) {
         val draft = session.drawing
-        if ((draft == null || draft.measure) && session.recoveries.isEmpty()) return
+        if (session.grip == null && (draft == null || draft.measure) && session.recoveries.isEmpty()) return
         val reach = player.blockInteractionRange() + .5
         val eye = player.eyePosition
 
         fun distant(p: CablePoint) = eye.distanceToSqr(p.vec()) > reach * reach
 
+        session.grip?.let { (line, end) ->
+            val tip = if (end) line.end else line.start
+            if (book[line.id] !== line ||
+                (!player.mainHandItem.isEmpty && !WireParts.finishing(player.mainHandItem) && !WireParts.cutter(player.mainHandItem)) ||
+                !player.isAlive ||
+                distant(tip.point)
+            ) {
+                session.grip = null
+            }
+        }
         if (draft != null && !draft.measure && distant(draft.current.point)) {
             leaveDraft(player, session, book, draft)
         }
@@ -68,7 +78,7 @@ internal object WireParking {
     ) {
         val old = draft.parked
         session.drawing = null
-        session.selected = null
+        session.grip = null
         session.chunk = Long.MIN_VALUE
         session.revision++
         if (old != null && book[old.id] !== old) return

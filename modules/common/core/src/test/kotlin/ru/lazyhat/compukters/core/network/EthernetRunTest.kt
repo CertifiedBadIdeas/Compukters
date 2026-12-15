@@ -27,7 +27,10 @@ class EthernetRunTest {
         assertSame(first, wire.spans[0])
         assertTrue(tail.points.all { it.x >= b.x })
         assertNull(CableRouting.slack(CableSpan(listOf(b, c.copy(x = 5.1))), 1.5))
-        for (step in 1..29)assertEquals(7500 - step * 250, wire.wind(step * 250).mm)
+        val rest = assertNotNull(wire.afterRecoveryStep(123L))
+        assertEquals(2500, rest.mm)
+        assertSame(tail, rest.spans.single())
+        assertNull(rest.afterRecoveryStep(123L))
     }
 
     @Test fun independentEnds() {
@@ -37,7 +40,7 @@ class EthernetRunTest {
         assertEquals(Termination.PLUG, wire.outer)
         assertEquals(Termination.CUT, wire.inner)
         assertEquals(CableStock(43112, inner = Termination.PLUG), rest)
-        assertEquals(3, CableStock(23000, reel = false).slots)
+        assertTrue(!CableStock(10001, reel = false).fitsInventory)
         assertFailsWith<IllegalArgumentException> { CableEnd(a, Termination.STRIPPED, EthernetJack(0, 0, false)) }
     }
 
@@ -58,16 +61,18 @@ class EthernetRunTest {
                 listOf(CableSpan(listOf(a, join)), CableSpan(listOf(join, finish))),
                 winding = 754L,
             )
-        val remaining = wire.wind(250)
-        assertEquals(4251, remaining.mm)
+        val remaining = assertNotNull(wire.afterRecoveryStep(754L))
+        assertEquals(4250, remaining.mm)
+        assertSame(wire.spans.last(), remaining.spans.single())
+        assertEquals(251, wire.mm - remaining.mm)
         val bytes = EthernetCodec.encode(remaining)
         assertEquals(remaining, EthernetCodec.decode(bytes))
         assertFails { EthernetCodec.decode(bytes.copyOf(bytes.size - 1)) }
         assertFails { EthernetCodec.decode(bytes + 0) }
         assertFails { EthernetCodec.decode(ByteArray(EthernetCodec.MAX_BYTES + 1)) }
         assertEquals(wire.mm, wire.reversed().mm)
-        assertEquals(5, CableStock(50000, reel = false).slots)
-        assertEquals(1, CableStock(10000, reel = false).slots)
+        assertTrue(CableStock(50000, reel = true).fitsInventory)
+        assertTrue(CableStock(10000, reel = false).fitsInventory)
     }
 
     @Test fun legacySlackIsNotAParkedCoil() {

@@ -76,19 +76,19 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
 
 ### Install a cable
 
-1. Take a prepared 8 m Ethernet cable or a 50 m reel. For a reel, carry a stripper, a crimper and
-   RJ45 plugs. Press **J** to strip the outer end, then **J** again to crimp it. **V** swaps ends.
+1. Take a prepared 8 m cable or a 50 m reel. **V** swaps ends. To prepare a bare end, put
+   the cable in your off hand with **F**. Right-click with a stripper, then with a crimper.
+   Each crimp uses one RJ45 plug from your inventory. Switch the cable back to your main hand.
 2. Right-click a jack with a crimped end, or start on the floor with any end. Right-click floor
    points to fix the path in steps of 1/16 block. Mark a point at least every eight blocks.
    **Backspace** undoes a point or cancels an empty draft. Use the same controls with a tape
-   measure and press **C** to read the length.
+   measure and Shift-right-click to read the length.
 3. Right-click the destination jack to select a length. **R** cycles extra slack through 5, 20,
-   150 and 0 cm. **B** uses the entire cable. Only the final span takes up slack. If there is
-   too little space, move the last waypoint or shorten the cut.
-4. Confirm with **C** or a second right-click. Cutting requires a stripper or shears. **X** tears
-   the cable. A cut end rests loose. Press **J** twice to prepare the selected end, then use an
-   empty hand on the socket. A ready-made cable plugs straight in. Use the tester on an end to
-   inspect its length and terminations.
+   150 and 0 cm. **B** uses the entire cable. Only the final span takes up slack.
+4. Right-click the jack again to install a whole patch cable. Shift-right-click to finish on
+   the floor. To cut from a reel, switch to a stripper or shears and right-click. A sword
+   makes a rough cut. The remaining cable stays on its reel. You hold the cut end and can
+   immediately right-click with the stripper, then the crimper. Use the new plug on the jack.
 
 During installation the server reserves the first jack and keeps the material in your inventory
 until confirmation. Aim at the floor and press **P** to put down the remaining coil or reel.
@@ -98,15 +98,22 @@ or reel with an empty hand to continue installation. Unconfirmed drafts expire o
 
 ### Recover and store a cable
 
-Right-click a plug with an empty hand to disconnect it. Select a loose plug and right-click a
-free socket to reconnect. Aim at a loose end with an empty hand or an empty spool, hold **G**
-and trace the cable with the crosshair. You can stand still. Looking away pauses winding.
-If you walk too far, the recovered portion leaves your inventory and stays on the line as
-a coil or reel. Aim at it with an empty hand and hold **G** to resume. Unplug the far end
-before finishing.
+Right-click a plug with an empty hand to hold it. This also disconnects an inserted plug.
+Right-click a free socket to reconnect, or press **Left Alt** to start winding the held end.
+**Backspace**, right-clicking the ground or walking out of reach releases the plug.
+During installation, **Left Alt** and **Backspace** both undo one step.
 
-Loose cable uses one inventory slot per 10 m. Keep every part together and select the first part.
-**B** transfers a cable to or from a spool. The two labels show the outer and inner ends in order.
+To wind a laid cable, aim at a loose end with an empty hand or an empty spool. Press **Left Alt**
+once per section, working back through the marked points. Stay within reach of the working end.
+Right-click the last plug to disconnect it before taking the final section. You can do this
+while holding the recovered cable.
+
+One loose cable fits in one slot up to 10 m. If the next section would exceed that limit, the
+collected coil stays on the ground, attached to the rest of the line. Aim at it with an empty
+spool and press **Left Alt** to pick it up. Press again to continue. Walking too far also leaves
+the coil or reel at the working end. Pick up a parked reel with an empty hand and **Left Alt**.
+**B** transfers a cable to or from a spool within the same limits. The two labels show the outer
+and inner ends in order.
 A reel with two plugs uses the whole cable by default. Choose a cut with **R** only if you intend
 to shorten it. Shift-right-click the floor to store up to four loose
 coils totalling 20 m, or a single reel of up to 50 m. Pick up a stored coil with an empty hand.

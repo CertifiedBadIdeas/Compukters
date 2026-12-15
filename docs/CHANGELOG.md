@@ -29,7 +29,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   Collections such as `ArrayList<ByteArray>` preserve the identity of stored buffers.
 
 - Install individual Ethernet cables on rear jacks, measure and cut from a reel, crimp plugs and
-  wind loose ends back into inventory. Legacy cable blocks and items are removed without conversion.
+  wind one marked section at a time with Left Alt. Right-click with tools to cut, strip or crimp
+  the end you hold. Loose coils over 10 m require a reel. Legacy cable blocks and items are
+  removed without conversion.
   The four-port Network Switch learns sender addresses and shows
   link and traffic indicators while powered by redstone. Computers support two independent interfaces,
   timed receives and passive observation. Guest Kotlin adds IPv4 neighbor discovery and conflict probes,

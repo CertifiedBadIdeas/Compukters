@@ -50,10 +50,12 @@ internal data class WireSnapshot(
     val available: Int = 0,
     val extra: Int = 0,
     val color: Int = 0,
+    val heldEnd: Long = 0L,
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
     companion object {
+        const val GRIP = -2L
         val TYPE = CustomPacketPayload.Type<WireSnapshot>(Identifier.fromNamespaceAndPath("compukters", "wire_snapshot"))
 
         private fun writeTarget(
@@ -87,6 +89,7 @@ internal data class WireSnapshot(
                 StreamEncoder { b, p ->
                     b.writeLong(p.id)
                     b.writeByteArray(p.bytes)
+                    if (p.id == GRIP) b.writeLong(p.heldEnd)
                     if (p.id == -1L) {
                         writeTarget(b, p.from)
                         writeTarget(b, p.to)
@@ -98,9 +101,9 @@ internal data class WireSnapshot(
                 StreamDecoder { b ->
                     val id = b.readLong()
                     val bytes = b.readByteArray(EthernetCodec.MAX_BYTES)
-                    if (id ==
-                        -1L
-                    ) {
+                    if (id == GRIP) {
+                        WireSnapshot(id, heldEnd = b.readLong())
+                    } else if (id == -1L) {
                         WireSnapshot(id, bytes, readTarget(b), readTarget(b), b.readVarInt(), b.readVarInt(), b.readVarInt())
                     } else {
                         WireSnapshot(id, bytes)
@@ -132,11 +135,17 @@ internal object WireNetwork {
             WireParking.tick(player, s, book)
             val pos = player.chunkPosition()
             val key = chunkKey(pos.x, pos.z)
-            if (s.seen == book.revision && s.chunk == key && s.revision == s.sentRevision) continue
+            // Signed line ID identifies the held end. The installed geometry remains authoritative.
+            val heldEnd = s.grip?.let { (line, end) -> if (end) line.id else -line.id } ?: 0L
+            if (s.seen == book.revision && s.chunk == key && s.revision == s.sentRevision && s.sentGrip == heldEnd) continue
             if (!NetworkRegistry.hasChannel(player.connection, WireSnapshot.TYPE.id())) continue
 
             fun send(packet: WireSnapshot) = PacketDistributor.sendToPlayer(player, packet)
             if (s.seen < 0) send(WireSnapshot(0))
+            if (s.sentGrip != heldEnd) {
+                send(WireSnapshot(WireSnapshot.GRIP, heldEnd = heldEnd))
+                s.sentGrip = heldEnd
+            }
             if (s.revision != s.sentRevision) {
                 val draft = s.drawing
                 val packet =

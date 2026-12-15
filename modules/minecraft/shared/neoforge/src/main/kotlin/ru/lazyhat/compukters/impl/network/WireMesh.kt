@@ -174,8 +174,17 @@ internal class WireMesh(
         box(-.079, -.054, .0, .158, .108, .103, 0xc0d3de)
         // The spring latch faces up. The mating surface faces down and slides inside the jack.
         if (e.jack == null) {
-            box(-.068, -.057, .006, .136, .003, .041, 0x354858)
-            for (i in 0..7) box(-.061 + i * .016, -.060, .007, .010, .003, .038, 0xffc258)
+            // The narrower insert disappears inside the socket up to the shoulder.
+            box(-.068, -.042, -.098, .136, .082, .098, 0xa2c2d5)
+            for (x in listOf(-.073, .068)) box(x, -.028, -.092, .005, .051, .092, 0xe6f4fa)
+            box(-.024, .040, -.065, .048, .014, .065, 0xe6f4fa)
+            box(-.022, .054, -.034, .044, .010, .085, 0xe6f4fa)
+            box(-.065, -.045, -.095, .130, .003, .055, 0x354858)
+            for (i in 0..7) {
+                val x = -.061 + i * .016
+                box(x, -.048, -.094, .010, .003, .051, 0xffc258)
+                box(x, -.023, -.099, .010, .031, .001, 0x50687c)
+            }
         }
         box(-.062, -.045, .103, .124, .09, .033, color)
         box(-.027, .054, .050, .054, .014, .036, 0xe6f4fa)
@@ -227,15 +236,22 @@ internal class WireMesh(
         }
     }
 
-    private fun draw(run: EthernetRun) {
+    private fun draw(
+        run: EthernetRun,
+        held: Long = 0L,
+    ) {
         val points = mutableListOf<Vec3>()
         for ((i, span) in run.spans.withIndex())points.addAll(span.points.drop(if (i == 0) 0 else 1).map { it.vec() })
         if (points.size > 1) {
-            cap(run.start, points[1])
-            if (!run.parked) cap(run.end, points[points.size - 2])
-            seatJacket(points, run.start, false)
+            if (held != -run.id) {
+                cap(run.start, points[1])
+                seatJacket(points, run.start, false)
+            }
             if (!run.parked) {
-                seatJacket(points, run.end, true)
+                if (held != run.id) {
+                    cap(run.end, points[points.size - 2])
+                    seatJacket(points, run.end, true)
+                }
                 tube(points, CableRouting.RADIUS, color)
             }
         }
@@ -291,6 +307,38 @@ internal class WireMesh(
             run: EthernetRun,
             index: Int,
         ): List<Vertex> = WireMesh(colors[index]).apply { draw(run) }.vertices
+
+        fun gripped(
+            run: EthernetRun,
+            held: Long,
+        ) = WireMesh(colors[run.color]).apply { draw(run, held) }.vertices
+
+        // Only this short visual lead moves with the hand. It never enters the measured route.
+        fun inHand(
+            end: CableEnd,
+            index: Int,
+            shoulder: Vec3,
+            axis: Vec3,
+        ): List<Vertex> {
+            val mesh = WireMesh(colors[index])
+            val direction = axis.normalize()
+            val up = if (abs(direction.y) < .98) Vec3(.0, 1.0, .0) else Vec3(.0, .0, 1.0)
+            val offset = direction.cross(up.cross(direction)).normalize().scale(.037)
+            val plug = end.kind == Termination.PLUG
+            val start = if (plug) shoulder.add(direction.scale(.108)) else shoulder
+            if (plug) {
+                mesh.plug(end.copy(point = shoulder.subtract(offset).point()), direction)
+            } else {
+                mesh.cap(end.copy(point = shoulder.point()), shoulder.add(direction))
+            }
+            val grip = shoulder.add(direction.scale(.19))
+            mesh.tube(
+                listOf(start, grip, grip.add(.0, -.16, .0), end.point.vec()),
+                CableRouting.RADIUS,
+                mesh.color,
+            )
+            return mesh.vertices
+        }
 
         fun span(
             span: CableSpan,

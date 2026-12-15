@@ -21,18 +21,15 @@ internal object WireKeys {
         )
     val bindings =
         mapOf(
-            WireAction.CUT to GLFW.GLFW_KEY_C,
-            WireAction.ROUGH to GLFW.GLFW_KEY_X,
             WireAction.EXTRA to GLFW.GLFW_KEY_R,
             WireAction.BACK to GLFW.GLFW_KEY_BACKSPACE,
-            WireAction.WIND to GLFW.GLFW_KEY_G,
+            WireAction.WIND to GLFW.GLFW_KEY_LEFT_ALT,
             WireAction.PARK to GLFW.GLFW_KEY_P,
             WireAction.FLIP to GLFW.GLFW_KEY_V,
             WireAction.FILL to GLFW.GLFW_KEY_B,
-            WireAction.PREPARE to GLFW.GLFW_KEY_J,
         ).mapValues { (action, key) ->
             KeyMapping(
-                "key.compukters.wire." + action.name.lowercase(),
+                if (action == WireAction.WIND) "key.compukters.wire.recover_span" else "key.compukters.wire." + action.name.lowercase(),
                 KeyConflictContext.IN_GAME,
                 KeyModifier.NONE,
                 InputConstants.Type.KEYSYM,

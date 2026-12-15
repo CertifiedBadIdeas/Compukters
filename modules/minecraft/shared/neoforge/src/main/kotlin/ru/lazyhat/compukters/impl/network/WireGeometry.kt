@@ -27,7 +27,6 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 internal data class WireTarget(
     val point: CablePoint,
@@ -119,52 +118,6 @@ internal object WireGeometry {
                 support
             } ?: return null
         return CableRouting.slack(base, extra)
-    }
-
-    /** Project onto the first visible portion of this run under the reticle.
-     * Stop at the first gap so that crossing a loop cannot select a later turn.
-     */
-    fun cursorMm(
-        line: EthernetRun,
-        eye: Vec3,
-        look: Vec3,
-        reach: Double,
-    ): Int {
-        var length = 0.0
-        var best = .12 * .12
-        var along = -1.0
-        val direction = look.normalize()
-        search@ for (span in line.spans) {
-            for (i in 1 until span.points.size) {
-                val a = span.points[i - 1].vec().subtract(eye)
-                val segment =
-                    span.points[i]
-                        .vec()
-                        .subtract(eye)
-                        .subtract(a)
-                val size = segment.length()
-                if (size < 1e-8) continue
-                // Closest point on the edge after projecting both endpoints into the view plane.
-                val across = segment.subtract(direction.scale(segment.dot(direction)))
-                val t = if (across.lengthSqr() < 1e-12) 0.0 else (-a.dot(across) / across.lengthSqr()).coerceIn(0.0, 1.0)
-                val p = a.add(segment.scale(t))
-                val depth = p.dot(direction)
-                val gap = p.subtract(direction.scale(depth)).lengthSqr()
-                if (depth !in 0.0..reach || gap > .12 * .12) {
-                    if (along >= 0.0) break@search
-                } else if (gap < best) {
-                    best = gap
-                    along = length + size * t
-                }
-                length += size
-                if (length >= 2 * reach) break@search
-            }
-        }
-        if (along < 0.0) return 0
-        val left = line.metres - along
-        if (left <= .06) return line.mm
-        if (along < .015) return 0
-        return (along * 1000).roundToInt() + line.coilMm
     }
 
     fun nearest(

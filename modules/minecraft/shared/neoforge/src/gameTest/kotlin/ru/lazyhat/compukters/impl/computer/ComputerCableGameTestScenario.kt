@@ -14,7 +14,10 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
+import ru.lazyhat.compukters.core.network.CableEnd
+import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetJack
+import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.network.Drawing
 import ru.lazyhat.compukters.impl.network.WireAction
@@ -67,6 +70,17 @@ internal object ComputerCableGameTestScenario {
             WireParking.tick(player, WireInstall.session(player, level), book)
         }
 
+        fun tool(crimp: Boolean = false) {
+            val item = if (crimp) CompuktersRegistry.CRIMPER else CompuktersRegistry.STRIPPER
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(item.get()))
+            click(b)
+        }
+
+        fun takeReel() {
+            player.setItemInHand(InteractionHand.MAIN_HAND, player.offhandItem)
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY)
+        }
+
         var id = 0L
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
         helper
@@ -106,41 +120,13 @@ internal object ComputerCableGameTestScenario {
             }.thenExecuteAfter(2) {
                 val line = requireNotNull(book[id])
                 helper.assertTrue(line.end.jack == null && line.mm == 8000, "unplugging changed the length or kept the port")
-                player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 3.2)
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.SPOOL.get()))
-                aim(line.end.point.vec())
-                WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(book[id]?.mm == 7750, "first winding step should collect exactly 250 mm")
-                helper.assertTrue(WireParts.stock(player.mainHandItem) == null, "partial winding can be deployed twice")
-            }.thenExecuteAfter(2) {
+                helper.assertTrue(WireInstall.session(player, level).grip?.first === line, "unplug did not grab the connector")
                 player.xRot = -80f
-                player.isShiftKeyDown = true
                 WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(book[id]?.mm == 7750, "looking away should pause winding even while sneaking")
-                player.isShiftKeyDown = false
-                leaveReach()
-                val reel = requireNotNull(book[id])
-                helper.assertTrue(player.mainHandItem.isEmpty && reel.reel && reel.parkedMm == 250, "partial reel stayed in inventory")
-                helper.assertTrue(reel.mm == 8000 && reel.winding == 0L, "reel lost length or kept a stale binding")
-                helper.assertTrue(EthernetBook(book.snapshot())[id] == reel, "reel was not persisted")
+                helper.assertTrue(book[id] == null, "one marked section should wind without aiming again")
+                player.inventory.setItem(6, ItemStack(CompuktersRegistry.SPOOL.get()))
             }.thenExecuteAfter(2) {
-                val line = requireNotNull(book[id])
-                player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 3.2)
-                aim(line.end.point.vec())
-                WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(WireParts.stock(player.mainHandItem, true)?.mm == 250, "could not resume the parked reel")
-            }.thenWaitUntil {
-                val line = book[id]
-                if (line != null) {
-                    // Follow the bends with the crosshair, without taking a single step.
-                    val span = line.spans.first()
-                    val point = if (span.metres > .35) span.skip(.35).points.first() else span.points.last()
-                    aim(point.vec())
-                    WireInstall.act(player, WireAction.WIND)
-                }
-                val held = WireParts.stock(player.mainHandItem, true)
-                helper.assertTrue((held?.mm ?: 0) + (book[id]?.mm ?: 0) == 8000, "loss during recovery")
-                helper.assertTrue(book[id] == null, "winding pending")
+                WireInstall.act(player, WireAction.FILL)
                 val patch = requireNotNull(WireParts.stock(player.mainHandItem))
                 helper.assertTrue(patch.reel && patch.outer == Termination.PLUG && patch.inner == Termination.PLUG, "lost a plug on reel")
                 helper.assertTrue(
@@ -157,27 +143,44 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(reeled.reel && reeled.outer == Termination.PLUG && reeled.inner == Termination.PLUG, "B lost a plug")
             }.thenExecuteAfter(2) {
                 player.isShiftKeyDown = false
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
-                player.inventory.setItem(2, ItemStack(CompuktersRegistry.STRIPPER.get()))
-                player.inventory.setItem(3, ItemStack(CompuktersRegistry.CRIMPER.get()))
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(CompuktersRegistry.REEL.get()))
                 player.inventory.setItem(4, ItemStack(CompuktersRegistry.CONNECTOR.get(), 2))
-                WireInstall.act(player, WireAction.PREPARE)
-            }.thenExecuteAfter(2) { WireInstall.act(player, WireAction.PREPARE) }
-            .thenExecuteAfter(2) { click(a) }
-            .thenExecuteAfter(2) { click(b) }
-            .thenExecuteAfter(2) { WireInstall.act(player, WireAction.EXTRA) }
-            .thenExecuteAfter(2) { WireInstall.act(player, WireAction.CUT) }
+                tool()
+            }.thenExecuteAfter(2) { tool(true) }
             .thenExecuteAfter(2) {
+                takeReel()
+                click(a)
+            }.thenExecuteAfter(2) { click(b) }
+            .thenExecuteAfter(2) { WireInstall.act(player, WireAction.EXTRA) }
+            .thenExecuteAfter(2) {
+                click(b)
+                helper.assertTrue(book.at(socket) == null, "reel cut without holding a tool")
+            }.thenExecuteAfter(2) {
+                player.inventory.setItem(5, player.mainHandItem)
+                tool()
+            }.thenExecuteAfter(2) {
                 val line = requireNotNull(book.at(socket))
-                val stock = requireNotNull(WireParts.stock(player.mainHandItem))
+                val stock = requireNotNull(WireParts.stock(player.inventory.getItem(5)))
+                helper.assertTrue(
+                    WireInstall.session(player, level).grip?.first === line && stock.reel,
+                    "cut did not leave the end in hand",
+                )
                 helper.assertTrue(line.mm + stock.mm == 50000, "measured cut lost material")
                 helper.assertTrue(line.end.jack == null && line.end.point.y < b.y + .05, "cut end attached or floating")
                 helper.assertTrue(ComputerCableMessages.segment(level, a) == null, "unprepared end carried traffic")
-                WireInstall.act(player, WireAction.PREPARE)
-            }.thenExecuteAfter(2) { WireInstall.act(player, WireAction.PREPARE) }
+                tool()
+            }.thenExecuteAfter(2) { tool(true) }
             .thenExecuteAfter(2) {
                 helper.assertTrue(player.inventory.getItem(4).isEmpty, "each crimp requires one connector")
-                player.inventory.setItem(5, player.mainHandItem)
+                helper.assertTrue(
+                    WireInstall
+                        .session(player, level)
+                        .grip
+                        ?.first
+                        ?.end
+                        ?.kind == Termination.PLUG,
+                    "grip lost during crimp",
+                )
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
                 click(b)
             }.thenExecuteAfter(2) {
@@ -212,19 +215,125 @@ internal object ComputerCableGameTestScenario {
                 leaveReach()
                 helper.assertTrue(player.mainHandItem.isEmpty && requireNotNull(book[id]).parked, "wound coil did not drop")
                 book.remove(id)
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(CompuktersRegistry.REEL.get()))
             }.thenExecuteAfter(2) {
-                WireInstall.act(player, WireAction.PREPARE)
+                tool()
             }.thenExecuteAfter(2) {
                 player.inventory.setItem(4, ItemStack(CompuktersRegistry.CONNECTOR.get()))
-                WireInstall.act(player, WireAction.PREPARE)
+                tool(true)
             }.thenExecuteAfter(2) {
+                takeReel()
                 click(a)
                 leaveReach()
                 val reel = requireNotNull(book.at(socket))
                 helper.assertTrue(reel.mm == 50000 && reel.reel && reel.parkedMm in 49000..49999, "jack-only reel drop failed")
                 helper.assertTrue(player.mainHandItem.isEmpty && reel.end.point.y < a.y + .05, "reel left hanging")
                 book.remove(reel.id)
+                val origin = Vec3.atLowerCornerOf(a).add(.5, .026, 1.5)
+                val points =
+                    listOf(
+                        origin,
+                        origin.add(3.0, .0, .0),
+                        origin.add(3.0, .0, 3.0),
+                        origin.add(-1.0, .0, 3.0),
+                        origin.add(-1.0, .0, 1.0),
+                    ).map {
+                        it.point()
+                    }
+                id = book.nextId
+                book.put(
+                    EthernetRun(
+                        id,
+                        CableEnd(points.first(), Termination.PLUG),
+                        CableEnd(points.last(), Termination.PLUG),
+                        points.zipWithNext { x, y -> CableSpan(listOf(x, y)) },
+                    ),
+                )
+                player.setPos(a.x + 1.5, a.y.toDouble(), a.z + 3.0)
+                aim(origin)
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(book[id]?.mm == 9000 && WireParts.stock(player.mainHandItem, true)?.mm == 3000, "first point skipped")
+                helper.assertTrue(WireParts.stock(player.mainHandItem) == null, "partial cable could be deployed")
+                player.xRot = -80f
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(book[id]?.mm == 6000, "second step depended on cursor or walking")
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(
+                    book[id]?.mm == 2000 && WireParts.stock(player.mainHandItem, true)?.mm == 10000,
+                    "10 m limit not inclusive",
+                )
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                val parked = requireNotNull(book[id])
+                helper.assertTrue(parked.mm == 12000 && parked.parkedMm == 10000 && !parked.reel, "overflow split or lost the cable")
+                helper.assertTrue(
+                    player.mainHandItem.isEmpty &&
+                        (0..35).none {
+                            player.inventory.getItem(it).item === CompuktersRegistry.PATCH.get()
+                        },
+                    "extra cable in inventory",
+                )
+                helper.assertTrue(EthernetBook(book.snapshot())[id] == parked, "parked length did not survive reload")
+                aim(parked.end.point.vec())
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(player.mainHandItem.isEmpty && book[id]?.parkedMm == 10000, "oversize recovery should wait for a spool")
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.SPOOL.get()))
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                val partial = requireNotNull(WireParts.stock(player.mainHandItem, true))
+                helper.assertTrue(partial.reel && partial.mm == 10000, "could not transfer parked coil to empty spool")
+                leaveReach()
+                val reel = requireNotNull(book[id])
+                helper.assertTrue(player.mainHandItem.isEmpty && reel.reel && reel.mm == 12000, "reel failed to drop")
+                player.setPos(a.x + 1.5, a.y.toDouble(), a.z + 3.0)
+                aim(reel.end.point.vec())
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(WireParts.stock(player.mainHandItem, true)?.mm == 10000, "could not resume dropped reel")
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                val whole = requireNotNull(WireParts.stock(player.mainHandItem))
+                helper.assertTrue(
+                    book[id] == null && whole.mm == 12000 && whole.reel && whole.outer == Termination.PLUG &&
+                        whole.inner == Termination.PLUG,
+                    "reel lost length or plugs",
+                )
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.FILL)
+                helper.assertTrue(WireParts.stock(player.mainHandItem)?.reel == true, "oversize cable left reel")
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+                val tip = Vec3.atCenterOf(a).add(.16, -.1, .51).point()
+                val middle = Vec3.atCenterOf(a).add(.16, -.474, 1.5).point()
+                val free = middle.copy(x = middle.x + 1.0)
+                id = book.nextId
+                book.put(
+                    EthernetRun(
+                        id,
+                        CableEnd(free, Termination.PLUG),
+                        CableEnd(tip, Termination.PLUG, socket),
+                        listOf(CableSpan(listOf(free, middle)), CableSpan(listOf(middle, tip))),
+                    ),
+                )
+                aim(free.vec())
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(WireParts.stock(player.mainHandItem, true)?.mm == 1000, "first section did not wind")
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(book.at(socket) != null, "attached plug came out without a click")
+            }.thenExecuteAfter(2) {
+                click(a)
+                helper.assertTrue(book.at(socket) == null && book[id] != null, "cannot unplug while holding partial winding")
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(
+                    book[id] == null && WireParts.stock(player.mainHandItem)?.outer == Termination.PLUG,
+                    "could not take last section",
+                )
             }.thenSucceed()
     }
 }

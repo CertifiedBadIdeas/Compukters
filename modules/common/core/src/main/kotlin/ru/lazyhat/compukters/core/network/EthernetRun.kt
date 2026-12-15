@@ -31,7 +31,11 @@ data class CableStock(
         require(mm in 1..50000 && color in 0..4)
     }
 
-    val slots get() = if (reel) 1 else (mm + 9999) / 10000
+    val fitsInventory get() = reel || mm <= HAND_LIMIT_MM
+
+    companion object {
+        const val HAND_LIMIT_MM = 10000
+    }
 
     fun prepare(crimp: Boolean): CableStock? =
         when {
@@ -121,19 +125,6 @@ data class CableSpan(
     }
 
     val mm get() = (metres * 1000).roundToInt()
-
-    /** Return the actual remaining polyline without re-routing untouched bends. */
-    fun skip(distance: Double): CableSpan {
-        var rest = distance
-        for (i in 1 until points.size) {
-            val a = points[i - 1]
-            val b = points[i]
-            val len = a.distance(b)
-            if (rest < len - 1e-8) return CableSpan(listOf(a.toward(b, rest / len)) + points.drop(i))
-            rest = (rest - len).coerceAtLeast(0.0)
-        }
-        error("No remaining span")
-    }
 }
 
 data class EthernetRun(
@@ -177,19 +168,24 @@ data class EthernetRun(
 
     fun stock() = CableStock(mm, start.kind, end.kind, reel, color)
 
-    fun wind(distance: Int): EthernetRun {
-        require(coilMm == 0 && distance in 1 until mm)
-        var rest = distance / 1000.0
-        var i = 0
-        while (i < spans.size && rest >= spans[i].metres - 1e-8) {
-            rest -= spans[i++].metres
+    /** The caller orients the working end first. A parked coil takes one press to pick up.
+     * Remove whole spans so that all remaining anchors and their measured lengths stay exact.
+     */
+    fun afterRecoveryStep(token: Long): EthernetRun? {
+        require(token != 0L && start.jack == null)
+        if (spans.isEmpty()) return null
+        if (parkedMm > 0) {
+            return copy(coilMm = coilMm - parkedMm, parkedMm = 0, reel = false, winding = token)
         }
-        val left = spans.drop(i).toMutableList()
-        if (rest > 1e-8) left[0] = left[0].skip(rest)
+        if (spans.size == 1) return null
+        val rest = spans.drop(1)
         return copy(
-            start = start.copy(point = left.first().points.first(), jack = null),
-            spans = left,
-        ).also { check(it.mm == mm - distance) }
+            start = start.copy(point = rest.first().points.first()),
+            spans = rest,
+            coilMm = 0,
+            reel = false,
+            winding = token,
+        )
     }
 }
 

@@ -14,7 +14,6 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
-import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -32,23 +31,14 @@ class WireInteractionTest {
         )
 
     @Test
-    fun aimFollowsTheRunFromEitherEnd() {
-        val eye = Vec3(2.0, 1.6, 1.0)
-
-        fun distance(
-            target: CablePoint,
-            run: EthernetRun = line,
-            reach: Double = 5.0,
-        ) = WireGeometry.cursorMm(run, eye, target.vec().subtract(eye), reach)
-
-        assertEquals(0, distance(a))
-        assertEquals(1250, distance(a.copy(x = 1.25)))
-        assertEquals(4200, distance(b.copy(z = .2)))
-        assertEquals(200, distance(b.copy(z = .2), line.reversed()))
-        assertEquals(4400, distance(c))
-        assertEquals(0, distance(c, reach = 1.2))
-        assertEquals(0, distance(a.copy(x = 1.0, z = 1.0)))
-        assertEquals(0, distance(a.copy(x = 1.25), line.wind(1250)))
+    fun recoveryRemovesOneMarkedSectionFromEitherEnd() {
+        for (run in listOf(line, line.reversed())) {
+            val remaining = requireNotNull(run.afterRecoveryStep(123L))
+            assertEquals(run.spans.drop(1), remaining.spans)
+            assertEquals(b, remaining.start.point)
+            assertEquals(run.spans.first().mm, run.mm - remaining.mm)
+            assertEquals(null, remaining.afterRecoveryStep(123L))
+        }
     }
 
     @Test
@@ -76,7 +66,9 @@ class WireInteractionTest {
         fun gold(color: Int) = (color shr 16 and 255) > 120 && (color and 255) < 110
         val contacts = loose.filter { gold(it.color) }
         assertEquals(8 * 24, contacts.size)
-        assertTrue(contacts.all { it.point.y < 0 })
+        assertTrue(contacts.all { it.point.y < 0 && it.point.x < 0 })
+        assertTrue(loose.minOf { it.point.x } < -.09)
+        assertTrue(connected.minOf { it.point.x } >= 0)
         assertTrue(connected.none { gold(it.color) })
         assertTrue(loose.none { it.point.x < .05 && it.color and 255 > 130 && (it.color shr 16 and 255) < 100 })
         val points = loose.map { it.point }.filter { it.x < .19 }
