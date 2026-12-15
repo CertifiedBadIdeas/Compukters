@@ -198,6 +198,31 @@ class WireInteractionTest {
     }
 
     @Test
+    fun bothSocketBendsFollowTheInclinedReturnFromSlackLoops() {
+        val south = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 1, false))
+        val west = WireTarget(CablePoint(.99, .4, 1.66), EthernetJack(BlockPos(1, 0, 1).asLong(), 0, false))
+        val base = requireNotNull(WireGeometry.leg(south, west, emptyList()))
+        val span = requireNotNull(WireGeometry.fit(south, west, base, 8.0, emptyList()))
+        val raw = span.points.map { it.vec() }
+        val n = cableLead(west.point, west.jack).size
+        assertTrue(raw[raw.lastIndex - n].y > raw[raw.size - n].y)
+        val path = WireMesh.socketPath(raw, south.jack, west.jack)
+        assertEquals(WireGeometry.SLEEVE_LENGTH, path.first().distanceTo(path[1]), .00001)
+        assertEquals(WireGeometry.SLEEVE_LENGTH, path.last().distanceTo(path[path.lastIndex - 1]), .00001)
+        assertEquals(path, WireMesh.socketPath(raw.asReversed(), west.jack, south.jack).asReversed())
+        assertEquals(span.metres, path.zipWithNext { x, y -> x.distanceTo(y) }.sum(), .0001)
+        assertTrue(path.all { it.y >= CableRouting.RADIUS - .00001 })
+        val loops = raw.subList(n, raw.size - n)
+        val start = path.indexOf(loops.first())
+        assertEquals(loops, path.subList(start, start + loops.size))
+        for (lead in listOf(path, path.asReversed())) {
+            for ((p, q, r) in lead.take(start + 1).windowed(3)) {
+                assertTrue(q.subtract(p).normalize().dot(r.subtract(q).normalize()) > .95, "sharp turn at $q")
+            }
+        }
+    }
+
+    @Test
     fun tinyFilletDoesNotCollapseTheFollowingJacket() {
         val corner = CablePoint(1.0, .0, .0)
         val step = corner.copy(z = .0003)

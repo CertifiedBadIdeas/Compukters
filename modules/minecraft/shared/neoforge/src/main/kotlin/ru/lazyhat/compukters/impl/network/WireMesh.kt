@@ -414,13 +414,15 @@ internal class WireMesh(
             if (points.size <= n || lead.indices.any { points[it].distanceToSqr(lead[it].vec()) > 1e-10 }) return null
             val floor = points[n - 1]
             val edge = points[n].subtract(floor)
-            if (abs(edge.y) > .00001 || edge.lengthSqr() < 1e-8) return null
+            // The return from a slack coil slopes down to the socket lead.
+            // Preserve its full 3D tangent and leave the coil itself untouched.
+            if (edge.horizontalDistanceSqr() < 1e-8) return null
             val forward = points[1].subtract(socket).normalize()
             // At an inside corner the two descents can cross by less than a jacket
             // width. Meet one diameter above the floor with a shared tangent instead of
             // turning back along the tiny edge between them.
             val shared =
-                if (opposite != null && edge.length() < 2 * WireGeometry.MIN_BEND_RADIUS && points.size == 2 * n) {
+                if (opposite != null && points.size == 2 * n && abs(edge.y) <= .00001 && edge.length() < 2 * WireGeometry.MIN_BEND_RADIUS) {
                     val other = cableLead(points.last().point(), opposite)
                     val outgoing = points.last().subtract(points[points.lastIndex - 1]).normalize()
                     forward.add(outgoing).normalize().takeIf { axis ->
@@ -470,14 +472,15 @@ internal class WireMesh(
                 }
                 if (length < target) low = handle else high = handle
             }
-            return Bend(
-                n,
+            val path =
                 buildList {
                     add(socket)
                     for (i in 0 until steps) add(start.add(sample(i, high)))
                     add(finish)
-                },
-            )
+                }
+            // Keep the original route if a steep step would push the bend through its support.
+            if (abs(edge.y) > .00001 && path.any { it.y < min(floor.y, finish.y) - .00001 }) return null
+            return Bend(n, path)
         }
 
         // With no fixed spans yet, the socket is the only stable reference for the plug.
