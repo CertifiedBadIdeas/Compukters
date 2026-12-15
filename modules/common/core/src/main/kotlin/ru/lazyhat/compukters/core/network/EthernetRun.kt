@@ -223,7 +223,10 @@ object CableRouting {
             }
             out += b
         }
-        return if (out.size in 2..384) CableSpan(out) else null
+        if (out.size !in 2..384) return null
+        // Several rises and descents can exceed a full reel within one short stroke.
+        if ((1 until out.size).sumOf { out[it - 1].distance(out[it]) } > 50.001) return null
+        return CableSpan(out)
     }
 
     /** A U with straight legs. Longer cables take full turns at one jacket spacing per revolution. */

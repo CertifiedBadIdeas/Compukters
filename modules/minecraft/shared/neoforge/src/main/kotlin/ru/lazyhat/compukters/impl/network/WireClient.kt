@@ -355,7 +355,12 @@ internal object WireClient {
         lastOuter = outer
         lastTarget = target
         tail = null
-        val base = if (target != null && target.point.distance(from.point) > .015) WireGeometry.leg(from, target, lines.values) else null
+        val base =
+            if (target != null && target.point.distance(from.point) > .015) {
+                WireGeometry.leg(from, target, lines.values, player.level())
+            } else {
+                null
+            }
         val used = ((fixed + (base?.metres ?: 0.0)) * 1000).roundToInt()
         val jack = target?.jack
         val connecting = jack != null && state.color != 5 && !cutting && state.plugged

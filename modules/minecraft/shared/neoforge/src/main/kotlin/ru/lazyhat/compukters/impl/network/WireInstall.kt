@@ -33,6 +33,7 @@ import ru.lazyhat.compukters.minecraft.network.releasePlug
 import ru.lazyhat.compukters.minecraft.network.vec
 import java.util.UUID
 import java.util.WeakHashMap
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -504,7 +505,7 @@ internal object WireInstall {
             if (last) {
                 null
             } else {
-                WireGeometry.leg(from, dest, obstacles)
+                WireGeometry.leg(from, dest, obstacles, level)
                     ?: return fail("blocked")
             }
         val total = draft.length + (segment?.metres ?: 0.0)
@@ -611,7 +612,9 @@ internal object WireInstall {
             draft.lastStep = feet
             return
         }
-        if (feet.distanceToSqr(previous) < .75 * .75) return
+        if (feet.distanceToSqr(previous) < .75 * .75 && abs(feet.y - previous.y) < .1) return
+        // A jump can cross the sampling threshold before the player lands.
+        val target = WireParking.ground(player) ?: return
         draft.lastStep = feet
         if (WireParts.cutter(player.mainHandItem) || WireParts.finishing(player.mainHandItem)) return
         val original = draft.parked
@@ -620,11 +623,10 @@ internal object WireInstall {
         } else if (player.offhandItem !== draft.source || WireParts.stock(player.offhandItem) != draft.stock) {
             return
         }
-        val target = WireParking.ground(player) ?: return
         val from = draft.current
         if (from.point.distance(target.point) < .1) return
         val pos = player.chunkPosition()
-        val segment = WireGeometry.leg(from, target, book.near(pos.x, pos.z, 1).filterNot { it === original })
+        val segment = WireGeometry.leg(from, target, book.near(pos.x, pos.z, 1).filterNot { it === original }, session.level)
         val blocked =
             segment == null || !validSpan(session.level, player, segment, from, target) ||
                 draft.spans.size >= 255 || draft.spans.sumOf { it.points.size } + segment.points.size > 3800
@@ -804,7 +806,7 @@ internal object WireInstall {
         val prefix = run.spans.dropLast(1)
         val start = if (prefix.isEmpty()) WireTarget(run.start.point, run.start.jack) else WireTarget(prefix.last().points.last())
         val obstacles = nearby.filterNot { it.id == run.id }
-        val base = WireGeometry.leg(start, target, obstacles) ?: return fail("blocked")
+        val base = WireGeometry.leg(start, target, obstacles, s.level) ?: return fail("blocked")
         val length = run.mm / 1000.0 - prefix.sumOf { it.metres }
         if (length < base.metres - .0005) return fail("short")
         val span = WireGeometry.fit(start, target, base, length, obstacles) ?: return fail("slack")

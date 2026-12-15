@@ -33,6 +33,11 @@ class EthernetRunTest {
         assertNull(rest.afterRecoveryStep(123L))
     }
 
+    @Test fun tooManyRisesRejectTheStrokeWithoutBuildingAnOversizeSpan() {
+        val ridges = List(9) { a.copy(x = it * .5, y = if (it % 2 == 0) .0 else 7.0) }
+        assertNull(CableRouting.span(ridges))
+    }
+
     @Test fun independentEnds() {
         val coil = CableStock(50000, inner = Termination.PLUG)
         assertNull(coil.prepare(true))

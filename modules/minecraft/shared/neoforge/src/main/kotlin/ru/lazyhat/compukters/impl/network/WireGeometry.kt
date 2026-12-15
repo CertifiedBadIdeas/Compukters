@@ -177,8 +177,9 @@ internal object WireGeometry {
         a: WireTarget,
         b: WireTarget,
         near: Collection<EthernetRun>,
+        level: Level? = null,
     ): CableSpan? {
-        if (!adjacent(a, b)) return floorLeg(a, b, near)
+        if (!adjacent(a, b)) return floorLeg(a, b, near, level)
         val mm = minimumJumperMm(a.point.distance(b.point)) ?: return null
         return jumper(a, b, mm / 1000.0)
     }
@@ -202,8 +203,17 @@ internal object WireGeometry {
         a: WireTarget,
         b: WireTarget,
         near: Collection<EthernetRun>,
+        level: Level? = null,
     ): CableSpan? {
-        val points = cableLead(a.point, a.jack) + cableLead(b.point, b.jack).asReversed()
+        val left = cableLead(a.point, a.jack)
+        val right = cableLead(b.point, b.jack)
+        val middle =
+            if (level == null) {
+                listOf(left.last(), right.last())
+            } else {
+                WireTerrain.route(level, left.last(), right.last()) ?: return null
+            }
+        val points = left.dropLast(1) + middle + right.asReversed().drop(1)
         val minX = points.minOf { it.x } - .06
         val maxX = points.maxOf { it.x } + .06
         val minZ = points.minOf { it.z } - .06

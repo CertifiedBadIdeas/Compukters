@@ -7,6 +7,7 @@
 package ru.lazyhat.compukters.impl.network
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
@@ -121,6 +122,58 @@ class WireInteractionTest {
         assertTrue(WireMesh.inHand(run, true, pose).isNotEmpty())
         val resting = WireTension.Hand(Vec3(.5, .0, .1), Vec3(1.0, .0, .0))
         assertTrue(WireTension.reach(line, false, resting) === resting)
+    }
+
+    @Test
+    fun floorStrokeClimbsTheWallAndRoundsBothCornersInEitherDirection() {
+        val radius = CableRouting.RADIUS
+        val from = CablePoint(.5, radius, .5)
+        for (height in listOf(.5, 1.0, 2.0, 3.0, 5.0)) {
+            val to = CablePoint(1.5, height + radius, .5)
+            val boxes = listOf(AABB(1.0, .0, .0, 2.0, height, 1.0))
+            val up = requireNotNull(WireTerrain.profile(from, to, boxes))
+            val down = requireNotNull(WireTerrain.profile(to, from, boxes))
+            assertEquals(from, up.first())
+            assertEquals(to, up.last())
+            assertEquals(up.size, down.size)
+            assertTrue(up.zip(down.asReversed()).all { (u, v) -> u.distance(v) < .000001 })
+            // At the lip the nearest point is the corner of the block, not its infinite side plane.
+            for (p in up) {
+                val gap = kotlin.math.hypot(maxOf(1 - p.x, .0), maxOf(p.y - height, .0))
+                assertTrue(gap >= radius - .000001, "jacket intersects wall at $p")
+            }
+            assertTrue(up.zipWithNext().any { (x, y) -> x.x == y.x && y.y - x.y > height - .12 })
+            assertEquals(1 + height - 4 * radius * (2 - kotlin.math.PI / 2), CableSpan(up).metres, .0006)
+            for ((p, q, r) in up.windowed(3)) {
+                val u = q - p
+                val v = r - q
+                assertTrue(u.dot(v) / (u.norm() * v.norm()) > .95)
+            }
+        }
+    }
+
+    @Test
+    fun strokeCrossesStackedBlocksAndStairsWithoutRewritingTheFloor() {
+        val from = CablePoint(-.5, CableRouting.RADIUS, .5)
+        val to = from.copy(x = 3.5)
+        val boxes =
+            listOf(
+                AABB(.0, .0, .0, 1.0, .5, 1.0),
+                AABB(.5, .5, .0, 1.0, 1.0, 1.0),
+                AABB(1.0, .0, .0, 3.0, 1.0, 1.0),
+                AABB(1.0, 1.0, .0, 2.0, 2.0, 1.0),
+            )
+        val path = requireNotNull(WireTerrain.profile(from, to, boxes))
+        assertEquals(from, path.first())
+        assertEquals(to, path.last())
+        for (height in listOf(.5, 1.0, 2.0)) {
+            assertTrue(path.zipWithNext().any { (p, q) -> p.y == q.y && kotlin.math.abs(p.y - height - CableRouting.RADIUS) < .00001 })
+        }
+        assertEquals(path, WireTerrain.profile(from, to, boxes.reversed()))
+        assertEquals(listOf(from, to), WireTerrain.profile(from, to, emptyList()))
+        assertEquals(null, WireTerrain.profile(from, to.copy(y = 3.0), emptyList()))
+        val diagonal = requireNotNull(WireTerrain.profile(from, to.copy(z = 1.5), boxes))
+        assertTrue(diagonal.all { kotlin.math.abs(it.z - .5 - (it.x + .5) / 4) < .000001 })
     }
 
     @Test

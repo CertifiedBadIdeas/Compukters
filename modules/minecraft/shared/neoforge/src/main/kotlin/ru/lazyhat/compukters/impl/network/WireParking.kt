@@ -65,7 +65,7 @@ internal object WireParking {
         val level = player.level()
         val hit =
             level.clip(
-                ClipContext(feet.add(.0, .25, .0), feet.add(.0, -.35, .0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player),
+                ClipContext(feet.add(.0, .25, .0), feet.add(.0, -.05, .0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player),
             )
         if (hit.type != HitResult.Type.BLOCK || hit.direction != Direction.UP || !level.mayInteract(player, hit.blockPos)) return null
         return WireGeometry.target(level, hit)?.takeIf { it.jack == null }

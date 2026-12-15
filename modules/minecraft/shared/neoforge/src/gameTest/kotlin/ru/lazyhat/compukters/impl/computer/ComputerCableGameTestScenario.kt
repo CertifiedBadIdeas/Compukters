@@ -531,6 +531,8 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(book.at(socket.copy(socket = 1)) != null, "could not reconnect local loop")
                 book.remove(requireNotNull(book.at(socket)).id)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
+                val stock = CableStock(10000, Termination.PLUG, Termination.PLUG, false)
+                helper.assertTrue(WireParts.replace(player, player.mainHandItem, stock), "prepare cable for elevation changes")
                 val session = WireInstall.session(player, level)
                 helper.assertTrue(!session.automatic, "expected manual mode initially")
             }.thenExecuteAfter(2) { click(a) }
@@ -551,17 +553,51 @@ internal object ComputerCableGameTestScenario {
                     session.drawing?.spans?.size == 1 && held === player.offhandItem,
                     "walking missed a step or lost the off hand after switching items",
                 )
+                val drawing = requireNotNull(session.drawing)
+                val original = drawing.spans.single()
+                helper.setBlock(first.offset(3, 0, 2), Blocks.STONE)
+                helper.setBlock(first.offset(3, 1, 2), Blocks.STONE)
+                player.setPos(a.x + 3.5, a.y + 2.25, a.z + 2.6)
+                WireInstall.walk(player, session, book)
+                helper.assertTrue(drawing.spans.size == 1, "jump committed a floating mark")
+                player.setPos(a.x + 3.5, a.y + 2.0, a.z + 2.6)
+                WireInstall.walk(player, session, book)
+                helper.assertTrue(drawing.spans.size == 2 && drawing.spans.last().metres > 2.9, "missed two-block step")
+                player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 2.6)
+                WireInstall.walk(player, session, book)
+                helper.assertTrue(drawing.spans.size == 3 && drawing.spans.first() === original, "descent changed previous marks")
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
                 WireInstall.act(player, WireAction.MODE)
             }.thenExecuteAfter(2) {
                 val session = WireInstall.session(player, level)
-                player.setPos(a.x + 3.5, a.y.toDouble(), a.z + 2.6)
+                val drawing = requireNotNull(session.drawing)
+                player.setPos(a.x + 2.5, a.y + 2.0, a.z + 2.6)
                 WireInstall.walk(player, session, book)
-                helper.assertTrue(session.drawing?.spans?.size == 1, "switching to manual changed the route")
+                helper.assertTrue(drawing.spans.size == 3, "switching to manual changed the route")
+                WireInstall.act(player, WireAction.BACK)
+            }.thenExecuteAfter(2) {
+                WireInstall.act(player, WireAction.BACK)
+            }.thenExecuteAfter(2) {
+                val session = WireInstall.session(player, level)
+                val top = a.offset(3, 1, 2)
+                val hit = BlockHitResult(Vec3.atCenterOf(top).add(.0, .5, .0), Direction.UP, top, false)
+                WireInstall.act(player, WireAction.USE, hit)
+                helper.assertTrue(
+                    session.drawing
+                        ?.spans
+                        ?.last()
+                        ?.metres
+                        ?.let { it > 2.9 } == true,
+                    "manual top-face click missed wall",
+                )
+            }.thenExecuteAfter(2) {
+                val session = WireInstall.session(player, level)
                 WireInstall.act(player, WireAction.DROP)
+                helper.setBlock(first.offset(3, 1, 2), Blocks.AIR)
+                helper.setBlock(first.offset(3, 0, 2), Blocks.AIR)
                 val parked = requireNotNull(book.at(socket))
                 helper.assertTrue(
-                    parked.mm == 8000 && parked.parked && session.drawing == null && player.mainHandItem.isEmpty,
+                    parked.mm == 10000 && parked.parked && session.drawing == null && player.mainHandItem.isEmpty,
                     "Q failed to park the same cable",
                 )
                 book.remove(parked.id)
