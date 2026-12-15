@@ -78,6 +78,7 @@ class WireInteractionTest {
         assertEquals(8 * 24, contacts.size)
         assertTrue(contacts.all { it.point.y < 0 })
         assertTrue(connected.none { gold(it.color) })
+        assertTrue(loose.none { it.point.x < .05 && it.color and 255 > 130 && (it.color shr 16 and 255) < 100 })
         val points = loose.map { it.point }.filter { it.x < .19 }
         assertTrue(points.maxOf { it.z } - points.minOf { it.z } >= .14)
         assertTrue(points.maxOf { it.y } > .08)

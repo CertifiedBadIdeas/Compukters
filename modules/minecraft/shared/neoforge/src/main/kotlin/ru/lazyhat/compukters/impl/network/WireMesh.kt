@@ -13,10 +13,12 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.peripheral.ConfiguratorOutlineMesh.Vertex
+import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.min
@@ -205,13 +207,37 @@ internal class WireMesh(
         }
     }
 
+    /** The jacket terminates in the strain relief, behind the contact strip. */
+    private fun seatJacket(
+        points: MutableList<Vec3>,
+        end: CableEnd,
+        reverse: Boolean,
+    ) {
+        if (end.kind != Termination.PLUG || end.jack != null) return
+        val path = if (reverse) points.asReversed() else points
+        val tip = end.point.vec()
+        val edge = path[1].subtract(tip)
+        val d = edge.normalize()
+        val lift = if (abs(d.y) < .98) Vec3(.0, 1.0, .0) else Vec3(.0, .0, 1.0)
+        val up = d.cross(lift.cross(d)).normalize()
+        path[0] = tip.add(d.scale(.108)).add(up.scale(.037))
+        if (edge.length() > .33) {
+            path.add(1, tip.add(d.scale(.175)).add(up.scale(.037)))
+            path.add(2, tip.add(d.scale(.30)))
+        }
+    }
+
     private fun draw(run: EthernetRun) {
         val points = mutableListOf<Vec3>()
         for ((i, span) in run.spans.withIndex())points.addAll(span.points.drop(if (i == 0) 0 else 1).map { it.vec() })
         if (points.size > 1) {
-            tube(points, CableRouting.RADIUS, color)
             cap(run.start, points[1])
             if (!run.parked) cap(run.end, points[points.size - 2])
+            seatJacket(points, run.start, false)
+            if (!run.parked) {
+                seatJacket(points, run.end, true)
+                tube(points, CableRouting.RADIUS, color)
+            }
         }
         if (run.parked) {
             val p = run.end.point.vec()
@@ -219,13 +245,34 @@ internal class WireMesh(
             val turns = (run.parkedMm / (2000 * PI * r)).coerceIn(.18, if (run.reel) 7.0 else 3.0)
             val n = ceil(turns * 32).toInt()
             val base = if (run.reel) .055 else .0
+            val entry = points.getOrNull(points.size - 2)?.subtract(p)
+            val angle = if (entry == null) .0 else atan2(entry.x, entry.z)
             val coil =
                 (0..n).map { i ->
                     val t = i.toDouble() / n * turns
-                    p.add(r * sin(t * 2 * PI), base + t * .052, r * cos(t * 2 * PI))
+                    val phase = angle + t * 2 * PI
+                    p.add(r * sin(phase), base + t * .052, r * cos(phase))
                 }
-            if (points.isNotEmpty()) tube(listOf(p, coil.first()), .026, color)
+            if (entry != null) {
+                if (entry.horizontalDistance() > r + .02) points.removeLast()
+                points.add(coil.first())
+                tube(points, CableRouting.RADIUS, color)
+            }
             tube(coil, .026, color)
+            if (run.end.kind == Termination.PLUG) {
+                val tangent =
+                    coil
+                        .last()
+                        .subtract(coil[n - 1])
+                        .multiply(1.0, .0, 1.0)
+                        .normalize()
+                val tip = coil.last().add(tangent.scale(.17)).add(.0, if (run.reel) .085 else .0, .0)
+                val tail = mutableListOf(coil.last(), tip)
+                val end = run.end.copy(point = tip.point())
+                cap(end, coil.last())
+                seatJacket(tail, end, true)
+                tube(tail, .026, color)
+            }
             if (run.reel) {
                 val height = 2 * base + turns * .052
                 tube(listOf(p, p.add(.0, height, .0)), .173, 0x424e60)
