@@ -312,7 +312,25 @@ internal object ComputerCableGameTestScenario {
                 )
                 aim(parked.end.point.vec())
             }.thenExecuteAfter(2) {
-                WireInstall.act(player, WireAction.WIND)
+                val parked = requireNotNull(book[id])
+                val point =
+                    parked.end.point
+                        .vec()
+                        .add(.0, -.026, .0)
+                player.gameMode.useItemOn(
+                    player,
+                    level,
+                    player.mainHandItem,
+                    InteractionHand.MAIN_HAND,
+                    BlockHitResult(point, Direction.UP, BlockPos.containing(point).below(), false),
+                )
+                val resumed = requireNotNull(WireInstall.session(player, level).drawing)
+                val held = requireNotNull(WireParts.stock(player.mainHandItem, true))
+                helper.assertTrue(
+                    resumed.source === player.mainHandItem && held.reel && held.mm == 10000 && WireParts.stock(player.mainHandItem) == null,
+                    "right-click did not equip a bound reel",
+                )
+                helper.assertTrue(requireNotNull(book[id]).mm + held.mm == 12000, "resuming a reel duplicated its contents")
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
                 val whole = requireNotNull(WireParts.stock(player.mainHandItem))

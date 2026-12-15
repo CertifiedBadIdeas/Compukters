@@ -105,7 +105,9 @@ During installation the server reserves the first jack and keeps the material in
 until confirmation. Aim at the floor and press **P** to put down the remaining coil or reel.
 Walking more than half a block beyond your interaction range also sets it down at the last
 fixed point. A selected destination stays unplugged until you confirm it. Right-click the coil
-or reel with an empty hand to continue installation. Unconfirmed drafts expire on logout.
+or reel with an empty hand to hold it and continue installation. The item shows the remaining
+length and stays attached to the line. **Left Alt** picks it up for winding. Right-click while
+winding to resume installation. Unconfirmed drafts expire on logout.
 
 ### Recover and store a cable
 

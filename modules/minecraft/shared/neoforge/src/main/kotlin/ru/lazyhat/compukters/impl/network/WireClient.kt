@@ -9,6 +9,7 @@ package ru.lazyhat.compukters.impl.network
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket
+import net.minecraft.world.entity.HumanoidArm
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.bus.api.IEventBus
@@ -29,6 +30,7 @@ internal object WireClient {
     private var plan: WireSnapshot? = null
     private var fixed = 0.0
     private var tail = emptyList<Vertex>()
+    private var previewLength = 0.0
     private var lastTarget: WireTarget? = null
     private var lastCutting = false
     private var caption: Component? = null
@@ -73,6 +75,7 @@ internal object WireClient {
             automatic = packet.automatic
             plan = packet.takeIf { it.from != null }
             fixed = run?.metres ?: 0.0
+            previewLength = 0.0
             tail = emptyList()
             caption = null
         } else if (run != null) {
@@ -141,7 +144,7 @@ internal object WireClient {
     }
 
     fun frame(camera: Vec3): List<Vertex> {
-        if (meshes.isEmpty() && tail.isEmpty()) return emptyList()
+        if (meshes.isEmpty() && tail.isEmpty() && plan == null) return emptyList()
         val out = ArrayList<Vertex>()
 
         fun add(vertices: List<Vertex>) {
@@ -151,11 +154,35 @@ internal object WireClient {
         meshes.values.forEach(::add)
         add(tail)
         val line = lines[kotlin.math.abs(heldEnd)]
+        val client = Minecraft.getInstance()
+        val player = client.player ?: return out
         if (line != null) {
-            val client = Minecraft.getInstance()
-            val player = client.player ?: return out
             val hand = WireTension.hand(player, if (client.options.cameraType.isFirstPerson) camera else player.eyePosition)
             add(WireMesh.inHand(line, heldEnd > 0, hand))
+        } else if (client.options.cameraType.isFirstPerson && !client.options.hideGui) {
+            val stack = player.mainHandItem
+            val stock = WireParts.stock(stack, true)
+            if (stock != null) {
+                val state = plan
+                val key = WireParts.winding(stack)
+                val winding =
+                    key
+                        ?.substringAfter('w')
+                        ?.substringBefore('_')
+                        ?.toLongOrNull()
+                        ?.let(lines::get)
+                        ?.takeIf { key == "w${it.id}_${it.winding}" }
+                val preview = lastTarget?.takeIf { state != null && tail.isNotEmpty() && previewLength > 0 }
+                val from = preview?.point ?: state?.from?.point ?: winding?.start?.point
+                if (from != null && state?.color != 5) {
+                    val forward = player.lookAngle
+                    val up = player.getUpVector(1f)
+                    val side = forward.cross(up).scale(if (player.mainArm == HumanoidArm.LEFT) -1.0 else 1.0)
+                    val spool = camera.add(forward.scale(.68)).add(side.scale(.57)).subtract(up.scale(.34))
+                    val remaining = if (state == null) stock.mm / 1000.0 else state.available / 1000.0 - fixed - previewLength
+                    add(WireMesh.feed(from.vec(), spool, stock.color, remaining))
+                }
+            }
         }
         return out
     }
@@ -257,6 +284,7 @@ internal object WireClient {
             }
         val span = base?.let { CableRouting.slack(it, extra / 1000.0) }
         val invalid = used + maxOf(0, extra) > state.available || (base != null && span == null)
+        previewLength = if (invalid) 0.0 else span?.metres ?: 0.0
         if (base != null) tail = WireMesh.span(span ?: base, state.color, invalid)
         caption =
             when {

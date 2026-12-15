@@ -68,11 +68,13 @@ internal object WireParts {
     ): ItemStack {
         val item = if (stock.reel) Items.REEL else Items.PATCH
         val stack = ItemStack(item.get())
-        if (stock.reel) setReelTip(stack, stock.outer)
+        val attached = key.startsWith("w")
+        if (stock.reel && !attached) setReelTip(stack, stock.outer)
         val content = listOf(stock.mm, stock.outer, stock.inner, stock.color, 0, key).joinToString(":")
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().apply { putString(KEY, content) }))
         val label = Component.translatable(if (stock.reel) "item.compukters.ethernet_reel" else "item.compukters.ethernet_cable")
-        label.append(" · " + metres(stock.mm) + " · ").append(stock.endsLabel())
+        val ends = if (attached) Component.translatable("message.compukters.wire.attached") else stock.endsLabel()
+        label.append(" · " + metres(stock.mm) + " · ").append(ends)
         stack.set(DataComponents.CUSTOM_NAME, label)
         return stack
     }

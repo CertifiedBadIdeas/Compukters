@@ -40,6 +40,40 @@ internal object WireRecovery {
         if (current.reel) WireInstall.give(player, ItemStack(Parts.SPOOL.get())) else empty!!.shrink(1)
     }
 
+    /** Both pickup gestures use the same bound inventory item and the same saved line. */
+    fun resume(
+        player: ServerPlayer,
+        session: Installer,
+        book: EthernetBook,
+    ): Boolean {
+        val stack = player.mainHandItem
+        val binding = WireParts.winding(stack) ?: return false
+        val id = binding.substringAfter('w').substringBefore('_').toLongOrNull() ?: return false
+        val line = book[id] ?: return false
+        val held = WireParts.stock(stack, true) ?: return false
+        if (line.winding == 0L || binding != "w${line.id}_${line.winding}" ||
+            held.mm + line.mm > 50000 || held.color != line.color || !book.loaded(session.level, id) ||
+            line.start.point
+                .vec()
+                .distanceTo(player.eyePosition) > player.blockInteractionRange() + .5
+        ) {
+            return false
+        }
+        val laid = line.reversed()
+        session.drawing =
+            Drawing(
+                WireTarget(laid.start.point, laid.start.jack),
+                laid.stock().copy(mm = line.mm + held.mm, reel = held.reel),
+                source = stack,
+                parked = line,
+                spans = laid.spans.toMutableList(),
+            ).also { it.lastStep = player.position() }
+        session.grip = null
+        session.chunk = Long.MIN_VALUE
+        session.revision++
+        return true
+    }
+
     fun advance(
         player: ServerPlayer,
         session: Installer,

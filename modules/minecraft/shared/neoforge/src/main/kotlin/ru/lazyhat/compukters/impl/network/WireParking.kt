@@ -46,7 +46,7 @@ internal object WireParking {
                 iterator.remove()
                 continue
             }
-            if (!distant(run.start.point)) continue
+            if (session.drawing?.parked === run || !distant(run.start.point)) continue
             val key = "w${id}_$token"
             val source =
                 (0..35).asSequence().map(player.inventory::getItem).firstOrNull {
@@ -143,6 +143,7 @@ internal object WireParking {
             return
         }
         book.put(parked)
+        if (old != null) session.recoveries.remove(old.id)
         player.hint(if (parked.reel) "left_reel" else "left_coil")
     }
 

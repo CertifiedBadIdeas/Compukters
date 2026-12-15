@@ -247,7 +247,7 @@ internal class WireMesh(
         }
         if (held != 0L && points.isEmpty()) return
         if (points.size > 1) {
-            if (held != -run.id) {
+            if (held != -run.id && run.winding == 0L) {
                 cap(run.start, points[1])
                 seatJacket(points, run.start, false)
             }
@@ -345,6 +345,22 @@ internal class WireMesh(
             }
             points.add(start)
             mesh.tube(points, CableRouting.RADIUS, mesh.color)
+            return mesh.vertices
+        }
+
+        fun feed(
+            from: Vec3,
+            reel: Vec3,
+            index: Int,
+            available: Double,
+        ): List<Vertex> {
+            val length = from.distanceTo(reel)
+            if (length < .001 || available <= .0) return emptyList()
+            val tip = from.lerp(reel, min(1.0, available / length))
+            val mid = from.lerp(tip, .5)
+            val sag = min(.18, min((mid.y - from.y).coerceAtLeast(.0), (available - length).coerceAtLeast(.0) * .5))
+            val mesh = WireMesh(colors[index])
+            mesh.tube(listOf(from, mid.add(.0, -sag, .0), tip), CableRouting.RADIUS, mesh.color)
             return mesh.vertices
         }
 

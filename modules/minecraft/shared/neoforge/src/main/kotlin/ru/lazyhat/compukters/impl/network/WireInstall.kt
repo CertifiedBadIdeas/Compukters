@@ -252,6 +252,15 @@ internal object WireInstall {
             }
             return true
         }
+        if (action == WireAction.WIND && draft?.parked != null && draft.locked == null &&
+            draft.spans.size == draft.parked.spans.size && stack === draft.source
+        ) {
+            session.drawing = null
+            session.chunk = Long.MIN_VALUE
+            session.revision++
+            WireRecovery.advance(player, session, book, null)
+            return true
+        }
         if (action == WireAction.WIND && draft == null) {
             WireRecovery.advance(player, session, book, session.grip ?: closest)
             return true
@@ -308,6 +317,7 @@ internal object WireInstall {
                 val end = line.end.jack == jack
                 return interact(player, session, book, line to end, target, action, nearby)
             }
+            if (action == WireAction.USE && WireRecovery.resume(player, session, book)) return fail("lay")
             return fail("bound")
         }
         if (draft == null &&
@@ -369,7 +379,7 @@ internal object WireInstall {
                 session.revision++
                 return fail("busy")
             }
-            if (!stack.isEmpty && !cutting) return fail("resume")
+            if (stack !== draft.source && !cutting) return fail("resume")
         } else if (draft.measure != tape ||
             (!tape && (draft.source?.let { WireParts.stock(it) } != draft.stock || (!cutting && stack !== draft.source)))
         ) {
@@ -461,9 +471,8 @@ internal object WireInstall {
         if (draft.spans.sumOf { it.points.size } + (tail?.points?.size ?: 0) > 4096) return fail("blocked")
         var run = draft.run(parked?.id ?: book.nextId, end, tail, park)
         if (endJack != null && second != Termination.PLUG) run = releasePlug(run, endJack)
-        if (draft.source != null || (!park && rest != null)) {
-            if (!WireParts.replace(player, draft.source, if (park) null else rest)) return fail("group")
-        }
+        if (!WireParts.replace(player, draft.source, if (park) null else rest)) return fail("group")
+        if (parked != null) session.recoveries.remove(parked.id)
         if (!park && rest == null && draft.stock.reel) give(player, ItemStack(Parts.SPOOL.get()))
         book.put(run)
         session.drawing = null
@@ -495,7 +504,7 @@ internal object WireInstall {
         draft.lastStep = feet
         val original = draft.parked
         if (original != null) {
-            if (!player.mainHandItem.isEmpty || book[original.id] !== original) return
+            if (player.mainHandItem !== draft.source || book[original.id] !== original) return
         } else if (player.mainHandItem !== draft.source || WireParts.stock(player.mainHandItem) != draft.stock) {
             return
         }
@@ -652,16 +661,8 @@ internal object WireInstall {
             if (!pick.second) return fail("closer")
             if (!stack.isEmpty) return false
             if (isBeingLaid(original)) return fail("busy")
-            s.drawing =
-                Drawing(
-                    WireTarget(original.start.point, original.start.jack),
-                    original.stock(),
-                    parked = original,
-                    spans = original.spans.toMutableList(),
-                )
-            s.grip = null
-            s.chunk = Long.MIN_VALUE
-            s.revision++
+            WireRecovery.advance(player, s, book, pick)
+            if (!WireRecovery.resume(player, s, book)) return true
             return fail("lay")
         }
         val heldPlug = s.grip != null && end.kind == Termination.PLUG
