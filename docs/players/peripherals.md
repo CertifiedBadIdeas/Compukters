@@ -97,12 +97,15 @@ until confirmation. To leave a reel in the world before logging out, aim at the 
 ### Recover and store a cable
 
 Right-click a plug with an empty hand to disconnect it. Select a loose plug and right-click a
-free socket to reconnect. Hold **G** at a loose end and walk along the line with an empty hand or
-an empty spool. **Shift + G** winds the nearby section in place. Keep the recovered stack selected
-as you move. Unplug the far end before finishing.
+free socket to reconnect. Aim at a loose end with an empty hand or an empty spool, hold **G**
+and trace the cable with the crosshair. You can stand still. Winding pauses when you look away
+or the loose end leaves your reach. Keep the recovered stack selected to resume. Unplug the far
+end before finishing.
 
 Loose cable uses one inventory slot per 10 m. Keep every part together and select the first part.
-**B** transfers a cable to or from a spool. Shift-right-click the floor to store up to four loose
+**B** transfers a cable to or from a spool. The two labels show the outer and inner ends in order.
+A reel with two plugs uses the whole cable by default. Choose a cut with **R** only if you intend
+to shorten it. Shift-right-click the floor to store up to four loose
 coils totalling 20 m, or a single reel of up to 50 m. Pick up a stored coil with an empty hand.
 Keep the route loaded while using the link.
 

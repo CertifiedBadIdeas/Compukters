@@ -20,6 +20,11 @@ import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Items
 
 internal fun metres(mm: Int) = "${mm / 1000}.${(mm % 1000).toString().padStart(3,'0')} m"
 
+internal fun CableStock.endsLabel(): Component {
+    fun label(end: Termination) = Component.translatable("message.compukters.wire." + end.name.lowercase() + "_end")
+    return label(outer).append(" / ").append(label(inner))
+}
+
 internal object WireParts {
     private const val KEY = "compukters_cable"
 
@@ -57,7 +62,7 @@ internal object WireParts {
         val content = listOf(stock.mm, stock.outer, stock.inner, stock.color, part, key).joinToString(":")
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().apply { putString(KEY, content) }))
         val label = Component.translatable(if (stock.reel) "item.compukters.ethernet_reel" else "item.compukters.ethernet_cable")
-        label.append(" · " + metres(stock.mm))
+        label.append(" · " + metres(stock.mm) + " · ").append(stock.endsLabel())
         if (stock.slots > 1) label.append(" [${part + 1}/${stock.slots}]")
         stack.set(DataComponents.CUSTOM_NAME, label)
         return stack

@@ -16,11 +16,12 @@ import ru.lazyhat.compukters.impl.peripheral.ConfiguratorOutlineMesh.Vertex
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.tan
 
 /** World-space geometry is built once on receipt, never during server ticks. */
 internal class WireMesh(
@@ -43,19 +44,71 @@ internal class WireMesh(
         for (p in listOf(a, b, c, d))vertices += Vertex(p, rgb, .5f, .5f, normal.x.toFloat(), normal.y.toFloat(), normal.z.toFloat())
     }
 
+    /** Fillet visible bends on the client only. Never change the measured path. */
+    private fun rounded(
+        path: List<Vec3>,
+        radius: Double,
+    ): List<Vec3> {
+        val points = ArrayList<Vec3>(path.size)
+        for (p in path) {
+            if (points.isEmpty() || points.last().distanceToSqr(p) > 1e-8) points += p
+        }
+        if (points.size < 3) return points
+        return buildList {
+            add(points.first())
+            for (i in 1 until points.lastIndex) {
+                val p = points[i]
+                val before = p.subtract(points[i - 1])
+                val after = points[i + 1].subtract(p)
+                val incoming = before.normalize()
+                val outgoing = after.normalize()
+                val cosine = incoming.dot(outgoing).coerceIn(-1.0, 1.0)
+                if (cosine > .94 || cosine < -.995) {
+                    add(p)
+                    continue
+                }
+                val angle = acos(cosine)
+                val ratio = tan(angle / 2)
+                val trim = min(3 * radius * ratio, min(before.length(), after.length()) * .45)
+                val bendRadius = trim / ratio
+                val start = p.subtract(incoming.scale(trim))
+                val inward = outgoing.subtract(incoming.scale(cosine)).normalize()
+                val steps = ceil(angle / (PI / 12)).toInt()
+                for (j in 0..steps) {
+                    val t = angle * j / steps
+                    add(start.add(incoming.scale(bendRadius * sin(t))).add(inward.scale(bendRadius * (1 - cos(t)))))
+                }
+            }
+            add(points.last())
+        }
+    }
+
     private fun tube(
-        points: List<Vec3>,
+        path: List<Vec3>,
         radius: Double,
         shade: Int,
     ) {
+        val points = rounded(path, radius)
+        if (points.size < 2) return
         var previous: List<Vec3>? = null
-        var axis = Vec3(0.0, 1.0, 0.0)
-        for (i in points.indices) {
-            val p = points[i]
-            val normal = points[min(i + 1, points.lastIndex)].subtract(points[max(i - 1, 0)]).normalize()
-            if (abs(axis.dot(normal)) > .98) axis = Vec3(1.0, 0.0, 0.0)
-            val u = normal.cross(axis).normalize()
-            axis = u.cross(normal).normalize()
+        var tangent = points[1].subtract(points[0]).normalize()
+        var axis = if (abs(tangent.y) > .98) Vec3(1.0, 0.0, 0.0) else Vec3(0.0, 1.0, 0.0)
+        for ((i, p) in points.withIndex()) {
+            val incoming = if (i == 0) tangent else p.subtract(points[i - 1]).normalize()
+            val outgoing = if (i == points.lastIndex) incoming else points[i + 1].subtract(p).normalize()
+            // Bisect unit directions so short edges never inherit a long neighbour's tilt.
+            val sum = incoming.add(outgoing)
+            val direction = if (sum.lengthSqr() < 1e-8) outgoing else sum.normalize()
+            // Parallel transport the section without introducing a twist on steep slopes.
+            val turn = tangent.cross(direction)
+            val dot = tangent.dot(direction)
+            if (dot > -.99999) {
+                val v = turn.cross(axis)
+                axis = axis.add(v).add(turn.cross(v).scale(1 / (1 + dot)))
+            }
+            tangent = direction
+            val u = tangent.cross(axis).normalize()
+            axis = u.cross(tangent).normalize()
             val ring = List(8) { j -> p.add(u.scale(radius * cos(PI * j / 4))).add(axis.scale(radius * sin(PI * j / 4))) }
             val old = previous
             if (old != null) {
@@ -68,6 +121,55 @@ internal class WireMesh(
         }
     }
 
+    private fun plug(
+        e: CableEnd,
+        direction: Vec3,
+    ) {
+        val reference = if (abs(direction.y) < .98) Vec3(0.0, 1.0, 0.0) else Vec3(0.0, 0.0, 1.0)
+        val right = reference.cross(direction).normalize()
+        val up = direction.cross(right).normalize()
+        val origin = e.point.vec().add(up.scale(if (e.jack == null) .029 else 0.0))
+
+        fun box(
+            x: Double,
+            y: Double,
+            z: Double,
+            width: Double,
+            height: Double,
+            depth: Double,
+            shade: Int,
+        ) {
+            fun corner(
+                dx: Double,
+                dy: Double,
+                dz: Double,
+            ) = origin.add(right.scale(x + dx)).add(up.scale(y + dy)).add(direction.scale(z + dz))
+            val a = corner(.0, .0, .0)
+            val b = corner(width, .0, .0)
+            val c = corner(width, height, .0)
+            val d = corner(.0, height, .0)
+            val f = corner(.0, .0, depth)
+            val g = corner(width, .0, depth)
+            val h = corner(width, height, depth)
+            val k = corner(.0, height, depth)
+            face(d, c, b, a, shade)
+            face(f, g, h, k, shade)
+            face(a, b, g, f, shade)
+            face(b, c, h, g, shade)
+            face(c, d, k, h, shade)
+            face(d, a, f, k, shade)
+        }
+
+        // Rectangular 8P8C shell, contact strip, spring latch and jacket grip.
+        box(-.079, -.054, .0, .158, .108, .103, 0xc0d3de)
+        box(-.068, .054, .006, .136, .003, .041, 0x354858)
+        for (i in 0..7) box(-.061 + i * .016, .057, .007, .010, .003, .038, 0xffc258)
+        box(-.062, -.045, .103, .124, .09, .033, color)
+        box(-.027, .054, .050, .054, .014, .036, 0xe6f4fa)
+        box(-.023, .068, .071, .046, .017, .065, 0xe6f4fa)
+        for (i in 0..2) box(-.041, -.036, .136 + i * .014, .082, .070, .009, color)
+    }
+
     private fun cap(
         e: CableEnd,
         next: Vec3,
@@ -76,8 +178,7 @@ internal class WireMesh(
         val d = next.subtract(p).normalize()
         when (e.kind) {
             Termination.PLUG -> {
-                tube(listOf(p, p.add(d.scale(.087))), .063, 0xd1e4ef)
-                tube(listOf(p.add(d.scale(.085)), p.add(d.scale(.142))), .047, color)
+                plug(e, d)
             }
 
             Termination.STRIPPED -> {
@@ -143,7 +244,7 @@ internal class WireMesh(
         ): List<Vertex> =
             WireMesh(colors[index])
                 .apply {
-                    tube(span.points.map { it.vec() }, .022, if (bad) 0xff4949 else color)
+                    tube(span.points.map { it.vec() }, CableRouting.RADIUS, if (bad) 0xff4949 else color)
                 }.vertices
     }
 }

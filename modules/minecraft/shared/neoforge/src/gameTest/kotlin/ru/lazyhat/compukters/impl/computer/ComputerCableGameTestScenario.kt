@@ -15,14 +15,20 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.EthernetJack
+import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.impl.network.Drawing
 import ru.lazyhat.compukters.impl.network.WireAction
 import ru.lazyhat.compukters.impl.network.WireInstall
 import ru.lazyhat.compukters.impl.network.WireParts
+import ru.lazyhat.compukters.impl.network.WireTarget
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
+import ru.lazyhat.compukters.minecraft.network.point
+import ru.lazyhat.compukters.minecraft.network.vec
+import kotlin.math.atan2
 
 internal object ComputerCableGameTestScenario {
     fun run(helper: GameTestHelper) {
@@ -34,6 +40,12 @@ internal object ComputerCableGameTestScenario {
         for (p in listOf(first, second))helper.setBlock(p, CompuktersRegistry.COMPUTER.get())
         val a = helper.absolutePos(first)
         val b = helper.absolutePos(second)
+
+        fun aim(point: Vec3) {
+            val delta = point.subtract(player.eyePosition)
+            player.yRot = Math.toDegrees(atan2(-delta.x, delta.z)).toFloat()
+            player.xRot = Math.toDegrees(atan2(-delta.y, delta.horizontalDistance())).toFloat()
+        }
 
         fun click(pos: BlockPos) {
             val point = Vec3.atCenterOf(pos).add(.16, -.1, .5)
@@ -87,22 +99,44 @@ internal object ComputerCableGameTestScenario {
             }.thenExecuteAfter(2) {
                 val line = requireNotNull(book[id])
                 helper.assertTrue(line.end.jack == null && line.mm == 8000, "unplugging changed the length or kept the port")
+                player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 3.2)
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.SPOOL.get()))
+                aim(line.end.point.vec())
                 WireInstall.act(player, WireAction.WIND)
                 helper.assertTrue(book[id]?.mm == 7750, "first winding step should collect exactly 250 mm")
                 helper.assertTrue(WireParts.stock(player.mainHandItem) == null, "partial winding can be deployed twice")
+            }.thenExecuteAfter(2) {
+                player.xRot = -80f
+                player.isShiftKeyDown = true
+                WireInstall.act(player, WireAction.WIND)
+                helper.assertTrue(book[id]?.mm == 7750, "looking away should pause winding even while sneaking")
+                player.isShiftKeyDown = false
             }.thenWaitUntil {
                 val line = book[id]
                 if (line != null) {
-                    val point = line.start.point
-                    player.setPos(point.x, point.y, point.z + .2)
-                    player.isShiftKeyDown = true
+                    // Follow the bends with the crosshair, without taking a single step.
+                    val span = line.spans.first()
+                    val point = if (span.metres > .35) span.skip(.35).points.first() else span.points.last()
+                    aim(point.vec())
                     WireInstall.act(player, WireAction.WIND)
                 }
                 val held = WireParts.stock(player.mainHandItem, true)
                 helper.assertTrue((held?.mm ?: 0) + (book[id]?.mm ?: 0) == 8000, "loss during recovery")
                 helper.assertTrue(book[id] == null, "winding pending")
                 val patch = requireNotNull(WireParts.stock(player.mainHandItem))
-                helper.assertTrue(patch == WireParts.stock(ItemStack(CompuktersRegistry.PATCH.get())), "recovered patch changed")
+                helper.assertTrue(patch.reel && patch.outer == Termination.PLUG && patch.inner == Termination.PLUG, "lost a plug on reel")
+                helper.assertTrue(
+                    Drawing(WireTarget(Vec3.atCenterOf(a).point()), patch).whole,
+                    "reinstall would automatically cut off a plug",
+                )
+            }.thenExecuteAfter(2) { WireInstall.act(player, WireAction.FILL) }
+            .thenExecuteAfter(2) {
+                val loose = WireParts.stock(player.mainHandItem)
+                helper.assertTrue(loose == WireParts.stock(ItemStack(CompuktersRegistry.PATCH.get())), "unspooled patch changed")
+                WireInstall.act(player, WireAction.FILL)
+            }.thenExecuteAfter(2) {
+                val reeled = requireNotNull(WireParts.stock(player.mainHandItem))
+                helper.assertTrue(reeled.reel && reeled.outer == Termination.PLUG && reeled.inner == Termination.PLUG, "B lost a plug")
             }.thenExecuteAfter(2) {
                 player.isShiftKeyDown = false
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))

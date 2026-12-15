@@ -48,7 +48,7 @@ internal class Drawing(
 ) {
     var locked: WireTarget? = null
     var extra = 0
-    var whole = !stock.reel
+    var whole = !stock.reel || (stock.outer == Termination.PLUG && stock.inner == Termination.PLUG)
     val current get() = spans.lastOrNull()?.let { WireTarget(it.points.last()) } ?: start
     var length = spans.sumOf { it.metres }
     val mm get() = (length * 1000).roundToInt()
@@ -71,7 +71,6 @@ internal class Installer(
     var drawing: Drawing? = null
     var selected: Pair<Long, Boolean>? = null
     var lastAction = Long.MIN_VALUE
-    var winding: Winding? = null
     var revision = 0L
     var sentRevision = -1L
     var installed = mapOf<Long, EthernetRun>()
@@ -153,16 +152,12 @@ internal object WireInstall {
         val draft = session.drawing
         val pos = player.chunkPosition()
         val nearby = book.near(pos.x, pos.z, 1)
-        val closest =
-            WireGeometry.nearest(
-                nearby,
-                player.eyePosition,
-                player.lookAngle,
-                min(
-                    player.blockInteractionRange(),
-                    valid?.location?.distanceTo(player.eyePosition)?.plus(.18) ?: player.blockInteractionRange(),
-                ),
+        val reach =
+            min(
+                player.blockInteractionRange(),
+                hit?.location?.distanceTo(player.eyePosition)?.plus(.12) ?: player.blockInteractionRange(),
             )
+        val closest = WireGeometry.nearest(nearby, player.eyePosition, player.lookAngle, reach)
         val selected = session.selected?.let { (id, reverse) -> book[id]?.let { it to reverse } }
         if (action == WireAction.USE && stack.isEmpty && draft == null && closest == null) {
             if (selected == null || target?.jack == null) return false
@@ -174,7 +169,7 @@ internal object WireInstall {
             return true
         }
         if (action == WireAction.WIND) {
-            WireRecovery.advance(player, session, book, closest)
+            WireRecovery.advance(player, session, book, closest, reach)
             return true
         }
         if (action == WireAction.BACK) {

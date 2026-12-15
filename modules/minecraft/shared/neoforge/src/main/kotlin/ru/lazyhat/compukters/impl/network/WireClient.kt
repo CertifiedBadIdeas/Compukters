@@ -17,6 +17,7 @@ import net.neoforged.neoforge.common.NeoForge
 import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.peripheral.ConfiguratorOutlineMesh.Vertex
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.roundToInt
@@ -131,14 +132,14 @@ internal object WireClient {
             caption =
                 when {
                     WireParts.winding(stack) != null -> {
-                        Component.translatable("message.compukters.wire.walk")
+                        Component.translatable("message.compukters.wire.aim")
                     }
 
                     stock != null -> {
                         Component.translatable(
-                            "message.compukters.wire.stock",
+                            if (stock.outer == Termination.PLUG) "message.compukters.wire.stock" else "message.compukters.wire.prepare",
                             metres(stock.mm),
-                            Component.translatable("message.compukters.wire." + stock.outer.name.lowercase() + "_end"),
+                            stock.endsLabel(),
                         )
                     }
 

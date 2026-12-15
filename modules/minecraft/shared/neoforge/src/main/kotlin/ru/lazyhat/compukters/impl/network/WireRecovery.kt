@@ -9,7 +9,6 @@ package ru.lazyhat.compukters.impl.network
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableStock
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
@@ -18,13 +17,6 @@ import ru.lazyhat.compukters.minecraft.network.vec
 import java.util.UUID
 import kotlin.math.min
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Parts
-
-internal class Winding(
-    val token: Long,
-    var last: Vec3,
-    var tick: Long,
-    var credit: Double = 0.0,
-)
 
 internal object WireRecovery {
     fun spool(
@@ -50,6 +42,7 @@ internal object WireRecovery {
         session: Installer,
         book: EthernetBook,
         hit: Pair<EthernetRun, Boolean>?,
+        reach: Double,
     ) {
         if (session.drawing != null) return
         val stack = player.mainHandItem
@@ -65,7 +58,7 @@ internal object WireRecovery {
             token = binding.substringAfter('_').toLongOrNull() ?: return
             line = book[id]?.takeIf { it.winding == token } ?: return
         } else {
-            val pick = hit ?: session.selected?.let { (id, e) -> book[id]?.let { it to e } } ?: return
+            val pick = hit ?: return
             line = if (pick.second) pick.first.reversed() else pick.first
             if (line.spans.isEmpty() || line.winding != 0L || line.reel) return
             token = UUID.randomUUID().mostSignificantBits
@@ -74,41 +67,24 @@ internal object WireRecovery {
         val level = session.level
         if (player.eyePosition.distanceTo(
                 point,
-            ) > 3.2 || !level.mayInteract(player, BlockPos.containing(point)) || !book.loaded(level, line.id)
+            ) > player.blockInteractionRange() || !level.mayInteract(player, BlockPos.containing(point)) || !book.loaded(level, line.id)
         ) {
             player.hint("closer")
-            session.winding = null
             return
         }
         if (binding == null && line.start.jack != null) {
             player.hint("disconnect")
             return
         }
-        val now = level.gameTime
-        val state =
-            session.winding?.takeIf { it.token == token }
-                ?: Winding(token, player.position(), now, if (binding == null) .25 else 0.0).also { session.winding = it }
-        val move = player.position().subtract(state.last)
-        val direction =
-            line.spans
-                .first()
-                .points[1]
-                .vec()
-                .subtract(point)
-                .multiply(1.0, 0.0, 1.0)
-        if (now - state.tick in 1..5 && move.length() <= 1.5) {
-            val along =
-                when {
-                    player.isShiftKeyDown -> .05
-                    direction.length() < .001 -> move.horizontalDistance()
-                    else -> move.dot(direction.normalize())
-                }
-            state.credit = (state.credit + along).coerceIn(0.0, .6)
-        }
-        state.tick = now
-        state.last = player.position()
-        val amount = min(line.mm, 250)
-        if (state.credit * 1000 < amount) return
+        // Grasp the loose end once. Subsequent requests may only take cable up to the crosshair.
+        val amount =
+            if (binding == null) {
+                min(line.mm, 250)
+            } else {
+                val aimed = WireGeometry.cursorMm(line, player.eyePosition, player.lookAngle, reach)
+                if (aimed <= 0) return
+                min(aimed, 250)
+            }
         val done = amount == line.mm
         if (done && line.end.jack != null) {
             player.hint("disconnect")
@@ -116,8 +92,17 @@ internal object WireRecovery {
         }
         val total = (held?.mm ?: 0) + amount
         if (total > 50000) return
+        // Winding never cuts a conductor. Keep the two real terminations, including on partial stacks.
+        // Leave the plug accessible when the player starts at the only prepared end.
+        val firstOutside = line.start.kind == Termination.PLUG && line.end.kind != Termination.PLUG
         val stock =
-            CableStock(total, if (done) line.end.kind else Termination.CUT, held?.inner ?: line.start.kind, held?.reel ?: spool, line.color)
+            CableStock(
+                total,
+                if (firstOutside) line.start.kind else line.end.kind,
+                if (firstOutside) line.end.kind else line.start.kind,
+                held?.reel ?: spool,
+                line.color,
+            )
         val remaining =
             if (done) {
                 null
@@ -130,7 +115,6 @@ internal object WireRecovery {
             player.hint("slots")
             return
         }
-        state.credit -= amount / 1000.0
         if (remaining == null) book.remove(line.id) else book.put(remaining)
         session.selected = null
         player.hint("wind", metres(total), metres(line.mm - amount))
