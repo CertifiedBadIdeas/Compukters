@@ -316,6 +316,40 @@ class WireInteractionTest {
     }
 
     @Test
+    fun shortPreviewStopsAtTheAvailableLengthEvenAroundACorner() {
+        val span = CableSpan(listOf(a, b, c))
+        val stop = WireMesh.shortPreview(span, 0, null, 4.125, null, Termination.CUT)
+        assertEquals(Vec3(4.0, .0, .125), stop.feed)
+        assertTrue(stop.vertices.isNotEmpty())
+        assertTrue(stop.vertices.all { it.point.z <= .1250001 })
+        assertTrue(WireMesh.shortPreview(span, 0, null, .0, null, Termination.PLUG).vertices.isEmpty())
+        val plugs = WireMesh.shortPreview(span, 0, null, .875, Termination.PLUG, Termination.PLUG)
+        assertEquals(Vec3(.875, .0, .0), plugs.feed)
+        assertTrue(plugs.vertices.all { it.point.x < .98 })
+        assertEquals(
+            2 * 8 * 24,
+            plugs.vertices.count {
+                (it.color shr 16 and 255) > 120 && (it.color and 255) < 110 &&
+                    (it.color shr 8 and 255) > 110
+            },
+        )
+    }
+
+    @Test
+    fun shortTailUsesOneJacketUpToTheFinalPlug() {
+        val mark = CablePoint(.8125, .0, .0)
+        val tip = CablePoint(.875, .0, .0)
+        val plug = Termination.PLUG
+        val preview = WireMesh.preview(CableSpan(listOf(a, mark)), WireTarget(mark), 0, false, first = plug)
+        val held = WireMesh.feed(mark.vec(), Vec3(.0, 1.0, .0), 0, .0625, last = plug, lead = preview)
+        val straight = WireMesh.preview(CableSpan(listOf(a, tip)), WireTarget(tip), 0, false, first = plug, last = plug)
+        assertEquals(straight.vertices, held)
+        val tiny = WireMesh.preview(CableSpan(listOf(a, CablePoint(.0625, .0, .0))), WireTarget(mark), 0, false, first = plug, last = plug)
+        assertTrue(tiny.vertices.any { it.point.x < -.2 })
+        assertTrue(tiny.vertices.any { it.point.x > .26 })
+    }
+
+    @Test
     fun looseCoilExposesBothPlugsAndReelOnlyItsOutsidePlug() {
         val tip = CableEnd(a, Termination.PLUG)
         val coil = EthernetRun(1, tip, tip, emptyList(), coilMm = 2500)

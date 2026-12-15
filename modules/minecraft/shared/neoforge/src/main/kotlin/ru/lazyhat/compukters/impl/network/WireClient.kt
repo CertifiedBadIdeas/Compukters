@@ -30,9 +30,8 @@ internal object WireClient {
     private var fixedRun: EthernetRun? = null
     private var startPlug: WireMesh.StartPlug? = null
     private var fixed = 0.0
-    private var tail = emptyList<Vertex>()
+    private var tail: WireMesh.Preview? = null
     private var previewLength = 0.0
-    private var previewEnd: Vec3? = null
     private var instruction: Component? = null
     private var lastTarget: WireTarget? = null
     private var lastCutting = false
@@ -62,11 +61,10 @@ internal object WireClient {
         startPlug = null
         previewCut = null
         floorCut = emptyList()
-        tail = emptyList()
+        tail = null
         lastTarget = null
         caption = null
         instruction = null
-        previewEnd = null
         fixed = 0.0
     }
 
@@ -96,8 +94,7 @@ internal object WireClient {
             previewCut = null
             floorCut = emptyList()
             instruction = null
-            previewEnd = null
-            tail = emptyList()
+            tail = null
             caption = null
         } else if (run != null) {
             lines[packet.id] = run
@@ -171,7 +168,7 @@ internal object WireClient {
     }
 
     fun frame(camera: Vec3): List<Vertex> {
-        if (meshes.isEmpty() && tail.isEmpty() && plan == null) return emptyList()
+        if (meshes.isEmpty() && tail == null && plan == null) return emptyList()
         val out = ArrayList<Vertex>()
 
         fun add(vertices: List<Vertex>) {
@@ -180,7 +177,7 @@ internal object WireClient {
         }
         meshes.values.forEach(::add)
         startPlug?.let { add(it.vertices) }
-        add(tail)
+        var pending = tail
         add(floorCut)
         val line = lines[kotlin.math.abs(heldEnd)]
         val client = Minecraft.getInstance()
@@ -201,7 +198,7 @@ internal object WireClient {
                         ?.toLongOrNull()
                         ?.let(lines::get)
                         ?.takeIf { key == "w${it.id}_${it.winding}" }
-                val preview = previewEnd?.takeIf { state != null && previewLength > 0 }
+                val preview = pending?.feed?.takeIf { state != null && previewLength > 0 }
                 val from = preview ?: state?.from?.point?.vec() ?: winding?.start?.point?.vec()
                 if (from != null && state?.color != 5) {
                     val forward = player.lookAngle
@@ -209,17 +206,28 @@ internal object WireClient {
                     val left = (player.mainArm == HumanoidArm.LEFT) != (stack === player.offhandItem)
                     val side = forward.cross(up).scale(if (left) -1.0 else 1.0)
                     val spool = camera.add(forward.scale(.68)).add(side.scale(.57)).subtract(up.scale(.34))
-                    val remaining = if (state == null) stock.mm / 1000.0 else state.available / 1000.0 - fixed - previewLength
+                    val remaining = if (state == null) stock.mm / 1000.0 else remainingLength(state) - previewLength
                     val origin = from
                     val feed = if (preview == null) startPlug?.boot ?: origin else origin
                     val first = stock.outer.takeIf { state != null && fixedRun == null && startPlug == null && preview == null }
                     val last = if (state != null) stock.inner else winding?.start?.kind
-                    add(WireMesh.feed(feed, spool, stock.color, remaining - origin.distanceTo(feed), previewCut, first, last))
+                    val available = remaining - origin.distanceTo(feed)
+                    val lead =
+                        pending?.takeIf {
+                            preview != null && previewCut == null && available > .0 &&
+                                available < feed.distanceTo(spool) &&
+                                it.floorPath.size >= 2
+                        }
+                    if (lead != null) pending = null
+                    add(WireMesh.feed(feed, spool, stock.color, available, previewCut, first, last, lead))
                 }
             }
         }
+        pending?.let { add(it.vertices) }
         return out
     }
+
+    private fun remainingLength(state: WireSnapshot) = if (fixedRun?.mm == state.available) .0 else state.available / 1000.0 - fixed
 
     private fun tick(
         @Suppress("UNUSED_PARAMETER")event: ClientTickEvent.Post,
@@ -325,8 +333,7 @@ internal object WireClient {
             val cut = WireCut.aim(player, listOf(laid))
             if (cut != null) {
                 lastTarget = null
-                tail = emptyList()
-                previewEnd = null
+                tail = null
                 previewLength = .0
                 previewCut = null
                 floorCut = WireMesh.cutRing(cut.point, cut.axis)
@@ -341,7 +348,7 @@ internal object WireClient {
         lastCutting = cutting
         lastOuter = outer
         lastTarget = target
-        tail = emptyList()
+        tail = null
         val base = if (target != null && target.point.distance(from.point) > .015) WireGeometry.leg(from, target, lines.values) else null
         val used = ((fixed + (base?.metres ?: 0.0)) * 1000).roundToInt()
         val jack = target?.jack
@@ -369,20 +376,20 @@ internal object WireClient {
             }
         val canCut = cutting && error == null && used >= 100 && used + extra < state.available
         previewLength = 0.0
-        previewEnd = null
         previewCut = null
         instruction = null
-        if (base != null && target != null) {
+        val remaining = remainingLength(state)
+        if (base != null && remaining > .0 && used > state.available) {
+            tail = WireMesh.shortPreview(base, state.color, from.jack, remaining, outer, stock?.inner)
+            previewLength = remaining
+        } else if (base != null && target != null && remaining > .0 && error == null) {
             val route = span ?: base
-            val exhausted = jack == null && used + extra == state.available && error == null
+            val exhausted = jack == null && used + extra == state.available
             val inner = if (exhausted) stock?.inner else null
-            val preview = WireMesh.preview(route, target, state.color, error != null, from.jack, canCut, connecting, outer, inner)
-            tail = preview.vertices
-            previewEnd = preview.feed
-            if (error == null) {
-                previewLength = if (connecting || exhausted) state.available / 1000.0 - fixed else route.metres - preview.toCut
-                if (canCut) previewCut = preview.toCut
-            }
+            val preview = WireMesh.preview(route, target, state.color, false, from.jack, canCut, connecting, outer, inner)
+            tail = preview
+            previewLength = if (connecting || exhausted) remaining else route.metres - preview.toCut
+            if (canCut) previewCut = preview.toCut
         } else if (canCut && extra == 0) {
             previewCut = .0
         }

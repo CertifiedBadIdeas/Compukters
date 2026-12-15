@@ -218,11 +218,27 @@ internal class WireMesh(
         }
     }
 
+    /** Keep a rigid plug outside the next bend, even on a single grid step. */
+    private fun fitPlug(
+        end: CableEnd,
+        next: Vec3,
+        shared: Boolean = false,
+    ): CableEnd {
+        if (end.kind != Termination.PLUG || end.jack != null) return end
+        val point = end.point.vec()
+        val edge = next.subtract(point)
+        val room = edge.length() * if (shared) .5 else 1.0
+        val clearance = WireGeometry.SLEEVE_LENGTH + CableRouting.RADIUS
+        if (room >= clearance) return end
+        return end.copy(point = point.subtract(edge.normalize().scale(clearance - room)).point())
+    }
+
     /** The jacket terminates in the strain relief, behind the contact strip. */
     private fun seatJacket(
         points: MutableList<Vec3>,
         end: CableEnd,
         reverse: Boolean,
+        shared: Boolean = false,
     ) {
         if (end.kind != Termination.PLUG || end.jack != null) return
         val path = if (reverse) points.asReversed() else points
@@ -232,7 +248,7 @@ internal class WireMesh(
         val lift = if (abs(d.y) < .98) Vec3(.0, 1.0, .0) else Vec3(.0, .0, 1.0)
         val up = d.cross(lift.cross(d)).normalize()
         path[0] = tip.add(d.scale(.108)).add(up.scale(.037))
-        if (edge.length() > .33) {
+        if (!shared && edge.length() > .33) {
             path.add(1, tip.add(d.scale(.175)).add(up.scale(.037)))
             path.add(2, tip.add(d.scale(.30)))
         }
@@ -249,11 +265,25 @@ internal class WireMesh(
         val points = path.toMutableList()
         val start = first?.let { CableEnd(path.first().point(), it) }
         val end = last?.let { CableEnd(path.last().point(), it) }
-        if (start != null) cap(start, path[1])
-        if (end != null) cap(end, path[path.lastIndex - 1])
-        if (start != null) seatJacket(points, start, false)
-        if (end != null) seatJacket(points, end, true)
+        fittings(points, start, end)
         tube(points, CableRouting.RADIUS, shade)
+    }
+
+    private fun fittings(
+        points: MutableList<Vec3>,
+        first: CableEnd?,
+        last: CableEnd?,
+    ) {
+        val shared =
+            points.size == 2 && first?.kind == Termination.PLUG && last?.kind == Termination.PLUG &&
+                first.jack == null && last.jack == null
+        val short = shared && points.first().distanceTo(points.last()) <= .66
+        val start = first?.let { fitPlug(it, points[1], shared) }
+        val end = last?.let { fitPlug(it, points[points.lastIndex - 1], shared) }
+        if (start != null) cap(start, points[1])
+        if (end != null) cap(end, points[points.lastIndex - 1])
+        if (start != null) seatJacket(points, start, false, short)
+        if (end != null) seatJacket(points, end, true, short)
     }
 
     private fun draw(
@@ -273,17 +303,12 @@ internal class WireMesh(
         }
         if (held != 0L && points.isEmpty()) return
         if (points.size > 1) {
-            if (held != -run.id && run.winding == 0L) {
-                cap(run.start, points[1])
-                seatJacket(points, run.start, false)
-            }
-            if (!run.parked) {
-                if (held != run.id) {
-                    cap(run.end, points[points.size - 2])
-                    seatJacket(points, run.end, true)
-                }
-                tube(points, CableRouting.RADIUS, color)
-            }
+            fittings(
+                points,
+                run.start.takeIf { held != -run.id && run.winding == 0L },
+                run.end.takeIf { held != run.id && !run.parked },
+            )
+            if (!run.parked) tube(points, CableRouting.RADIUS, color)
         }
         if (run.parked) {
             val p = run.end.point.vec()
@@ -334,6 +359,8 @@ internal class WireMesh(
         val vertices: List<Vertex>,
         val feed: Vec3,
         val toCut: Double = .0,
+        val floorPath: List<Vec3> = emptyList(),
+        val first: Termination? = null,
     )
 
     class StartPlug(
@@ -471,8 +498,7 @@ internal class WireMesh(
             val points = WireTension.path(run, atEnd, hand.grip).toMutableList()
             if (run.spans.size == 1) {
                 val far = if (atEnd) run.start else run.end
-                mesh.cap(far, points[1])
-                mesh.seatJacket(points, far, false)
+                mesh.fittings(points, far, null)
             }
             points.add(start)
             mesh.tube(points, CableRouting.RADIUS, mesh.color)
@@ -506,9 +532,23 @@ internal class WireMesh(
             toCut: Double? = null,
             first: Termination? = null,
             last: Termination? = null,
+            lead: Preview? = null,
         ): List<Vertex> {
             val length = from.distanceTo(reel)
-            if (length < .001 || available <= .0) return emptyList()
+            if (length < .001 || available <= .0) return lead?.vertices.orEmpty()
+            if (lead != null) {
+                // A short free tail and the floor preview share one bend at the cursor.
+                val path = lead.floorPath
+                val tangent = from.subtract(path[path.lastIndex - 1]).normalize()
+                val towardHand = reel.subtract(from).normalize()
+                val lift = ((available - WireGeometry.SLEEVE_LENGTH) / WireGeometry.MIN_BEND_RADIUS).coerceIn(.0, 1.0)
+                val direction = tangent.lerp(towardHand, lift).normalize()
+                val end = from.add(direction.scale(available))
+                val mesh = WireMesh(colors[index])
+                val joined = if (lift == .0) path.dropLast(1) + end else path + end
+                mesh.loosePath(joined, mesh.color, lead.first, last)
+                return mesh.vertices
+            }
             val tip = from.lerp(reel, min(1.0, available / length))
             val mid = from.lerp(tip, .5)
             val sag = min(.18, min((mid.y - from.y).coerceAtLeast(.0), (available - length).coerceAtLeast(.0) * .5))
@@ -526,6 +566,30 @@ internal class WireMesh(
                 mesh.vertices += cutRing(point, axis)
             }
             return mesh.vertices
+        }
+
+        /** Stop at the last available millimetre, including on a route with bends. */
+        fun shortPreview(
+            span: CableSpan,
+            index: Int,
+            start: EthernetJack?,
+            available: Double,
+            first: Termination?,
+            last: Termination?,
+        ): Preview {
+            val path = mutableListOf(span.points.first().vec())
+            var left = available
+            for (i in 1 until span.points.size) {
+                if (left <= .0) break
+                val a = path.last()
+                val b = span.points[i].vec()
+                val length = a.distanceTo(b)
+                path.add(if (length > left) a.lerp(b, left / length) else b)
+                left -= length
+            }
+            val mesh = WireMesh(colors[index])
+            mesh.loosePath(socketPath(path, start, null), 0xff4949, first.takeIf { start == null }, last)
+            return Preview(mesh.vertices, path.last())
         }
 
         /** Measure right up to the socket, but keep the jacket on the floor until the plug is seated. */
@@ -578,7 +642,7 @@ internal class WireMesh(
                 }
             }
             val toCut = (floor until points.lastIndex).sumOf { points[it].distance(points[it + 1]) }
-            return Preview(mesh.vertices, points[floor].vec(), toCut)
+            return Preview(mesh.vertices, points[floor].vec(), toCut, path, looseStart)
         }
     }
 }
