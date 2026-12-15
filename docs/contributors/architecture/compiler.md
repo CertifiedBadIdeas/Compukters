@@ -717,6 +717,34 @@ references. Existing array instructions allocate, load, and store them; the veri
 follows live references in their slots. Execution tracing consults each frame's safepoint map before resolving a
 reference register, so a dead register left after GC cannot invalidate a running program.
 
+### Propagating integer bounds
+
+While visiting reachable functions, the linker runs `IntegerFacts` before marking their blocks and
+dependencies. It resolves imports against the original semantic hashes. A separate relocation view
+holds rewritten instructions, any new constants, live block counts and debug positions. Dense IDs and
+canonical constant ordering are assigned by the existing linker.
+
+Each register carries a closed interval for a signed `Int`, a Boolean fact or a known array length.
+Copies preserve these facts. Exact operations use wrapping arithmetic and masked shifts. For uncertain
+sums, differences and products, overflow of an endpoint discards the proof. A non-negative bit mask
+bounds the result. Signed comparisons can narrow each outgoing edge, including copies of the compared
+operands that still hold the same definition. Forward joins take the enclosing interval. A growing
+bound on a back edge widens to the corresponding `Int` extreme. Resume edges discard incoming facts.
+
+Only after convergence can the linker replace a proven value with a constant or a branch with a jump.
+An exact length requires a successful allocation on every path. Array accesses retain their checked
+instructions. Division, remainder, calls and other potentially failing operations stay observable.
+Neighboring blocks on a simplified path can share a block if the target has a single predecessor,
+the jump has no inline dependents and the combined cost fits both the input slice floor and 64 units.
+The merge preserves loop headers, allocation boundaries and source positions. Live inline parents
+prevent deletion of their blocks. The normal liveness pass regenerates roots and the linker derives
+cost requirements from emitted instructions.
+
+Functions with handlers, more than 8,192 instructions or more than 65,536 register slots across block
+entries bypass this analysis. If a block needs more than twelve visits the entire function keeps its
+original code. `IntegerFactsTest` covers arithmetic extremes, edge refinement, back edges, suspensions,
+debug anchors and budgets. `LibraryModuleLinkerTest` checks block costs with and without folding.
+
 ### Reusing checked heap values
 
 After relocation, `HeapValueForwarding` tracks successful field reads, array loads and length

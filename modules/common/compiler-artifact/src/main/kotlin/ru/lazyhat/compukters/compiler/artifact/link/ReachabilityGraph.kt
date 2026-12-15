@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.compiler.artifact.link
 
+import ru.lazyhat.compukters.compiler.artifact.analysis.IntegerFacts
 import ru.lazyhat.compukters.compiler.artifact.analysis.runtimeExceptionKinds
 import ru.lazyhat.compukters.compiler.artifact.model.Artifact
 import ru.lazyhat.compukters.compiler.artifact.model.Constant
@@ -48,6 +49,7 @@ internal data class ModuleReachability(
 )
 
 internal data class ReachabilityResult(
+    val relocationSources: List<Module>,
     val modules: List<ModuleReachability>,
     val capabilities: MutableSet<Int>,
     val importTargets: Map<Pair<Int, Int>, Int>,
@@ -110,7 +112,10 @@ internal class ReachabilityGraph(
     private val capabilities = sortedSetOf<Int>()
     private val queue = ArrayDeque<Node>()
     private val importTargets = mutableMapOf<Pair<Int, Int>, Int>()
+
+    // Resolve imports against the input identities. Only the relocation view sees folded code.
     private val moduleHashes = artifact.modules.map { hashes[it] }
+    private val facts = artifact.modules.map { IntegerFacts(it, artifact.manifest.minimumSliceCost) }
 
     private data class DispatchShape(
         val name: MetadataText,
@@ -171,7 +176,7 @@ internal class ReachabilityGraph(
         markCapabilityNames()
         markDebugForReachableInstructions()
         while (queue.isNotEmpty()) visit(queue.removeFirst())
-        return ReachabilityResult(reachable, capabilities, importTargets)
+        return ReachabilityResult(facts.map { it.relocationSource() }, reachable, capabilities, importTargets)
     }
 
     private fun visit(node: Node) {
@@ -182,7 +187,7 @@ internal class ReachabilityGraph(
             }
 
             is Node.Constant -> {
-                visitConstant(node.module, module.constants.at(node, "constant"))
+                visitConstant(node.module, facts[node.module].constants.at(node, "constant"))
             }
 
             is Node.Import -> {
@@ -201,7 +206,8 @@ internal class ReachabilityGraph(
             }
 
             is Node.Block -> {
-                module.blocks
+                facts[node.module]
+                    .blocks
                     .at(node, "block")
                     .instructions
                     .forEach { visitInstruction(node.module, it) }
@@ -362,11 +368,10 @@ internal class ReachabilityGraph(
         markString(module, function.name.value.toInt())
         markType(module, function.signature)
         function.values.forEach { markValueType(module, it.semanticType) }
-        markRange(function.firstBlock.value, function.blockCount) { markBlock(module, it) }
+        val flow = facts[module]
+        flow.analyze(index)
+        markRange(function.firstBlock.value, function.blockCount) { if (flow.retained(it)) markBlock(module, it) }
         markRange(function.firstException, function.exceptionCount) { markException(module, it) }
-        artifact.modules[module].debug.withIndex().forEach { (debugIndex, debug) ->
-            if (debug.function.value.toInt() == index) markDebug(module, debugIndex)
-        }
     }
 
     private fun visitInstruction(
@@ -509,7 +514,7 @@ internal class ReachabilityGraph(
         artifact.modules.forEachIndexed { moduleIndex, module ->
             module.debug.withIndex().forEach { (index, debug) ->
                 if (debug.function.value.toInt() in reachable[moduleIndex].functions &&
-                    debug.block.value.toInt() in reachable[moduleIndex].blocks
+                    facts[moduleIndex].retained(debug)
                 ) {
                     markDebug(moduleIndex, index)
                 }

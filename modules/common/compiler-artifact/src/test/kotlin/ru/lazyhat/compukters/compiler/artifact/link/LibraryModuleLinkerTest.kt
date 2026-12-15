@@ -50,6 +50,7 @@ import ru.lazyhat.compukters.compiler.artifact.model.ModuleId
 import ru.lazyhat.compukters.compiler.artifact.model.ModuleKind
 import ru.lazyhat.compukters.compiler.artifact.model.NominalType
 import ru.lazyhat.compukters.compiler.artifact.model.RegisterId
+import ru.lazyhat.compukters.compiler.artifact.model.ScalarValueType
 import ru.lazyhat.compukters.compiler.artifact.model.SemanticFeature
 import ru.lazyhat.compukters.compiler.artifact.model.StringId
 import ru.lazyhat.compukters.compiler.artifact.model.SymbolKind
@@ -342,30 +343,41 @@ class LibraryModuleLinkerTest {
     @Test
     fun `linker recomputes block cost requirements after adding a library`() {
         val base = libraryModule()
-        // Each addition reads the previous result. Repeated constant writes are dead.
         val accumulator = RegisterId.of(0u)
-        val expensive =
-            base.copy(
-                blocks =
-                    base.blocks.mapIndexed { index, block ->
-                        if (index == 0) {
-                            block.copy(
-                                instructions =
-                                    listOf(Instruction.Const(accumulator, ConstantId.of(1u))) +
-                                        List(69) { Instruction.Add(accumulator, accumulator, accumulator) } +
-                                        Instruction.Return(Destination.Unit),
-                            )
-                        } else {
-                            block
-                        }
-                    },
+
+        fun chain(type: ScalarValueType): Module {
+            val wide = type == ScalarValueType.I64
+            val first = base.functions.first().copy(values = listOf(FunctionValue.scalar(if (wide) ValueType.I64 else ValueType.I32)))
+            val code =
+                listOf(Instruction.Const(accumulator, ConstantId.of(1u))) +
+                    List(69) { Instruction.Add(type, accumulator, accumulator, accumulator) } +
+                    Instruction.Return(Destination.Unit)
+            return base.copy(
+                constants = listOf(Constant.I32(3), if (wide) Constant.I64(7) else Constant.I32(7)),
+                functions = listOf(first) + base.functions.drop(1),
+                blocks = listOf(base.blocks.first().copy(instructions = code)) + base.blocks.drop(1),
             )
+        }
 
+        // I64 stays outside the signed I32 pass and must raise the manifest floor.
+        val expensive = chain(ScalarValueType.I64)
         val linked = LibraryModuleLinker.link(application(expensive), mapOf("sample:library" to expensive))
-
         assertEquals(71u, linked.manifest.maximumBlockCost)
         assertEquals(71u, linked.manifest.minimumSliceCost)
         assertIs<ArtifactWriteResult.Success>(ArtifactWriter.write(linked))
+
+        val folded = chain(ScalarValueType.I32)
+        val compact = LibraryModuleLinker.link(application(folded), mapOf("sample:library" to folded))
+        assertEquals(64u, compact.manifest.maximumBlockCost)
+        assertEquals(64u, compact.manifest.minimumSliceCost)
+        assertEquals(
+            listOf(Instruction.Return(Destination.Unit)),
+            compact.modules
+                .last()
+                .blocks
+                .first()
+                .instructions,
+        )
     }
 
     @Test

@@ -172,6 +172,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   automatically inlines small scalar and value-class leaf functions, and replaces eligible interface calls
   with direct calls when immutable local references prove the concrete implementation. This also covers
   a single immediate call after an `if` selects between two known implementations.
+  The linker evaluates known `Int` expressions and removes redundant branches using signed ranges,
+  bit masks and known array lengths. Array access still checks bounds at runtime.
   The compiler can keep the primitive fields of a temporary object in local variables when all uses
   are simple reads or arithmetic. Each array list stores its backing array directly. Eligible indexed
   loops over private lists of primitive or nullable elements reuse the logical size and backing array.

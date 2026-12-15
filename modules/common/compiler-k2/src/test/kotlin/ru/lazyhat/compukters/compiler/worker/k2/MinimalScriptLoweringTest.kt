@@ -9216,6 +9216,69 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `integer facts prune proven guards and preserve uncertain or trapping paths`() =
+        withAdapter { adapter ->
+            val source =
+                """
+                fun constant(seed: Int): Int {
+                    val a = 10
+                    val b = a * 3 + 1
+                    return if (b == 31) seed + b else seed / (seed - seed)
+                }
+                fun masked(seed: Int): Int {
+                    val a = IntArray(16)
+                    val k = seed and 15
+                    return if (k >= 0 && k < a.size) a[k] else -1
+                }
+                fun edge(k: Int): Int {
+                    if (k < 0) return 7
+                    if (k >= 16) return 9
+                    return if (k >= 0 && k < 16) k else 8
+                }
+                fun merged(seed: Int, flag: Boolean): Int {
+                    val k = if (flag) seed and 7 else (seed and 3) + 10
+                    return if (k < 16) k else 99
+                }
+                fun maybe(seed: Int): Int {
+                    val k = seed and 31
+                    return if (k < 16) k else -1
+                }
+                fun wrap(seed: Int): Int {
+                    val k = (seed and 31) + 2147483640
+                    return if (k < 0) 3 else 4
+                }
+                fun effect(value: Int): Int {
+                    val result = 5 / value
+                    val fixed = result and 0
+                    return fixed
+                }
+                fun main() {
+                    check(constant(11) == 42 && masked(-1) == 0)
+                    check(edge(-1) == 7 && edge(16) == 9 && edge(15) == 15)
+                    check(merged(0, true) == 0 && merged(-1, false) == 13)
+                    check(maybe(16) == -1 && wrap(0) == 4 && wrap(8) == 3 && effect(1) == 0)
+                }
+                """.trimIndent()
+            val result = adapter.compile(request(source))
+            val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+            val app = ArtifactReader.read(bytes).modules.single { it.kind == ModuleKind.APPLICATION }
+
+            fun code(name: String): List<Instruction> {
+                val function = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
+                val start = function.firstBlock.value.toInt()
+                return app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
+            }
+            assertTrue(code("constant").none { it is Instruction.Multiply || it is Instruction.Divide || it is Instruction.Branch })
+            assertTrue(code("masked").none { it is Instruction.ArrayLength || it is Instruction.Branch })
+            assertTrue(code("masked").any { it is Instruction.ArrayLoad })
+            assertEquals(2, code("edge").count { it is Instruction.Branch })
+            assertEquals(1, code("merged").count { it is Instruction.Branch })
+            for (name in listOf("maybe", "wrap")) assertTrue(code(name).any { it is Instruction.Branch }, name)
+            assertTrue(code("effect").any { it is Instruction.Divide })
+            assertContentEquals(bytes, assertNotNull(adapter.compile(request(source)).artifact).toByteArray())
+        }
+
+    @Test
     fun `specialized IntArray lowers deterministically for vm conformance`() =
         withAdapter { adapter ->
             val source =
@@ -9573,7 +9636,40 @@ class MinimalScriptLoweringTest {
                     }
                 }
 
+                fun guardedIndex(seed: Int, flag: Boolean): Int {
+                    val a = IntArray(16)
+                    val k = if (flag) seed and 15 else (seed and 3) + 10
+                    a[k] = seed
+                    return if (k >= 0 && k < a.size) a[k] else -1
+                }
+                fun intervalLoop(count: Int): Int {
+                    val a = IntArray(16)
+                    var i = 0
+                    var total = 0
+                    while (i < count) {
+                        if (i >= 0 && i < a.size) {
+                            a[i] = i
+                            total += a[i]
+                        }
+                        i++
+                    }
+                    return total
+                }
+                fun overflow(seed: Int): Int {
+                    val value = (seed and 31) + 2147483640
+                    return if (value < 0) 3 else 4
+                }
+                fun trapping(divisor: Int): Int = (42 / divisor) and 0
+                fun verifyRanges() {
+                    require(guardedIndex(123, true) == 123 && guardedIndex(-5, false) == -5)
+                    require(intervalLoop(0) == 0 && intervalLoop(17) == 120)
+                    require(overflow(0) == 4 && overflow(8) == 3)
+                    var caught = false
+                    try { trapping(0) } catch (failure: ArithmeticException) { caught = true }
+                    require(caught)
+                }
                 fun main() {
+                    verifyRanges()
                     val mode = Terminal.cursor.x
                     if (mode == 0) {
                         booleanArrayCopies()

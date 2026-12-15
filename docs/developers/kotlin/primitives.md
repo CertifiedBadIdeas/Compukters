@@ -162,6 +162,16 @@ and [`numeric.rs`](https://github.com/CertifiedBadIdeas/Compukter-VM/blob/main/s
 tests `integers_wrap_mask_shifts_and_handle_min_division` and `Long arithmetic conversions comparisons and
 text lower for vm conformance`, paired with `testKotlinLongVmConformance`.
 
+The linker can evaluate signed `Int` expressions and remove conditions with a proven outcome.
+For example, `index and 15` is always between 0 and 15. The array access itself remains checked.
+If an unknown input could cause arithmetic to wrap, the compiler keeps any comparison that depends
+on the result. Division by zero remains observable even when the caller ignores the value.
+
+`MinimalScriptLoweringTest` checks the emitted instructions in
+`integer facts prune proven guards and preserve uncertain or trapping paths`. The
+`testKotlinIntArrayVmConformance` scenario exercises masked indices, loops, overflow and division
+by zero in the VM.
+
 **Related work:** [#619](https://github.com/CertifiedBadIdeas/Compukters/issues/619)
 
 ## Floating-point arithmetic

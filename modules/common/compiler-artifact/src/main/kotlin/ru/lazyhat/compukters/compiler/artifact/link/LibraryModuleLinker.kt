@@ -234,14 +234,14 @@ object LibraryModuleLinker {
         val relocations =
             ordered.associateWith { old ->
                 ModuleRelocation(
-                    combined.modules[old],
+                    reachability.relocationSources[old],
                     reachability.modules[old],
                     capabilityIds[old]
                         .mapNotNull { (localId, applicationId) ->
                             capabilityMap[applicationId]?.let { relocated -> localId to relocated }
                         }.toMap(),
                     canonicalImportOrder(
-                        combined.modules[old],
+                        reachability.relocationSources[old],
                         old,
                         reachability.modules[old],
                         moduleIds,
@@ -252,7 +252,7 @@ object LibraryModuleLinker {
         val relocated =
             ordered.map { old ->
                 relocateModule(
-                    combined.modules[old],
+                    reachability.relocationSources[old],
                     old,
                     requireNotNull(relocations[old]),
                     moduleIds,
