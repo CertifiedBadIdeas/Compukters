@@ -145,6 +145,7 @@ class CableSolver(
             val left = hypot(a.y - low, reach)
             val right = hypot(b.y - low, reach)
             val scale = min(1.0, free * .95 / max(.000001, left + right))
+            val across = from != null && to != null && from.dot(to) < 0 && fixed.isNotEmpty() && slack > 2 * SLEEVE
             val coil = spare > 1.3 && attempt < 6
             val f0 = if (coil) min(.28, (a.y - floor + .306) / free) else left * scale / free
             val f1 = if (coil) min(.28, (b.y - floor + .306) / free) else right * scale / free
@@ -156,6 +157,17 @@ class CableSolver(
                 val mix = minOf(1.0, f / max(1e-9, f0), (1 - f) / max(1e-9, f1))
                 val wave = sin(PI * f)
                 val point = when {
+                    // Start above existing coils and approach both sleeves along their own axes.
+                    // Gravity settles the free turns onto the first supporting surfaces.
+                    across && attempt < 4 -> {
+                        val outward = from.toward(to, t)
+                        val base = a.toward(b, t)
+                        val bed = low + min(4 * CLEAR, slack * .15)
+                        val loop = sin(t * PI * 2 * turns) * min(.20, slack * .12)
+                        base.copy(y = base.y + (bed - base.y) * mix) +
+                            outward * ((.42 + .14 * (attempt / 2)) * mix) +
+                            side * ((if (attempt % 2 == 0) 1 else -1) * (loop + .18 * wave))
+                    }
                     coil -> {
                         val theta = 2 * PI * turns * t
                         val r = max(.12, free * (1 - f0 - f1) / (2 * PI * turns))

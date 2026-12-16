@@ -12,6 +12,7 @@ import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
 import ru.lazyhat.compukters.core.network.CableRouting
+import ru.lazyhat.compukters.core.network.CableSolver
 import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetJack
@@ -61,6 +62,47 @@ class WireInteractionTest {
             assertEquals(count * step, through.points.maxOf { it.y }, .00001)
             assertEquals(saved, pile.map { it.spans.single().points })
         }
+    }
+
+    @Test
+    fun facingCabinetsSettleAboveCrossedLayersWithoutStretching() {
+        val floor = CableRouting.RADIUS
+        val axis = CablePoint(.0, .0, 1.0)
+        val pile = (0..20).flatMap { i ->
+            val z = .4 + i * .06
+            val x = .5 + i * .06
+            listOf(
+                CablePoint(-1.0, floor, z) to CablePoint(4.0, floor, z),
+                CablePoint(x, floor + .057, .25) to CablePoint(x, floor + .057, 1.75),
+            )
+        }
+        val start = CablePoint(2.5, 1.4, 2.0)
+        val end = CablePoint(.0, 2.34, .0)
+        val path = requireNotNull(CableSolver(start, end, axis * -1.0, axis, floor, pile).fit(8.0))
+        assertEquals(8000, path.mm)
+        assertBends(path.points.map { it.vec() })
+        for ((u, v) in pile) assertClear(path, CableSpan(listOf(u, v)))
+    }
+
+    @Test
+    fun socketDropRoundsOntoThePileAndAvoidsEarlierVerticalLeads() {
+        val port = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
+        val mark = WireTarget(CablePoint(.34, CableRouting.RADIUS, 2.5))
+        val pile = (0..2).map { i ->
+            val start = CablePoint(.0, CableRouting.RADIUS + i * .057, 1.35)
+            val end = start.copy(x = 1.0)
+            EthernetRun(i + 1L, CableEnd(start, Termination.CUT), CableEnd(end, Termination.CUT), listOf(CableSpan(listOf(start, end))))
+        }
+        val down = requireNotNull(WireGeometry.Route(port, mark, pile).minimum)
+        val up = requireNotNull(WireGeometry.Route(mark, port, pile).minimum)
+        for (span in listOf(down, up)) for (run in pile) assertClear(span, run.spans.single())
+        assertEquals(down.mm, up.mm)
+        val start = CablePoint(.34, .026, 1.35)
+        val end = start.copy(y = .32)
+        val lead = CableSpan(listOf(start, end))
+        val occupied = EthernetRun(4L, CableEnd(start, Termination.CUT), CableEnd(end, Termination.CUT), listOf(lead))
+        val shifted = requireNotNull(WireGeometry.Route(port, mark, listOf(occupied)).minimum)
+        assertClear(shifted, lead)
     }
 
     @Test

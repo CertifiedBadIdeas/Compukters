@@ -98,7 +98,7 @@ internal object WireGeometry {
         private fun accepts(span: CableSpan) = space?.accepts(span) != false
 
         val minimum: CableSpan? by lazy(LazyThreadSafetyMode.NONE) {
-            tight?.let { taut(it / 1000.0) } ?: floorLeg(a, b, near, level, laid)?.takeIf { accepts(it) }
+            tight?.let { taut(it / 1000.0) } ?: floorLeg(a, b, near, level, laid, ::accepts)
         }
 
         // At the geometric lower bound the bend constraint is saturated. Integrate the
@@ -204,34 +204,15 @@ internal object WireGeometry {
         a: WireTarget,
         b: WireTarget,
         near: Collection<EthernetRun>,
-        level: Level? = null,
-        laid: List<CableSpan> = emptyList(),
+        level: Level?,
+        laid: List<CableSpan>,
+        accepts: (CableSpan) -> Boolean,
     ): CableSpan? {
-        fun lead(target: WireTarget): List<CablePoint>? {
-            val path = cableLead(target.point, target.jack)
-            if (level == null || target.jack == null) return path
-            // The cabinet may be stacked. Probe the actual landing column in front of the panel.
-            val probe = path.last().copy(y = target.point.y)
-            val height = WireTerrain.landing(level, probe) ?: return null
-            return cableLead(target.point, target.jack, height)
-        }
-        val left = lead(a) ?: return null
-        val right = lead(b) ?: return null
-        val edges = crossingEdges(left + right, near, laid)
-        val floor = left.last()
-        // A mark on a crossing is already elevated. Trace the terrain from the
-        // support below it and preserve the exact saved position at the join.
-        val ground = if (a.jack == null && laid.isNotEmpty()) beneathMark(level, floor, edges) else floor
-        val middle =
-            if (level == null) {
-                if (abs(ground.y - right.last().y) > .00001) return null
-                listOf(ground, right.last())
-            } else {
-                WireTerrain.route(level, ground, right.last()) ?: return null
-            }
-        val points = left.dropLast(1) + middle + right.asReversed().drop(1)
+        val left = cableLead(a.point, a.jack)
+        val right = cableLead(b.point, b.jack)
+        val edges = crossingEdges(left + right, near, laid, .65)
         val layers = ArrayList<Double>()
-        return CableRouting.span(points, start = left.first(), liftEnd = b.jack == null) { p ->
+        fun support(p: CablePoint): Double? {
             layers.clear()
             for ((u, v) in edges) {
                 val q = p.closest(u, v)
@@ -244,8 +225,98 @@ internal object WireGeometry {
                 if (y - height >= LIFT) break
                 height = max(height, y + LIFT)
             }
-            height.takeIf { it > p.y }
+            return height.takeIf { it > p.y }
         }
+
+        fun landing(path: List<CablePoint>, extra: Double): CablePoint? {
+            if (path.size == 1) return path.first()
+            val axis = path[1] - path.first()
+            val foot = path.last() + axis * (extra / axis.norm())
+            if (level == null) return foot
+            val height = WireTerrain.landing(level, foot.copy(y = path.first().y)) ?: return null
+            return foot.copy(y = height)
+        }
+
+        // Try successively deeper drops when another lead occupies this column.
+        val onGround = a.jack == null && b.jack == null
+        val attempts = if (onGround) 1 else 6
+        for (i in 0 until attempts) {
+            val depth = i * 2 * LIFT
+            val floor = landing(left, depth) ?: continue
+            val end = landing(right, depth) ?: continue
+            val ground = if (a.jack == null && laid.isNotEmpty()) beneathMark(level, floor, edges) else floor
+            val middle = if (level == null) {
+                if (abs(ground.y - end.y) > .00001) continue
+                listOf(ground, end)
+            } else {
+                WireTerrain.route(level, ground, end) ?: continue
+            }
+            val start = if (a.jack == null) a.point else floor.copy(y = support(floor) ?: floor.y)
+            val stroke = CableRouting.span(middle, start, true, ::support) ?: continue
+            if (onGround) return stroke.takeIf(accepts)
+            val path = stroke.points
+            val first = drop(left, path.first(), path[1], edges) ?: continue
+            val last = drop(right, path.last(), path[path.lastIndex - 1], edges) ?: continue
+            val points = first + path + last.asReversed()
+            if (points.size > 384 || (1 until points.size).sumOf { points[it - 1].distance(points[it]) } > 50.001) continue
+            val span = CableSpan(points)
+            if (accepts(span)) return span
+        }
+        return null
+    }
+
+    /** Join the rigid sleeve to the lifted stroke, leaving the landing itself to the stroke. */
+    private fun drop(
+        lead: List<CablePoint>,
+        foot: CablePoint,
+        next: CablePoint,
+        edges: List<Pair<CablePoint, CablePoint>>,
+    ): List<CablePoint>? {
+        if (lead.size == 1) return emptyList()
+        val socket = lead.first()
+        val axis = lead[1] - socket
+        val boot = socket + axis * (SLEEVE_LENGTH / axis.norm())
+        val height = boot.y - foot.y
+        val radius = min(.12, height * .45)
+        if (radius < MIN_BEND_RADIUS) return null
+        val horizontal = (next - foot).copy(y = .0)
+        val direction = if (horizontal.norm() < .00001) axis * (1 / axis.norm()) else horizontal * (1 / horizontal.norm())
+        val up = CablePoint(.0, 1.0, .0)
+        val column = foot - direction * radius
+        if ((column - boot).dot(axis) < MIN_BEND_RADIUS * axis.norm()) return null
+        val top = column.copy(y = boot.y - radius)
+        val bottom = column + up * radius
+        val path = arrayListOf(socket, boot)
+        // Quarter-circle Bézier handles, scaled independently for an offset column.
+        val handle = 4 * (kotlin.math.sqrt(2.0) - 1) / 3
+        val reach = (column - boot).copy(y = .0).norm()
+        val control = boot + axis * (handle * reach / axis.norm())
+        val descent = top + up * (handle * radius)
+        for (i in 1..10) {
+            val t = i / 10.0
+            val u = 1 - t
+            path += boot * (u * u * u) + control * (3 * u * u * t) + descent * (3 * u * t * t) + top * (t * t * t)
+        }
+        for (i in 0 until 10) {
+            val angle = PI * i / 20
+            path += bottom + direction * (radius * (1 - cos(angle))) - up * (radius * sin(angle))
+        }
+        for (i in 1..path.size) {
+            val a = path[i - 1]
+            val b = path.getOrElse(i) { foot }
+            for ((u, v) in edges) {
+                if (max(u.x, v.x) < min(a.x, b.x) - LIFT || min(u.x, v.x) > max(a.x, b.x) + LIFT ||
+                    max(u.z, v.z) < min(a.z, b.z) - LIFT || min(u.z, v.z) > max(a.z, b.z) + LIFT ||
+                    max(u.y, v.y) < min(a.y, b.y) - LIFT || min(u.y, v.y) > max(a.y, b.y) + LIFT
+                ) continue
+                val steps = ceil(a.distance(b) / .015).toInt().coerceAtLeast(1)
+                for (j in 0..steps) {
+                    val p = a.toward(b, j.toDouble() / steps)
+                    if (p.distance(p.closest(u, v)) < 2 * CableRouting.RADIUS + .001) return null
+                }
+            }
+        }
+        return path
     }
 
     private const val LIFT = 2 * CableRouting.RADIUS + .005
