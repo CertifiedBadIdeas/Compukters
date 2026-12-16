@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableEnd
+import ru.lazyhat.compukters.core.network.CableRouting
 import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.CableStock
 import ru.lazyhat.compukters.core.network.EthernetJack
@@ -48,6 +49,29 @@ internal object ComputerCableGameTestScenario {
         for (p in listOf(first, second))helper.setBlock(p, CompuktersRegistry.COMPUTER.get())
         val a = helper.absolutePos(first)
         val b = helper.absolutePos(second)
+
+        // The socket has a cabinet below it, but the landing column is open down to the floor.
+        val upper = a.above()
+        val outlet = WireTarget(Vec3.atCenterOf(upper).add(.16, .16, .5).point(), EthernetJack(upper.asLong(), 0, true))
+        val ground = outlet.point.copy(y = a.y + CableRouting.RADIUS, z = a.z + 2.5)
+        val mark = WireTarget(ground)
+        for ((start, end) in listOf(outlet to mark, mark to outlet)) {
+            val span = WireGeometry.Route(start, end, emptyList(), level).minimum
+            helper.assertTrue(span?.points?.first() == start.point && span.points.last() == end.point, "stacked panel missed floor")
+        }
+
+        // A settled coil can be slightly above the support. Its centre cannot stand in for terrain.
+        val across = ground.copy(x = ground.x - .5, y = ground.y + .006)
+        val far = across.copy(x = ground.x + .5)
+        val coil = EthernetRun(
+            901, CableEnd(across, Termination.CUT), CableEnd(far, Termination.CUT), listOf(CableSpan(listOf(across, far))),
+        )
+        val over = requireNotNull(WireGeometry.Route(outlet, mark, listOf(coil), level).minimum)
+        val raised = over.points.last()
+        helper.assertTrue(raised.y >= across.y + 2 * CableRouting.RADIUS, "mark entered a coil")
+        val nextMark = WireTarget(ground.copy(z = ground.z + 1.0))
+        val next = WireGeometry.Route(WireTarget(raised), nextMark, listOf(coil), level, listOf(over)).minimum
+        helper.assertTrue(next?.points?.first() == raised && next.points.last() == nextMark.point, "could not leave the coil")
 
         fun aim(point: Vec3) {
             val delta = point.subtract(player.eyePosition)

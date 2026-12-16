@@ -207,13 +207,21 @@ internal object WireGeometry {
         level: Level? = null,
         laid: List<CableSpan> = emptyList(),
     ): CableSpan? {
-        val left = cableLead(a.point, a.jack)
-        val right = cableLead(b.point, b.jack)
+        fun lead(target: WireTarget): List<CablePoint>? {
+            val path = cableLead(target.point, target.jack)
+            if (level == null || target.jack == null) return path
+            // The cabinet may be stacked. Probe the actual landing column in front of the panel.
+            val probe = path.last().copy(y = target.point.y)
+            val height = WireTerrain.landing(level, probe) ?: return null
+            return cableLead(target.point, target.jack, height)
+        }
+        val left = lead(a) ?: return null
+        val right = lead(b) ?: return null
         val edges = crossingEdges(left + right, near, laid)
         val floor = left.last()
         // A mark on a crossing is already elevated. Trace the terrain from the
         // support below it and preserve the exact saved position at the join.
-        val ground = if (a.jack == null && laid.isNotEmpty()) beneathMark(floor, edges) else floor
+        val ground = if (a.jack == null && laid.isNotEmpty()) beneathMark(level, floor, edges) else floor
         val middle =
             if (level == null) {
                 if (abs(ground.y - right.last().y) > .00001) return null
@@ -222,33 +230,43 @@ internal object WireGeometry {
                 WireTerrain.route(level, ground, right.last()) ?: return null
             }
         val points = left.dropLast(1) + middle + right.asReversed().drop(1)
+        val layers = ArrayList<Double>()
         return CableRouting.span(points, start = left.first(), liftEnd = b.jack == null) { p ->
-            var support: Double? = null
+            layers.clear()
             for ((u, v) in edges) {
                 val q = p.closest(u, v)
-                if (abs(p.y - q.y) < .22 && hypot(p.x - q.x, p.z - q.z) < .054) {
-                    support = maxOf(support ?: p.y, q.y + LIFT)
-                }
+                if (q.y >= p.y - LIFT && hypot(p.x - q.x, p.z - q.z) < .054) layers.add(q.y)
             }
-            support
+            // Only a continuous stack supports the new jacket. Leave overhead spans alone.
+            layers.sort()
+            var height = p.y
+            for (y in layers) {
+                if (y - height >= LIFT) break
+                height = max(height, y + LIFT)
+            }
+            height.takeIf { it > p.y }
         }
     }
 
     private const val LIFT = 2 * CableRouting.RADIUS + .005
 
     private fun beneathMark(
+        level: Level?,
         p: CablePoint,
         edges: List<Pair<CablePoint, CablePoint>>,
     ): CablePoint {
         var bottom = p.y
-        var raised = false
-        for ((u, v) in edges) {
+        val layers = edges.mapNotNull { (u, v) ->
             val q = p.closest(u, v)
-            if (q.y >= p.y || p.y - q.y > .26 || hypot(p.x - q.x, p.z - q.z) >= .054) continue
-            if (abs(q.y + LIFT - p.y) < .00001) raised = true
-            bottom = min(bottom, q.y)
+            q.y.takeIf { it < p.y && hypot(p.x - q.x, p.z - q.z) < .054 }
+        }.sortedDescending()
+        if (layers.none { abs(it + LIFT - p.y) < .00001 }) return p
+        if (level != null) WireTerrain.landing(level, p)?.let { return p.copy(y = it) }
+        for (y in layers) {
+            if (bottom - y > 2 * LIFT) break
+            bottom = y
         }
-        return if (raised) p.copy(y = bottom) else p
+        return p.copy(y = bottom)
     }
 
     private fun crossingEdges(

@@ -40,6 +40,30 @@ class WireInteractionTest {
         )
 
     @Test
+    fun floorMarkOnThickPileIgnoresSuspendedLinesAndPreservesEarlierSpans() {
+        val mark = CablePoint(2.0, .0, .0)
+        fun crossing(id: Long, y: Double): EthernetRun {
+            val left = mark.copy(y = y, z = -1.0)
+            val right = left.copy(z = 1.0)
+            return EthernetRun(id, CableEnd(left, Termination.CUT), CableEnd(right, Termination.CUT), listOf(CableSpan(listOf(left, right))))
+        }
+        val step = 2 * CableRouting.RADIUS + .005
+        for (count in 0..10) {
+            val pile = (0 until count).map { crossing(it + 1L, it * step) }.reversed() + crossing(20, .9)
+            val saved = pile.map { it.spans.single().points.toList() }
+            val incoming = requireNotNull(WireGeometry.Route(WireTarget(a), WireTarget(mark), pile).minimum)
+            val raised = incoming.points.last()
+            assertEquals(count * step, raised.y, .00001)
+            val outgoing = requireNotNull(WireGeometry.Route(WireTarget(raised), WireTarget(b), pile, laid = listOf(incoming)).minimum)
+            assertEquals(raised, outgoing.points.first())
+            assertEquals(b, outgoing.points.last())
+            val through = requireNotNull(WireGeometry.Route(WireTarget(a), WireTarget(b), pile).minimum)
+            assertEquals(count * step, through.points.maxOf { it.y }, .00001)
+            assertEquals(saved, pile.map { it.spans.single().points })
+        }
+    }
+
+    @Test
     fun recoveryRemovesOneMarkedSectionFromEitherEnd() {
         for (run in listOf(line, line.reversed())) {
             val remaining = requireNotNull(run.afterRecoveryStep(123L))

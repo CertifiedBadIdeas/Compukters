@@ -215,10 +215,11 @@ object CableRouting {
                 for (i in first..last) {
                     val p = a.toward(b, i.toDouble() / samples)
                     val h = if (i == 0) start.y else support(p) ?: continue
-                    if (h > p.y + .26) return null
+                    if (h > p.y + 8.0) return null
                     if (i == samples) heights[i] = h - p.y
-                    for (j in max(1, i - 4)..min(samples - 1, i + 4)) {
-                        heights[j] = max(heights[j], (h - p.y) * (.5 + .5 * cos((j - i) * PI / 5)))
+                    val ramp = max(5, ceil((h - p.y) * 32).toInt())
+                    for (j in max(1, i - ramp + 1)..min(samples - 1, i + ramp - 1)) {
+                        heights[j] = max(heights[j], (h - p.y) * (.5 + .5 * cos((j - i) * PI / ramp)))
                     }
                 }
                 for (i in 1 until samples) {

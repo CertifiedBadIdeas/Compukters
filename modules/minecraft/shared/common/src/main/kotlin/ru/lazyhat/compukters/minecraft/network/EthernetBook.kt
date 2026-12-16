@@ -33,12 +33,14 @@ fun Vec3.point() = CablePoint(x, y, z)
 fun cableLead(
     a: CablePoint,
     jack: EthernetJack?,
-): List<CablePoint> = socketLead(a, jack, insetTopRow = true)
+    floorY: Double? = null,
+): List<CablePoint> = socketLead(a, jack, insetTopRow = true, floorY = floorY)
 
 private fun socketLead(
     a: CablePoint,
     jack: EthernetJack?,
     insetTopRow: Boolean,
+    floorY: Double? = null,
 ): List<CablePoint> {
     val j = jack ?: return listOf(a)
     val centre = BlockPos.of(j.block)
@@ -48,7 +50,7 @@ private fun socketLead(
     // Route the top row through the gap between the two lower plugs.
     val inset = if (insetTopRow && j.switch && j.socket < 2) .10 else .0
     val side = CablePoint(-sign(x) * abs(d.z), .0, -sign(z) * abs(d.x))
-    val floor = (a + d * .34 + side * inset).copy(y = centre.y + CableRouting.RADIUS)
+    val floor = (a + d * .34 + side * inset).copy(y = floorY ?: (centre.y + CableRouting.RADIUS))
     val boot = a + d * .14
     return listOf(a, boot) +
         (1..10).map {

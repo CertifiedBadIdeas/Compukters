@@ -78,6 +78,9 @@ internal object WireTerrain {
         return bottom
     }
 
+    fun landing(level: Level, point: CablePoint): Double? =
+        support(level, point, REACH.toDouble())?.takeIf { it > point.y - REACH }
+
     fun route(
         level: Level,
         a: CablePoint,
