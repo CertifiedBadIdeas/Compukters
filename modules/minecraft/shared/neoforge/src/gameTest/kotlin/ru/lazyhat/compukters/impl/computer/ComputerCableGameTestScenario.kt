@@ -174,6 +174,7 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(reel.outer == Termination.PLUG && reel.inner == Termination.CUT, "V exposed the reel hub")
                 click(a)
                 helper.assertTrue(hasAttachedModel(player.offhandItem), "plug duplicated on attached reel")
+                player.setItemInHand(InteractionHand.OFF_HAND, player.offhandItem.copy())
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.BACK)
                 helper.assertTrue(
@@ -405,6 +406,10 @@ internal object ComputerCableGameTestScenario {
                         .vec()
                         .add(1.0, -.026, .0)
                 val before = draft.mm
+                val bound = player.offhandItem.copy()
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+                helper.assertTrue(!draft.holding(player), "unbound reel replaced a winding in progress")
+                player.setItemInHand(InteractionHand.OFF_HAND, bound)
                 WireInstall.act(player, WireAction.USE, BlockHitResult(point, Direction.UP, BlockPos.containing(point).below(), false))
                 helper.assertTrue(draft.mm - before == 1000, "extension crossed over its own endpoint")
             }.thenExecuteAfter(2) {
@@ -548,6 +553,7 @@ internal object ComputerCableGameTestScenario {
                 WireInstall.act(player, WireAction.MODE)
             }.thenExecuteAfter(2) {
                 val session = WireInstall.session(player, level)
+                player.setItemInHand(InteractionHand.OFF_HAND, player.offhandItem.copy())
                 val held = player.offhandItem
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(Blocks.STONE))
                 player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 2.6)

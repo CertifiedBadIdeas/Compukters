@@ -128,6 +128,7 @@ internal object WireParking {
         session.chunk = Long.MIN_VALUE
         session.revision++
         if (old != null && book[old.id] !== old) return
+        draft.holding(player)
         val source = draft.source
         if (old == null && (source == null || WireParts.stock(source) != draft.stock)) return
         val line = atAnchor(draft, old?.id ?: book.nextId)

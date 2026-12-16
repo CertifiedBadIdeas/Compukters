@@ -46,11 +46,24 @@ internal class Drawing(
     val start: WireTarget,
     val stock: CableStock,
     val measure: Boolean = false,
-    val source: ItemStack? = null,
+    source: ItemStack? = null,
     val startedInOffhand: Boolean = false,
     val parked: EthernetRun? = null,
     val spans: MutableList<CableSpan> = mutableListOf(),
 ) {
+    // Creative inventory sync may rebuild the offhand stack. Match the original
+    // components (including winding token), but always consume the live stack.
+    private val expected = source?.copy()
+    var source = source
+        private set
+
+    fun holding(player: ServerPlayer): Boolean {
+        val live = player.offhandItem
+        if (live.isEmpty || !ItemStack.matches(expected ?: return false, live)) return false
+        source = live
+        return true
+    }
+
     var lastStep: Vec3? = null
     var locked: WireTarget? = null
     var extra = 0
@@ -295,7 +308,7 @@ internal object WireInstall {
             return true
         }
         if (action == WireAction.WIND && draft?.parked != null && draft.locked == null &&
-            draft.spans.size == draft.parked.spans.size && player.offhandItem === draft.source
+            draft.spans.size == draft.parked.spans.size && draft.holding(player)
         ) {
             session.drawing = null
             session.chunk = Long.MIN_VALUE
@@ -323,10 +336,11 @@ internal object WireInstall {
                 }
 
                 else -> {
-                    if (draft.parked == null && draft.source != null) {
+                    if (draft.parked == null && !draft.measure) {
+                        if (!draft.holding(player)) return fail("resume")
                         if (draft.startedInOffhand) {
-                            WireParts.restoreLooseTip(draft.source)
-                        } else if (!WireParts.stow(player, draft.source)) {
+                            WireParts.restoreLooseTip(player.offhandItem)
+                        } else if (!WireParts.stow(player, player.offhandItem)) {
                             return fail("slots")
                         }
                     }
@@ -441,11 +455,7 @@ internal object WireInstall {
         if (draft.measure) {
             if (!tape) return fail("resume")
         } else {
-            if (draft.source !== player.offhandItem ||
-                (parked == null && WireParts.stock(player.offhandItem) != draft.stock)
-            ) {
-                return fail("resume")
-            }
+            if (!draft.holding(player)) return fail("resume")
             if (action == WireAction.USE && !cutting && !stack.isEmpty) return false
         }
         if (cutting && draft.locked == null && draft.spans.isNotEmpty() && target?.jack == null) {
@@ -618,11 +628,7 @@ internal object WireInstall {
         draft.lastStep = feet
         if (WireParts.cutter(player.mainHandItem) || WireParts.finishing(player.mainHandItem)) return
         val original = draft.parked
-        if (original != null) {
-            if (player.offhandItem !== draft.source || book[original.id] !== original) return
-        } else if (player.offhandItem !== draft.source || WireParts.stock(player.offhandItem) != draft.stock) {
-            return
-        }
+        if (!draft.holding(player) || (original != null && book[original.id] !== original)) return
         val from = draft.current
         if (from.point.distance(target.point) < .1) return
         val pos = player.chunkPosition()
