@@ -246,6 +246,7 @@ object CableRouting {
         b: CablePoint,
         outward: CablePoint,
         length: Double,
+        unwind: Int,
     ): List<CablePoint>? {
         val mid = a.toward(b, .5)
         val across = b - mid
@@ -275,7 +276,7 @@ object CableRouting {
         }
         val rise = SPACING / steps
         val lap = steps * sqrt(chord * chord + rise * rise)
-        val turns = ((length - half - .55) / (lap + SPACING)).toInt().coerceAtLeast(0)
+        val turns = (((length - half - .55) / (lap + SPACING)).toInt() - unwind).coerceAtLeast(0)
         if (turns > 8) return null
         val count = turns * steps + steps / 2
         val pitch = if (turns == 0) .0 else rise
@@ -294,6 +295,7 @@ object CableRouting {
         span: CableSpan,
         metres: Double,
         side: Int = 1,
+        unwind: Int = 0,
     ): CableSpan? {
         if (metres < .0005) return span
         if (span.metres + metres > 50.001) return null
@@ -314,13 +316,13 @@ object CableRouting {
         // A return bend runs out in front of both sockets in either wiring order.
         // Use it on narrow runs and when a compact floor coil cannot hold the slack.
         val compactLimit = 5.001
-        if ((len <= .8 || metres > compactLimit) && i + 1 < pts.size) {
+        if ((len <= .8 || metres > compactLimit || unwind > 0) && i + 1 < pts.size) {
             val right = b - pts[i + 1]
             val facing = right.dot(normal)
             val left = pts.getOrNull(i - 2)?.let { a - it }
             val parallel = left != null && left.y < 0 && facing * left.dot(normal) > 0
             if (right.y < 0 && (parallel || (left == null && abs(facing) > .001 && metres < .79))) {
-                val turn = returnBend(a, b, normal * kotlin.math.sign(facing), len + metres) ?: return null
+                val turn = returnBend(a, b, normal * kotlin.math.sign(facing), len + metres, unwind) ?: return null
                 val route = pts.take(i) + turn + pts.drop(i)
                 if (route.size > 384) return null
                 return CableSpan(route).takeIf { abs(it.metres - span.metres - metres) < .00001 }

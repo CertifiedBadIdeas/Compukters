@@ -33,13 +33,22 @@ fun Vec3.point() = CablePoint(x, y, z)
 fun cableLead(
     a: CablePoint,
     jack: EthernetJack?,
+): List<CablePoint> = socketLead(a, jack, insetTopRow = true)
+
+private fun socketLead(
+    a: CablePoint,
+    jack: EthernetJack?,
+    insetTopRow: Boolean,
 ): List<CablePoint> {
     val j = jack ?: return listOf(a)
     val centre = BlockPos.of(j.block)
     val x = a.x - centre.x - .5
     val z = a.z - centre.z - .5
     val d = if (abs(x) > abs(z)) CablePoint(sign(x), 0.0, 0.0) else CablePoint(0.0, 0.0, sign(z))
-    val floor = (a + d * .34).copy(y = centre.y + CableRouting.RADIUS)
+    // Route the top row through the gap between the two lower plugs.
+    val inset = if (insetTopRow && j.switch && j.socket < 2) .10 else .0
+    val side = CablePoint(-sign(x) * abs(d.z), .0, -sign(z) * abs(d.x))
+    val floor = (a + d * .34 + side * inset).copy(y = centre.y + CableRouting.RADIUS)
     val boot = a + d * .14
     return listOf(a, boot) +
         (1..10).map {
@@ -56,7 +65,12 @@ fun releasePlug(
 ): EthernetRun {
     val span = line.spans.last()
     val drop = cableLead(line.end.point, jack).last()
-    val index = span.points.indexOfLast { it.distance(drop) < .00001 }
+    var index = span.points.indexOfLast { it.distance(drop) < .00001 }
+    if (index < 0 && jack.switch && jack.socket < 2) {
+        // Previously both rows shared the lower drop. Preserve that saved length.
+        val old = socketLead(line.end.point, jack, insetTopRow = false).last()
+        index = span.points.indexOfLast { it.distance(old) < .00001 }
+    }
     // An unseated jumper has no floor point. Let it fall from the remaining plug
     // and lay out the rest towards the released socket without changing its length.
     if (index < 0 && line.spans.size == 1 && line.start.jack?.block == jack.block) {
@@ -76,7 +90,7 @@ fun releasePlug(
     val kept = CableSpan(span.points.take(index + 1))
     val spans = line.spans.dropLast(1) + kept
     return line.copy(
-        end = line.end.copy(point = drop, jack = null),
+        end = line.end.copy(point = kept.points.last(), jack = null),
         spans = spans,
         coilMm = line.mm - (spans.sumOf { it.metres } * 1000).roundToInt(),
     )

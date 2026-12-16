@@ -19,6 +19,7 @@ import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.releasePlug
+import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -408,6 +409,69 @@ class WireInteractionTest {
     }
 
     @Test
+    fun fourPanelLeadsAndTheirSpareLoopsKeepJacketClearance() {
+        val installed = mutableListOf<EthernetRun>()
+        for (row in listOf(2, 0)) {
+            for (side in listOf(-1, 1)) {
+                val upper = row == 0
+                val x = .5 + side * (if (upper) 1.16 else .84)
+                val pc = WireTarget(CablePoint(x, .4, -.01), EthernetJack(BlockPos(side, 0, 0).asLong(), if ((side > 0) == upper) 1 else 0, false))
+                val socket = EthernetJack(0, row + if (side > 0) 1 else 0, true)
+                val hub = WireTarget(CablePoint(.5 + side * .16, if (upper) .66 else .34, -.01), socket)
+                val base = requireNotNull(WireGeometry.leg(pc, hub, installed))
+                val route = requireNotNull(WireGeometry.fit(pc, hub, base, 8.0, installed))
+                assertEquals(8000, route.mm)
+                val rendered = WireMesh.socketPath(route.points.map { it.vec() }, pc.jack, hub.jack)
+                for (other in installed) {
+                    assertClear(route, other.spans.single())
+                    val previous = WireMesh.socketPath(other.spans.single().points.map { it.vec() }, other.start.jack, other.end.jack)
+                    assertClear(CableSpan(rendered.map { it.point() }), CableSpan(previous.map { it.point() }))
+                }
+                installed += EthernetRun(
+                    installed.size + 1L,
+                    CableEnd(pc.point, Termination.PLUG, pc.jack),
+                    CableEnd(hub.point, Termination.PLUG, hub.jack),
+                    listOf(route),
+                )
+            }
+        }
+        // A manually marked last section beside a coil must be free to turn either way.
+        val lower = installed.take(2)
+        for (right in listOf(false, true)) {
+            val upper = installed[if (right) 3 else 2]
+            val start = WireTarget(upper.end.point, upper.end.jack)
+            val end = WireTarget(upper.start.point, upper.start.jack)
+            val turn = WireTarget(
+                if (right) CablePoint(.625, CableRouting.RADIUS, -1.3125) else CablePoint(.4375, CableRouting.RADIUS, -1.0625),
+            )
+            val mark = WireTarget(
+                if (right) CablePoint(1.4375, CableRouting.RADIUS, -1.8125) else CablePoint(-.375, CableRouting.RADIUS, -1.5),
+            )
+            val first = requireNotNull(WireGeometry.leg(start, turn, lower))
+            val second = requireNotNull(WireGeometry.leg(turn, mark, lower, laid = listOf(first)))
+            val prefix = listOf(first, second)
+            val base = requireNotNull(WireGeometry.leg(mark, end, lower, laid = prefix))
+            val remaining = 8.0 - first.metres - second.metres
+            val final = requireNotNull(WireGeometry.fit(mark, end, base, remaining, lower, prefix))
+            assertEquals(remaining, final.metres, .00001)
+            for (other in lower) assertClear(final, other.spans.single())
+        }
+    }
+
+    private fun assertClear(route: CableSpan, other: CableSpan) {
+        for ((a, b) in route.points.zipWithNext()) {
+            val steps = kotlin.math.ceil(a.distance(b) * 100).toInt().coerceAtLeast(1)
+            for (i in 0..steps) {
+                val p = a.toward(b, i.toDouble() / steps)
+                for (j in 1 until other.points.size) {
+                    val q = p.closest(other.points[j - 1], other.points[j])
+                    check(p.distance(q) >= 2 * CableRouting.RADIUS) { "jackets overlap at $p and $q" }
+                }
+            }
+        }
+    }
+
+    @Test
     fun stockPatchFitsBetweenNeighbouringComputerAndSwitchInBothDirections() {
         fun port(x: Double, y: Double, block: Int, index: Int, hub: Boolean) =
             WireTarget(CablePoint(x, y, -.01), EthernetJack(BlockPos(block, 0, 0).asLong(), index, hub))
@@ -434,7 +498,8 @@ class WireInteractionTest {
                     assertEquals(8000, route.mm)
                     assertEquals(a.point, route.points.first())
                     assertEquals(b.point, route.points.last())
-                    assertTrue(route.points.all { it.z < 0 && it.x in .65999..(x + .00001) })
+                    val left = cableLead(socket.point, socket.jack).last().x
+                    assertTrue(route.points.all { it.z < 0 && it.x in (left - .00001)..(x + .00001) })
                 }
             }
         }

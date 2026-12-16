@@ -372,7 +372,11 @@ internal object WireClient {
             }
         val span =
             base?.let {
-                if (extra <= 0 || target == null) it else WireGeometry.fit(from, target, it, (used + extra) / 1000.0 - fixed, lines.values)
+                if (extra <= 0 || target == null) {
+                    it
+                } else {
+                    WireGeometry.fit(from, target, it, (used + extra) / 1000.0 - fixed, lines.values, laid?.spans.orEmpty())
+                }
             }
         val same = jack != null && (jack == from.jack || jack == fixedRun?.start?.jack)
         val busy = jack != null && lines.values.any { it.start.jack == jack || it.end.jack == jack }

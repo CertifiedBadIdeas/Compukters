@@ -167,13 +167,72 @@ internal object WireGeometry {
         base: CableSpan,
         length: Double,
         near: Collection<EthernetRun>,
+        laid: List<CableSpan> = emptyList(),
     ): CableSpan? {
         if (length < base.metres - .0005) return null
         if (length < base.metres + .0005) return base
-        if (!adjacent(a, b)) return CableRouting.slack(base, length - base.metres)
-        val floor = floorLeg(a, b, near)
+        val floor = if (adjacent(a, b)) floorLeg(a, b, near) else base
         if (floor == null || length < floor.metres - .0005) return jumper(a, b, length)
-        return CableRouting.slack(floor, length - floor.metres)
+
+        // Crossings were lifted on the measured stroke. Check only the replacement
+        // section, including the two tangents, against the actual footprint of the coil.
+        fun clear(route: CableSpan): Boolean {
+            if (near.isEmpty() && laid.isEmpty()) return true
+            val path = route.points
+            val original = floor.points
+            val limit = min(path.size, original.size)
+            var lo = 0
+            var hi = 0
+            while (lo < limit && path[lo] == original[lo]) lo++
+            while (hi < limit - lo && path[path.lastIndex - hi] == original[original.lastIndex - hi]) hi++
+            if (lo == path.size) return true
+            val changed = path.subList(max(0, lo - 1), min(path.size, path.size - hi + 1))
+            val edges = crossingEdges(changed, near, laid)
+            if (edges.isEmpty()) return true
+            for (i in 1 until changed.size) {
+                val u = changed[i - 1]
+                val v = changed[i]
+                val steps = ceil(u.distance(v) / .025).toInt().coerceAtLeast(1)
+                for ((p, q) in edges) {
+                    if (max(p.x, q.x) < min(u.x, v.x) - LIFT || min(p.x, q.x) > max(u.x, v.x) + LIFT ||
+                        max(p.z, q.z) < min(u.z, v.z) - LIFT || min(p.z, q.z) > max(u.z, v.z) + LIFT
+                    ) continue
+                    // A point within one diameter of the edge has a sample at
+                    // most hypot(.052, .0125) away, including both endpoints.
+                    for (j in 0..steps) {
+                        val point = u.toward(v, j.toDouble() / steps)
+                        if (point.distance(point.closest(p, q)) < .054) return false
+                    }
+                }
+            }
+            return true
+        }
+
+        val spare = length - floor.metres
+        val first = CableRouting.slack(floor, spare)
+        if (first != null && clear(first)) return first
+        val opposite = CableRouting.slack(floor, spare, side = -1)
+        if (opposite != null && opposite != first && clear(opposite)) return opposite
+
+        // Two parallel leads may straddle another run. A wider U can go around
+        // its coil instead of following the short measured crossing over it.
+        if (a.jack == null || b.jack == null) return null
+        val left = cableLead(a.point, a.jack)
+        val right = cableLead(b.point, b.jack)
+        val axis = left[1] - left.first()
+        if (axis.dot(right[1] - right.first()) <= 0 ||
+            abs(axis.dot(left.last() - right.last())) > .00001 ||
+            abs(left.last().y - right.last().y) > .00001
+        ) return null
+        val flat = CableSpan(left + right.asReversed())
+        var previous: CableSpan? = null
+        for (unwind in 0..8) {
+            val route = CableRouting.slack(flat, length - flat.metres, unwind = unwind) ?: continue
+            if (route == previous) break
+            if (route != first && route != opposite && clear(route)) return route
+            previous = route
+        }
+        return null
     }
 
     private fun floorLeg(

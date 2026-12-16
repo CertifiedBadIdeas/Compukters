@@ -558,7 +558,7 @@ internal object WireInstall {
                 segment
             } else {
                 segment?.let {
-                    WireGeometry.fit(from, dest, it, required / 1000.0 - draft.length, obstacles)
+                    WireGeometry.fit(from, dest, it, required / 1000.0 - draft.length, obstacles, draft.spans)
                 } ?: return fail("slack")
             }
         if ((1000 * (draft.length + (tail?.metres ?: 0.0))).roundToInt() != required) return fail("slack")
@@ -810,7 +810,7 @@ internal object WireInstall {
         val base = WireGeometry.leg(start, target, obstacles, s.level, prefix) ?: return fail("blocked")
         val length = run.mm / 1000.0 - prefix.sumOf { it.metres }
         if (length < base.metres - .0005) return fail("short")
-        val span = WireGeometry.fit(start, target, base, length, obstacles) ?: return fail("slack")
+        val span = WireGeometry.fit(start, target, base, length, obstacles, prefix) ?: return fail("slack")
         if (!validSpan(s.level, player, span, start, target)) return fail("blocked")
         if (prefix.sumOf { it.points.size } + span.points.size > 4096) return fail("blocked")
         val joined = run.copy(end = CableEnd(target.point, Termination.PLUG, jack), spans = prefix + span, coilMm = 0)
