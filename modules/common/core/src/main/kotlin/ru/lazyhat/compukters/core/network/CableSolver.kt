@@ -157,6 +157,16 @@ class CableSolver(
                 val mix = minOf(1.0, f / max(1e-9, f0), (1 - f) / max(1e-9, f1))
                 val wave = sin(PI * f)
                 val point = when {
+                    // A marked tail has no second sleeve. Spread its slack sideways above
+                    // the pile before settling, leaving the first attempts for direct paths.
+                    from == null && to != null && attempt >= 4 -> {
+                        val base = a.toward(b, t)
+                        val bed = low + min(4 * CLEAR, slack * .15)
+                        val arc = min(.85, slack * .33) * (if (attempt % 2 == 0) 1 else -1)
+                        base.copy(y = base.y + (bed - base.y) * mix) +
+                            forward * (mix * (.30 + .18 * (attempt / 2 - 2)) + .21 * sin(t * PI * 2 * turns)) +
+                            side * (arc * sin(PI * (t + f) * .5))
+                    }
                     // Start above existing coils and approach both sleeves along their own axes.
                     // Gravity settles the free turns onto the first supporting surfaces.
                     across && attempt < 4 -> {

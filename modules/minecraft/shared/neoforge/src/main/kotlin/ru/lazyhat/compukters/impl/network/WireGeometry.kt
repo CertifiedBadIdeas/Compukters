@@ -25,6 +25,7 @@ import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -277,29 +278,24 @@ internal object WireGeometry {
         val axis = lead[1] - socket
         val boot = socket + axis * (SLEEVE_LENGTH / axis.norm())
         val height = boot.y - foot.y
-        val radius = min(.12, height * .45)
-        if (radius < MIN_BEND_RADIUS) return null
+        if (height < 2 * MIN_BEND_RADIUS) return null
         val horizontal = (next - foot).copy(y = .0)
-        val direction = if (horizontal.norm() < .00001) axis * (1 / axis.norm()) else horizontal * (1 / horizontal.norm())
-        val up = CablePoint(.0, 1.0, .0)
-        val column = foot - direction * radius
-        if ((column - boot).dot(axis) < MIN_BEND_RADIUS * axis.norm()) return null
-        val top = column.copy(y = boot.y - radius)
-        val bottom = column + up * radius
+        val forward = axis * (1 / axis.norm())
+        val direction = if (horizontal.norm() < .00001) forward else horizontal * (1 / horizontal.norm())
+
+        // One cubic spans the entire drop. Its handles follow the sleeve and the
+        // ground stroke. For a planar drop the endpoint radius is 3h² / (2 * height).
+        val handle = sqrt(2 * height * (1.5 * MIN_BEND_RADIUS) / 3)
+        val reach = (foot - boot).dot(forward)
+        if (reach < handle * (1 + max(.0, direction.dot(forward)) * .5)) return null
+        val control = boot + forward * max(handle, reach * .75)
+        val descent = foot - direction * handle
         val path = arrayListOf(socket, boot)
-        // Quarter-circle Bézier handles, scaled independently for an offset column.
-        val handle = 4 * (kotlin.math.sqrt(2.0) - 1) / 3
-        val reach = (column - boot).copy(y = .0).norm()
-        val control = boot + axis * (handle * reach / axis.norm())
-        val descent = top + up * (handle * radius)
-        for (i in 1..10) {
-            val t = i / 10.0
+        val samples = ceil(boot.distance(foot) / CableRouting.SPACING).toInt().coerceIn(32, 96)
+        for (i in 1 until samples) {
+            val t = i.toDouble() / samples
             val u = 1 - t
-            path += boot * (u * u * u) + control * (3 * u * u * t) + descent * (3 * u * t * t) + top * (t * t * t)
-        }
-        for (i in 0 until 10) {
-            val angle = PI * i / 20
-            path += bottom + direction * (radius * (1 - cos(angle))) - up * (radius * sin(angle))
+            path += boot * (u * u * u) + control * (3 * u * u * t) + descent * (3 * u * t * t) + foot * (t * t * t)
         }
         for (i in 1..path.size) {
             val a = path[i - 1]

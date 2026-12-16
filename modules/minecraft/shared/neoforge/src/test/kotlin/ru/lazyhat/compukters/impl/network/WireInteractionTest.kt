@@ -85,6 +85,39 @@ class WireInteractionTest {
     }
 
     @Test
+    fun shortReachFromRaisedMarkCanStoreExcessLengthBesideThePort() {
+        val mark = CablePoint(.0, CableRouting.RADIUS + .114, .5)
+        val socket = CablePoint(.0, 1.4, .0)
+        val pile = (0..12).flatMap { i ->
+            val z = .5 + i * .0625
+            listOf(
+                CablePoint(-1.0, CableRouting.RADIUS, z) to CablePoint(1.0, CableRouting.RADIUS, z),
+                CablePoint(-1.0, CableRouting.RADIUS + .057, z) to CablePoint(1.0, CableRouting.RADIUS + .057, z),
+            )
+        }
+        val fixed = pile + listOf(mark.copy(x = -.5) to mark.copy(x = -CableRouting.SPACING))
+        for (length in listOf(3.0, 3.5, 4.0, 4.5)) {
+            val solver = CableSolver(mark, socket, null, CablePoint(.0, .0, 1.0), CableRouting.RADIUS, fixed)
+            val path = requireNotNull(solver.fit(length)) { "failed at $length" }
+            assertEquals(mark, path.points.first())
+            assertEquals(socket, path.points.last())
+            assertEquals(length, path.metres, .0005)
+            for ((u, v) in fixed) assertClear(path, CableSpan(listOf(u, v)))
+        }
+    }
+
+    @Test
+    fun highPanelDropContinuesOutwardAcrossTheWholeDescent() {
+        val port = WireTarget(CablePoint(.34, 2.34, 1.01), EthernetJack(0, 0, false))
+        val mark = WireTarget(CablePoint(.34, CableRouting.RADIUS, 3.5))
+        val points = requireNotNull(WireGeometry.Route(port, mark, emptyList()).minimum).points
+        val middle = points.filter { it.y in .5..1.9 }
+        assertTrue(middle.size > 8)
+        assertTrue(middle.last().z - middle.first().z > CableRouting.RADIUS)
+        for ((a, b) in points.zipWithNext()) assertTrue(b.z >= a.z && b.y <= a.y + 1e-8, "$a to $b")
+    }
+
+    @Test
     fun socketDropRoundsOntoThePileAndAvoidsEarlierVerticalLeads() {
         val port = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
         val mark = WireTarget(CablePoint(.34, CableRouting.RADIUS, 2.5))
