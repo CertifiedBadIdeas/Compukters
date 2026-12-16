@@ -35,6 +35,8 @@ class CableSolver(
         private const val GAP = 2 * CableRouting.RADIUS
         private const val CLEAR = GAP + .004
         private const val STEPS = 135
+        private const val GRAVITY = .00625
+        private const val SETTLING_BUDGET = 2 * STEPS
     }
 
     private val a = from?.let { start + it * SLEEVE } ?: start
@@ -334,10 +336,17 @@ class CableSolver(
         fun solve(): CableSpan? {
             var best = Double.POSITIVE_INFINITY
             var result: CableSpan? = null
+            // Share a bounded number of extra projection steps across all seeds.
+            // These apply no further gravity and only run if the span has not settled.
+            var remaining = SETTLING_BUDGET
             for (attempt in 0 until 8) {
                 seed(attempt)
-                for (step in 0 until STEPS) {
-                    val gravity = .005 * max(.0, 1 - step / (STEPS * .42))
+                for (step in 0 until STEPS + remaining) {
+                    if (step >= STEPS) {
+                        if (result != null) break
+                        remaining--
+                    }
+                    val gravity = GRAVITY * max(.0, 1 - step / (STEPS * .42))
                     for (i in 2 until last) {
                         val x = p[i]
                         x.y -= gravity

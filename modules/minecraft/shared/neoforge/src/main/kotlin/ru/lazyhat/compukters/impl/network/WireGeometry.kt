@@ -89,7 +89,11 @@ internal object WireGeometry {
         private val distance = a.point.distance(b.point)
         private val panel = from != null && to != null && to.dot(from) > .99999 && abs(from.dot(b.point - a.point)) < .00001
         private val tight = if (panel) minimumJumperMm(distance) else null
-        private val floor = min(left.last().y, right.last().y)
+        private fun support(target: WireTarget, axis: CablePoint?, length: Double): Double? {
+            if (axis == null) return target.point.y
+            if (level == null) return cableLead(target.point, target.jack).last().y
+            return WireTerrain.support(level, target.point + axis * SLEEVE_LENGTH, length)
+        }
         private val edges by lazy(LazyThreadSafetyMode.NONE) { crossingEdges(listOf(a.point, b.point), near, laid, 2.5) }
         private fun accepts(span: CableSpan) = space?.accepts(span) != false
 
@@ -132,6 +136,7 @@ internal object WireGeometry {
                 if (length < tight / 1000.0 - .0005) return null
                 if (length < tight / 1000.0 + MIN_BEND_RADIUS) taut(length)?.let { return it }
             }
+            val floor = min(support(a, from, length) ?: return null, support(b, to, length) ?: return null)
             // Discover solid shapes only along proposed paths, without scanning or
             // loading a bounding volume of chunks. Validate the final path again.
             repeat(4) {

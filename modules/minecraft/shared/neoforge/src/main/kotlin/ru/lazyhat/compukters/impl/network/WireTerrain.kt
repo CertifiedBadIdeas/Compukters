@@ -58,6 +58,26 @@ internal object WireTerrain {
         return enter to exit
     }
 
+    /** Probe below the exposed sleeve, not inside the equipment. Only a loaded
+     * collision surface within reach of the free cable can support its weight. */
+    fun support(level: Level, point: CablePoint, reach: Double): Double? {
+        val x = floor(point.x).toInt()
+        val z = floor(point.z).toInt()
+        val top = floor(point.y).toInt()
+        if (!level.hasChunkAt(BlockPos(x, top, z))) return null
+        val bottom = point.y - reach
+        for (y in top downTo floor(bottom - CableRouting.RADIUS).toInt()) {
+            val pos = BlockPos(x, y, z)
+            val shape = level.getBlockState(pos).getCollisionShape(level, pos)
+            val surface = shape.toAabbs().filter {
+                point.x - x in it.minX..it.maxX && point.z - z in it.minZ..it.maxZ &&
+                    y + it.maxY + CableRouting.RADIUS <= point.y + EPS
+            }.maxOfOrNull { y + it.maxY }
+            if (surface != null) return min(point.y, surface + CableRouting.RADIUS)
+        }
+        return bottom
+    }
+
     fun route(
         level: Level,
         a: CablePoint,
