@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Create kinetics
-description: Read and control adjacent or cable-connected Create kinetic devices from Guest Kotlin.
+description: Read and control adjacent or bound Create kinetic devices from Guest Kotlin.
 permalink: /CREATE-KINETICS/
 section: players
 ---
@@ -9,7 +9,7 @@ section: players
 # Create kinetics
 
 The optional Create addon exposes speedometers, stressometers, Rotation Speed Controllers, programmable pumps and programmable clutches on Minecraft 1.21.1.
-See the [Create overview]({{ '/CREATE/' | relative_url }}) for installation, project setup, peripheral cables, and
+See the [Create overview]({{ '/CREATE/' | relative_url }}) for installation, project setup, peripheral bindings, and
 device naming.
 
 The device classes also support shared typed discovery: `first`, `firstOrNull`, `filter`, `all`,
@@ -18,7 +18,7 @@ Use these typed providers for every device lookup.
 
 ## Named devices
 
-Give a kinetic device a unique name with the Peripheral Configurator, then acquire it over a connected cable:
+Give a kinetic device a unique name with the Peripheral Configurator, then acquire it by name from the bound computer:
 
 ```kotlin
 import create.kinetics.RotationController
@@ -36,7 +36,7 @@ fun main() {
 }
 ```
 
-Discovery uses loaded chunks only and never forces a chunk to load. Breaking the cable path makes subsequent
+Discovery uses loaded chunks only and never forces a chunk to load. Losing access to a remote device makes subsequent
 acquisitions unavailable. An already acquired handle remains tied to its exact block entity and never follows another
 device that later receives the same name.
 

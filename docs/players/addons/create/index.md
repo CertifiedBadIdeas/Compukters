@@ -91,18 +91,13 @@ provides a compatible installation.
 
 ## Connect and name devices
 
-Programs can reach a supported device on one of the computer's six adjacent sides. For a more distant device, place
-Peripheral Cables between it and the computer. Cables can branch and loop, and discovery stays within loaded chunks;
-there is no controller block to configure.
-
-Use a Peripheral Configurator on a supported device to assign a name, then acquire it by that name in a program. Names
-contain 1–32 lowercase letters, digits, underscores, or hyphens and begin with a letter. Shift-use clears a name.
-The name stays with the device across rewiring and world reloads. Names must be unique among devices reachable from a
-computer; a duplicate name causes acquisition to fail instead of selecting one device. The configurator can also show
-the devices reachable through a cable.
+Programs can reach a supported device on one of the computer's six adjacent sides. For a remote device,
+use the Peripheral Configurator in network mode to select the computer and bind the device.
+Switch to naming mode to inspect the computer's network or edit the device name.
+See [peripheral networks]({{ '/PERIPHERALS/' | relative_url }}) for naming rules and access range.
 
 Handles refer to the exact acquired device. If it is removed, replaced, unloaded, or disconnected from the computer,
-the handle expires. Reconnect and acquire a new handle to continue. Devices and cables never force chunks to load.
+the handle expires. Reconnect and acquire a new handle to continue. Discovery only checks loaded chunks.
 
 Start with the [kinetics guide]({{ '/CREATE-KINETICS/' | relative_url }}),
 [Stock Ticker guide]({{ '/CREATE-LOGISTICS/' | relative_url }}), or

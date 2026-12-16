@@ -137,7 +137,6 @@ internal data class ConfiguratorSnapshotPayload(
     val targetName: String?,
     val totalDevices: Int,
     val truncated: Boolean,
-    val topologyLimitExceeded: Boolean,
 )
 
 internal data class SaveReplyPayload(
@@ -201,7 +200,7 @@ private fun writeOpen(
     buffer.writeNullable(value.snapshot.targetName) { sink, name -> sink.writeUtf(name, 32) }
     buffer.writeVarInt(value.snapshot.totalDevices)
     buffer.writeBoolean(value.snapshot.truncated)
-    buffer.writeBoolean(value.snapshot.topologyLimitExceeded)
+    buffer.writeBoolean(false) // Reserved for existing clients.
 }
 
 private fun readOpen(buffer: RegistryFriendlyByteBuf): OpenPayload {
@@ -233,6 +232,8 @@ private fun readOpen(buffer: RegistryFriendlyByteBuf): OpenPayload {
         }
     val targetName = buffer.readNullable { it.readUtf(32) }
     val total = buffer.readVarInt().also { require(it in 0..1024) }
+    val truncated = buffer.readBoolean()
+    buffer.readBoolean() // Reserved.
     return OpenPayload(
         hand,
         ConfiguratorSnapshotPayload(
@@ -243,8 +244,7 @@ private fun readOpen(buffer: RegistryFriendlyByteBuf): OpenPayload {
             counts,
             targetName,
             total,
-            buffer.readBoolean(),
-            buffer.readBoolean(),
+            truncated,
         ),
     )
 }
@@ -279,7 +279,6 @@ private fun PeripheralConfiguratorSnapshot.toWire() =
         targetName,
         totalDevices,
         truncated,
-        topologyLimitExceeded,
     )
 
 private fun ConfiguratorSnapshotPayload.toDomain() =
@@ -292,7 +291,6 @@ private fun ConfiguratorSnapshotPayload.toDomain() =
         targetName,
         totalDevices,
         truncated,
-        topologyLimitExceeded,
     )
 
 private fun <T : Any> codec(

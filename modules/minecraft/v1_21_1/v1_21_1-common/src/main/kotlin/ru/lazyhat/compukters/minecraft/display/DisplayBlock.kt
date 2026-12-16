@@ -25,7 +25,6 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.phys.BlockHitResult
-import ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableTopologyCache
 import java.util.function.Supplier
 
 class DisplayBlock(
@@ -86,17 +85,6 @@ class DisplayBlock(
             BlockEntityTicker { _, _, _, entity -> (entity as? DisplayBlockEntity)?.serverTick() }
         }
 
-    override fun onPlace(
-        state: BlockState,
-        level: Level,
-        position: BlockPos,
-        oldState: BlockState,
-        movedByPiston: Boolean,
-    ) {
-        super.onPlace(state, level, position, oldState, movedByPiston)
-        PeripheralCableTopologyCache.invalidate(level)
-    }
-
     override fun onRemove(
         state: BlockState,
         level: Level,
@@ -108,7 +96,6 @@ class DisplayBlock(
             DisplayWorldAccess.remove(level, position)
         }
         super.onRemove(state, level, position, newState, movedByPiston)
-        if (state.block !== newState.block) PeripheralCableTopologyCache.invalidate(level)
     }
 
     companion object {

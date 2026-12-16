@@ -20,7 +20,6 @@ package ru.lazyhat.compukters.impl.network
 
 import net.minecraft.server.level.ServerLevel
 import net.neoforged.neoforge.event.level.ChunkEvent
-import ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 
 object ComputerCableLifecycle {
@@ -32,7 +31,6 @@ object ComputerCableLifecycle {
         val level = event.level as? ServerLevel ?: return
         WireInstall.clear(level)
         ComputerCableMessages.clear(level)
-        ComputerCableLinks.invalidate(level)
     }
 
     private fun invalidate(
@@ -41,7 +39,6 @@ object ComputerCableLifecycle {
     ) {
         if (level == null) return
         val action = {
-            ComputerCableLinks.invalidate(level)
             ComputerCableMessages.chunkChanged(level, chunk)
         }
         if (level.server.isSameThread) action() else level.server.execute(action)

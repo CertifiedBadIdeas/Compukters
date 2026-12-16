@@ -35,11 +35,11 @@ object IdePeripheralDiscovery {
         computer: BlockPos,
         includeUnavailable: Boolean = false,
     ): IdeTargetReply.NamedPeripherals {
-        val traversal = PeripheralWorldDiscovery.discover(level, computer)
-        require(traversal is PeripheralCableTraversal.Complete) { "Peripheral discovery limit exceeded" }
-        val names = PeripheralNetworkAccess.names(level, traversal.contacts)
+        val discovery = PeripheralWorldDiscovery.discover(level, computer)
+        require(discovery is PeripheralDiscovery.Complete) { "Peripheral discovery limit exceeded" }
+        val names = PeripheralNetworkAccess.names(level, discovery.contacts)
         val named =
-            traversal.contacts
+            discovery.contacts
                 .mapNotNull { identity -> names.nameOf(identity)?.let { identity to it } }
                 .distinctBy { (identity, _) -> reference(level, identity) ?: identity }
         if (includeUnavailable) return inspection(level, computer, named)
@@ -146,13 +146,13 @@ object IdePeripheralDiscovery {
         val normalized =
             runCatching { normalizePeripheralName(requestedName) }.getOrNull()
                 ?: return failure("Use 1–32 letters, digits, underscores or hyphens, starting with a letter")
-        val traversal =
-            PeripheralWorldDiscovery.discover(level, computer) as? PeripheralCableTraversal.Complete
+        val discovery =
+            PeripheralWorldDiscovery.discover(level, computer) as? PeripheralDiscovery.Complete
                 ?: return failure("Peripheral discovery limit exceeded")
         val identity =
-            traversal.contacts.firstOrNull { reference(level, it) == device }
+            discovery.contacts.firstOrNull { reference(level, it) == device }
                 ?: return failure("Device is unavailable or has been replaced; refresh Devices")
-        val names = PeripheralNetworkAccess.names(level, traversal.contacts)
+        val names = PeripheralNetworkAccess.names(level, discovery.contacts)
         if (names.nameOf(identity) != expectedName) return failure("Device name changed; refresh Devices before renaming")
         val directory = PeripheralNetworkStorage.get(level).directory
         val networkIds = setOfNotNull(directory.networkOf(device.instance)?.id, PeripheralNetworkAccess.network(level, computer)?.id)
@@ -166,7 +166,7 @@ object IdePeripheralDiscovery {
                         )
                 }
             }
-        if (conflictingMember || traversal.contacts.any { reference(level, it) != device && names.nameOf(it) == normalized }) {
+        if (conflictingMember || discovery.contacts.any { reference(level, it) != device && names.nameOf(it) == normalized }) {
             return failure("Another device in the network already uses this name")
         }
         PeripheralDeviceNames.setName(level, identity, normalized)

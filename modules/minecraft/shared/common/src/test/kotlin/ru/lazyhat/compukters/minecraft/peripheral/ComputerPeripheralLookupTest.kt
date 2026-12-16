@@ -25,8 +25,6 @@ import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralLookupStatus
 import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralLookupStatus.TOPOLOGY_LIMIT_EXCEEDED
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class ComputerPeripheralLookupTest {
     @Test
@@ -53,40 +51,24 @@ class ComputerPeripheralLookupTest {
             PeripheralDeviceDirectory(
                 listOf(PeripheralDeviceName(first, "motor"), PeripheralDeviceName(second, "motor")),
             )
-        val traversal = complete(first, second)
+        val discovery = complete(first, second)
 
-        assertEquals(AMBIGUOUS, lookupComputerPeripheral("create", "motor", traversal, directory).status)
-        assertEquals(INVALID_NAME, lookupComputerPeripheral("create", "not a name", traversal, directory).status)
+        assertEquals(AMBIGUOUS, lookupComputerPeripheral("create", "motor", discovery, directory).status)
+        assertEquals(INVALID_NAME, lookupComputerPeripheral("create", "not a name", discovery, directory).status)
     }
 
     @Test
-    fun `lookup rejects an incomplete bounded traversal`() {
-        val traversal = PeripheralCableTraversal.LimitExceeded(PeripheralCableLimit.CABLES, 4096)
+    fun `lookup rejects an incomplete bounded discovery`() {
+        val discovery = PeripheralDiscovery.LimitExceeded
 
         assertEquals(
             TOPOLOGY_LIMIT_EXCEEDED,
-            lookupComputerPeripheral("create", "motor", traversal, PeripheralDeviceDirectory()).status,
-        )
-    }
-
-    @Test
-    fun `reachability follows exact device identity independently of its name`() {
-        val device = identity("create", 1)
-        val traversal = complete(device)
-
-        assertTrue(isPeripheralReachable(device, traversal))
-        assertFalse(isPeripheralReachable(device.copy(deviceKey = "stressometer"), traversal))
-        assertFalse(isPeripheralReachable(identity("create", 2), traversal))
-        assertFalse(
-            isPeripheralReachable(
-                device,
-                PeripheralCableTraversal.LimitExceeded(PeripheralCableLimit.CABLES, 4096),
-            ),
+            lookupComputerPeripheral("create", "motor", discovery, PeripheralDeviceDirectory()).status,
         )
     }
 
     private fun complete(vararg identities: PeripheralDeviceIdentity) =
-        PeripheralCableTraversal.Complete(emptySet<BlockPos>(), identities.toSet())
+        PeripheralDiscovery.Complete(identities.toSet())
 
     private fun identity(
         providerId: String,

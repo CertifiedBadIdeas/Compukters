@@ -71,7 +71,6 @@ class PeripheralConfiguratorPayloadTest {
                     "motor",
                     3,
                     true,
-                    false,
                 ),
             )
 

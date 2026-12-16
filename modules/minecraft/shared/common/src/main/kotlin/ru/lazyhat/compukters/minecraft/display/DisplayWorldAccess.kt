@@ -12,7 +12,6 @@ import net.minecraft.server.level.ServerLevel
 import ru.lazyhat.compukters.core.display.DisplayPanel
 import ru.lazyhat.compukters.core.display.DisplaySurface
 import ru.lazyhat.compukters.minecraft.peripheral.DisplayNetworkAccess
-import ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableTopologyCache
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralNetworkStorage
 import java.util.UUID
 
@@ -248,7 +247,6 @@ internal object DisplayWorldAccess {
         } else {
             DisplayNetworkAccess.refresh(level, remaining)
         }
-        PeripheralCableTopologyCache.invalidate(level)
     }
 
     fun relocate(
@@ -319,7 +317,6 @@ internal object DisplayWorldAccess {
         val result = directory.create(origin.x, origin.y, origin.z, facings.indexOf(facing), columns.toInt(), rows.toInt(), panels)
         DisplayNetworkAccess.consolidate(level, networkSources, result)
         panels.forEach { panel -> level.getBlockEntity(position(result, panel.column, panel.row))?.setChanged() }
-        PeripheralCableTopologyCache.invalidate(level)
         return result
     }
 
@@ -340,7 +337,6 @@ internal object DisplayWorldAccess {
         DisplayNetworkAccess.split(level, id, screens)
         DisplayPublications.invalidate(level, id)
         screens.forEach { screen -> level.getBlockEntity(BlockPos(screen.originX, screen.originY, screen.originZ))?.setChanged() }
-        PeripheralCableTopologyCache.invalidate(level)
     }
 
     fun join(
@@ -423,7 +419,6 @@ internal object DisplayWorldAccess {
             candidate.setChanged()
         }
         DisplayNetworkAccess.consolidate(level, sources.toSet(), result)
-        PeripheralCableTopologyCache.invalidate(level)
     }
 }
 

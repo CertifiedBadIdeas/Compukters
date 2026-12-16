@@ -219,9 +219,9 @@ CompuktersAddonRegistry.register(ExampleAddonContract.guestApi(MyAddon::class.ja
 `CompuktersComputerContext` exposes the server level, computer position, and `adjacentDirection(side)` mapping without
 requiring the addon to link against Compukters block implementation classes.
 
-SDK 0.3.0 also lets an addon describe logical devices that a Compukters cable can touch. Pass a
+An addon can expose logical devices through block faces. Pass a
 `CompuktersPeripheralProvider` as the third registration argument. It receives the loaded server level, contacted
-block position, and the face of that block touched by the cable, then returns a canonical anchor and an optional
+block position, and the contacted face, then returns a canonical anchor and an optional
 bounded provider key:
 
 ```kotlin
@@ -243,7 +243,7 @@ registration call and side-based discovery unchanged.
 
 SDK 0.5.0 uses platform ABI 3 and standalone module format 5. Rebuild addon bundles against its base platform;
 older encoded bundles are rejected. The SDK retains `CompuktersComputerContext.isPeripheralReachable(device)` for validating retained handles against the
-computer's current loaded cable component. The check uses the canonical provider identity rather than the device name,
+computer's direct contacts and accessible network members. The check uses the canonical provider identity rather than the device name,
 so renaming the same reachable device does not redirect or invalidate its handle. Addons should latch the first
 `false` result when a handle must never revive after disconnection.
 

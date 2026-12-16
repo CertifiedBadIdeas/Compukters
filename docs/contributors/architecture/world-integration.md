@@ -84,7 +84,7 @@ Membership does not imply reachability. A computer resolves only loaded, same-di
 Euclidean radius (64 blocks by default), then deduplicates them with direct contacts. Discovery sorts canonical
 identities and rejects ambiguous reachable names. Networks are bounded to 1,024 members each, 4,096 networks and
 65,536 total members per world. Computers in a network are membership anchors, not Guest peripheral endpoints.
-Cable blocks no longer contribute discovery. Guest signatures and permanently stale handles remain unchanged.
+Discovery combines direct contacts with reachable members of the configured network.
 The optional `CompuktersPeripheralWorldIntegration` SDK adapter projects storage coordinates to live world positions
 and supplies already-loaded nearby block entities for configurator overlays. Ordinary worlds use the identity
 projection. Range checks and configurator proximity use logical poses on client and server and project both endpoints,

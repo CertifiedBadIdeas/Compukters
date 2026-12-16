@@ -36,23 +36,18 @@ import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import java.util.concurrent.CompletableFuture
 
-/** A passive bus and a switched subnet routed to a second cable, on both native transports. */
+/** A switched subnet routed to a second cable, on both native transports. */
 internal object ComputerNetworkGameTestScenario {
     fun run(helper: GameTestHelper) {
-        // An external passive bus fixture exercises sniffing without a production bus item.
-        ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableBlocks
-            .register { Blocks.BLUE_WOOL }
         val first = BlockPos(2, 2, 2)
         val second = BlockPos(6, 2, 2)
         val third = BlockPos(4, 2, 4)
-        val cables = (3..5).map { BlockPos(it, 2, 2) } + BlockPos(4, 2, 3)
+        val switch = BlockPos(4, 2, 2)
         helper.setBlock(first, CompuktersRegistry.COMPUTER.get())
         helper.setBlock(second, CompuktersRegistry.COMPUTER.get())
         helper.setBlock(third, CompuktersRegistry.COMPUTER.get())
-        cables.forEach {
-            helper.setBlock(it.below(), Blocks.STONE)
-            helper.setBlock(it, Blocks.BLUE_WOOL)
-        }
+        helper.setBlock(switch.below(), Blocks.REDSTONE_BLOCK)
+        helper.setBlock(switch, CompuktersRegistry.NETWORK_SWITCH.get())
         val a = helper.compuktersComputerBlockEntity(first)
         val b = helper.compuktersComputerBlockEntity(second)
         val c = helper.compuktersComputerBlockEntity(third)
@@ -88,6 +83,10 @@ internal object ComputerNetworkGameTestScenario {
             links += book.nextId
             book.put(EthernetRun(book.nextId, left, right, listOf(CableSpan(listOf(left.point, right.point)))))
         }
+
+        link(first, 0, switch, 3, true)
+        link(second, 0, switch, 1, true)
+        link(third, 0, switch, 2, true)
 
         fun output(index: Int): String {
             val computer = computers[index]
@@ -181,9 +180,8 @@ internal object ComputerNetworkGameTestScenario {
                 val level = helper.level
                 val port = helper.absolutePos(first)
                 val old = requireNotNull(ComputerCableMessages.segment(level, port))
-                helper.setBlock(BlockPos(3, 2, 5).below(), Blocks.STONE)
-                helper.setBlock(BlockPos(3, 2, 5), Blocks.BLUE_WOOL)
-                helper.assertTrue(old == ComputerCableMessages.segment(level, port), "unrelated cable interrupted the bus")
+                link(second, 1, fourth, 0, false)
+                helper.assertTrue(old == ComputerCableMessages.segment(level, port), "unrelated link interrupted the switch")
                 setup = launch(a, "network-disconnect")
             }.thenWaitUntil {
                 helper.assertTrue(setup?.isDone == true, "network disconnect setup is pending")
@@ -192,16 +190,19 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(output(0).contains("NETWORK-WAITING"), "Guest has not reached network receive")
             }.thenIdle(10)
             .thenExecute {
-                helper.setBlock(cables[1], Blocks.AIR)
-                ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
-                    .invalidate(helper.level)
-                ComputerCableMessages.changed(helper.level, helper.absolutePos(cables[1]), true)
-                helper.setBlock(cables[1], Blocks.BLUE_WOOL)
+                val level = helper.level
+                val other = helper.absolutePos(second)
+                val segment = requireNotNull(ComputerCableMessages.segment(level, other))
+                book.remove(links.removeAt(0))
+                helper.assertTrue(ComputerCableMessages.segment(level, other) == segment, "another port was disconnected")
             }.thenWaitUntil {
                 helper.assertTrue(output(0).contains("NETWORK-INTERRUPTED"), "Guest did not catch cable interruption as IOException")
             }.thenWaitUntil {
                 helper.assertTrue(prompts.ready(), "shells pending")
             }.thenExecute {
+                link(first, 0, switch, 3, true)
+            }.thenIdle(5)
+            .thenExecute {
                 setup = launch(c, "net-listen")
             }.thenWaitUntil {
                 helper.assertTrue(output(2).contains("LISTEN-READY"), "monitor pending")
@@ -209,19 +210,11 @@ internal object ComputerNetworkGameTestScenario {
             .thenExecute {
                 setup = launch(a, "net-emit")
             }.thenWaitUntil {
-                helper.assertTrue(output(2).contains("LISTEN-OK"), "passive bus missed unicast")
+                helper.assertTrue(output(2).contains("LISTEN-OK"), "switch did not flood unknown unicast")
             }.thenWaitUntil {
                 helper.assertTrue(prompts.ready(), "monitor active")
-            }.thenExecute {
-                cables.forEach { helper.setBlock(it, Blocks.AIR) }
-                helper.setBlock(cables[1], CompuktersRegistry.NETWORK_SWITCH.get())
-                helper.setBlock(cables[1].below(), Blocks.REDSTONE_BLOCK)
-                link(first, 0, cables[1], 3, true)
-                link(second, 0, cables[1], 1, true)
-                link(third, 0, cables[1], 2, true)
-                link(second, 1, fourth, 0, false)
             }.thenWaitUntil {
-                val state = helper.getBlockState(cables[1])
+                val state = helper.getBlockState(switch)
                 helper.assertTrue(NetworkSwitchBlock.PORTS.count { state.getValue(it) == 1 } == 3, "switch links pending")
             }.thenExecute {
                 setup =
@@ -245,7 +238,7 @@ internal object ComputerNetworkGameTestScenario {
             }.thenExecute {
                 setup = launch(a, "net-client")
             }.thenWaitUntil {
-                val state = helper.getBlockState(cables[1])
+                val state = helper.getBlockState(switch)
                 helper.assertTrue(NetworkSwitchBlock.PORTS.any { state.getValue(it) == 2 }, "no port traffic")
             }.thenWaitUntil {
                 val text = output(0)
@@ -257,9 +250,9 @@ internal object ComputerNetworkGameTestScenario {
                 val text = output(3)
                 helper.assertTrue(text.contains("ECHO-OK"), "UDP echo failed: $text")
             }.thenExecute {
-                helper.setBlock(cables[1].below(), Blocks.STONE)
+                helper.setBlock(switch.below(), Blocks.STONE)
             }.thenWaitUntil {
-                val state = helper.getBlockState(cables[1])
+                val state = helper.getBlockState(switch)
                 helper.assertTrue(NetworkSwitchBlock.PORTS.all { state.getValue(it) == 0 }, "unpowered switch still lit")
             }.thenExecute { links.forEach(book::remove) }
             .thenSucceed()

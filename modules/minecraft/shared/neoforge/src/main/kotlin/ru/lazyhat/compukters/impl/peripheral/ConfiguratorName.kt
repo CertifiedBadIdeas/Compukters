@@ -15,7 +15,6 @@ internal enum class NameStatus {
     INVALID,
     CURRENT,
     CONFLICT,
-    LIMIT,
     FREE,
     SAVING,
 }
@@ -25,7 +24,6 @@ internal class ConfiguratorName(
     private val mode: PeripheralConfiguratorMode,
     configuredName: String,
     private val deviceNames: Set<String>,
-    private val topologyLimitExceeded: Boolean,
 ) {
     private val current = configuredName.trim().lowercase()
     private val conflicts = mutableSetOf<String>()
@@ -42,7 +40,6 @@ internal class ConfiguratorName(
                 value == current -> NameStatus.CURRENT
                 value in conflicts -> NameStatus.CONFLICT
                 mode == PeripheralConfiguratorMode.INSPECT_NETWORK -> NameStatus.FREE
-                topologyLimitExceeded -> NameStatus.LIMIT
                 value in deviceNames -> NameStatus.CONFLICT
                 else -> NameStatus.FREE
             }

@@ -77,10 +77,10 @@ internal class ComputerSoundGameTest(
     override fun typeDescription(): MutableComponent = Component.literal("Compukters one-shot sound")
 }
 
-internal class PeripheralCableGameTest(
+internal class PeripheralBindingGameTest(
     testData: TestData<Holder<TestEnvironmentDefinition<*>>>,
 ) : GameTestInstance(testData) {
-    override fun run(helper: GameTestHelper) = PeripheralCableGameTestScenario.run(helper)
+    override fun run(helper: GameTestHelper) = PeripheralBindingGameTestScenario.run(helper)
 
     override fun codec(): MapCodec<out GameTestInstance> = MapCodec.unit(this)
 

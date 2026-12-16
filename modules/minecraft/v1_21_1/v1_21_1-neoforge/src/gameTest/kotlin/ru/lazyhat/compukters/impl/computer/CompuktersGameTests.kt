@@ -105,12 +105,12 @@ object CompuktersGameTests {
 
     @JvmStatic
     @GameTest(
-        batch = "peripheral_cable",
+        batch = "peripheral_binding",
         template = EMPTY_TEMPLATE,
         templateNamespace = "compukters",
         timeoutTicks = TIMEOUT_TICKS,
     )
-    fun peripheralCable(helper: GameTestHelper) = PeripheralCableGameTestScenario.run(helper)
+    fun peripheralBinding(helper: GameTestHelper) = PeripheralBindingGameTestScenario.run(helper)
 
     @JvmStatic
     @GameTest(

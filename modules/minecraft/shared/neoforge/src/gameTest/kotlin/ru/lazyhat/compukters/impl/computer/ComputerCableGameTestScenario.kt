@@ -28,7 +28,6 @@ import ru.lazyhat.compukters.impl.network.WireParts
 import ru.lazyhat.compukters.impl.network.WireTarget
 import ru.lazyhat.compukters.impl.network.hasAttachedModel
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
-import ru.lazyhat.compukters.minecraft.network.ComputerCableLinks
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
@@ -116,7 +115,7 @@ internal object ComputerCableGameTestScenario {
                 val run = book.at(socket)
                 helper.assertTrue(run?.mm == 8000, "patch cable lost its measured length")
                 helper.assertTrue(EthernetBook(book.snapshot()).at(socket) == run, "save/restore changed the run")
-                helper.assertTrue(ComputerCableLinks.peer(level, a) == b, "no remote PC")
+                helper.assertTrue(book.at(socket)?.end?.jack == EthernetJack(b.asLong(), 0, false), "no remote PC")
                 helper.assertTrue(
                     ComputerCableMessages.segment(level, a) != null &&
                         ComputerCableMessages.segment(level, a) == ComputerCableMessages.segment(level, b),
@@ -224,7 +223,10 @@ internal object ComputerCableGameTestScenario {
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
                 click(b)
             }.thenExecuteAfter(2) {
-                helper.assertTrue(ComputerCableLinks.peer(level, a) == b, "crimped cable could not be connected")
+                helper.assertTrue(
+                    book.at(socket)?.end?.jack == EthernetJack(b.asLong(), 0, false),
+                    "crimped cable could not be connected",
+                )
                 book.remove(requireNotNull(book.at(socket)).id)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
                 click(a)
@@ -681,7 +683,7 @@ internal object ComputerCableGameTestScenario {
                 val one = requireNotNull(book.at(socket))
                 val two = requireNotNull(book.at(EthernetJack(b.asLong(), 0, false)))
                 helper.assertTrue(one.id != two.id && one.mm + two.mm == total, "installed cable did not split")
-                helper.assertTrue(ComputerCableLinks.peer(level, a) == null && one.end.jack == null, "split did not break link")
+                helper.assertTrue(ComputerCableMessages.segment(level, a) == null && one.end.jack == null, "split did not break link")
                 book.remove(one.id)
                 book.remove(two.id)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
@@ -711,6 +713,21 @@ internal object ComputerCableGameTestScenario {
                     "lost cut tail",
                 )
                 book.remove(id)
+                helper.setBlock(second, CompuktersRegistry.NETWORK_SWITCH.get())
+                helper.setBlock(second.below(), Blocks.REDSTONE_BLOCK)
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
+            }.thenExecuteAfter(2) { click(a) }
+            .thenExecuteAfter(2) { click(b) }
+            .thenExecuteAfter(2) {
+                val south = EthernetJack(b.asLong(), 2, true)
+                val run = requireNotNull(book.at(socket))
+                helper.assertTrue(run.end.jack == south, "patch missed the south switch socket")
+                val port = ComputerCableMessages.interfaces(level, a).first()
+                helper.assertTrue(port?.branch == 3, "patch did not reach the south switch port")
+                helper.setBlock(second, Blocks.AIR)
+                helper.assertTrue(book.at(south) == null && book.at(socket)?.end?.jack == null, "removed switch retained a plug")
+                helper.assertTrue(ComputerCableMessages.segment(level, a) == null, "removed switch still connected")
+                book.remove(run.id)
             }.thenSucceed()
     }
 }

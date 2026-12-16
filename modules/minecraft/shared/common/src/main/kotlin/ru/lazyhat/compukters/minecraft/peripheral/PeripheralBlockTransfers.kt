@@ -142,8 +142,6 @@ object PeripheralBlockTransfers {
                 ru.lazyhat.compukters.minecraft.display.AttachedDisplayTransfers
                     .recover(source, destination, positions, committed)
                 entities.filter { it !is DisplayBlockEntity }.forEach(PeripheralNetworkAccess::refresh)
-                PeripheralCableTopologyCache.invalidate(source)
-                PeripheralCableTopologyCache.invalidate(destination)
             }
         }
     }
@@ -349,8 +347,6 @@ object PeripheralBlockTransfers {
                     active.get().remove(this)
                     DisplayWorldAccess.remove(source, block.from)
                 }
-            PeripheralCableTopologyCache.invalidate(source)
-            PeripheralCableTopologyCache.invalidate(destination)
         }
     }
 }

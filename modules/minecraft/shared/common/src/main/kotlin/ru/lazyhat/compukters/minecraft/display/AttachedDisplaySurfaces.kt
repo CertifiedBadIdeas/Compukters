@@ -17,7 +17,6 @@ import ru.lazyhat.compukters.core.display.DisplayPanel
 import ru.lazyhat.compukters.core.display.DisplaySurface
 import ru.lazyhat.compukters.minecraft.peripheral.DisplayNetworkAccess
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralBlockTransfers
-import ru.lazyhat.compukters.minecraft.peripheral.PeripheralCableTopologyCache
 import java.util.UUID
 
 /** The saved DisplayDirectory owns both block displays and face attachments. No backing blocks are replaced. */
@@ -73,7 +72,6 @@ object AttachedDisplaySurfaces {
             )
         DisplayWorldAccess.prepare(level, surface)
         DisplayNetworkAccess.consolidate(level, emptySet(), surface)
-        PeripheralCableTopologyCache.invalidate(level)
         return surface.id
     }
 

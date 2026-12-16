@@ -15,8 +15,8 @@ class ConfiguratorNameTest {
     @Test
     fun `device names are reserved only when renaming a device`() {
         val members = setOf("port_1", "port_2")
-        val network = ConfiguratorName(PeripheralConfiguratorMode.INSPECT_NETWORK, "network_1", members, false)
-        val device = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "port_1", members, false)
+        val network = ConfiguratorName(PeripheralConfiguratorMode.INSPECT_NETWORK, "network_1", members)
+        val device = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "port_1", members)
         for (name in listOf(network, device)) {
             assertEquals(NameStatus.CURRENT, name.status)
             name.edit(" " + name.value.uppercase() + " ")
@@ -35,7 +35,7 @@ class ConfiguratorNameTest {
 
     @Test
     fun `only a valid available name can be submitted and only once until a reply`() {
-        val name = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "", emptySet(), false)
+        val name = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "", emptySet())
         assertEquals(NameStatus.EMPTY, name.status)
         for (input in listOf("  ", "_ab", "0ab", "a b", "a.b", "a".repeat(33))) {
             name.edit(input)
@@ -56,16 +56,5 @@ class ConfiguratorNameTest {
         assertNull(name.beginSave())
         name.edit("fresh")
         assertEquals("fresh", name.beginSave())
-    }
-
-    @Test
-    fun `only device names require complete discovery`() {
-        val name = ConfiguratorName(PeripheralConfiguratorMode.EDIT_DEVICE, "", emptySet(), true)
-        val network = ConfiguratorName(PeripheralConfiguratorMode.INSPECT_NETWORK, "network_1", emptySet(), true)
-        network.edit("pump")
-        assertEquals("pump", network.beginSave())
-        name.edit("pump")
-        assertEquals(NameStatus.LIMIT, name.status)
-        assertNull(name.beginSave())
     }
 }

@@ -180,7 +180,7 @@ replacement.
 handles with side acquisition`; `ComputerPeripheralLookupTest`; and neutral addon IDE
 diagnostic/completion/parameter-information tests. The standalone addon GameTest
 `CreatePeripheralGameTests.namedKineticLifecycle` compiles and executes a Guest program against motor-driven
-real gauges and a rotation controller, including cable cuts, reconnection, block replacement and configurator
+real gauges and a rotation controller, including unbinding, rebinding, block replacement and configurator
 conflicts. See [Create addon]({{ '/CREATE/' | relative_url }}) for setup and [Create
 kinetics]({{ '/CREATE-KINETICS/' | relative_url }}) for the API.
 
@@ -206,8 +206,8 @@ stay bound to the selected Fluid Tank segment and controller.
 
 **Evidence:** `BoilerHostStateTest`, the independent Create addon `check`, and its packaged Guest API bundle.
 `CreateBoilerGameTests.namedBoilerLifecycle` executes a Guest program through a real non-controller tank
-segment, with water supplied through Create's fluid capability, passive heat, engine/tank changes and cable
-reconnection. See [Create boilers]({{ '/CREATE-BOILERS/' | relative_url }}).
+segment, with water supplied through Create's fluid capability, passive heat, engine/tank changes and peripheral
+rebinding. See [Create boilers]({{ '/CREATE-BOILERS/' | relative_url }}).
 
 ### Addon Guest API bundles
 

@@ -49,7 +49,7 @@ internal abstract class ConfiguratorBaseScreen(
         private set
     private lateinit var layout: ConfiguratorLayout
     private val nameEdit =
-        ConfiguratorName(snapshot.mode, snapshot.configuredName, snapshot.nameCounts.keys, snapshot.topologyLimitExceeded)
+        ConfiguratorName(snapshot.mode, snapshot.configuredName, snapshot.nameCounts.keys)
     private lateinit var saveButton: Button
     private var saveResult: PeripheralConfiguratorSaveResult? = null
     protected val scroll = IdeScrollbarInteraction()
@@ -74,7 +74,7 @@ internal abstract class ConfiguratorBaseScreen(
         val value = nameBox?.value ?: snapshot.configuredName
         scroll.release()
         val offset = if (::layout.isInitialized) layout.first else 0
-        layout = ConfiguratorLayout(width, height, if (snapshot.topologyLimitExceeded) 0 else snapshot.entries.size, offset, editing)
+        layout = ConfiguratorLayout(width, height, snapshot.entries.size, offset, editing)
         buttons.clear()
         removals.clear()
 
@@ -163,7 +163,7 @@ internal abstract class ConfiguratorBaseScreen(
         scrollX: Double,
         scrollY: Double,
     ): Boolean {
-        if (!layout.list.containsPoint(mouseX, mouseY) || snapshot.topologyLimitExceeded || scrollY == 0.0) {
+        if (!layout.list.containsPoint(mouseX, mouseY) || scrollY == 0.0) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
         }
         if (!scroll.active) scrollTo(layout.first + if (scrollY > 0) -1 else 1)
@@ -208,7 +208,6 @@ internal abstract class ConfiguratorBaseScreen(
             NameStatus.FREE -> label("free") to IdeColors.ONLINE
             NameStatus.CURRENT -> label("current") to IdeColors.ACCENT
             NameStatus.CONFLICT -> label("conflict") to IdeColors.ERROR
-            NameStatus.LIMIT -> label("limit") to IdeColors.WARNING
             NameStatus.SAVING -> label("saving") to IdeColors.MUTED
         }
     }
@@ -273,9 +272,8 @@ internal abstract class ConfiguratorBaseScreen(
         draw(page, pageLeft, summaryY, IdeColors.MUTED)
         IdeWindowSurface.roundedFill(canvas, layout.list, IdeColors.PANEL_ALT)
         if (layout.end == 0) {
-            val limit = snapshot.topologyLimitExceeded
-            val empty = label(if (limit) "limit" else "empty").string
-            draw(fit(empty, right - left - 16), left + 8, layout.list.top + 10, if (limit) IdeColors.WARNING else IdeColors.MUTED)
+            val empty = label("empty").string
+            draw(fit(empty, right - left - 16), left + 8, layout.list.top + 10, IdeColors.MUTED)
         }
         for (index in layout.first until layout.end) {
             val row = layout.row(index)

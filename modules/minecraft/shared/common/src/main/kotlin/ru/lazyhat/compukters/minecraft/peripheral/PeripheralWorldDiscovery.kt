@@ -21,61 +21,8 @@ package ru.lazyhat.compukters.minecraft.peripheral
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.world.level.Level
-import net.minecraft.world.level.block.Block
-import net.minecraft.world.level.block.state.BlockState
 import ru.lazyhat.compukters.minecraft.computer.ComputerAddonHosts
 import ru.lazyhat.compukters.minecraft.computer.ComputerPeripheralIdentity
-import java.util.WeakHashMap
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.function.Supplier
-
-object PeripheralCableBlocks {
-    private val blocks = CopyOnWriteArrayList<Supplier<out Block>>()
-
-    @JvmStatic
-    fun register(block: Supplier<out Block>) {
-        blocks += block
-    }
-
-    internal fun contains(state: BlockState): Boolean = blocks.any { candidate -> state.block === candidate.get() }
-}
-
-internal data class PeripheralCableContact(
-    val position: BlockPos,
-    val face: Direction,
-)
-
-object PeripheralCableTopologyCache {
-    private val levels = WeakHashMap<ServerLevel, MutableMap<BlockPos, PeripheralCableTraversal<BlockPos, PeripheralCableContact>>>()
-
-    @JvmStatic
-    fun invalidate(level: Level) {
-        if (level is ServerLevel) {
-            check(level.server.isSameThread) { "peripheral cable cache must be invalidated on the server thread" }
-            levels.remove(level)
-        }
-    }
-
-    internal fun getOrCompute(
-        level: ServerLevel,
-        computerPosition: BlockPos,
-        discover: () -> PeripheralCableTraversal<BlockPos, PeripheralCableContact>,
-    ): PeripheralCableTraversal<BlockPos, PeripheralCableContact> {
-        val cache = levels.getOrPut(level, ::linkedMapOf)
-        val key = computerPosition.immutable()
-        cache[key]?.let { return it }
-        return discover().also { traversal ->
-            val contactCount = (traversal as? PeripheralCableTraversal.Complete)?.contacts?.size ?: 0
-            val cachedContacts = cache.values.sumOf { (it as? PeripheralCableTraversal.Complete)?.contacts?.size ?: 0 }
-            if (cache.size >= MAXIMUM_COMPUTER_ENTRIES || cachedContacts + contactCount > MAXIMUM_CACHED_CONTACTS) cache.clear()
-            cache[key] = traversal
-        }
-    }
-
-    private const val MAXIMUM_COMPUTER_ENTRIES = 1024
-    private const val MAXIMUM_CACHED_CONTACTS = 65_536
-}
 
 internal object PeripheralDeviceNames {
     fun hasContact(
@@ -186,18 +133,18 @@ object ComputerPeripheralLookup {
         providerId: String,
         requestedName: String,
     ): ComputerPeripheralLookupResult {
-        val traversal = PeripheralWorldDiscovery.discover(level, computerPosition)
-        if (providerId == "compukters-display" && traversal is PeripheralCableTraversal.Complete) {
+        val discovery = PeripheralWorldDiscovery.discover(level, computerPosition)
+        if (providerId == "compukters-display" && discovery is PeripheralDiscovery.Complete) {
             return runCatching {
                 ru.lazyhat.compukters.minecraft.display.DisplayNames
-                    .lookup(level, requestedName, traversal.contacts)
+                    .lookup(level, requestedName, discovery.contacts)
             }.getOrElse { ComputerPeripheralLookupResult(ComputerPeripheralLookupStatus.INVALID_NAME) }
         }
         return lookupComputerPeripheral(
             providerId,
             requestedName,
-            traversal,
-            PeripheralNetworkAccess.names(level, (traversal as? PeripheralCableTraversal.Complete)?.contacts.orEmpty()),
+            discovery,
+            PeripheralNetworkAccess.names(level, (discovery as? PeripheralDiscovery.Complete)?.contacts.orEmpty()),
         )
     }
 
@@ -252,17 +199,17 @@ object ComputerPeripheralNames {
 internal fun lookupComputerPeripheral(
     providerId: String,
     requestedName: String,
-    traversal: PeripheralCableTraversal<BlockPos, PeripheralDeviceIdentity>,
+    discovery: PeripheralDiscovery,
     directory: PeripheralDeviceDirectory,
 ): ComputerPeripheralLookupResult {
     val reachable =
-        when (traversal) {
-            is PeripheralCableTraversal.LimitExceeded -> {
+        when (discovery) {
+            PeripheralDiscovery.LimitExceeded -> {
                 return ComputerPeripheralLookupResult(ComputerPeripheralLookupStatus.TOPOLOGY_LIMIT_EXCEEDED)
             }
 
-            is PeripheralCableTraversal.Complete -> {
-                traversal.contacts.filter { identity -> identity.providerId == providerId }
+            is PeripheralDiscovery.Complete -> {
+                discovery.contacts.filter { identity -> identity.providerId == providerId }
             }
         }
     val lookup =
@@ -293,88 +240,48 @@ internal fun lookupComputerPeripheral(
     }
 }
 
-internal fun isPeripheralReachable(
-    identity: PeripheralDeviceIdentity,
-    traversal: PeripheralCableTraversal<BlockPos, PeripheralDeviceIdentity>,
-): Boolean = traversal is PeripheralCableTraversal.Complete && identity in traversal.contacts
+internal sealed interface PeripheralDiscovery {
+    data class Complete(
+        val contacts: Set<PeripheralDeviceIdentity>,
+    ) : PeripheralDiscovery
+
+    data object LimitExceeded : PeripheralDiscovery
+}
 
 internal object PeripheralWorldDiscovery {
+    private const val MAX_CONTACTS = 1024
+
     fun discover(
         level: ServerLevel,
         computerPosition: BlockPos,
-    ): PeripheralCableTraversal<BlockPos, PeripheralDeviceIdentity> {
+    ): PeripheralDiscovery {
         check(level.server.isSameThread) { "peripheral discovery must run on the server thread" }
-        val direct = resolveContacts(level, PeripheralCableTraversal.Complete(emptySet(), contacts(level, computerPosition).toSet()))
-        if (direct !is PeripheralCableTraversal.Complete) return direct
-        val network = PeripheralNetworkAccess.network(level, computerPosition)
-        val remote =
-            network
-                ?.members
-                .orEmpty()
-                .mapNotNull { member -> PeripheralNetworkAccess.reachableIdentity(level, computerPosition, member) }
-        val combined = (direct.contacts + remote).toSet()
-        return if (combined.size > DEFAULT_LIMITS.maximumContacts) {
-            PeripheralCableTraversal.LimitExceeded(PeripheralCableLimit.CONTACTS, DEFAULT_LIMITS.maximumContacts)
-        } else {
-            direct.copy(contacts = combined)
+        val contacts = linkedSetOf<PeripheralDeviceIdentity>()
+        for (direction in Direction.entries) {
+            val position = computerPosition.relative(direction)
+            if (!level.hasChunkAt(position)) continue
+            contacts.addAll(PeripheralDeviceNames.resolveContact(level, position, direction.opposite))
+            if (contacts.size > MAX_CONTACTS) return PeripheralDiscovery.LimitExceeded
         }
+        val network = PeripheralNetworkAccess.network(level, computerPosition)
+        for (member in network?.members.orEmpty()) {
+            val identity = PeripheralNetworkAccess.reachableIdentity(level, computerPosition, member) ?: continue
+            contacts.add(identity)
+            if (contacts.size > MAX_CONTACTS) return PeripheralDiscovery.LimitExceeded
+        }
+        return PeripheralDiscovery.Complete(contacts)
     }
 
     fun discoverFromDevice(
         level: ServerLevel,
         contactedPosition: BlockPos,
-    ): PeripheralCableTraversal<BlockPos, PeripheralDeviceIdentity> {
+    ): Set<PeripheralDeviceIdentity> {
         check(level.server.isSameThread) { "peripheral discovery must run on the server thread" }
-        val network = PeripheralNetworkAccess.network(level, contactedPosition)
-        return PeripheralCableTraversal.Complete(
-            emptySet(),
-            network
-                ?.members
-                .orEmpty()
-                .filterNot { it.isComputer }
-                .map { it.identity }
-                .toSet(),
-        )
+        return PeripheralNetworkAccess
+            .network(level, contactedPosition)
+            ?.members
+            .orEmpty()
+            .filterNot { it.isComputer }
+            .mapTo(linkedSetOf()) { it.identity }
     }
-
-    fun discoverFromCable(
-        level: ServerLevel,
-        cablePosition: BlockPos,
-    ): PeripheralCableTraversal<BlockPos, PeripheralDeviceIdentity> {
-        check(level.server.isSameThread)
-        return PeripheralCableTraversal.Complete(emptySet(), emptySet())
-    }
-
-    // Keep empty and currently unloaded positions: provider availability can change without rewiring.
-    private fun contacts(
-        level: ServerLevel,
-        cable: BlockPos,
-    ): List<PeripheralCableContact> =
-        Direction.entries.mapNotNull { direction ->
-            val position = cable.relative(direction).immutable()
-            if (level.hasChunkAt(position) && PeripheralCableBlocks.contains(level.getBlockState(position))) {
-                null
-            } else {
-                PeripheralCableContact(position, direction.opposite)
-            }
-        }
-
-    private fun resolveContacts(
-        level: ServerLevel,
-        traversal: PeripheralCableTraversal<BlockPos, PeripheralCableContact>,
-    ): PeripheralCableTraversal<BlockPos, PeripheralDeviceIdentity> =
-        resolvePeripheralCableContacts(traversal, DEFAULT_LIMITS.maximumContacts) { contact ->
-            if (level.hasChunkAt(contact.position)) {
-                PeripheralDeviceNames.resolveContact(level, contact.position, contact.face)
-            } else {
-                emptyList()
-            }
-        }
-
-    private val DEFAULT_LIMITS =
-        PeripheralCableLimits(
-            maximumCables = 4096,
-            maximumNeighborVisits = 24_576,
-            maximumContacts = 1024,
-        )
 }

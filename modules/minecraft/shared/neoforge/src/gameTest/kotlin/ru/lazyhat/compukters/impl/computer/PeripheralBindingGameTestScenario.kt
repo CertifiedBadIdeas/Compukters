@@ -37,23 +37,18 @@ import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorContext
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorSaveResult
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorServer
 
-internal object PeripheralCableGameTestScenario {
+internal object PeripheralBindingGameTestScenario {
     private var providerRegistered = false
     private val providerCalls = mutableMapOf<BlockPos, Int>()
 
     fun run(helper: GameTestHelper) {
         registerProvider()
         val computer = BlockPos(2, 2, 2)
-        val junction = BlockPos(4, 2, 2)
         val firstDevice = BlockPos(5, 2, 3)
         val secondDevice = BlockPos(5, 2, 1)
-        val cable = Blocks.BLUE_WOOL
 
         helper.setBlock(computer, CompuktersRegistry.COMPUTER.get())
         verifyDirectContacts(helper, computer)
-        listOf(BlockPos(3, 2, 2), junction, BlockPos(4, 2, 3), BlockPos(4, 2, 1)).forEach { position ->
-            helper.setBlock(position, cable)
-        }
         helper.setBlock(firstDevice, Blocks.BARREL)
         helper.setBlock(secondDevice, Blocks.DROPPER)
 
@@ -68,7 +63,6 @@ internal object PeripheralCableGameTestScenario {
         helper
             .startSequence()
             .thenExecuteAfter(2) {
-                // Physical legacy cables do not grant remote peripheral access anymore.
                 assertStatus(helper, computer, "input", ComputerPeripheralLookupStatus.MISSING)
                 assertStatus(helper, computer, "output", ComputerPeripheralLookupStatus.MISSING)
                 PeripheralNetworkGameTestFixtures.bind(helper, computer, firstDevice, secondDevice)
@@ -150,8 +144,6 @@ internal object PeripheralCableGameTestScenario {
                 )
                 verifyConfiguratorSave(helper, computer, firstIdentity, secondIdentity)
 
-                // Membership is independent of cable topology.
-                helper.setBlock(junction, Blocks.AIR)
                 assertFound(helper, computer, "input", firstIdentity.anchor)
                 PeripheralNetworkGameTestFixtures.unbind(helper, firstDevice)
                 assertStatus(helper, computer, "input", ComputerPeripheralLookupStatus.MISSING)
@@ -349,17 +341,18 @@ internal object PeripheralCableGameTestScenario {
         assertStatus(helper, computer, "diagonal", ComputerPeripheralLookupStatus.MISSING)
         helper.setBlock(diagonal, Blocks.AIR)
 
-        // One logical identity touched directly and through a cable must not become ambiguous.
+        // One logical identity touched directly and through a binding must not become ambiguous.
         val adjacent = computer.east()
         helper.setBlock(adjacent, Blocks.BARREL)
         val identity = ComputerPeripheralIdentity(TEST_PROVIDER_ID, helper.absolutePos(adjacent), FIRST_DEVICE_KEY)
+        PeripheralNetworkGameTestFixtures.bind(helper, computer, adjacent)
         ComputerPeripheralNames.setName(level, identity, "both_paths")
-        helper.setBlock(computer.above(), Blocks.BLUE_WOOL)
-        helper.setBlock(adjacent.above(), Blocks.BLUE_WOOL)
         assertFound(helper, computer, "both_paths", identity.anchor)
-        helper.setBlock(computer.above(), Blocks.AIR)
-        assertFound(helper, computer, "both_paths", identity.anchor)
-        helper.setBlock(adjacent.above(), Blocks.AIR)
+        PeripheralNetworkGameTestFixtures.unbind(helper, adjacent)
+        helper.assertTrue(
+            ComputerPeripheralLookup.isReachable(level, helper.absolutePos(computer), identity),
+            "direct contact lost after unbinding",
+        )
         helper.setBlock(adjacent, Blocks.AIR)
     }
 
@@ -425,7 +418,7 @@ internal object PeripheralCableGameTestScenario {
         if (providerRegistered) return
         ComputerAddonHosts.register(
             ComputerAddonHostFactory { _, _, _ -> null },
-            registrationIdentity = PeripheralCableGameTestScenario,
+            registrationIdentity = PeripheralBindingGameTestScenario,
             peripheralProvider =
                 ComputerPeripheralProvider { level, position, contactedFace ->
                     providerCalls[position.immutable()] = (providerCalls[position] ?: 0) + 1

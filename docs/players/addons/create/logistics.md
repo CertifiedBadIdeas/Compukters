@@ -9,12 +9,12 @@ section: players
 # Create logistics
 
 The optional Create addon exposes Stock Tickers on Minecraft 1.21.1. See the
-[Create overview]({{ '/CREATE/' | relative_url }}) for installation, project setup, peripheral cables, and device
+[Create overview]({{ '/CREATE/' | relative_url }}) for installation, project setup, peripheral bindings, and device
 naming. Accepting a `Logistics` completion in the attached IDE can enable the addon for a project.
 
-A computer can acquire a Stock Ticker on an adjacent side or by its persistent Peripheral Configurator name across
-loaded Peripheral Cables. The sides are relative to the computer's front. A handle belongs to the exact block entity
-that was acquired. Removal, replacement, unloading, or observed cable disconnection invalidates it; reconnecting does
+A computer can acquire a Stock Ticker on an adjacent side or by its persistent Peripheral Configurator name in
+the same peripheral network. The sides are relative to the computer's front. A handle belongs to the exact block entity
+that was acquired. Removal, replacement, unloading, or loss of access invalidates it; reconnecting does
 not rebind the old handle.
 
 The device classes also support shared typed discovery: `first`, `firstOrNull`, `filter`, `all`,
@@ -36,7 +36,7 @@ fun main() {
 }
 ```
 
-`StockTicker.at(Side.front)` and the other five side accessors use an adjacent block instead of a cable name.
+`StockTicker.at(Side.front)` and the other five side accessors use an adjacent block instead of a device name.
 `snapshot()` captures an immutable list of at most 256 entries. Each entry has a registry item ID, a display name, and
 an available count. Its index identifies the **exact ItemStack variant**, including components: two entries may have
 the same item ID and different names or components. The list does not change after capture. `findItem(itemId, 0)` searches

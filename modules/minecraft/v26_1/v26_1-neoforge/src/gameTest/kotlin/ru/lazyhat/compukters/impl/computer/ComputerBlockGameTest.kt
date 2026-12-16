@@ -104,8 +104,8 @@ object ComputerBlockGameTest {
             GraphicalDisplayHibernationGameTest(testData("graphical_display_hibernation")),
         )
         event.registerTest(
-            Identifier.fromNamespaceAndPath(MOD_ID, "peripheral_cable"),
-            PeripheralCableGameTest(testData("peripheral_cable")),
+            Identifier.fromNamespaceAndPath(MOD_ID, "peripheral_binding"),
+            PeripheralBindingGameTest(testData("peripheral_binding")),
         )
         event.registerTest(
             Identifier.fromNamespaceAndPath(MOD_ID, "vm_actor_service"),

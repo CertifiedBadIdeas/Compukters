@@ -22,6 +22,10 @@ plugins {
 
 val nativeIntegrationTest = sourceSets.create("nativeIntegrationTest")
 
+// In-memory reference transport for the unit and native VM suites.
+kotlin.sourceSets.named("test") { kotlin.srcDir("src/sharedTest/kotlin") }
+kotlin.sourceSets.named(nativeIntegrationTest.name) { kotlin.srcDir("src/sharedTest/kotlin") }
+
 kotlin.target.compilations.named(nativeIntegrationTest.name) {
     associateWith(kotlin.target.compilations.getByName("main"))
 }

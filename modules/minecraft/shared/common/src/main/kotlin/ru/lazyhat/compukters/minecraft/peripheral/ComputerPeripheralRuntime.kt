@@ -127,13 +127,13 @@ class ComputerPeripheralRuntime internal constructor(
 
     private fun discover(): List<PeripheralIdentity<PeripheralCheckpointLocation>> {
         requireServerThread()
-        return when (val traversal = PeripheralWorldDiscovery.discover(level, computer)) {
-            is PeripheralCableTraversal.LimitExceeded -> {
+        return when (val discovery = PeripheralWorldDiscovery.discover(level, computer)) {
+            PeripheralDiscovery.LimitExceeded -> {
                 throw PeripheralFailure(HostFailureKind.UNAVAILABLE, "Peripheral discovery limit exceeded")
             }
 
-            is PeripheralCableTraversal.Complete -> {
-                traversal.contacts
+            is PeripheralDiscovery.Complete -> {
+                discovery.contacts
                     .distinct()
                     .sortedWith(
                         compareBy({ it.anchor.x }, { it.anchor.y }, { it.anchor.z }, { it.providerId }, { it.deviceKey }),

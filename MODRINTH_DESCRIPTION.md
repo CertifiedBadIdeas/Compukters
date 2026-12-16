@@ -37,8 +37,8 @@ Programs can start other programs, wait for terminal input, and play computer so
 
 ## Show program output in the world
 
-The base mod includes a one-block text display with a 20-column, 10-row grid. Place it beside a computer or connect
-it through named peripheral cables. Programs can write text at any grid position, and the screen clears when the
+The base mod includes a one-block text display with a 20-column, 10-row grid. Place it beside a computer or bind
+it with the Peripheral Configurator. Programs can write text at any grid position, and the screen clears when the
 computer stops or disconnects. The display shows text but does not receive player input.
 
 ## Automate with redstone
@@ -54,8 +54,8 @@ Programs can read and control redstone on all six sides of a computer. They can:
 
 Install the separately distributed Create addon alongside Create 6.0.x to connect programs to Create machinery.
 Read speedometers and stressometers, control Rotation Speed Controllers, search Stock Ticker inventory and request
-packages, or show a steam boiler's water, heat, and level on a display. Connect devices directly or by name through
-branching peripheral cables. The base mod works without Create.
+packages, or show a steam boiler's water, heat, and level on a display. Place devices next to the computer or bind them with
+the Peripheral Configurator. The base mod works without Create.
 
 ## Compatibility
 

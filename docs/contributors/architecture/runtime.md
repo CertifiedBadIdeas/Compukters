@@ -363,7 +363,7 @@ adjacent Compukters projects, selecting the self-contained `namedElements` devel
 Maven Local runtime. The API and adapter share the independent SDK version; the runtime-only development mod retains
 the product version. The Compukters root does not include or invoke Create tasks, so the base platform, shared
 Minecraft code, and 26.1 code have no direct Create ownership. The adapter resolves adjacent loaded positions or
-named devices across loaded peripheral cables and binds handles to exact block-entity identities, preventing replacement
+named devices via direct contact or configurator bindings and binds handles to exact block-entity identities, preventing replacement
 from silently rebinding a running Guest program. Stock Ticker snapshots and package requests remain inside that addon
 and use the same bounded server-thread host boundary.
 The server compiler configuration derives its selected module names and content hashes from the advertised target

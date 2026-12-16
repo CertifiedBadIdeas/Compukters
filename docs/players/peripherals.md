@@ -66,7 +66,8 @@ The published image remains visible after the program exits. An adjacent display
 
 A computer has two independent rear Ethernet jacks. Facing the back, the right jack is interface 0
 and the left jack is interface 1. A patch cable can connect these two jacks on the same computer. Crossings keep the lines separate.
-Connect up to four computers to a Network Switch, one per horizontal face. Power it with redstone.
+Plug an Ethernet cable into each horizontal port of a Network Switch to connect up to four computers.
+Power the switch with redstone.
 Green indicates a live port and amber marks traffic. A switch learns source addresses, floods
 broadcasts and unknown destinations, and forwards known unicast to the destination port.
 For separate subnets, use both interfaces on a computer running a router program.

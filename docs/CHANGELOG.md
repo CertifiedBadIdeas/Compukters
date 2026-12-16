@@ -38,8 +38,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   Tension lifts nearby marks and releases your grip at the length limit.
   Only the outer end of a reel is accessible. Loose coils over 10 m require a reel. Legacy cable blocks and items are
   removed without conversion.
-  The four-port Network Switch learns sender addresses and shows
-  link and traffic indicators while powered by redstone. Computers support two independent interfaces,
+  The Network Switch accepts Ethernet plugs on its four horizontal ports. When powered by redstone,
+  it learns sender addresses and shows link and traffic indicators. Computers support two independent interfaces,
   timed receives and passive observation. Guest Kotlin adds IPv4 neighbor discovery and conflict probes,
   UDP sockets, static routing, address leases and local DNS. Recompile programs for network ABI 3.
   The [network guide]({{ '/PERIPHERALS/' | relative_url }}) includes a routed example.

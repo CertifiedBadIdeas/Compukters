@@ -83,7 +83,7 @@ The standalone build extracts the pinned upstream Sable libraries for Loom; thes
 ### Lifecycle evidence
 
 Standalone `check` verifies the archive and both ordinary and vector GameTest sources. Real Guest programs exercise
-exclusive ownership, invalid inputs, typed observations, cable loss, completion, explicit close, tiny input clearing,
+exclusive ownership, invalid inputs, typed observations, loss of access, completion, explicit close, tiny input clearing,
 computer removal, NBT copies and actual Sable assembly. Vector tests also preserve live redstone steering signals and
 client packets. The shared dev stand composes these scenarios with Create and Sable tests and pinned Aeronautics.
 Mount observations are checked in the ordinary world and on an assembled four-engine Sable platform with rotated

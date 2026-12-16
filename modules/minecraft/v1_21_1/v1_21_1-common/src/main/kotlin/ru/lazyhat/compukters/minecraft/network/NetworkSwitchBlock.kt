@@ -20,35 +20,18 @@ package ru.lazyhat.compukters.minecraft.network
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import net.minecraft.world.item.context.BlockPlaceContext
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
 import net.minecraft.world.level.block.state.properties.IntegerProperty
-import ru.lazyhat.compukters.core.network.CableNode
 
 class NetworkSwitchBlock(
     properties: BlockBehaviour.Properties,
 ) : Block(properties) {
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
         for (port in PORTS) builder.add(port)
-    }
-
-    override fun getStateForPlacement(context: BlockPlaceContext): BlockState? =
-        if (ComputerCableLinks.allowPlacement(context, CableNode.SWITCH)) defaultBlockState() else null
-
-    override fun onPlace(
-        state: BlockState,
-        level: Level,
-        position: BlockPos,
-        oldState: BlockState,
-        movedByPiston: Boolean,
-    ) {
-        super.onPlace(state, level, position, oldState, movedByPiston)
-        ComputerCableLinks.invalidate(level)
-        if (oldState.block !== state.block) ComputerCableMessages.changed(level, position, true)
     }
 
     override fun onRemove(
@@ -66,8 +49,6 @@ class NetworkSwitchBlock(
                 .get(level)
                 .detach(position)
         }
-        ComputerCableLinks.invalidate(level)
-        if (newState.block !== state.block) ComputerCableMessages.changed(level, position, true)
     }
 
     companion object {

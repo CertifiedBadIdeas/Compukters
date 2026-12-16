@@ -97,7 +97,7 @@ checked. Incomplete observations do not imply absence; these diagnostics do not 
 
 **Evidence:** `PeripheralLookupQueryTest`, `PeripheralDiagnosticsTest`, `AnalysisProtocolRoundTripTest`,
 `IdePeripheralObserverTest`, `IdeTargetFlowTest`, `IdeRendererStateTest`, `IdeTargetRequestPayloadTest`,
-`IdeTargetReplyPayloadTest` and the network inspection assertions in `PeripheralCableGameTestScenario`.
+`IdeTargetReplyPayloadTest` and the network inspection assertions in `PeripheralBindingGameTestScenario`.
 
 ### Canonical platform source admission
 

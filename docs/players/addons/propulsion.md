@@ -74,7 +74,7 @@ for results, quotas and task lifetime.
 ### Immediate calls and observations
 
 Select `addons = ["propulsion"]` in `compukter.toml` (format 3). Place the engine against any face of the computer or
-connect them with peripheral cables, and name the engine with the Peripheral Configurator. Ordinary Creative Thruster
+bind both to the same peripheral network, and name the engine with the Peripheral Configurator. Ordinary Creative Thruster
 multiblock contacts resolve to their controller.
 
 For an independent standard **Liquid Thruster** (`createpropulsion:thruster`, addon API 3.1):
@@ -129,7 +129,7 @@ fun main() {
 redstone-level rounding; ordinary nozzle smoothing still applies. Digital steering overrides the target while live redstone-link
 inputs keep updating; release restores the latest link inputs. `setThrustKn` temporarily overrides the base creative
 thrust before throttle and atmosphere, within `state().maxThrustKn`. It does not change the saved scroll-wheel setting.
-`clearThrustOverride()` returns that setting while keeping ownership. Close, program completion, cable loss and
+`clearThrustOverride()` returns that setting while keeping ownership. Close, program completion, loss of access and
 computer removal release throttle, steering and custom thrust together. Saves and Sable copies preserve redstone
 signals and saved configuration without carrying program commands; client update packets retain visual state.
 
@@ -175,8 +175,8 @@ The shared peripheral registry may reject another program already at lookup whil
 An attached ComputerCraft peripheral prevents a new Compukters writer. Concurrent takeover by other mods is outside
 the exclusive Compukters lease contract; cleanup does not overwrite an attached ComputerCraft controller.
 
-Program completion/stop, computer removal, and observed cable loss release the digital input and restore normal
-redstone. Cable validation runs on server ticks only for owned engines, including while the program waits for input.
+Program completion/stop, computer removal, and observed loss of access release the digital input and restore normal
+redstone. Reachability validation runs on server ticks only for owned engines, including while the program waits for input.
 Release also clears the program's stored shutdown envelope before restoring engine settings and immediately
 recalculates Creative thrust. Liquid release only invalidates the native thrust cache, without advancing fuel consumption. Unpowered redstone produces no residual program thrust or handoff spike.
 Powered redstone may immediately request thrust. `close()` releases control early and invalidates the handle.

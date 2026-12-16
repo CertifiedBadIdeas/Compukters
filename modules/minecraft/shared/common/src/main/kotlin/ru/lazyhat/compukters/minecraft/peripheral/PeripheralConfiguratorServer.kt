@@ -53,7 +53,6 @@ data class PeripheralConfiguratorSnapshot(
     val targetName: String?,
     val totalDevices: Int,
     val truncated: Boolean,
-    val topologyLimitExceeded: Boolean,
 )
 
 enum class PeripheralConfiguratorSaveResult {
@@ -132,18 +131,6 @@ object PeripheralConfiguratorServer {
     }
 
     @JvmStatic
-    fun openCable(
-        player: ServerPlayer,
-        hand: InteractionHand,
-        position: BlockPos,
-        face: Direction,
-    ): Boolean {
-        val level = player.level() as? ServerLevel ?: return false
-        if (!PeripheralCableBlocks.contains(level.getBlockState(position))) return false
-        return open(player, hand, PeripheralConfiguratorContext(position.immutable(), face), PeripheralConfiguratorMode.INSPECT_NETWORK)
-    }
-
-    @JvmStatic
     fun save(
         player: ServerPlayer,
         hand: InteractionHand,
@@ -183,8 +170,7 @@ object PeripheralConfiguratorServer {
                     ?.members
                     ?.map { it.identity }
                     ?.toSet()
-                    ?: (PeripheralWorldDiscovery.discoverFromDevice(level, target.anchor) as? PeripheralCableTraversal.Complete)?.contacts
-                    ?: return PeripheralConfiguratorSaveResult.INVALID_TARGET
+                    ?: PeripheralWorldDiscovery.discoverFromDevice(level, target.anchor)
             val names = PeripheralNetworkAccess.names(level, connected)
             if (connected.any { identity ->
                     ru.lazyhat.compukters.minecraft.display.DisplayNames
@@ -210,10 +196,7 @@ object PeripheralConfiguratorServer {
             PeripheralDeviceNames.setName(level, target, normalized)
             return PeripheralConfiguratorSaveResult.NAMED_DEVICE
         }
-        val traversal = PeripheralWorldDiscovery.discoverFromDevice(level, target.anchor)
-        val reachable =
-            (traversal as? PeripheralCableTraversal.Complete)?.contacts
-                ?: return PeripheralConfiguratorSaveResult.INVALID_TARGET
+        val reachable = PeripheralWorldDiscovery.discoverFromDevice(level, target.anchor)
         val storage = PeripheralDeviceNameStorage.get(level)
         val result = storage.assignName(reachable + target, target, normalized)
         if (result == PeripheralCandidateStatus.CONFLICT) return PeripheralConfiguratorSaveResult.CONFLICT
@@ -288,7 +271,6 @@ object PeripheralConfiguratorServer {
                 targetName,
                 entries.size,
                 false,
-                false,
             )
         }
         val identities = setOfNotNull(target)
@@ -302,7 +284,6 @@ object PeripheralConfiguratorServer {
             targetName?.let { mapOf(it to 1) }.orEmpty(),
             targetName,
             identities.size,
-            false,
             false,
         )
     }

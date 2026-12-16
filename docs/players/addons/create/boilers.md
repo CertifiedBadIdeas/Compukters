@@ -9,11 +9,11 @@ section: players
 # Create boilers
 
 The optional Create addon monitors steam boilers on Minecraft 1.21.1. See the
-[Create overview]({{ '/CREATE/' | relative_url }}) for installation, project setup, peripheral cables, and device
+[Create overview]({{ '/CREATE/' | relative_url }}) for installation, project setup, peripheral bindings, and device
 naming.
 
-A Fluid Tank structure becomes a boiler when a Steam Engine or Steam Whistle is attached. Connect a Peripheral Cable
-to any loaded tank block, then give that block a unique name with the Peripheral Configurator. An adjacent tank block
+A Fluid Tank structure becomes a boiler when a Steam Engine or Steam Whistle is attached. Bind any loaded tank block
+to the computer’s peripheral network, then give that block a unique name with the Peripheral Configurator. An adjacent tank block
 can also be addressed by side. The reading comes from the structure's controller, so every segment of the same boiler
 reports the same values.
 
@@ -36,8 +36,8 @@ fun main() {
 
 `Boiler.at(Side.front)` and the other five side accessors work on the adjacent block. Only an active boiler can be
 acquired; an ordinary Fluid Tank is unavailable. A handle is tied to the exact selected tank block and its current
-controller. Removing or replacing either block, changing the controller or tank size, unloading it, or breaking the
-named cable path invalidates the handle. Reconnecting requires acquiring a new handle.
+controller. Removing or replacing either block, changing the controller or tank size, unloading it, or losing access to the
+selected tank invalidates the handle. Reconnecting requires acquiring a new handle.
 
 | Method | Meaning |
 | --- | --- |
