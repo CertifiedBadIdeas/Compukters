@@ -311,9 +311,10 @@ object CableRouting {
         if (len < .28) return null
         val dir = (b - a) * (1 / len)
         val normal = CablePoint(-dir.z, 0.0, dir.x) * side.toDouble()
-        // Parallel descents from closely spaced sockets leave very little room across
-        // the cable. Carry slack out in front of both leads, regardless of wiring order.
-        if (len <= .8 && i + 1 < pts.size) {
+        // A return bend runs out in front of both sockets in either wiring order.
+        // Use it on narrow runs and when a compact floor coil cannot hold the slack.
+        val compactLimit = 5.001
+        if ((len <= .8 || metres > compactLimit) && i + 1 < pts.size) {
             val right = b - pts[i + 1]
             val facing = right.dot(normal)
             val left = pts.getOrNull(i - 2)?.let { a - it }
@@ -325,7 +326,7 @@ object CableRouting {
                 return CableSpan(route).takeIf { abs(it.metres - span.metres - metres) < .00001 }
             }
         }
-        if (metres > 5.001) return null
+        if (metres > compactLimit) return null
         val mid = a.toward(b, .5)
         val half = min(.5, len * .38)
         val turns = ceil(metres / 2.5).toInt()

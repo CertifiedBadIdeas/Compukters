@@ -408,6 +408,39 @@ class WireInteractionTest {
     }
 
     @Test
+    fun stockPatchFitsBetweenNeighbouringComputerAndSwitchInBothDirections() {
+        fun port(x: Double, y: Double, block: Int, index: Int, hub: Boolean) =
+            WireTarget(CablePoint(x, y, -.01), EthernetJack(BlockPos(block, 0, 0).asLong(), index, hub))
+
+        val pc = port(-.34, .4, -1, 1, false)
+        val hub = port(.34, .34, 0, 2, true)
+        val first = requireNotNull(WireGeometry.leg(pc, hub, emptyList()))
+        val installed = requireNotNull(WireGeometry.fit(pc, hub, first, 8.0, emptyList()))
+        val existing =
+            EthernetRun(
+                1,
+                CableEnd(pc.point, Termination.PLUG, pc.jack),
+                CableEnd(hub.point, Termination.PLUG, hub.jack),
+                listOf(installed),
+            )
+        val near = listOf(existing)
+        for (x in listOf(1.66, 1.34)) {
+            val computer = port(x, .4, 1, if (x == 1.66) 1 else 0, false)
+            for (row in listOf(3, 1)) {
+                val socket = port(.66, if (row == 3) .34 else .66, 0, row, true)
+                for ((a, b) in listOf(computer to socket, socket to computer)) {
+                    val base = requireNotNull(WireGeometry.leg(a, b, near))
+                    val route = requireNotNull(WireGeometry.fit(a, b, base, 8.0, near)) { "failed for $a to $b, base ${base.mm} mm" }
+                    assertEquals(8000, route.mm)
+                    assertEquals(a.point, route.points.first())
+                    assertEquals(b.point, route.points.last())
+                    assertTrue(route.points.all { it.z < 0 && it.x in .65999..(x + .00001) })
+                }
+            }
+        }
+    }
+
+    @Test
     fun adjacentSocketsUseTheSpaceInFrontInEitherDirection() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
