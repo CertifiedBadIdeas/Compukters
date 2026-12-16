@@ -26,9 +26,9 @@ import ru.lazyhat.compukters.core.network.CableStock
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
-import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.releasePlug
 import ru.lazyhat.compukters.minecraft.network.vec
@@ -96,6 +96,7 @@ internal class Drawing(
 internal class Installer(
     val level: ServerLevel,
 ) {
+    var pending: WirePlacement? = null
     var automatic = false
     var drawing: Drawing? = null
     val recoveries = mutableMapOf<Long, Long>()
@@ -156,7 +157,7 @@ internal object WireInstall {
     }
 
     fun logout(player: ServerPlayer) {
-        sessions.remove(player)
+        sessions.remove(player)?.pending?.cancel()
     }
 
     fun useTool(event: PlayerInteractEvent.RightClickItem) {
@@ -233,6 +234,8 @@ internal object WireInstall {
         if (!player.isAlive || player.isSpectator || !player.mayBuild()) return false
         val session = session(player, level)
         if (session.lastAction == level.gameTime) return false
+        session.pending?.cancel()
+        session.pending = null
         val hit = request ?: player.pick(5.0, 1f, false) as? BlockHitResult
         val valid =
             hit?.takeIf {
@@ -514,12 +517,8 @@ internal object WireInstall {
         val obstacles = if (parked == null) nearby else nearby.filterNot { it === parked }
         val route = if (last) null else WireGeometry.Route(from, dest, obstacles, level, draft.spans)
         val connect = !draft.measure && !cutting && endJack != null && draft.stock.inner == Termination.PLUG
-        val segment = if (connect && route != null) {
-            val available = draft.stock.mm / 1000.0 - draft.length
-            if (route.tooShort(available)) return fail("short")
-            route.fit(available)
-        } else route?.minimum
-        if (!last && segment == null) return fail("blocked")
+        val segment = if (connect) null else route?.minimum
+        if (!connect && !last && segment == null) return fail("blocked")
         val total = draft.length + (segment?.metres ?: 0.0)
         val base = (total * 1000).roundToInt()
         if (base > draft.stock.mm) return fail("short")
@@ -549,7 +548,7 @@ internal object WireInstall {
             session.revision++
             return true
         }
-        if (base < 100) return fail("short")
+        if (!connect && base < 100) return fail("short")
         val park = action == WireAction.PARK
         if (park) {
             if (endJack != null || base == draft.stock.mm) return fail("floor")
@@ -563,45 +562,48 @@ internal object WireInstall {
                 else -> base + if (draft.whole) 0 else draft.extra
             }
         if (required > draft.stock.mm) return fail("short")
-        val tail =
-            if (required == base) {
-                segment
-            } else {
-                route?.fit(required / 1000.0 - draft.length)
-                    ?: return fail(if (route?.obstruction != null) "blocked" else "slack")
+
+        fun commit(tail: CableSpan?): Boolean {
+            if (!draft.holding(player)) return fail("resume")
+            if (endJack != null) socketError(session, draft.start.jack, endJack)?.let { return fail(it) }
+            if ((1000 * (draft.length + (tail?.metres ?: 0.0))).roundToInt() != required) return fail("slack")
+            if (tail != null && !mayPlace(level, player, tail)) return fail("blocked")
+            val (wire, rest) = draft.stock.cut(required, stack.`is`(ItemTags.SWORDS))
+            if (rest != null && !park && !cutting) return fail("cutters")
+            val first = draft.start.jack
+            if (first != null && (!validJack(level, first) || !unoccupied(level, first, session))) return fail("busy")
+            val second = if (park) draft.stock.inner else wire.inner
+            val end = CableEnd(tail?.points?.last() ?: from.point, second, endJack.takeIf { second == Termination.PLUG })
+            if (draft.spans.sumOf { it.points.size } + (tail?.points?.size ?: 0) > 4096) return fail("blocked")
+            var run = draft.run(parked?.id ?: book.nextId, end, tail, park)
+            if (endJack != null && second != Termination.PLUG) run = releasePlug(run, endJack)
+            if (!WireParts.replace(player, draft.source, if (park) null else rest, stow = true)) return fail("slots")
+            if (parked != null) session.recoveries.remove(parked.id)
+            if (!park && rest == null && draft.stock.reel) give(player, ItemStack(Parts.SPOOL.get()))
+            book.put(run)
+            session.drawing = null
+            session.revision++
+            if (!park && second != Termination.PLUG) {
+                session.grip = run to true
+                if (endJack != null) {
+                    WireTension.selectMeasuredEnd(player, session, run)
+                }
             }
-        if ((1000 * (draft.length + (tail?.metres ?: 0.0))).roundToInt() != required) return fail("slack")
-        if (tail != null && !mayPlace(level, player, tail)) return fail("blocked")
-        val (wire, rest) = draft.stock.cut(required, stack.`is`(ItemTags.SWORDS))
-        if (rest != null && !park && !cutting) return fail("cutters")
-        val first = draft.start.jack
-        if (first != null && (!validJack(level, first) || !unoccupied(level, first, session))) return fail("busy")
-        val second = if (park) draft.stock.inner else wire.inner
-        val end = CableEnd(tail?.points?.last() ?: from.point, second, endJack.takeIf { second == Termination.PLUG })
-        if (draft.spans.sumOf { it.points.size } + (tail?.points?.size ?: 0) > 4096) return fail("blocked")
-        var run = draft.run(parked?.id ?: book.nextId, end, tail, park)
-        if (endJack != null && second != Termination.PLUG) run = releasePlug(run, endJack)
-        if (!WireParts.replace(player, draft.source, if (park) null else rest, stow = true)) return fail("slots")
-        if (parked != null) session.recoveries.remove(parked.id)
-        if (!park && rest == null && draft.stock.reel) give(player, ItemStack(Parts.SPOOL.get()))
-        book.put(run)
-        session.drawing = null
-        session.revision++
-        if (!park && second != Termination.PLUG) {
-            session.grip = run to true
-            if (endJack != null) {
-                WireTension.selectMeasuredEnd(player, session, run)
-            }
+            player.hint(
+                when {
+                    session.onFloor -> "cut_floor"
+                    second == Termination.PLUG -> "done"
+                    else -> "cut"
+                },
+                metres(required),
+            )
+            return true
         }
-        player.hint(
-            when {
-                session.onFloor -> "cut_floor"
-                second == Termination.PLUG -> "done"
-                else -> "cut"
-            },
-            metres(required),
-        )
-        return true
+        if (!connect && required == base) return commit(segment)
+        if (route == null) return fail("slack")
+        val length = required / 1000.0 - draft.length
+        if (route.tooShort(length)) return fail("short")
+        return WirePlacement.start(player, session, book, dest, route, length, ::commit)
     }
 
     /** At most one floor sample per step. No client path packets or retroactive routing. */
@@ -611,7 +613,7 @@ internal object WireInstall {
         book: EthernetBook,
     ) {
         val draft = session.drawing ?: return
-        if (!session.automatic || draft.measure || draft.locked != null || !player.isAlive || player.isSpectator ||
+        if (session.pending != null || !session.automatic || draft.measure || draft.locked != null || !player.isAlive || player.isSpectator ||
             !player.mayBuild() || player.isShiftKeyDown || session.lastAction == session.level.gameTime
         ) {
             return
@@ -632,7 +634,15 @@ internal object WireInstall {
         val from = draft.current
         if (from.point.distance(target.point) < .1) return
         val pos = player.chunkPosition()
-        val segment = WireGeometry.Route(from, target, book.near(pos.x, pos.z, 1).filterNot { it === original }, session.level, draft.spans).minimum
+        val segment =
+            WireGeometry
+                .Route(
+                    from,
+                    target,
+                    book.near(pos.x, pos.z, 1).filterNot { it === original },
+                    session.level,
+                    draft.spans,
+                ).minimum
         val blocked =
             segment == null || !mayPlace(session.level, player, segment) ||
                 draft.spans.size >= 255 || draft.spans.sumOf { it.points.size } + segment.points.size > 3800
@@ -655,7 +665,11 @@ internal object WireInstall {
         return if (jack.switch) block is NetworkSwitchBlock else block is ru.lazyhat.compukters.minecraft.computer.ComputerBlock
     }
 
-    private fun mayPlace(level: ServerLevel, player: ServerPlayer, span: CableSpan): Boolean {
+    private fun mayPlace(
+        level: ServerLevel,
+        player: ServerPlayer,
+        span: CableSpan,
+    ): Boolean {
         for ((a, b) in span.points.zipWithNext()) {
             val count = ceil(a.distance(b) * 16).toInt().coerceAtLeast(1)
             for (i in 0..count) {
@@ -805,14 +819,19 @@ internal object WireInstall {
         val route = WireGeometry.Route(start, target, obstacles, s.level, prefix)
         val length = run.mm / 1000.0 - prefix.sumOf { it.metres }
         if (route.tooShort(length)) return fail("short")
-        val span = route.fit(length) ?: return fail(if (route.obstruction != null) "blocked" else "slack")
-        if (!mayPlace(s.level, player, span)) return fail("blocked")
-        if (prefix.sumOf { it.points.size } + span.points.size > 4096) return fail("blocked")
-        val joined = run.copy(end = CableEnd(target.point, Termination.PLUG, jack), spans = prefix + span, coilMm = 0)
-        if (joined.mm != run.mm) return fail("short")
-        store(joined)
-        s.grip = null
-        player.hint("done", metres(run.mm))
-        return true
+
+        fun commit(span: CableSpan): Boolean {
+            if (book[original.id] !== original || isHeld(original, s)) return fail("busy")
+            socketError(s, run.start.jack, jack)?.let { return fail(it) }
+            if (!mayPlace(s.level, player, span)) return fail("blocked")
+            if (prefix.sumOf { it.points.size } + span.points.size > 4096) return fail("blocked")
+            val joined = run.copy(end = CableEnd(target.point, Termination.PLUG, jack), spans = prefix + span, coilMm = 0)
+            if (joined.mm != run.mm) return fail("short")
+            store(joined)
+            s.grip = null
+            player.hint("done", metres(run.mm))
+            return true
+        }
+        return WirePlacement.start(player, s, book, target, route, length, ::commit)
     }
 }

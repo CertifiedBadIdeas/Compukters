@@ -537,10 +537,61 @@ internal class WireMesh(
             return mesh.vertices
         }
 
+        /** Sparse moving collars on the same centreline as the cable. */
+        fun traffic(
+            line: EthernetRun,
+            tick: Int,
+            forward: Boolean,
+            reverse: Boolean,
+            congestion: Boolean,
+        ): List<Vertex> {
+            val mesh = WireMesh(0)
+
+            fun stream(back: Boolean) {
+                val phase = (tick % 20) / 20.0
+                val spacing = line.metres / ceil(line.metres / 1.15).coerceIn(1.0, 24.0)
+                var at = (if (back) 1 - phase else phase) * spacing
+                var walked = .0
+                val shade =
+                    if (congestion) {
+                        0xff5147
+                    } else if (back) {
+                        0xffcb43
+                    } else {
+                        0x45fff2
+                    }
+                for (span in line.spans) {
+                    for (i in 1 until span.points.size) {
+                        val a = span.points[i - 1].vec()
+                        val b = span.points[i].vec()
+                        val length = a.distanceTo(b)
+                        if (length < 1e-6) continue
+                        while (at < walked + length) {
+                            if (at > .17 && at < line.metres - .17) {
+                                val axis = b.subtract(a).scale(1 / length)
+                                val tip = a.add(axis.scale(at - walked))
+                                val step = axis.scale(if (back) -.026 else .026)
+                                val base = tip.subtract(step)
+                                mesh.tube(listOf(base.subtract(step), base), .035, shade)
+                                mesh.tube(listOf(base, tip.add(step)), .045, shade)
+                            }
+                            at += spacing
+                        }
+                        walked += length
+                    }
+                }
+            }
+            if (forward) stream(false)
+            if (reverse) stream(true)
+            return mesh.vertices
+        }
+
         fun obstruction(center: Vec3): List<Vertex> {
             val mesh = WireMesh(0xff4949)
-            for (x in listOf(-.08, .08)) for (z in listOf(-.08, .08)) {
-                mesh.tube(listOf(center.add(x, .08, z), center.add(-x, -.08, -z)), .012, mesh.color)
+            for (x in listOf(-.08, .08)) {
+                for (z in listOf(-.08, .08)) {
+                    mesh.tube(listOf(center.add(x, .08, z), center.add(-x, -.08, -z)), .012, mesh.color)
+                }
             }
             return mesh.vertices
         }

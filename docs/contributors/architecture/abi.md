@@ -42,8 +42,15 @@ topology changes before the affected step. The network has no access to world st
   links, each trunk contains two u64 sockets encoded as `(segment << 2) | zeroBasedPort`.
   Limits are 16384 trunks, 8192 trunk-connected switches and 65536 total link records.
   Sorting socket pairs and selecting a spanning forest prevents loops. Each active egress
-  queues up to 64 batches and forwards up to 64 frames or 16 KiB per tick, whichever binds first.
+  queues up to 64 batches and forwards up to 64 frames within its negotiated byte budget.
   Trunk arrivals enter the next bridge's queues for the following tick.
+* Operation 6 advances one tick and samples up to 8192 segments. Each 40-byte record
+  starts with a u64 segment ID. The reply replaces that ID with the activity mask and
+  writes four socket records in order, each containing four little-endian u16 values
+  for received bytes, sent bytes, pending output batches and dropped frames this tick.
+  On direct duplex links socket zero reports bytes from the lower unsigned address
+  first and the other direction second. No Guest payload is returned. This additive
+  operation uses the existing experimental network transport and requires the paired VM pin.
 * Success overwrites the header with nine u64 fields in order. These give the tick, staged sends,
   waiting receives, replies awaiting mailbox space, retained copies, retained payload bytes,
   cumulative inbox deliveries, dropped copies and native network requests. Delivery counts
@@ -83,8 +90,10 @@ Kind 2 broadcasts one frame with address field zero. Receive returns kind 1 with
 and groups frames only within one submitted envelope. The whole envelope fits 4096 bytes.
 
 A port stages one send batch and one receive. Each request consumes normal host credit. A step
-admits whole batches in rotating machine order, up to 64 frames and 16384 payload bytes per
-ingress branch. Branch contention defers a batch. Shared limits reject an excess batch with an I/O
+services batches in rotating machine order. Duplex links serialize at 1024 bytes per tick for
+access and 2048 for trunks in each direction. Charge 18 bytes per frame and pad to 64 bytes.
+A batch completes only after its last byte. Shared buses and radio retain the independent limit
+of 64 frames and 16384 payload bytes per ingress branch. Branch contention defers a batch. Shared limits reject an excess batch with an I/O
 failure. The fleet admits up to 4096 copies per step and holds up to 16384 copies and 1 MiB
 across flights and inboxes. Each inbox holds 16 frames. Staged requests and mailbox replies
 have separate bounds. Send completion means admission, including when a radio direction is

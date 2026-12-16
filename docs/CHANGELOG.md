@@ -13,6 +13,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Ethernet cables carry independent traffic in each direction. Hold an Ethernet tester to
+  see moving traffic markers and inspect throughput, queue depth and drops.
+- Servers now solve cable placement and reconnection in the background. Moving away or
+  changing tools during a pending solve cancels the placement.
+
 - Creative mode offers 1, 2, 4 and 8 m Ethernet cables. Direct jumpers can span stacked
   ports. The preview checks the cable thickness against block collision shapes.
 - Patch cables now settle under gravity around other wires and blocks. Installation and

@@ -155,8 +155,11 @@ class FrameTransportIntegrationTest {
                         assertEquals(0L, network.status().receiving)
                         return
                     }
+                    var observed = 0L
                     for (tick in 1L..500L) {
-                        network.advance()
+                        network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
+                            observed += (sample and 65535) + ((sample ushr 16) and 65535)
+                        }
                         machines.filterNot { it in halted }.forEach { fleet.grantFrame(it, tick, 131072, 1_000_000_000L, deadline) }
                         // A pure native link wait intentionally emits no quiescent event.
                         // Drive the link clock independently, as the server does.
@@ -182,6 +185,7 @@ class FrameTransportIntegrationTest {
                         if (halted.size == machines.size) break
                     }
                     assertEquals(machines.toSet(), halted, network.status().toString())
+                    if (cascaded) check(observed > 0) { "No trunk activity" }
                 } finally {
                     machines.forEach { fleet.stop(it) }
                     val stopped = mutableSetOf<Long>()

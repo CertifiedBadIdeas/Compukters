@@ -65,7 +65,11 @@ class ExperimentalFleetNetwork(
         val length = HEADER + ports.size * 40 + (links.size + trunks.size) * 16
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear()
-        storage.putInt(if (trunks.isEmpty()) 3 else 5).putInt(ports.size).putInt(links.size).putInt(trunks.size)
+        storage
+            .putInt(if (trunks.isEmpty()) 3 else 5)
+            .putInt(ports.size)
+            .putInt(links.size)
+            .putInt(trunks.size)
         storage.position(HEADER)
         for (port in ports) {
             storage.putLong(port.machine).putLong(port.segment).putLong(port.address)
@@ -95,6 +99,32 @@ class ExperimentalFleetNetwork(
         transport.exchangeNetwork(this, length)
         storage.position(HEADER)
         for (id in segments) observe(id, storage.long.toInt())
+    }
+
+    /** Reuse one direct buffer for the clock and the four local port samples. */
+    fun advanceWithTraffic(
+        segments: Set<Long>,
+        lights: (Long, Int) -> Unit,
+        sample: (Long, Int, Long) -> Unit,
+    ) {
+        require(segments.size <= 8192)
+        val length = HEADER + segments.size * 40
+        if (storage.capacity() < length) storage = allocate(length)
+        storage.clear().putInt(6)
+        var at = HEADER
+        for (id in segments) {
+            storage.putLong(at, id)
+            at += 40
+        }
+        transport.exchangeNetwork(this, length)
+        storage.position(HEADER)
+        for (id in segments) {
+            lights(id, storage.long.toInt())
+            for (socket in 0..3) {
+                val counters = storage.long
+                if (counters != 0L) sample(id, socket, counters)
+            }
+        }
     }
 
     fun status(): FleetNetworkStatus {

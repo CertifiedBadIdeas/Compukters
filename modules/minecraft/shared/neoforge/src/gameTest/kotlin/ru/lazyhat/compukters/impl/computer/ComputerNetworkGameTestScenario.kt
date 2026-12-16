@@ -65,6 +65,7 @@ internal object ComputerNetworkGameTestScenario {
         val book = EthernetStorage.get(helper.level)
         val links = mutableListOf<Long>()
         var activeSegment = 0L
+        var crossedTrunk = false
 
         fun link(
             from: BlockPos,
@@ -168,6 +169,8 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(setup?.isDone == true, "network setup is pending")
                 setup!!.getNow(null)
             }.thenWaitUntil {
+                val traffic = ComputerCableMessages.traffic(helper.level, links[3])
+                if (traffic != null && traffic.received > 0) crossedTrunk = true
                 val text = output(0)
                 helper.assertTrue(text.contains("NETWORK-SENDER-OK"), "IPv4 sender failed: $text")
             }.thenWaitUntil {
@@ -184,6 +187,7 @@ internal object ComputerNetworkGameTestScenario {
             }.thenExecute {
                 val level = helper.level
                 val port = helper.absolutePos(first)
+                helper.assertTrue(crossedTrunk, "no activity on the switch trunk")
                 val old = requireNotNull(ComputerCableMessages.segment(level, port))
                 link(second, 1, fourth, 0, false)
                 helper.assertTrue(old == ComputerCableMessages.segment(level, port), "unrelated link interrupted the switch")
@@ -198,7 +202,9 @@ internal object ComputerNetworkGameTestScenario {
                 val level = helper.level
                 val other = helper.absolutePos(second)
                 val segment = requireNotNull(ComputerCableMessages.segment(level, other))
+                val before = ComputerCableMessages.interfaceRevision(level, other)
                 book.remove(links.removeAt(0))
+                helper.assertTrue(before == ComputerCableMessages.interfaceRevision(level, other), "resampled an unrelated computer")
                 helper.assertTrue(ComputerCableMessages.segment(level, other) == segment, "another port was disconnected")
             }.thenWaitUntil {
                 helper.assertTrue(output(0).contains("NETWORK-INTERRUPTED"), "Guest did not catch cable interruption as IOException")

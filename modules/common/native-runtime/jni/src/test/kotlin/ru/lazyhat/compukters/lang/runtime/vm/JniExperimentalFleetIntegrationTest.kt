@@ -36,6 +36,10 @@ class JniExperimentalFleetIntegrationTest {
             kotlin.test.assertFails { network.configure(listOf(FleetNetworkPort(42, 1, 1))) }
             assertEquals(initial, network.status())
             assertEquals(initial.copy(tick = 1), network.advance())
+            val masks = mutableMapOf<Long, Int>()
+            network.advanceWithTraffic(setOf(7L, 15L), { id, mask -> masks[id] = mask }) { _, _, _ -> error("idle traffic") }
+            assertEquals(mapOf(7L to 0, 15L to 0), masks)
+            assertEquals(2L, network.status().tick)
         }
     }
 

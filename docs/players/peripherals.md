@@ -78,6 +78,20 @@ For separate subnets, use both interfaces on a computer running a router program
 The former `peripheral_cable` block and item have been removed. Back up older worlds before
 opening them. Old cable trees have no automatic conversion. Configurator bindings are independent.
 
+### Inspect Ethernet traffic
+
+Hold the Ethernet tester in either hand. Aim at a connected jack or its cable to see both
+directions over the last 20 game ticks. Cyan markers follow the cable from its first plug
+to its second, gold markers travel back. Red marks queue pressure or losses. The panel
+shows bytes per game second, utilization, peak output queue depth in batches and dropped frames.
+A tester receives aggregate data for up to 128 nearby active cables every five ticks.
+
+Each direction has its own budget. A computer port supports 1024 bytes per tick and a
+switch port supports 2048. The slower end sets the rate, giving 20 KiB/s per direction
+for computer links and 40 KiB/s for trunks at 20 TPS. Each frame costs at least 64 bytes
+including 18 bytes of framing. Larger batches span ticks. Each switch output queues
+up to 64 batches, then drops excess traffic.
+
 ### Install a cable
 
 1. Choose a prepared 1, 2, 4 or 8 m cable in Creative, or take a 50 m reel. **V** swaps ends on a loose cable.

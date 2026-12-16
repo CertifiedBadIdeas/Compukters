@@ -17,6 +17,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.common.NeoForge
 import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.PortTraffic
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.peripheral.ConfiguratorOutlineMesh.Vertex
 import ru.lazyhat.compukters.minecraft.network.vec
@@ -25,6 +26,10 @@ import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Parts
 
 internal object WireClient {
     private val lines = linkedMapOf<Long, EthernetRun>()
+    private var traffic = emptyMap<Long, PortTraffic>()
+    private var pulses = emptyList<List<Vertex>>()
+    private var sampled = 0
+
     private val meshes = linkedMapOf<Long, List<Vertex>>()
     private var plan: WireSnapshot? = null
     private var fixedRun: EthernetRun? = null
@@ -65,6 +70,8 @@ internal object WireClient {
         heldEnd = 0L
         onFloor = false
         automatic = false
+        traffic = emptyMap()
+        pulses = emptyList()
         lines.clear()
         meshes.clear()
         plan = null
@@ -86,6 +93,11 @@ internal object WireClient {
             world = level
         }
         if (packet.id == 0L) return
+        if (packet.id == WireSnapshot.TRAFFIC) {
+            traffic = WireTraffic.decode(packet.bytes)
+            sampled = Minecraft.getInstance().player?.tickCount ?: 0
+            return
+        }
         if (packet.id == WireSnapshot.GRIP) {
             val old = heldEnd
             heldEnd = packet.heldEnd
@@ -192,6 +204,7 @@ internal object WireClient {
             out.add(vertices)
         }
         meshes.values.forEach(::add)
+        pulses.forEach(::add)
         startPlug?.let { add(it.vertices) }
         var pending = tail
         add(floorCut)
@@ -256,6 +269,12 @@ internal object WireClient {
         }
         val player = client.player ?: return
         val stack = player.mainHandItem
+        val tester = WireTraffic.enabled(player)
+        if (!tester || player.tickCount - sampled > 6) traffic = emptyMap()
+        pulses =
+            traffic.mapNotNull { (id, t) ->
+                lines[id]?.let { WireMesh.traffic(it, player.tickCount, t.received > 0, t.sent > 0, t.dropped > 0 || t.queued > 0) }
+            }
         for ((action, key)in WireKeys.bindings) {
             val pressed = key.consumeClick()
             if (client.screen != null || !pressed) continue
@@ -274,6 +293,34 @@ internal object WireClient {
         if (state == null || from == null) {
             obstruction = emptyList()
             floorCut = emptyList()
+            if (tester && heldEnd == 0L) {
+                val jack = (client.hitResult as? BlockHitResult)?.let { WireGeometry.target(player.level(), it)?.jack }
+                val line =
+                    if (jack == null) {
+                        WireCut.aim(player, lines.values)?.line
+                    } else {
+                        lines.values.firstOrNull { it.start.jack == jack || it.end.jack == jack }
+                    }
+                if (line?.start?.jack != null && line.end.jack != null) {
+                    val t = traffic[line.id]
+                    val capacity = if (line.start.jack?.switch == true && line.end.jack?.switch == true) 40960 else 20480
+
+                    fun rate(
+                        arrow: String,
+                        n: Int,
+                        color: Int,
+                    ) = Component.literal("$arrow $n (" + (n * 100.0 / capacity).roundToInt() + "%)").withStyle { it.withColor(color) }
+                    caption =
+                        Component.translatable(
+                            "message.compukters.wire.traffic",
+                            rate("→", t?.received ?: 0, 0x45fff2),
+                            rate("←", t?.sent ?: 0, 0xffcb43),
+                        )
+                    instruction =
+                        Component.translatable("message.compukters.wire.pressure", capacity / 1024, t?.queued ?: 0, t?.dropped ?: 0)
+                    return
+                }
+            }
             if (heldEnd == 0L && WireParts.cutter(stack) && WireParts.stock(player.offhandItem, true) == null) {
                 val cut = WireCut.aim(player, lines.values)
                 if (cut != null) {
@@ -387,9 +434,10 @@ internal object WireClient {
             caption = Component.translatable(if (same) "message.compukters.wire.same_port" else "message.compukters.wire.busy")
             return
         }
-        val routePlan = activeRoute ?: target?.takeIf { it.point.distance(from.point) > .015 }?.let {
-            WireGeometry.Route(from, it, lines.values, player.level(), laid?.spans.orEmpty()).also { route -> activeRoute = route }
-        }
+        val routePlan =
+            activeRoute ?: target?.takeIf { it.point.distance(from.point) > .015 }?.let {
+                WireGeometry.Route(from, it, lines.values, player.level(), laid?.spans.orEmpty()).also { route -> activeRoute = route }
+            }
         val connecting = jack != null && state.color != 5 && !cutting && state.plugged
         val available = state.available / 1000.0 - fixed
         val short = connecting && routePlan?.tooShort(available) == true

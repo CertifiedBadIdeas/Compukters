@@ -16,10 +16,12 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.PortTraffic
 import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.minecraft.network.CableMeter
 import ru.lazyhat.compukters.minecraft.network.cableLead
-import ru.lazyhat.compukters.minecraft.network.releasePlug
 import ru.lazyhat.compukters.minecraft.network.point
+import ru.lazyhat.compukters.minecraft.network.releasePlug
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -210,7 +212,8 @@ class WireInteractionTest {
         val lifted = incoming.points.last()
         assertTrue(lifted.y > 2 * CableRouting.RADIUS)
         val finish = crossing.copy(z = -1.0)
-        val outgoing = requireNotNull(WireGeometry.Route(WireTarget(lifted), WireTarget(finish), emptyList(), laid = fixed + incoming).minimum)
+        val outgoing =
+            requireNotNull(WireGeometry.Route(WireTarget(lifted), WireTarget(finish), emptyList(), laid = fixed + incoming).minimum)
         assertEquals(lifted, outgoing.points.first())
         assertEquals(finish, outgoing.points.last())
         assertTrue(outgoing.points.all { it.y <= lifted.y + .00001 })
@@ -368,6 +371,7 @@ class WireInteractionTest {
     @Test
     fun thinObstaclesAndGrazingContactsUseTheJacketRadius() {
         val box = AABB(.501, .0, .0, .502, 1.0, 1.0)
+
         fun hit(height: Double) = WireClearance.contact(CablePoint(.0, height, .5), CablePoint(2.0, height, .5), box)
         assertTrue(hit(.5) != null)
         assertTrue(hit(1.02) != null)
@@ -384,12 +388,13 @@ class WireInteractionTest {
                 val route = requireNotNull(WireGeometry.Route(from, to, emptyList()).minimum)
                 assertEquals(WireGeometry.minimumJumperMm(from.point.distance(to.point)), route.mm)
                 assertEquals(null, WireGeometry.Route(from, to, emptyList()).fit((route.mm - 1) / 1000.0))
-                val jumper = EthernetRun(
-                    1,
-                    CableEnd(from.point, Termination.PLUG, from.jack),
-                    CableEnd(to.point, Termination.PLUG, to.jack),
-                    listOf(route),
-                )
+                val jumper =
+                    EthernetRun(
+                        1,
+                        CableEnd(from.point, Termination.PLUG, from.jack),
+                        CableEnd(to.point, Termination.PLUG, to.jack),
+                        listOf(route),
+                    )
                 val dropped = releasePlug(jumper, requireNotNull(to.jack))
                 assertEquals(route.mm, dropped.mm)
                 assertEquals(null, dropped.end.jack)
@@ -459,11 +464,29 @@ class WireInteractionTest {
     }
 
     @Test
+    fun trafficWindowPreservesDirectionsAndExpiresWithoutIdleTicks() {
+        val meter = CableMeter()
+        meter.add(11, PortTraffic.decode(0x0002000304000100L))
+        meter.add(11, PortTraffic(12, 0, 7, 0))
+        meter.add(12, PortTraffic(64, 128, 1, 4))
+        val t = requireNotNull(meter.read(30))
+        assertEquals(PortTraffic(332, 1152, 7, 6), t)
+        assertEquals(PortTraffic(64, 128, 1, 4), meter.read(31))
+        assertEquals(null, meter.read(32))
+        val packet = WireTraffic.encode((1L..200L).asSequence().map { it to t })
+        assertEquals(128, WireTraffic.decode(packet).size)
+        assertEquals(t, WireTraffic.decode(packet)[1L])
+        assertTrue(WireTraffic.decode(packet.copyOf(packet.size - 1)).isEmpty())
+        assertTrue(WireMesh.traffic(line, 5, true, true, false).isNotEmpty())
+    }
+
+    @Test
     fun previewPollDoesNotSolveInlineOrPublishSupersededWork() {
         val tasks = mutableListOf<Runnable>()
         val preview = WirePreview { tasks.add(it) }
         val a = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
         val b = WireTarget(CablePoint(.66, .4, 1.01), EthernetJack(0, 1, false))
+
         fun route() = WireGeometry.Route(a, b, emptyList())
         val old = route()
         repeat(30) { assertTrue(!preview.ready(old, 50.0)) }
@@ -483,23 +506,38 @@ class WireInteractionTest {
 
     @Test
     fun crossedPanelDropsSpareLengthWithoutMovingItsNeighbours() {
-        fun port(x: Double, y: Double, i: Int) = WireTarget(
+        fun port(
+            x: Double,
+            y: Double,
+            i: Int,
+        ) = WireTarget(
             CablePoint(x, y, -.01),
             EthernetJack(BlockPos(kotlin.math.floor(x).toInt(), y.toInt(), 0).asLong(), i, x < 0),
         )
         val lines = mutableListOf<EthernetRun>()
-        fun connect(a: WireTarget, b: WireTarget) {
+
+        fun connect(
+            a: WireTarget,
+            b: WireTarget,
+        ) {
             val span = requireNotNull(WireGeometry.Route(a, b, lines).fit(2.0))
-            lines += EthernetRun(
-                lines.size.toLong() + 1,
-                CableEnd(a.point, Termination.PLUG, a.jack),
-                CableEnd(b.point, Termination.PLUG, b.jack),
-                listOf(span),
-            )
+            lines +=
+                EthernetRun(
+                    lines.size.toLong() + 1,
+                    CableEnd(a.point, Termination.PLUG, a.jack),
+                    CableEnd(b.point, Termination.PLUG, b.jack),
+                    listOf(span),
+                )
         }
         connect(port(-.34, .34, 3), port(.34, .4, 0))
         connect(port(-.66, .34, 2), port(.34, 1.4, 0))
-        val saved = lines.map { it.spans.single().points.toList() }
+        val saved =
+            lines.map {
+                it.spans
+                    .single()
+                    .points
+                    .toList()
+            }
         val a = port(-.34, .66, 1)
         val b = port(.66, 1.4, 1)
         for (mm in listOf(2000, 3920, 4410, 4420, 4430, 4920)) {
@@ -521,7 +559,21 @@ class WireInteractionTest {
             for (side in listOf(-1, 1)) {
                 val upper = row == 0
                 val x = .5 + side * (if (upper) 1.16 else .84)
-                val pc = WireTarget(CablePoint(x, .4, -.01), EthernetJack(BlockPos(side, 0, 0).asLong(), if ((side > 0) == upper) 1 else 0, false))
+                val pc =
+                    WireTarget(
+                        CablePoint(x, .4, -.01),
+                        EthernetJack(
+                            BlockPos(side, 0, 0).asLong(),
+                            if ((side > 0) ==
+                                upper
+                            ) {
+                                1
+                            } else {
+                                0
+                            },
+                            false,
+                        ),
+                    )
                 val socket = EthernetJack(0, row + if (side > 0) 1 else 0, true)
                 val hub = WireTarget(CablePoint(.5 + side * .16, if (upper) .66 else .34, -.01), socket)
                 val route = requireNotNull(WireGeometry.Route(pc, hub, installed).fit(8.0))
@@ -529,15 +581,24 @@ class WireInteractionTest {
                 val rendered = WireMesh.socketPath(route.points.map { it.vec() }, pc.jack, hub.jack)
                 for (other in installed) {
                     assertClear(route, other.spans.single())
-                    val previous = WireMesh.socketPath(other.spans.single().points.map { it.vec() }, other.start.jack, other.end.jack)
+                    val previous =
+                        WireMesh.socketPath(
+                            other.spans
+                                .single()
+                                .points
+                                .map { it.vec() },
+                            other.start.jack,
+                            other.end.jack,
+                        )
                     assertClear(CableSpan(rendered.map { it.point() }), CableSpan(previous.map { it.point() }))
                 }
-                installed += EthernetRun(
-                    installed.size + 1L,
-                    CableEnd(pc.point, Termination.PLUG, pc.jack),
-                    CableEnd(hub.point, Termination.PLUG, hub.jack),
-                    listOf(route),
-                )
+                installed +=
+                    EthernetRun(
+                        installed.size + 1L,
+                        CableEnd(pc.point, Termination.PLUG, pc.jack),
+                        CableEnd(hub.point, Termination.PLUG, hub.jack),
+                        listOf(route),
+                    )
             }
         }
         // A manually marked last section beside a coil must be free to turn either way.
@@ -546,12 +607,14 @@ class WireInteractionTest {
             val upper = installed[if (right) 3 else 2]
             val start = WireTarget(upper.end.point, upper.end.jack)
             val end = WireTarget(upper.start.point, upper.start.jack)
-            val turn = WireTarget(
-                if (right) CablePoint(.625, CableRouting.RADIUS, -1.3125) else CablePoint(.4375, CableRouting.RADIUS, -1.0625),
-            )
-            val mark = WireTarget(
-                if (right) CablePoint(1.4375, CableRouting.RADIUS, -1.8125) else CablePoint(-.375, CableRouting.RADIUS, -1.5),
-            )
+            val turn =
+                WireTarget(
+                    if (right) CablePoint(.625, CableRouting.RADIUS, -1.3125) else CablePoint(.4375, CableRouting.RADIUS, -1.0625),
+                )
+            val mark =
+                WireTarget(
+                    if (right) CablePoint(1.4375, CableRouting.RADIUS, -1.8125) else CablePoint(-.375, CableRouting.RADIUS, -1.5),
+                )
             val first = requireNotNull(WireGeometry.Route(start, turn, lower).minimum)
             val second = requireNotNull(WireGeometry.Route(turn, mark, lower, laid = listOf(first)).minimum)
             val prefix = listOf(first, second)
@@ -562,9 +625,16 @@ class WireInteractionTest {
         }
     }
 
-    private fun assertClear(route: CableSpan, other: CableSpan) {
+    private fun assertClear(
+        route: CableSpan,
+        other: CableSpan,
+    ) {
         for ((a, b) in route.points.zipWithNext()) {
-            val steps = kotlin.math.ceil(a.distance(b) * 100).toInt().coerceAtLeast(1)
+            val steps =
+                kotlin.math
+                    .ceil(a.distance(b) * 100)
+                    .toInt()
+                    .coerceAtLeast(1)
             for (i in 0..steps) {
                 val p = a.toward(b, i.toDouble() / steps)
                 for (j in 1 until other.points.size) {
@@ -577,8 +647,13 @@ class WireInteractionTest {
 
     @Test
     fun stockPatchFitsBetweenNeighbouringComputerAndSwitchInBothDirections() {
-        fun port(x: Double, y: Double, block: Int, index: Int, hub: Boolean) =
-            WireTarget(CablePoint(x, y, -.01), EthernetJack(BlockPos(block, 0, 0).asLong(), index, hub))
+        fun port(
+            x: Double,
+            y: Double,
+            block: Int,
+            index: Int,
+            hub: Boolean,
+        ) = WireTarget(CablePoint(x, y, -.01), EthernetJack(BlockPos(block, 0, 0).asLong(), index, hub))
 
         val pc = port(-.34, .4, -1, 1, false)
         val hub = port(.34, .34, 0, 2, true)

@@ -29,6 +29,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 class WiredNetworkHost(
     delegate: ProgramAddonHost,
     val fabric: WiredFabric,
+    val interfaceRevision: () -> Long = { fabric.revision },
     val interfaces: () -> List<WiredAttachment?>,
 ) : ProgramAddonHost by delegate {
     override val capabilitySchemas = delegate.capabilitySchemas + SCHEMA
@@ -63,11 +64,36 @@ interface WiredFabric {
 
     fun trunks(): Collection<FleetTrunk>
 
-    fun lights(segment: Long, links: Int, activity: Int)
+    fun traffic(
+        segment: Long,
+        socket: Int,
+        sample: PortTraffic,
+    ) {}
+
+    fun lights(
+        segment: Long,
+        links: Int,
+        activity: Int,
+    )
+}
+
+data class PortTraffic(
+    val received: Int,
+    val sent: Int,
+    val queued: Int,
+    val dropped: Int,
+) {
+    companion object {
+        fun decode(word: Long): PortTraffic {
+            fun field(shift: Int) = (word ushr shift).toInt() and 65535
+            return PortTraffic(field(0), field(16), field(32), field(48))
+        }
+    }
 }
 
 data class WiredAttachment(
     val segment: Long,
     val branch: Int,
+    val directStart: Boolean = false,
     val indicator: (Int) -> Unit,
 )

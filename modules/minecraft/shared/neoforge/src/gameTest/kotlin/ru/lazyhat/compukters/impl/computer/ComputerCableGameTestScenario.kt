@@ -8,7 +8,6 @@ package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.ItemStack
@@ -33,6 +32,7 @@ import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
@@ -71,6 +71,13 @@ internal object ComputerCableGameTestScenario {
         }
         val book = EthernetStorage.get(level)
         val socket = EthernetJack(a.asLong(), 0, false)
+
+        // The mock player is outside the server player list, so drive its placement poll explicitly.
+        fun awaitPlacement() {
+            val session = WireInstall.session(player, level)
+            session.pending?.poll(player, session, book)
+            helper.assertTrue(session.pending == null, "waiting for cable placement")
+        }
 
         fun leaveReach() {
             player.setPos(a.x + 12.5, a.y.toDouble(), a.z + 2.0)
@@ -113,7 +120,17 @@ internal object ComputerCableGameTestScenario {
             }.thenExecuteAfter(2) {
                 helper.assertTrue(ComputerCableMessages.segment(level, a) == null, "draft carried traffic")
                 click(b)
+                val session = WireInstall.session(player, level)
+                val pending = requireNotNull(session.pending)
+                val cable = player.offhandItem
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(Blocks.STONE))
+                pending.poll(player, session, book)
+                helper.assertTrue(session.pending == null && book.at(socket) == null && !cable.isEmpty, "stale solve consumed stock")
+                player.setItemInHand(InteractionHand.OFF_HAND, cable)
             }.thenExecuteAfter(2) {
+                click(b)
+            }.thenWaitUntil { awaitPlacement() }
+            .thenExecuteAfter(2) {
                 val run = book.at(socket)
                 helper.assertTrue(run?.mm == 8000, "patch cable lost its measured length")
                 helper.assertTrue(EthernetBook(book.snapshot()).at(socket) == run, "save/restore changed the run")
@@ -142,7 +159,13 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(WireInstall.session(player, level).grip?.first === line, "unplug did not grab the connector")
                 player.xRot = -80f
                 WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(book[id] == null, "one marked section should wind without aiming again (loaded=${book.loaded(level, id)}, start=${line.start}, end=${line.end})")
+                helper.assertTrue(
+                    book[id] == null,
+                    "one marked section should wind without aiming again (loaded=${book.loaded(
+                        level,
+                        id,
+                    )}, start=${line.start}, end=${line.end})",
+                )
                 player.inventory.setItem(6, ItemStack(CompuktersRegistry.SPOOL.get()))
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.FILL)
@@ -196,6 +219,7 @@ internal object ComputerCableGameTestScenario {
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
                 helper.assertTrue(WireInstall.act(player, WireAction.EXTRA), "stripper could not select allowance")
             }.thenExecuteAfter(2) { tool() }
+            .thenWaitUntil { awaitPlacement() }
             .thenExecuteAfter(2) {
                 val line = requireNotNull(book.at(socket))
                 val stock = (0..35).mapNotNull { WireParts.stock(player.inventory.getItem(it)) }.single { it.reel }
@@ -225,7 +249,8 @@ internal object ComputerCableGameTestScenario {
                 )
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
                 click(b)
-            }.thenExecuteAfter(2) {
+            }.thenWaitUntil { awaitPlacement() }
+            .thenExecuteAfter(2) {
                 helper.assertTrue(
                     book.at(socket)?.end?.jack == EthernetJack(b.asLong(), 0, false),
                     "crimped cable could not be connected",
@@ -521,6 +546,7 @@ internal object ComputerCableGameTestScenario {
                 click(a)
                 helper.assertTrue(WireInstall.session(player, level).drawing?.locked == null, "same jack accepted twice")
             }.thenExecuteAfter(2) { click(a, true) }
+            .thenWaitUntil { awaitPlacement() }
             .thenExecuteAfter(2) {
                 val loop = requireNotNull(book.at(socket))
                 helper.assertTrue(loop.mm == 3037 && loop.spans.size == 1, "adjacent ports needed extra marks or lost length")
@@ -537,6 +563,8 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(book.at(socket) != null && book.at(socket.copy(socket = 1)) == null, "unplug released the wrong port")
             }.thenExecuteAfter(2) {
                 click(a, true)
+            }.thenWaitUntil { awaitPlacement() }
+            .thenExecuteAfter(2) {
                 helper.assertTrue(book.at(socket.copy(socket = 1)) != null, "could not reconnect local loop")
                 book.remove(requireNotNull(book.at(socket)).id)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
@@ -722,15 +750,22 @@ internal object ComputerCableGameTestScenario {
                 )
                 book.remove(id)
                 for (face in listOf(Direction.NORTH, Direction.EAST, Direction.WEST, Direction.SOUTH)) {
-                    helper.setBlock(second, CompuktersRegistry.NETWORK_SWITCH.get().defaultBlockState().setValue(NetworkSwitchBlock.FACING, face))
+                    helper.setBlock(
+                        second,
+                        CompuktersRegistry.NETWORK_SWITCH
+                            .get()
+                            .defaultBlockState()
+                            .setValue(NetworkSwitchBlock.FACING, face),
+                    )
                     val centre = Vec3.atCenterOf(b)
                     for (i in 0..3) {
                         val side = if (i % 2 == 0) -.16 else .16
-                        val hit = centre.add(
-                            face.stepX * .5 + face.clockWise.stepX * side,
-                            if (i < 2) .16 else -.16,
-                            face.stepZ * .5 + face.clockWise.stepZ * side,
-                        )
+                        val hit =
+                            centre.add(
+                                face.stepX * .5 + face.clockWise.stepX * side,
+                                if (i < 2) .16 else -.16,
+                                face.stepZ * .5 + face.clockWise.stepZ * side,
+                            )
                         val target = WireGeometry.target(level, BlockHitResult(hit, face, b, false))
                         helper.assertTrue(target?.jack == EthernetJack(b.asLong(), i, true), "missed $face socket $i")
                     }
@@ -740,6 +775,7 @@ internal object ComputerCableGameTestScenario {
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
             }.thenExecuteAfter(2) { click(a) }
             .thenExecuteAfter(2) { click(b) }
+            .thenWaitUntil { awaitPlacement() }
             .thenExecuteAfter(2) {
                 val south = EthernetJack(b.asLong(), 2, true)
                 val run = requireNotNull(book.at(socket))
@@ -759,6 +795,7 @@ internal object ComputerCableGameTestScenario {
                 player.setItemInHand(InteractionHand.MAIN_HAND, patches[1])
                 click(a)
             }.thenExecuteAfter(2) { click(a.above()) }
+            .thenWaitUntil { awaitPlacement() }
             .thenExecuteAfter(2) {
                 val vertical = requireNotNull(book.at(socket))
                 helper.assertTrue(vertical.mm == 2000 && vertical.end.jack?.block == a.above().asLong(), "vertical patch failed")
@@ -770,6 +807,7 @@ internal object ComputerCableGameTestScenario {
                 val high = WireTarget(lower.point.copy(y = lower.point.y + 1), socket.copy(block = a.above().asLong()))
                 val beside = WireTarget(high.point.copy(x = high.point.x + 1), socket.copy(block = a.above().east().asLong()))
                 helper.setBlock(first.above().east(), CompuktersRegistry.COMPUTER.get())
+
                 fun hanging() = requireNotNull(WireGeometry.Route(high, beside, emptyList(), level).fit(2.0))
                 val free = hanging()
                 helper.assertTrue(free.mm == 2000 && free.points.minOf { it.y } < a.y + .98, "floating on a false floor")

@@ -24,6 +24,7 @@ import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.compat.Identifier
+import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.chunkKey
 
@@ -59,6 +60,7 @@ internal data class WireSnapshot(
 
     companion object {
         const val GRIP = -2L
+        const val TRAFFIC = -3L
         val TYPE = CustomPacketPayload.Type<WireSnapshot>(Identifier.fromNamespaceAndPath("compukters", "wire_snapshot"))
 
         private fun writeTarget(
@@ -151,7 +153,19 @@ internal object WireNetwork {
             val s = WireInstall.session(player, level)
             val book = EthernetStorage.get(level)
             WireParking.tick(player, s, book)
+            s.pending?.poll(player, s, book)
             WireInstall.walk(player, s, book)
+            if (player.tickCount % 5 == 0 && WireTraffic.enabled(player) &&
+                NetworkRegistry.hasChannel(player.connection, WireSnapshot.TYPE.id())
+            ) {
+                val data =
+                    WireTraffic.encode(
+                        s.installed.keys.asSequence().mapNotNull { id ->
+                            ComputerCableMessages.traffic(level, id)?.let { id to it }
+                        },
+                    )
+                if (data.isNotEmpty()) PacketDistributor.sendToPlayer(player, WireSnapshot(WireSnapshot.TRAFFIC, data))
+            }
             val pos = player.chunkPosition()
             val key = chunkKey(pos.x, pos.z)
             // Signed line ID identifies the held end. The installed geometry remains authoritative.

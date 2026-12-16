@@ -23,6 +23,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.PortTraffic
 import ru.lazyhat.compukters.core.network.WiredAttachment
 import ru.lazyhat.compukters.core.network.WiredFabric
 import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
@@ -40,8 +41,15 @@ object ComputerCableMessages {
 
     private fun world(level: ServerLevel): World =
         worlds.getOrPut(level) {
-            World(level).also { EthernetStorage.get(level).onChange = it::cableChanged }
+            World(level).also { world ->
+                val book = EthernetStorage.get(level)
+                for (jack in book.attached) if (!jack.switch) world.interfaces[jack.block] = 1L
+                book.onChange = world::cableChanged
+            }
         }
+
+    fun interfaceRevision(level: ServerLevel, pos: BlockPos): Long =
+        world(level).interfaces[pos.asLong()] ?: 0L
 
     fun segment(
         level: ServerLevel,
@@ -64,10 +72,10 @@ object ComputerCableMessages {
             val block = level.getBlockState(destination).block
             val segment = when {
                 remote.switch && block is NetworkSwitchBlock -> world.panel(remote.block)
-                !remote.switch && block is ComputerBlock -> world.direct.getOrPut(line.id) { nextSegment.getAndIncrement() }
+                !remote.switch && block is ComputerBlock -> world.direct.getOrPut(line.id) { nextSegment.getAndIncrement().also { world.cables[it] = line.id } }
                 else -> return@map null
             }
-            WiredAttachment(segment, if (remote.switch) remote.socket + 1 else 0) { value ->
+            WiredAttachment(segment, if (remote.switch) remote.socket + 1 else 0, line.start.jack == jack) { value ->
                 world.computerLight(position, socket, value)
             }
         }
@@ -87,9 +95,34 @@ object ComputerCableMessages {
         worlds.remove(level)
     }
 
+    fun traffic(level: ServerLevel, id: Long) = worlds[level]?.meters?.get(id)?.read(level.gameTime)
+
     private class World(level: ServerLevel) : WiredFabric {
         private val owner = WeakReference(level)
+        private var generation = 1L
+        val interfaces = hashMapOf<Long, Long>()
         val direct = hashMapOf<Long, Long>()
+        val cables = hashMapOf<Long, Long>()
+        val meters = hashMapOf<Long, CableMeter>()
+
+        override fun traffic(segment: Long, socket: Int, sample: PortTraffic) {
+            val level = owner.get() ?: return
+            val hub = positions[segment]
+            if (hub == null) {
+                val id = cables[segment] ?: return
+                meters.getOrPut(id, ::CableMeter).add(level.gameTime, sample)
+                return
+            }
+            val jack = EthernetJack(hub.asLong(), socket, true)
+            val line = EthernetStorage.get(level).at(jack) ?: return
+            val first = line.start.jack == jack
+            val peer = (if (first) line.end else line.start).jack ?: return
+            // A trunk reports the same bytes at both ends. Count each egress once.
+            val inbound = if (peer.switch) 0 else sample.received
+            val forward = if (first) sample.sent else inbound
+            val backward = if (first) inbound else sample.sent
+            meters.getOrPut(line.id, ::CableMeter).add(level.gameTime, PortTraffic(forward, backward, sample.queued, sample.dropped))
+        }
         private val switches = hashMapOf<Long, Long>()
         private val positions = hashMapOf<Long, BlockPos>()
         override var revision = 0L
@@ -164,12 +197,21 @@ object ComputerCableMessages {
 
         fun invalidateRun(run: EthernetRun) {
             if (run.start.jack == null && run.end.jack == null) return
-            revision++
-            direct.remove(run.id)
+            generation++
+            if (run.start.jack?.switch == true && run.end.jack?.switch == true) revision++
+            meters.remove(run.id)
+            direct.remove(run.id)?.let(cables::remove)
             val level = owner.get() ?: return
             val book = EthernetStorage.get(level)
             for (jack in listOfNotNull(run.start.jack, run.end.jack)) {
-                if (!jack.switch) continue
+                if (!jack.switch) {
+                    if (EthernetPort.COMPUTER.any { book.at(jack.copy(socket = it.index)) != null }) {
+                        interfaces[jack.block] = generation
+                    } else {
+                        interfaces.remove(jack.block)
+                    }
+                    continue
+                }
                 val segment = switches[jack.block] ?: continue
                 if (EthernetPort.SWITCH.none { book.at(jack.copy(socket = it.index)) != null }) {
                     lights(segment, 0, 0)

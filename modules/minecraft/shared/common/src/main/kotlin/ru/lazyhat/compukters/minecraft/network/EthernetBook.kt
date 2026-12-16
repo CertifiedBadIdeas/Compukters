@@ -141,6 +141,8 @@ class EthernetBook(
 
     operator fun get(id: Long) = lines[id]
 
+    internal val attached get() = sockets.keys
+
     fun at(jack: EthernetJack) = sockets[jack]?.let(lines::get)
 
     fun loaded(
