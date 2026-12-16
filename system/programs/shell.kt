@@ -180,7 +180,7 @@ private fun commandUsage(command: String): String =
         "help" -> "help [command]"
         "ps" -> "ps"
         "net" -> "net info | net name [NAME] | net discover"
-        "ping" -> "ping HOST|IP"
+        "ping" -> "ping [-w|--watch] HOST|IP (Ctrl+C stops watch)"
         "netd" -> "netd status|auto|dhcp eth0|eth1\nnetd static ethN IP/PREFIX [GATEWAY [DNS]]\nnetd lookup ethN NAME"
         "service" -> "service list | add NAME /path | start|stop|restart|status|logs NAME | enable|disable [--now] NAME"
         "echo" -> "echo [words...]"

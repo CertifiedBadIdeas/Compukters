@@ -13,6 +13,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Run `ping --watch HOST` to repeat probes through network outages. Press Ctrl+C to stop.
 - Ethernet cables carry independent traffic in each direction. Hold an Ethernet tester to
   see moving traffic markers and inspect throughput, queue depth and drops.
 - Servers now solve cable placement and reconnection in the background. Moving away or

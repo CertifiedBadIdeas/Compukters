@@ -30,6 +30,7 @@ import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
@@ -112,6 +113,17 @@ internal object ComputerNetworkGameTestScenario {
                 }.also { lastOutput[index] = it }
         }
 
+        fun command(
+            computer: NeoForgeComputerBlockEntity,
+            text: String,
+        ): CompletableFuture<Void> =
+            computer
+                .submitTerminalTextAsync(text)
+                .thenCompose { accepted ->
+                    check(accepted)
+                    computer.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS)
+                }.thenAccept { check(it) }
+
         fun launch(
             computer: NeoForgeComputerBlockEntity,
             name: String,
@@ -137,18 +149,32 @@ internal object ComputerNetworkGameTestScenario {
                     "network computer shells are not ready",
                 )
             }.thenExecute {
+                setup = command(a, "ping --watch station")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "starting ping watch")
+                setup!!.getNow(null)
+                helper.assertTrue("Computer not found" in output(0), "waiting for missing peer")
+            }.thenExecute {
+                setup = command(b, "net name station")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "setting hostname")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue(text.lines().count { it.startsWith("reply from station in ") } >= 2, "waiting for replies: $text")
+            }.thenExecute {
+                setup =
+                    a
+                        .submitTerminalKeyAsync(TerminalKey.C, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL))
+                        .thenAccept { check(it) }
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "interrupting ping watch")
+                setup!!.getNow(null)
+                helper.assertTrue(prompts.ready(), "ping watch did not release the shell")
+            }.thenExecute {
                 // Raw-frame programs require exclusive ownership of eth0 on fresh installations.
                 setup =
                     CompletableFuture.allOf(
-                        *computers
-                            .map { computer ->
-                                computer
-                                    .submitTerminalTextAsync("service disable --now netd0")
-                                    .thenCompose { accepted ->
-                                        check(accepted)
-                                        computer.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS)
-                                    }.thenAccept { check(it) }
-                            }.toTypedArray(),
+                        *computers.map { command(it, "service disable --now netd0") }.toTypedArray(),
                     )
             }.thenWaitUntil {
                 helper.assertTrue(setup?.isDone == true, "service commands pending")

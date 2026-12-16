@@ -543,6 +543,24 @@ class ProgramRuntimeHostIntegrationTest {
     }
 
     @Test
+    fun `ping watch retries offline hosts and Ctrl C restores the shell`() =
+        withShell(ProgramAddonRequestPort { false }) { host ->
+            assertTrue(shellCommand(host, "help ping").contains("--watch"))
+            for (bad in listOf("ping -w", "ping --watch 999.0.0.1", "ping --bad station")) {
+                assertTrue(shellCommand(host, bad).contains("invalid settings"), bad)
+            }
+            for (command in listOf("ping --watch station", "ping 10.1.0.2 -w")) {
+                assertTrue(host.submitCanonicalLine(command.toCharArray()))
+                repeat(65) { host.serverTick() }
+                val output = terminalText(requireNotNull(host.terminalFullState())).substringAfterLast("Ctrl+C to stop)")
+                val errors = output.lines().count { it.contains("Network service unavailable") }
+                assertTrue(errors in 2..4, output)
+                press(host, TerminalKey.C, setOf(TerminalModifier.CONTROL))
+                assertTrue(shellCommand(host, "echo alive").contains("alive\n>"))
+            }
+        }
+
+    @Test
     fun `netd settings persist across commands and invalid changes preserve the last valid address`() =
         withShell(ProgramAddonRequestPort { false }) { host ->
             fun expect(

@@ -16,8 +16,10 @@
  * limitations under the License.
  */
 
+import compukter.concurrent.Tasks
 import compukter.filesystem.FileSystem
 import compukter.filesystem.Path
+import compukter.io.IOException
 import compukter.network.Messages
 import compukter.network.NetworkDaemon
 import compukter.network.Sockets
@@ -65,12 +67,36 @@ private fun parse(text: String): Settings {
     return Settings(address, prefix, gateway, dns)
 }
 
+private fun watchFlag(value: String): Boolean = value == "--watch" || value == "-w"
+
+private fun ping(args: Array<String>) {
+    val watch = args.size == 3
+    val target = when {
+        args.size == 2 -> args[1]
+        watch && watchFlag(args[1]) -> args[2]
+        watch && watchFlag(args[2]) -> args[1]
+        else -> throw IllegalArgumentException("Invalid ping arguments")
+    }
+    require(target.isNotEmpty() && !watchFlag(target))
+    val numeric = target.indexOf('.') >= 0
+    val address = if (numeric) ip(target) else 0
+    if (watch) println("Watching " + target + " (Ctrl+C to stop)")
+    while (true) {
+        try {
+            val ticks = if (numeric) Messages.ping(address) else Messages.ping(target)
+            println("reply from " + target + " in " + ticks + " ticks")
+        } catch (failure: IOException) {
+            if (!watch) throw failure
+            println(failure.message ?: "Network unavailable")
+        }
+        if (!watch) return
+        Tasks.sleepTicks(20)
+    }
+}
+
 private fun simple(args: Array<String>) {
     if (args[0] == "ping") {
-        require(args.size == 2)
-        val target = args[1]
-        val ticks = if (target.indexOf('.') >= 0) Messages.ping(ip(target)) else Messages.ping(target)
-        println("reply from " + target + " in " + ticks + " ticks")
+        ping(args)
         return
     }
     require(args.size >= 2)
@@ -137,7 +163,7 @@ fun main(args: Array<String>) {
     } catch (failure: IllegalArgumentException) {
         println("invalid settings or arguments")
         println("net info | net name [NAME] | net discover")
-        println("ping HOST|IP")
+        println("ping [-w|--watch] HOST|IP")
         println("netd status|auto|dhcp eth0|eth1")
         println("netd static ethN IP/PREFIX [GATEWAY [DNS]]")
         println("netd lookup ethN NAME")
