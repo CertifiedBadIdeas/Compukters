@@ -744,6 +744,28 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(book.at(south) == null && book.at(socket)?.end?.jack == null, "removed switch retained a plug")
                 helper.assertTrue(ComputerCableMessages.segment(level, a) == null, "removed switch still connected")
                 book.remove(run.id)
+            }.thenExecuteAfter(2) {
+                val patches = WireParts.patchCables()
+                val stock = patches.map { requireNotNull(WireParts.stock(it)) }
+                helper.assertTrue(stock.map { it.mm } == listOf(1000, 2000, 4000, 8000), "wrong patch lengths")
+                helper.assertTrue(stock.all { it.outer == Termination.PLUG && it.inner == Termination.PLUG }, "missing plug")
+                helper.setBlock(first.above(), CompuktersRegistry.COMPUTER.get())
+                player.setItemInHand(InteractionHand.MAIN_HAND, patches[1])
+                click(a)
+            }.thenExecuteAfter(2) { click(a.above()) }
+            .thenExecuteAfter(2) {
+                val vertical = requireNotNull(book.at(socket))
+                helper.assertTrue(vertical.mm == 2000 && vertical.end.jack?.block == a.above().asLong(), "vertical patch failed")
+                book.remove(vertical.id)
+                helper.setBlock(first.above(2), CompuktersRegistry.COMPUTER.get())
+                val lower = WireTarget(Vec3.atLowerCornerOf(a).add(.66, .4, 1.01).point(), socket)
+                val upper = WireTarget(lower.point.copy(y = lower.point.y + 2), socket.copy(block = a.above(2).asLong()))
+                val open = WireGeometry.Route(lower, upper, emptyList(), level)
+                helper.assertTrue(open.fit(4.0)?.mm == 4000, "stacked ports not reachable")
+                level.setBlock(a.south().above(), Blocks.STONE.defaultBlockState(), 3)
+                val blocked = WireGeometry.Route(lower, upper, emptyList(), level)
+                helper.assertTrue(blocked.minimum == null && blocked.obstruction != null, "jumper passed through stone")
+                level.setBlock(a.south().above(), Blocks.AIR.defaultBlockState(), 3)
             }.thenSucceed()
     }
 }

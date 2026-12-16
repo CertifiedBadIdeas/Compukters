@@ -36,6 +36,7 @@ import net.neoforged.neoforge.registries.DeferredRegister
 import ru.lazyhat.compukters.core.MOD_ID
 import ru.lazyhat.compukters.impl.computer.NeoForgeComputerBlockEntity
 import ru.lazyhat.compukters.impl.display.NeoForgeDisplayBlockEntity
+import ru.lazyhat.compukters.impl.network.WireParts
 import ru.lazyhat.compukters.impl.peripheral.NeoForgePeripheralConfiguratorItem
 import ru.lazyhat.compukters.impl.redstone.NeoForgeRedstonePortBlockEntity
 import ru.lazyhat.compukters.impl.terminal.TerminalNetwork
@@ -144,7 +145,9 @@ object CompuktersRegistry {
                         output.accept(COMPUTER_ITEM.get())
                         output.accept(DISPLAY_ITEM.get())
                         output.accept(REDSTONE_PORT_ITEM.get())
-                        listOf(REEL, PATCH, SPOOL, STRIPPER, CRIMPER, CONNECTOR, TAPE, TESTER).forEach { output.accept(it.get()) }
+                        output.accept(REEL.get())
+                        WireParts.patchCables().forEach { output.accept(it) }
+                        listOf(SPOOL, STRIPPER, CRIMPER, CONNECTOR, TAPE, TESTER).forEach { output.accept(it.get()) }
                         output.accept(NETWORK_SWITCH_ITEM.get())
                         output.accept(PERIPHERAL_CONFIGURATOR_ITEM.get())
                         ComputerAddonCreativeItems.items().forEach { output.accept(it) }

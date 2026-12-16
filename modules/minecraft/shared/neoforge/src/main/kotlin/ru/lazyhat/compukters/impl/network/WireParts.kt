@@ -93,6 +93,10 @@ internal object WireParts {
         return true
     }
 
+    private fun patch(mm: Int) = CableStock(mm, Termination.PLUG, Termination.PLUG, false, 1)
+
+    fun patchCables() = listOf(1000, 2000, 4000, 8000).map { stack(patch(it), "-") }
+
     fun stock(
         stack: ItemStack,
         attached: Boolean = false,
@@ -101,7 +105,7 @@ internal object WireParts {
         val reel = stack.item === Items.REEL.get()
         if (!reel && stack.item !== Items.PATCH.get()) return null
         val value = tag(stack)
-        if (value.isEmpty()) return if (reel) CableStock(50000) else CableStock(8000, Termination.PLUG, Termination.PLUG, false, 1)
+        if (value.isEmpty()) return if (reel) CableStock(50000) else patch(8000)
         val fields = value.split(':')
         if (fields.size != 6 || fields[4] != "0") return null
         return runCatching {

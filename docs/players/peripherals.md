@@ -80,7 +80,7 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
 
 ### Install a cable
 
-1. Take a prepared 8 m cable or a 50 m reel. **V** swaps ends on a loose cable.
+1. Choose a prepared 1, 2, 4 or 8 m cable in Creative, or take a 50 m reel. **V** swaps ends on a loose cable.
    A reel exposes only the outer end. The first end wound onto the hub stays inside until
    the reel is unwound. To prepare a bare end, put
    the cable in your off hand with **F**. Right-click with a stripper, then with a crimper.
@@ -95,8 +95,10 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    measure and Shift-right-click to read the length.
 3. If the second end has a plug, aim at a free jack and right-click with an empty main hand
    to connect the whole cable. The preview places the plug and fits the excess on the last span.
-   Between two jacks on a computer, the shortest jumper depends on port spacing, the two rigid
-   plug sleeves and the bend radius. Add a floor mark to route the cable down.
+   Jacks facing the same way on a shared plane can connect directly, including vertically.
+   The shortest jumper depends on port spacing, sleeve length and bend radius. For example,
+   a 2 m cable fits two computer ports one block apart. If a block obstructs the path,
+   the preview checks for a floor route. Add a waypoint to guide the cable around obstacles.
 4. To cut from a reel, select a stripper, shears or a sword. Aim at a jack or the floor.
    **R** cycles through 5, 20, 150 and 0 cm of extra cable. The dotted guide includes the rise
    to the port. A dashed ring marks the cut. Right-click to cut, then use a stripper and

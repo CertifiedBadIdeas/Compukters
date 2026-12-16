@@ -73,18 +73,29 @@ fun releasePlug(
     }
     // An unseated jumper has no floor point. Let it fall from the remaining plug
     // and lay out the rest towards the released socket without changing its length.
-    if (index < 0 && line.spans.size == 1 && line.start.jack?.block == jack.block) {
+    if (index < 0 && line.spans.size == 1 && line.start.jack != null) {
         val lead = cableLead(line.start.point, line.start.jack)
-        val spare = line.mm / 1000.0 - CableSpan(lead).metres
-        if (spare > .0) {
-            val direction = (line.end.point - line.start.point)
-            val tip = lead.last() + direction * (spare / direction.norm())
-            return line.copy(
-                end = line.end.copy(point = tip, jack = null),
-                spans = listOf(CableSpan(lead + tip)),
-                coilMm = 0,
-            )
+        val floor = minOf(drop.y, lead.last().y)
+        val path = mutableListOf(lead.first())
+        var remaining = line.mm / 1000.0
+        for (next in lead.drop(1) + lead.last().copy(y = floor)) {
+            val previous = path.last()
+            val distance = previous.distance(next)
+            if (distance == .0) continue
+            path.add(previous.toward(next, minOf(1.0, remaining / distance)))
+            remaining -= distance
+            if (remaining <= .0) break
         }
+        if (remaining > .0) {
+            val horizontal = (line.end.point - line.start.point).copy(y = .0)
+            val direction = if (horizontal.norm() > .00001) horizontal else lead[1] - lead.first()
+            path.add(path.last() + direction * (remaining / direction.norm()))
+        }
+        return line.copy(
+            end = line.end.copy(point = path.last(), jack = null),
+            spans = listOf(CableSpan(path)),
+            coilMm = 0,
+        )
     }
     if (index < 1) return line.copy(end = line.end.copy(jack = null))
     val kept = CableSpan(span.points.take(index + 1))

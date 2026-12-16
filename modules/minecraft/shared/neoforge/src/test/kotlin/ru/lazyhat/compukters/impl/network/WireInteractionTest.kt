@@ -188,7 +188,7 @@ class WireInteractionTest {
         val marks = listOf(p(1.3125, 7.5), p(2.1875, 7.5), p(2.875, 7.5), p(2.875, 7.25), p(2.1875, 7.25))
         val fixed = marks.zipWithNext { x, y -> CableSpan(listOf(x, y)) }
         val high = p(2.1875, 8.6875)
-        val span = requireNotNull(WireGeometry.leg(WireTarget(marks.last()), WireTarget(high), emptyList(), laid = fixed))
+        val span = requireNotNull(WireGeometry.Route(WireTarget(marks.last()), WireTarget(high), emptyList(), laid = fixed).minimum)
         assertEquals(marks.last(), span.points.first())
         assertEquals(high, span.points.last())
         assertTrue(span.metres > marks.last().distance(high))
@@ -206,16 +206,16 @@ class WireInteractionTest {
         val marks = listOf(a, b, b.copy(z = 2.0), CablePoint(2.0, .0, 2.0))
         val fixed = marks.zipWithNext { x, y -> CableSpan(listOf(x, y)) }
         val crossing = CablePoint(2.0, .0, .0)
-        val incoming = requireNotNull(WireGeometry.leg(WireTarget(marks.last()), WireTarget(crossing), emptyList(), laid = fixed))
+        val incoming = requireNotNull(WireGeometry.Route(WireTarget(marks.last()), WireTarget(crossing), emptyList(), laid = fixed).minimum)
         val lifted = incoming.points.last()
         assertTrue(lifted.y > 2 * CableRouting.RADIUS)
         val finish = crossing.copy(z = -1.0)
-        val outgoing = requireNotNull(WireGeometry.leg(WireTarget(lifted), WireTarget(finish), emptyList(), laid = fixed + incoming))
+        val outgoing = requireNotNull(WireGeometry.Route(WireTarget(lifted), WireTarget(finish), emptyList(), laid = fixed + incoming).minimum)
         assertEquals(lifted, outgoing.points.first())
         assertEquals(finish, outgoing.points.last())
         assertTrue(outgoing.points.all { it.y <= lifted.y + .00001 })
         assertTrue(outgoing.points.any { it.y == .0 && it.z > -.4 })
-        val straight = requireNotNull(WireGeometry.leg(WireTarget(b), WireTarget(c), emptyList(), laid = fixed.take(1)))
+        val straight = requireNotNull(WireGeometry.Route(WireTarget(b), WireTarget(c), emptyList(), laid = fixed.take(1)).minimum)
         assertEquals(listOf(b, c), straight.points)
     }
 
@@ -267,8 +267,8 @@ class WireInteractionTest {
     fun socketBendsAreSmoothAndPreserveLengthAndAnchors() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         val (a, b) = ports
-        val direct = requireNotNull(WireGeometry.leg(a, b, emptyList()))
-        val route = requireNotNull(WireGeometry.fit(a, b, direct, 1.469, emptyList()))
+        val direct = requireNotNull(WireGeometry.Route(a, b, emptyList()).minimum)
+        val route = requireNotNull(WireGeometry.Route(a, b, emptyList()).fit(1.469))
         val raw = route.points.map { it.vec() }
         val path = WireMesh.socketPath(raw, a.jack, b.jack)
         assertEquals(raw.first(), path.first())
@@ -297,8 +297,8 @@ class WireInteractionTest {
     fun bothSocketBendsFollowTheInclinedReturnFromSlackLoops() {
         val south = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 1, false))
         val west = WireTarget(CablePoint(.99, .4, 1.66), EthernetJack(BlockPos(1, 0, 1).asLong(), 0, false))
-        val base = requireNotNull(WireGeometry.leg(south, west, emptyList()))
-        val span = requireNotNull(WireGeometry.fit(south, west, base, 8.0, emptyList()))
+        val base = requireNotNull(WireGeometry.Route(south, west, emptyList()).minimum)
+        val span = requireNotNull(WireGeometry.Route(south, west, emptyList()).fit(8.0))
         val raw = span.points.map { it.vec() }
         val n = cableLead(west.point, west.jack).size
         assertTrue(raw[raw.lastIndex - n].y > raw[raw.size - n].y)
@@ -338,7 +338,7 @@ class WireInteractionTest {
         val south = WireTarget(CablePoint(.66, .4, 1.01), EthernetJack(0, 0, false))
         val west = WireTarget(CablePoint(.99, .4, 1.34), EthernetJack(BlockPos(1, 0, 1).asLong(), 1, false))
         for ((from, to) in listOf(south to west, west to south)) {
-            val span = requireNotNull(WireGeometry.leg(from, to, emptyList()))
+            val span = requireNotNull(WireGeometry.Route(from, to, emptyList()).minimum)
             val run =
                 EthernetRun(
                     1,
@@ -365,17 +365,66 @@ class WireInteractionTest {
     }
 
     @Test
+    fun thinObstaclesAndGrazingContactsUseTheJacketRadius() {
+        val box = AABB(.501, .0, .0, .502, 1.0, 1.0)
+        fun hit(height: Double) = WireClearance.contact(CablePoint(.0, height, .5), CablePoint(2.0, height, .5), box)
+        assertTrue(hit(.5) != null)
+        assertTrue(hit(1.02) != null)
+        assertEquals(null, hit(1.0 + CableRouting.RADIUS))
+        assertEquals(null, hit(1.1))
+    }
+
+    @Test
+    fun panelGeometryDeterminesLengthInEveryDirection() {
+        val bottom = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 1, false))
+        for ((x, y) in listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1)) {
+            val top = WireTarget(CablePoint(x + .34, y + .4, 1.01), EthernetJack(BlockPos(x, y, 0).asLong(), 1, false))
+            for ((from, to) in listOf(bottom to top, top to bottom)) {
+                val route = requireNotNull(WireGeometry.Route(from, to, emptyList()).minimum)
+                assertEquals(WireGeometry.minimumJumperMm(from.point.distance(to.point)), route.mm)
+                assertEquals(null, WireGeometry.Route(from, to, emptyList()).fit((route.mm - 1) / 1000.0))
+                val jumper = EthernetRun(
+                    1,
+                    CableEnd(from.point, Termination.PLUG, from.jack),
+                    CableEnd(to.point, Termination.PLUG, to.jack),
+                    listOf(route),
+                )
+                val dropped = releasePlug(jumper, requireNotNull(to.jack))
+                assertEquals(route.mm, dropped.mm)
+                assertEquals(null, dropped.end.jack)
+                // A short jumper hanging from the upper port may run out before the floor.
+                val lead = cableLead(from.point, from.jack)
+                val reach = route.mm / 1000.0 - CableSpan(lead).metres
+                val height = maxOf(CableRouting.RADIUS, lead.last().y - reach)
+                assertEquals(height, dropped.end.point.y, .00001)
+                for (length in listOf(2.0, 4.0, 8.0).filter { it >= route.metres }) {
+                    val span = requireNotNull(WireGeometry.Route(from, to, emptyList()).fit(length))
+                    assertEquals(length, span.metres, .00001)
+                    assertEquals(from.point, span.points.first())
+                    assertEquals(to.point, span.points.last())
+                    assertTrue(span.points.all { it.z >= 1.01 && it.y >= CableRouting.RADIUS - .00001 })
+                }
+            }
+        }
+        val high = WireTarget(CablePoint(.34, .66, 1.01), EthernetJack(0, 1, true))
+        val low = WireTarget(CablePoint(.34, .34, 1.01), EthernetJack(0, 3, true))
+        val span = requireNotNull(WireGeometry.Route(high, low, emptyList()).minimum)
+        assertEquals(758, span.mm)
+        assertEquals(1000, WireGeometry.Route(high, low, emptyList()).fit(1.0)?.mm)
+    }
+
+    @Test
     fun directJumperClearsTheFloorUntilAMarkIsPlaced() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         val mark = WireTarget(CablePoint(.5, CableRouting.RADIUS, 1.75))
         for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
-            val direct = requireNotNull(WireGeometry.leg(from, to, emptyList()))
+            val direct = requireNotNull(WireGeometry.Route(from, to, emptyList()).minimum)
             assertEquals(758, direct.mm)
             assertEquals(858, WireGeometry.minimumJumperMm(.42))
             assertEquals(null, WireGeometry.minimumJumperMm(.10))
-            assertEquals(null, WireGeometry.fit(from, to, direct, .757, emptyList()))
+            assertEquals(null, WireGeometry.Route(from, to, emptyList()).fit(.757))
             for (mm in listOf(758, 759, 770, 800, 801, 850, 1000, 1200, 1468)) {
-                val path = requireNotNull(WireGeometry.fit(from, to, direct, mm / 1000.0, emptyList()))
+                val path = requireNotNull(WireGeometry.Route(from, to, emptyList()).fit(mm / 1000.0))
                 assertEquals(mm, path.mm)
                 assertTrue(path.points.all { it.y > CableRouting.RADIUS && it.z >= 1.01 })
                 assertEquals(from.point, path.points.first())
@@ -400,8 +449,8 @@ class WireInteractionTest {
                 assertEquals(CableRouting.RADIUS, released.end.point.y, .00001)
                 assertEquals(run.start, released.start)
             }
-            val first = requireNotNull(WireGeometry.leg(from, mark, emptyList()))
-            val last = requireNotNull(WireGeometry.leg(mark, to, emptyList()))
+            val first = requireNotNull(WireGeometry.Route(from, mark, emptyList()).minimum)
+            val last = requireNotNull(WireGeometry.Route(mark, to, emptyList()).minimum)
             assertEquals(mark.point, first.points.last())
             assertEquals(mark.point, last.points.first())
             assertTrue(first.mm + last.mm > 1469)
@@ -418,8 +467,7 @@ class WireInteractionTest {
                 val pc = WireTarget(CablePoint(x, .4, -.01), EthernetJack(BlockPos(side, 0, 0).asLong(), if ((side > 0) == upper) 1 else 0, false))
                 val socket = EthernetJack(0, row + if (side > 0) 1 else 0, true)
                 val hub = WireTarget(CablePoint(.5 + side * .16, if (upper) .66 else .34, -.01), socket)
-                val base = requireNotNull(WireGeometry.leg(pc, hub, installed))
-                val route = requireNotNull(WireGeometry.fit(pc, hub, base, 8.0, installed))
+                val route = requireNotNull(WireGeometry.Route(pc, hub, installed).fit(8.0))
                 assertEquals(8000, route.mm)
                 val rendered = WireMesh.socketPath(route.points.map { it.vec() }, pc.jack, hub.jack)
                 for (other in installed) {
@@ -447,12 +495,11 @@ class WireInteractionTest {
             val mark = WireTarget(
                 if (right) CablePoint(1.4375, CableRouting.RADIUS, -1.8125) else CablePoint(-.375, CableRouting.RADIUS, -1.5),
             )
-            val first = requireNotNull(WireGeometry.leg(start, turn, lower))
-            val second = requireNotNull(WireGeometry.leg(turn, mark, lower, laid = listOf(first)))
+            val first = requireNotNull(WireGeometry.Route(start, turn, lower).minimum)
+            val second = requireNotNull(WireGeometry.Route(turn, mark, lower, laid = listOf(first)).minimum)
             val prefix = listOf(first, second)
-            val base = requireNotNull(WireGeometry.leg(mark, end, lower, laid = prefix))
             val remaining = 8.0 - first.metres - second.metres
-            val final = requireNotNull(WireGeometry.fit(mark, end, base, remaining, lower, prefix))
+            val final = requireNotNull(WireGeometry.Route(mark, end, lower, laid = prefix).fit(remaining))
             assertEquals(remaining, final.metres, .00001)
             for (other in lower) assertClear(final, other.spans.single())
         }
@@ -478,8 +525,7 @@ class WireInteractionTest {
 
         val pc = port(-.34, .4, -1, 1, false)
         val hub = port(.34, .34, 0, 2, true)
-        val first = requireNotNull(WireGeometry.leg(pc, hub, emptyList()))
-        val installed = requireNotNull(WireGeometry.fit(pc, hub, first, 8.0, emptyList()))
+        val installed = requireNotNull(WireGeometry.Route(pc, hub, emptyList()).fit(8.0))
         val existing =
             EthernetRun(
                 1,
@@ -493,8 +539,8 @@ class WireInteractionTest {
             for (row in listOf(3, 1)) {
                 val socket = port(.66, if (row == 3) .34 else .66, 0, row, true)
                 for ((a, b) in listOf(computer to socket, socket to computer)) {
-                    val base = requireNotNull(WireGeometry.leg(a, b, near))
-                    val route = requireNotNull(WireGeometry.fit(a, b, base, 8.0, near)) { "failed for $a to $b, base ${base.mm} mm" }
+                    val base = requireNotNull(WireGeometry.Route(a, b, near).minimum)
+                    val route = requireNotNull(WireGeometry.Route(a, b, near).fit(8.0)) { "failed for $a to $b, base ${base.mm} mm" }
                     assertEquals(8000, route.mm)
                     assertEquals(a.point, route.points.first())
                     assertEquals(b.point, route.points.last())
@@ -509,12 +555,12 @@ class WireInteractionTest {
     fun adjacentSocketsUseTheSpaceInFrontInEitherDirection() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         for ((from, to) in listOf(ports.first() to ports.last(), ports.last() to ports.first())) {
-            val base = requireNotNull(WireGeometry.leg(from, to, emptyList()))
+            val base = requireNotNull(WireGeometry.Route(from, to, emptyList()).minimum)
             assertEquals(758, base.mm)
             val start = cableLead(from.point, from.jack).last()
             val floor = cableLead(to.point, to.jack).last()
             for (mm in listOf(1470, 1519, 1600, 1669, 1983, 2969, 3037, 8000, 10000)) {
-                val route = requireNotNull(WireGeometry.fit(from, to, base, mm / 1000.0, emptyList())) { "failed to fit $mm mm" }
+                val route = requireNotNull(WireGeometry.Route(from, to, emptyList()).fit(mm / 1000.0)) { "failed to fit $mm mm" }
                 assertEquals(mm, route.mm)
                 assertEquals(from.point, route.points.first())
                 assertEquals(to.point, route.points.last())

@@ -537,6 +537,14 @@ internal class WireMesh(
             return mesh.vertices
         }
 
+        fun obstruction(center: Vec3): List<Vertex> {
+            val mesh = WireMesh(0xff4949)
+            for (x in listOf(-.08, .08)) for (z in listOf(-.08, .08)) {
+                mesh.tube(listOf(center.add(x, .08, z), center.add(-x, -.08, -z)), .012, mesh.color)
+            }
+            return mesh.vertices
+        }
+
         /** Short arcs encircle the jacket in the plane normal to the cut. */
         fun cutRing(
             center: Vec3,

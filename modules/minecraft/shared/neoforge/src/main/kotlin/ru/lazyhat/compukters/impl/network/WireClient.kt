@@ -37,6 +37,7 @@ internal object WireClient {
     private var lastCutting = false
     private var lastOuter: Termination? = null
     private var previewCut: Double? = null
+    private var obstruction = emptyList<Vertex>()
     private var floorCut = emptyList<Vertex>()
     private var caption: Component? = null
     private var world: Any? = null
@@ -60,6 +61,7 @@ internal object WireClient {
         fixedRun = null
         startPlug = null
         previewCut = null
+        obstruction = emptyList()
         floorCut = emptyList()
         tail = null
         lastTarget = null
@@ -94,6 +96,7 @@ internal object WireClient {
             fixed = run?.metres ?: 0.0
             previewLength = 0.0
             previewCut = null
+            obstruction = emptyList()
             floorCut = emptyList()
             instruction = null
             tail = null
@@ -181,6 +184,7 @@ internal object WireClient {
         startPlug?.let { add(it.vertices) }
         var pending = tail
         add(floorCut)
+        add(obstruction)
         val line = lines[kotlin.math.abs(heldEnd)]
         val client = Minecraft.getInstance()
         val player = client.player ?: return out
@@ -257,6 +261,7 @@ internal object WireClient {
         val state = plan
         val from = state?.from
         if (state == null || from == null) {
+            obstruction = emptyList()
             floorCut = emptyList()
             if (heldEnd == 0L && WireParts.cutter(stack) && WireParts.stock(player.offhandItem, true) == null) {
                 val cut = WireCut.aim(player, lines.values)
@@ -349,18 +354,22 @@ internal object WireClient {
                 return
             }
         }
-        if (floorCut.isEmpty() && lastTarget == target && lastCutting == cutting && lastOuter == outer && caption != null) return
+        if (floorCut.isEmpty() && lastTarget == target && lastCutting == cutting && lastOuter == outer &&
+            caption != null && player.tickCount % 5 != 0
+        ) return
+        obstruction = emptyList()
         floorCut = emptyList()
         lastCutting = cutting
         lastOuter = outer
         lastTarget = target
         tail = null
-        val base =
+        val routePlan =
             if (target != null && target.point.distance(from.point) > .015) {
-                WireGeometry.leg(from, target, lines.values, player.level(), laid?.spans.orEmpty())
+                WireGeometry.Route(from, target, lines.values, player.level(), laid?.spans.orEmpty())
             } else {
                 null
             }
+        val base = routePlan?.minimum
         val used = ((fixed + (base?.metres ?: 0.0)) * 1000).roundToInt()
         val jack = target?.jack
         val connecting = jack != null && state.color != 5 && !cutting && state.plugged
@@ -375,7 +384,7 @@ internal object WireClient {
                 if (extra <= 0 || target == null) {
                     it
                 } else {
-                    WireGeometry.fit(from, target, it, (used + extra) / 1000.0 - fixed, lines.values, laid?.spans.orEmpty())
+                    routePlan.fit((used + extra) / 1000.0 - fixed)
                 }
             }
         val same = jack != null && (jack == from.jack || jack == fixedRun?.start?.jack)
@@ -386,9 +395,12 @@ internal object WireClient {
                 busy -> "busy"
                 used + extra > state.available -> "short"
                 target != null && target.point.distance(from.point) > .015 && base == null -> "blocked"
-                base != null && span == null -> "slack"
+                base != null && span == null -> if (routePlan.obstruction != null) "blocked" else "slack"
                 else -> null
             }
+        if (error == "blocked") {
+            obstruction = routePlan?.obstruction?.let { WireMesh.obstruction(it.vec()) }.orEmpty()
+        }
         val canCut = cutting && error == null && used >= 100 && used + extra < state.available
         previewLength = 0.0
         previewCut = null

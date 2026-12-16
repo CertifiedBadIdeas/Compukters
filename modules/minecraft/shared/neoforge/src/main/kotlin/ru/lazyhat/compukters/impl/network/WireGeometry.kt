@@ -25,12 +25,9 @@ import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 internal data class WireTarget(
     val point: CablePoint,
@@ -71,115 +68,47 @@ internal object WireGeometry {
         return ceil((2 * SLEEVE_LENGTH + straight + PI * MIN_BEND_RADIUS) * 1000).toInt()
     }
 
-    private fun adjacent(
-        a: WireTarget,
-        b: WireTarget,
-    ): Boolean {
-        val first = a.jack ?: return false
-        val second = b.jack ?: return false
-        return !first.switch && !second.switch && first.block == second.block && first.socket != second.socket
-    }
+    /** One plan supplies the measurement, preview, installation and reattachment. */
+    class Route(
+        private val a: WireTarget,
+        private val b: WireTarget,
+        private val near: Collection<EthernetRun>,
+        private val level: Level? = null,
+        private val laid: List<CableSpan> = emptyList(),
+    ) {
+        private val space = level?.let { WireClearance(it, a.jack?.block, b.jack?.block) }
+        val obstruction get() = space?.obstruction
+        private val bridge = PortBridge.between(a, b)
+        private val floor by lazy(LazyThreadSafetyMode.NONE) { floorLeg(a, b, near, level, laid) }
+        private fun accepts(span: CableSpan) =
+            space?.accepts(span) != false && (bridge == null || bridge.inFront(span))
 
-    /** Two symmetric bends leave the sleeves straight and meet a central bridge.
-     * More stock increases both the projection and the sag until the cable reaches the floor. */
-    private fun jumper(
-        a: WireTarget,
-        b: WireTarget,
-        length: Double,
-    ): CableSpan? {
-        val axis = cableLead(a.point, a.jack)[1].vec().subtract(a.point.vec()).normalize()
-        val across =
-            b.point
-                .vec()
-                .subtract(a.point.vec())
-                .normalize()
-        val halfWidth = a.point.distance(b.point) / 2
-        val minimum = minimumJumperMm(halfWidth * 2) ?: return null
-        if (length < minimum / 1000.0) return null
-        val clearance = a.point.y - cableLead(a.point, a.jack).last().y
-        val steps = 16
+        val minimum: CableSpan? = bridge?.let { it.span(it.minimumMm / 1000.0) }?.takeIf { clear(it) }
+            ?: floor?.takeIf { accepts(it) }
 
-        fun sample(
-            i: Int,
-            looseness: Double,
-        ): Vec3 {
-            val t = i.toDouble() / steps
-            val u = 1 - t
-            val blend = t * t * (1 + 2 * u)
-            // Open the two bends before letting gravity pull the loop down.
-            val radius = MIN_BEND_RADIUS + (halfWidth - MIN_BEND_RADIUS) * looseness
-            val angle = t * PI / 2
-            val sag = looseness * looseness
-            val outward = radius * sin(angle) * (1 - sag) + (.255 * blend + 3 * t * u * u * .202) * sag
-            val sideways = radius * (1 - cos(angle)) * (1 - sag) + (halfWidth * blend - 3 * t * t * u * .207) * sag
-            return Vec3(sideways, -clearance * sag * blend, SLEEVE_LENGTH + outward)
-        }
-        var low = .0
-        var high = 1.0
-        repeat(18) {
-            val looseness = (low + high) / 2
-            var previous = Vec3.ZERO
-            var distance = .0
-            for (i in 0..steps) {
-                val point = sample(i, looseness)
-                distance += point.distanceTo(previous)
-                previous = point
+        fun fit(length: Double): CableSpan? {
+            val base = minimum ?: return null
+            if (length < base.metres - .0005) return null
+            if (length < base.metres + .0005) return base
+            val ground = floor
+            if (ground != null && length >= ground.metres - .0005) {
+                fitFloor(ground, length)?.let { return it }
             }
-            val bridge = 2 * (halfWidth - previous.x)
-            if (distance * 2 + bridge < length) low = looseness else high = looseness
-        }
-        val points =
-            buildList {
-                add(a.point)
-                for (i in 0..(2 * steps + 1)) {
-                    val left = i <= steps
-                    val relative = sample(if (left) i else 2 * steps + 1 - i, high)
-                    val origin = if (left) a.point else b.point
-                    add(
-                        origin
-                            .vec()
-                            .add(axis.scale(relative.z))
-                            .add(across.scale(if (left) relative.x else -relative.x))
-                            .add(.0, relative.y, .0)
-                            .point(),
-                    )
-                }
-                add(b.point)
+            val pair = bridge ?: return null
+            for (mirror in listOf(false, true)) {
+                val span = pair.span(length, mirror) ?: continue
+                if (clear(span)) return span
             }
-        return CableSpan(points).takeIf { abs(it.metres - length) < .00001 }
-    }
-
-    fun leg(
-        a: WireTarget,
-        b: WireTarget,
-        near: Collection<EthernetRun>,
-        level: Level? = null,
-        laid: List<CableSpan> = emptyList(),
-    ): CableSpan? {
-        if (!adjacent(a, b)) return floorLeg(a, b, near, level, laid)
-        val mm = minimumJumperMm(a.point.distance(b.point)) ?: return null
-        return jumper(a, b, mm / 1000.0)
-    }
-
-    fun fit(
-        a: WireTarget,
-        b: WireTarget,
-        base: CableSpan,
-        length: Double,
-        near: Collection<EthernetRun>,
-        laid: List<CableSpan> = emptyList(),
-    ): CableSpan? {
-        if (length < base.metres - .0005) return null
-        if (length < base.metres + .0005) return base
-        val floor = if (adjacent(a, b)) floorLeg(a, b, near) else base
-        if (floor == null || length < floor.metres - .0005) return jumper(a, b, length)
+            return null
+        }
 
         // Crossings were lifted on the measured stroke. Check only the replacement
         // section, including the two tangents, against the actual footprint of the coil.
-        fun clear(route: CableSpan): Boolean {
+        private fun clear(route: CableSpan, floor: CableSpan? = null): Boolean {
+            if (!accepts(route)) return false
             if (near.isEmpty() && laid.isEmpty()) return true
             val path = route.points
-            val original = floor.points
+            val original = floor?.points.orEmpty()
             val limit = min(path.size, original.size)
             var lo = 0
             var hi = 0
@@ -208,31 +137,29 @@ internal object WireGeometry {
             return true
         }
 
-        val spare = length - floor.metres
-        val first = CableRouting.slack(floor, spare)
-        if (first != null && clear(first)) return first
-        val opposite = CableRouting.slack(floor, spare, side = -1)
-        if (opposite != null && opposite != first && clear(opposite)) return opposite
+        private fun fitFloor(floor: CableSpan, length: Double): CableSpan? {
+            val spare = length - floor.metres
+            val first = CableRouting.slack(floor, spare)
+            if (first != null && clear(first, floor)) return first
+            val opposite = CableRouting.slack(floor, spare, side = -1)
+            if (opposite != null && opposite != first && clear(opposite, floor)) return opposite
 
-        // Two parallel leads may straddle another run. A wider U can go around
-        // its coil instead of following the short measured crossing over it.
-        if (a.jack == null || b.jack == null) return null
-        val left = cableLead(a.point, a.jack)
-        val right = cableLead(b.point, b.jack)
-        val axis = left[1] - left.first()
-        if (axis.dot(right[1] - right.first()) <= 0 ||
-            abs(axis.dot(left.last() - right.last())) > .00001 ||
-            abs(left.last().y - right.last().y) > .00001
-        ) return null
-        val flat = CableSpan(left + right.asReversed())
-        var previous: CableSpan? = null
-        for (unwind in 0..8) {
-            val route = CableRouting.slack(flat, length - flat.metres, unwind = unwind) ?: continue
-            if (route == previous) break
-            if (route != first && route != opposite && clear(route)) return route
-            previous = route
+            // Two parallel leads may straddle another run. A wider U can go around
+            // its coil instead of following the short measured crossing over it.
+            if (bridge == null) return null
+            val left = cableLead(a.point, a.jack)
+            val right = cableLead(b.point, b.jack)
+            if (abs(left.last().y - right.last().y) > .00001) return null
+            val flat = CableSpan(left + right.asReversed())
+            var previous: CableSpan? = null
+            for (unwind in 0..8) {
+                val route = CableRouting.slack(flat, length - flat.metres, unwind = unwind) ?: continue
+                if (route == previous) break
+                if (route != first && route != opposite && clear(route, floor)) return route
+                previous = route
+            }
+            return null
         }
-        return null
     }
 
     private fun floorLeg(
@@ -251,6 +178,7 @@ internal object WireGeometry {
         val ground = if (a.jack == null && laid.isNotEmpty()) beneathMark(floor, edges) else floor
         val middle =
             if (level == null) {
+                if (abs(ground.y - right.last().y) > .00001) return null
                 listOf(ground, right.last())
             } else {
                 WireTerrain.route(level, ground, right.last()) ?: return null
