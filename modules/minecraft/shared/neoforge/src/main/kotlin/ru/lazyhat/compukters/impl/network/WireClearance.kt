@@ -11,6 +11,7 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import ru.lazyhat.compukters.core.network.CablePoint
 import ru.lazyhat.compukters.core.network.CableRouting
+import ru.lazyhat.compukters.core.network.CableSolver
 import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.floor
@@ -24,6 +25,7 @@ internal class WireClearance(
     private val end: Long?,
 ) {
     private val boxes = mutableMapOf<BlockPos, List<AABB>>()
+    val obstacles = mutableListOf<CableSolver.Box>()
     var obstruction: CablePoint? = null
         private set
 
@@ -43,6 +45,11 @@ internal class WireClearance(
                 for (box in shapes) {
                     val hit = contact(a, b, box) ?: continue
                     if (obstruction == null) obstruction = hit
+                    val bounds = CableSolver.Box(
+                        CablePoint(box.minX, box.minY, box.minZ),
+                        CablePoint(box.maxX, box.maxY, box.maxZ),
+                    )
+                    if (bounds !in obstacles) obstacles.add(bounds)
                     return false
                 }
             }

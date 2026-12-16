@@ -142,7 +142,7 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(WireInstall.session(player, level).grip?.first === line, "unplug did not grab the connector")
                 player.xRot = -80f
                 WireInstall.act(player, WireAction.WIND)
-                helper.assertTrue(book[id] == null, "one marked section should wind without aiming again")
+                helper.assertTrue(book[id] == null, "one marked section should wind without aiming again (loaded=${book.loaded(level, id)}, start=${line.start}, end=${line.end})")
                 player.inventory.setItem(6, ItemStack(CompuktersRegistry.SPOOL.get()))
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.FILL)

@@ -21,12 +21,13 @@ class EthernetRunTest {
 
     @Test fun onlyTailTakesSlack() {
         val first = CableSpan(listOf(a, b))
-        val tail = assertNotNull(CableRouting.slack(CableSpan(listOf(b, c)), 1.5))
+        val tail = assertNotNull(CableSolver(b, c, null, null, .0, emptyList()).fit(2.5))
         val wire = EthernetRun(1, CableEnd(a, Termination.PLUG), CableEnd(c, Termination.CUT), listOf(first, tail))
         assertEquals(7500, wire.mm)
         assertSame(first, wire.spans[0])
-        assertTrue(tail.points.all { it.x >= b.x })
-        assertNull(CableRouting.slack(CableSpan(listOf(b, c.copy(x = 5.1))), 1.5))
+        assertEquals(b, tail.points.first())
+        assertEquals(c, tail.points.last())
+        assertNull(CableSolver(b, c, null, null, .0, emptyList()).fit(.9))
         val rest = assertNotNull(wire.afterRecoveryStep(123L))
         assertEquals(2500, rest.mm)
         assertSame(tail, rest.spans.single())

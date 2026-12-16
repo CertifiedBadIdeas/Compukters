@@ -95,10 +95,11 @@ opening them. Old cable trees have no automatic conversion. Configurator binding
    measure and Shift-right-click to read the length.
 3. If the second end has a plug, aim at a free jack and right-click with an empty main hand
    to connect the whole cable. The preview places the plug and fits the excess on the last span.
-   Jacks facing the same way on a shared plane can connect directly, including vertically.
-   The shortest jumper depends on port spacing, sleeve length and bend radius. For example,
-   a 2 m cable fits two computer ports one block apart. If a block obstructs the path,
-   the preview checks for a floor route. Add a waypoint to guide the cable around obstacles.
+   The preview fits the actual length between the last mark and the jack. The free section
+   sags under gravity and spare length can settle in loops on the floor. Earlier marks and
+   other cables stay fixed. A 2 m patch fits two stacked computer ports one block apart.
+   Plug sleeves and bends need clearance. If placement fails, add a waypoint to guide the
+   cable around the obstruction or choose a different length.
 4. To cut from a reel, select a stripper, shears or a sword. Aim at a jack or the floor.
    **R** cycles through 5, 20, 150 and 0 cm of extra cable. The dotted guide includes the rise
    to the port. A dashed ring marks the cut. Right-click to cut, then use a stripper and

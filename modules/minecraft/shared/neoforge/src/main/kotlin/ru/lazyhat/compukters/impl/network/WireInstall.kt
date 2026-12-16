@@ -503,12 +503,16 @@ internal object WireInstall {
         val last = dest.point.distance(from.point) < .015
         val obstacles = if (parked == null) nearby else nearby.filterNot { it === parked }
         val route = if (last) null else WireGeometry.Route(from, dest, obstacles, level, draft.spans)
-        val segment = route?.minimum
+        val connect = !draft.measure && !cutting && endJack != null && draft.stock.inner == Termination.PLUG
+        val segment = if (connect && route != null) {
+            val available = draft.stock.mm / 1000.0 - draft.length
+            if (route.tooShort(available)) return fail("short")
+            route.fit(available)
+        } else route?.minimum
         if (!last && segment == null) return fail("blocked")
         val total = draft.length + (segment?.metres ?: 0.0)
         val base = (total * 1000).roundToInt()
         if (base > draft.stock.mm) return fail("short")
-        val connect = !draft.measure && !cutting && endJack != null && draft.stock.inner == Termination.PLUG
         if (action == WireAction.USE && draft.locked == null && !cutting && !connect && !player.isShiftKeyDown) {
             if (last) return true
             if (endJack != null) {
@@ -793,9 +797,8 @@ internal object WireInstall {
         val start = if (prefix.isEmpty()) WireTarget(run.start.point, run.start.jack) else WireTarget(prefix.last().points.last())
         val obstacles = nearby.filterNot { it.id == run.id }
         val route = WireGeometry.Route(start, target, obstacles, s.level, prefix)
-        val base = route.minimum ?: return fail("blocked")
         val length = run.mm / 1000.0 - prefix.sumOf { it.metres }
-        if (length < base.metres - .0005) return fail("short")
+        if (route.tooShort(length)) return fail("short")
         val span = route.fit(length) ?: return fail(if (route.obstruction != null) "blocked" else "slack")
         if (!mayPlace(s.level, player, span)) return fail("blocked")
         if (prefix.sumOf { it.points.size } + span.points.size > 4096) return fail("blocked")

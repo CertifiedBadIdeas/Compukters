@@ -369,10 +369,12 @@ internal object WireClient {
             } else {
                 null
             }
-        val base = routePlan?.minimum
-        val used = ((fixed + (base?.metres ?: 0.0)) * 1000).roundToInt()
         val jack = target?.jack
         val connecting = jack != null && state.color != 5 && !cutting && state.plugged
+        val available = state.available / 1000.0 - fixed
+        val short = connecting && routePlan?.tooShort(available) == true
+        val base = if (connecting && !short) routePlan?.fit(available) else routePlan?.minimum
+        val used = ((fixed + (base?.metres ?: 0.0)) * 1000).roundToInt()
         val extra =
             when {
                 cutting -> maxOf(0, state.extra)
@@ -384,7 +386,7 @@ internal object WireClient {
                 if (extra <= 0 || target == null) {
                     it
                 } else {
-                    routePlan.fit((used + extra) / 1000.0 - fixed)
+                    routePlan?.fit((used + extra) / 1000.0 - fixed)
                 }
             }
         val same = jack != null && (jack == from.jack || jack == fixedRun?.start?.jack)
@@ -393,9 +395,9 @@ internal object WireClient {
             when {
                 same -> "same_port"
                 busy -> "busy"
-                used + extra > state.available -> "short"
+                short || used + extra > state.available -> "short"
                 target != null && target.point.distance(from.point) > .015 && base == null -> "blocked"
-                base != null && span == null -> if (routePlan.obstruction != null) "blocked" else "slack"
+                base != null && span == null -> if (routePlan?.obstruction != null) "blocked" else "slack"
                 else -> null
             }
         if (error == "blocked") {

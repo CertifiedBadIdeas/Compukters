@@ -15,6 +15,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 - Creative mode offers 1, 2, 4 and 8 m Ethernet cables. Direct jumpers can span stacked
   ports. The preview checks the cable thickness against block collision shapes.
+- Patch cables now settle under gravity around other wires and blocks. Installation and
+  reconnection use the actual free length. Existing cable paths remain stored as laid.
 - Ethernet switches now have four front RJ45 ports and can be linked together. Computers
   and switches show link and traffic lights. Redundant links take over after a cable break.
 

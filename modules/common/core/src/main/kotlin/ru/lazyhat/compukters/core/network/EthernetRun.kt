@@ -12,10 +12,8 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 enum class Termination { CUT, ROUGH, STRIPPED, PLUG }
@@ -238,124 +236,5 @@ object CableRouting {
         // Several rises and descents can exceed a full reel within one short stroke.
         if ((1 until out.size).sumOf { out[it - 1].distance(out[it]) } > 50.001) return null
         return CableSpan(out)
-    }
-
-    /** A U with straight legs. Longer cables take full turns at one jacket spacing per revolution. */
-    private fun returnBend(
-        a: CablePoint,
-        b: CablePoint,
-        outward: CablePoint,
-        length: Double,
-        unwind: Int,
-    ): List<CablePoint>? {
-        val mid = a.toward(b, .5)
-        val across = b - mid
-        val r = across.norm()
-        val steps = 32
-        val step = 2 * PI / steps
-        val chord = 2 * r * sin(step / 2)
-        val half = steps / 2 * chord
-        if (length <= half) {
-            // A shallow half ellipse fits even a few millimetres of extra cable.
-            var low = .0
-            var high = r
-            repeat(20) {
-                val depth = (low + high) / 2
-                var distance = .0
-                for (j in 1..steps / 2) {
-                    val t = (j - .5) * step
-                    val dx = chord * sin(t)
-                    val dz = chord * cos(t) * depth / r
-                    distance += sqrt(dx * dx + dz * dz)
-                }
-                if (distance < length) low = depth else high = depth
-            }
-            return (1 until steps / 2).map { j ->
-                mid - across * cos(j * step) + outward * (high * sin(j * step))
-            }
-        }
-        val rise = SPACING / steps
-        val lap = steps * sqrt(chord * chord + rise * rise)
-        val turns = (((length - half - .55) / (lap + SPACING)).toInt() - unwind).coerceAtLeast(0)
-        if (turns > 8) return null
-        val count = turns * steps + steps / 2
-        val pitch = if (turns == 0) .0 else rise
-        val height = pitch * count
-        val spare = length - count * sqrt(chord * chord + pitch * pitch)
-        // The return leg descends to the floor, so the two legs differ in length.
-        val reach = (spare * spare - height * height) / (2 * spare)
-        return (0..count).map { j ->
-            val t = j * step
-            mid - across * cos(t) + outward * (reach + r * sin(t)) + CablePoint(.0, j * pitch, .0)
-        }
-    }
-
-    /** Fit the cable allowance entirely between the last anchor and destination. */
-    fun slack(
-        span: CableSpan,
-        metres: Double,
-        side: Int = 1,
-        unwind: Int = 0,
-    ): CableSpan? {
-        if (metres < .0005) return span
-        if (span.metres + metres > 50.001) return null
-        val pts = span.points
-        val i =
-            (1 until pts.size)
-                .filter {
-                    abs(
-                        pts[it].y - pts[it - 1].y,
-                    ) < .00001
-                }.maxByOrNull { pts[it].distance(pts[it - 1]) } ?: return null
-        val a = pts[i - 1]
-        val b = pts[i]
-        val len = a.distance(b)
-        if (len < .28) return null
-        val dir = (b - a) * (1 / len)
-        val normal = CablePoint(-dir.z, 0.0, dir.x) * side.toDouble()
-        // A return bend runs out in front of both sockets in either wiring order.
-        // Use it on narrow runs and when a compact floor coil cannot hold the slack.
-        val compactLimit = 5.001
-        if ((len <= .8 || metres > compactLimit || unwind > 0) && i + 1 < pts.size) {
-            val right = b - pts[i + 1]
-            val facing = right.dot(normal)
-            val left = pts.getOrNull(i - 2)?.let { a - it }
-            val parallel = left != null && left.y < 0 && facing * left.dot(normal) > 0
-            if (right.y < 0 && (parallel || (left == null && abs(facing) > .001 && metres < .79))) {
-                val turn = returnBend(a, b, normal * kotlin.math.sign(facing), len + metres, unwind) ?: return null
-                val route = pts.take(i) + turn + pts.drop(i)
-                if (route.size > 384) return null
-                return CableSpan(route).takeIf { abs(it.metres - span.metres - metres) < .00001 }
-            }
-        }
-        if (metres > compactLimit) return null
-        val mid = a.toward(b, .5)
-        val half = min(.5, len * .38)
-        val turns = ceil(metres / 2.5).toInt()
-
-        fun shape(r: Double): List<CablePoint> {
-            if (metres < .79) {
-                return (0..32).map { j ->
-                    val t = j / 32.0
-                    mid + dir * ((2 * t - 1) * half) + normal * (r * sin(PI * t).pow(2))
-                }
-            }
-            val count = 48 * turns
-            return listOf(mid - dir * half) +
-                (0..count).map { j ->
-                    val t = 2 * PI * j / 48
-                    mid + dir * (sin(t) * r) + normal * ((1 - cos(t)) * r) + CablePoint(0.0, j * .06 / 48, 0.0)
-                } + (mid + dir * half)
-        }
-        var lo = 0.0
-        var hi = .95
-        repeat(22) {
-            val m = (lo + hi) / 2
-            if (shape(m).zipWithNext { p, q -> p.distance(q) }.sum() - half * 2 < metres) lo = m else hi = m
-        }
-        if (metres >= .79 && hi + RADIUS > len / 2) return null
-        val path = pts.take(i) + shape(hi) + pts.drop(i)
-        if (path.size > 384) return null
-        return CableSpan(path).takeIf { abs(it.metres - span.metres - metres) < .00001 }
     }
 }

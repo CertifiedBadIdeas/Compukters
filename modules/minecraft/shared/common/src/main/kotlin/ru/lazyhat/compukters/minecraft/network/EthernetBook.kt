@@ -71,6 +71,12 @@ fun releasePlug(
         val old = socketLead(line.end.point, jack, insetTopRow = false).last()
         index = span.points.indexOfLast { it.distance(old) < .00001 }
     }
+    // A settled span can have many floor contacts and no predefined drop.
+    // Keep every point through its last support when the plug comes out.
+    val support = minOf(drop.y, cableLead(line.start.point, line.start.jack).last().y)
+    if (index < 0) {
+        index = span.points.indexOfLast { abs(it.y - support) <= .012 && it.distance(line.end.point) > .18 }
+    }
     // An unseated jumper has no floor point. Let it fall from the remaining plug
     // and lay out the rest towards the released socket without changing its length.
     if (index < 0 && line.spans.size == 1 && line.start.jack != null) {
@@ -98,7 +104,8 @@ fun releasePlug(
         )
     }
     if (index < 1) return line.copy(end = line.end.copy(jack = null))
-    val kept = CableSpan(span.points.take(index + 1))
+    val tip = span.points[index]
+    val kept = CableSpan(span.points.take(index) + if (index < span.points.lastIndex && abs(tip.y - support) <= .012) tip.copy(y = support) else tip)
     val spans = line.spans.dropLast(1) + kept
     return line.copy(
         end = line.end.copy(point = kept.points.last(), jack = null),
