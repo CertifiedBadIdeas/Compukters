@@ -33,6 +33,16 @@ internal object WireClient {
     private var tail: WireMesh.Preview? = null
     private var previewLength = 0.0
     private var instruction: Component? = null
+    private val preview = WirePreview()
+    private var activeRoute: WireGeometry.Route? = null
+
+    private fun invalidatePreview() {
+        preview.clear()
+        activeRoute = null
+        lastTarget = null
+        caption = null
+    }
+
     private var lastTarget: WireTarget? = null
     private var lastCutting = false
     private var lastOuter: Termination? = null
@@ -64,8 +74,7 @@ internal object WireClient {
         obstruction = emptyList()
         floorCut = emptyList()
         tail = null
-        lastTarget = null
-        caption = null
+        invalidatePreview()
         instruction = null
         fixed = 0.0
     }
@@ -115,7 +124,7 @@ internal object WireClient {
         } else {
             meshes[packet.id] = WireMesh.build(run, if (packet.id < 0) packet.color else run.color)
         }
-        lastTarget = null
+        invalidatePreview()
     }
 
     fun laying() = plan != null
@@ -172,13 +181,15 @@ internal object WireClient {
         }
     }
 
-    fun frame(camera: Vec3): List<Vertex> {
+    fun frame(camera: Vec3): List<List<Vertex>> {
         if (meshes.isEmpty() && tail == null && plan == null) return emptyList()
-        val out = ArrayList<Vertex>()
+        val out = ArrayList<List<Vertex>>(meshes.size + 5)
 
         fun add(vertices: List<Vertex>) {
             if (vertices.isEmpty() || vertices.first().point.distanceToSqr(camera) > 128.0 * 128.0) return
-            for (v in vertices)out += v.copy(point = v.point.subtract(camera))
+            // Meshes are immutable once published. Keep only the batch references
+            // and subtract the camera while streaming vertices to the GPU.
+            out.add(vertices)
         }
         meshes.values.forEach(::add)
         startPlug?.let { add(it.vertices) }
@@ -343,7 +354,7 @@ internal object WireClient {
         if (cutting && laid != null && state.to == null && aimed?.jack == null) {
             val cut = WireCut.aim(player, listOf(laid))
             if (cut != null) {
-                lastTarget = null
+                invalidatePreview()
                 tail = null
                 previewLength = .0
                 previewCut = null
@@ -354,47 +365,47 @@ internal object WireClient {
                 return
             }
         }
-        if (floorCut.isEmpty() && lastTarget == target && lastCutting == cutting && lastOuter == outer &&
-            caption != null && player.tickCount % 5 != 0
-        ) return
+        val changed = floorCut.isNotEmpty() || lastTarget != target || lastCutting != cutting || lastOuter != outer
+        if (!changed && caption != null) {
+            if (player.tickCount % 5 != 0 || preview.current) return
+            invalidatePreview()
+        }
+        if (changed) invalidatePreview()
         obstruction = emptyList()
         floorCut = emptyList()
         lastCutting = cutting
         lastOuter = outer
         lastTarget = target
         tail = null
-        val routePlan =
-            if (target != null && target.point.distance(from.point) > .015) {
-                WireGeometry.Route(from, target, lines.values, player.level(), laid?.spans.orEmpty())
-            } else {
-                null
-            }
+        previewLength = .0
+        previewCut = null
+        instruction = null
         val jack = target?.jack
+        val same = jack != null && (jack == from.jack || jack == fixedRun?.start?.jack)
+        val busy = jack != null && lines.values.any { it.start.jack == jack || it.end.jack == jack }
+        if (same || busy) {
+            caption = Component.translatable(if (same) "message.compukters.wire.same_port" else "message.compukters.wire.busy")
+            return
+        }
+        val routePlan = activeRoute ?: target?.takeIf { it.point.distance(from.point) > .015 }?.let {
+            WireGeometry.Route(from, it, lines.values, player.level(), laid?.spans.orEmpty()).also { route -> activeRoute = route }
+        }
         val connecting = jack != null && state.color != 5 && !cutting && state.plugged
         val available = state.available / 1000.0 - fixed
         val short = connecting && routePlan?.tooShort(available) == true
-        val base = if (connecting && !short) routePlan?.fit(available) else routePlan?.minimum
-        val used = ((fixed + (base?.metres ?: 0.0)) * 1000).roundToInt()
-        val extra =
-            when {
-                cutting -> maxOf(0, state.extra)
-                connecting -> maxOf(0, state.available - used)
-                else -> 0
-            }
-        val span =
-            base?.let {
-                if (extra <= 0 || target == null) {
-                    it
-                } else {
-                    routePlan?.fit((used + extra) / 1000.0 - fixed)
-                }
-            }
-        val same = jack != null && (jack == from.jack || jack == fixedRun?.start?.jack)
-        val busy = jack != null && lines.values.any { it.start.jack == jack || it.end.jack == jack }
+        val fitStock = connecting && !short && routePlan != null
+        val measured = if (fitStock) null else routePlan?.minimum
+        val used = if (fitStock) state.available else ((fixed + (measured?.metres ?: 0.0)) * 1000).roundToInt()
+        val extra = if (cutting) maxOf(0, state.extra) else 0
+        val fitExtra = extra > 0 && measured != null && used + extra <= state.available
+        if (routePlan != null && (fitStock || fitExtra)) {
+            val length = if (fitStock) available else (used + extra) / 1000.0 - fixed
+            if (!preview.ready(routePlan, length)) return
+        }
+        val base = if (fitStock) preview.result else measured
+        val span = if (fitExtra) preview.result else base
         val error =
             when {
-                same -> "same_port"
-                busy -> "busy"
                 short || used + extra > state.available -> "short"
                 target != null && target.point.distance(from.point) > .015 && base == null -> "blocked"
                 base != null && span == null -> if (routePlan?.obstruction != null) "blocked" else "slack"
@@ -404,9 +415,6 @@ internal object WireClient {
             obstruction = routePlan?.obstruction?.let { WireMesh.obstruction(it.vec()) }.orEmpty()
         }
         val canCut = cutting && error == null && used >= 100 && used + extra < state.available
-        previewLength = 0.0
-        previewCut = null
-        instruction = null
         val remaining = remainingLength(state)
         if (base != null && remaining > .0 && used > state.available) {
             tail = WireMesh.shortPreview(base, state.color, from.jack, remaining, outer, stock?.inner)

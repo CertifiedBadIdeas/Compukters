@@ -130,30 +130,73 @@ internal object WireGeometry {
 
         fun tooShort(length: Double) = length + .0005 < (tight?.div(1000.0) ?: distance)
 
-        fun fit(length: Double): CableSpan? {
-            if (length > 50 || length < distance - .0005 || distance > 8.001) return null
-            if (tight != null) {
-                if (length < tight / 1000.0 - .0005) return null
-                if (length < tight / 1000.0 + MIN_BEND_RADIUS) taut(length)?.let { return it }
-            }
-            val floor = min(support(a, from, length) ?: return null, support(b, to, length) ?: return null)
-            // Discover solid shapes only along proposed paths, without scanning or
-            // loading a bounding volume of chunks. Validate the final path again.
-            repeat(4) {
-                val count = space?.obstacles?.size
-                // The lower support defines the frame regardless of installation direction.
-                val reverse = from != null && to != null && a.point.y > b.point.y
-                val boxes = space?.obstacles.orEmpty()
-                val span = if (reverse) {
-                    val path = CableSolver(b.point, a.point, to, from, floor, edges, boxes).fit(length) ?: return null
-                    CableSpan(path.points.asReversed())
-                } else {
-                    CableSolver(a.point, b.point, from, to, floor, edges, boxes).fit(length) ?: return null
+        private fun floor(length: Double): Double? {
+            val left = support(a, from, length) ?: return null
+            val right = support(b, to, length) ?: return null
+            return min(left, right)
+        }
+
+        // Only this snapshot crosses the worker boundary. No Level, client or mutable route.
+        class Work(
+            private val start: CablePoint,
+            private val end: CablePoint,
+            private val from: CablePoint?,
+            private val to: CablePoint?,
+            private val floor: Double,
+            private val edges: List<Pair<CablePoint, CablePoint>>,
+            private val boxes: List<CableSolver.Box>,
+            private val length: Double,
+        ) {
+            fun solve(): CableSpan? {
+                if (from != null && to != null && start.y > end.y) {
+                    val path = CableSolver(end, start, to, from, floor, edges, boxes).fit(length) ?: return null
+                    return CableSpan(path.points.asReversed())
                 }
-                if (accepts(span)) return span
-                if (count == space?.obstacles?.size) return null
+                return CableSolver(start, end, from, to, floor, edges, boxes).fit(length)
             }
-            return null
+        }
+
+        /** Discover solid shapes on the owning game thread, in the same order on both sides. */
+        inner class Fit(private val length: Double) {
+            private val support = floor(length)
+            private var attempts = 0
+            var result: CableSpan? = null
+                private set
+            var work: Work? = null
+                private set
+
+            init {
+                if (length <= 50 && !tooShort(length) && distance <= 8.001 && support != null) {
+                    if (tight != null && length < tight / 1000.0 + MIN_BEND_RADIUS) result = taut(length)
+                    if (result == null) schedule()
+                }
+            }
+
+            private fun schedule() {
+                attempts++
+                work = Work(a.point, b.point, from, to, requireNotNull(support), edges, space?.obstacles.orEmpty().toList(), length)
+            }
+
+            fun current() = support == floor(length) && space?.unchanged() != false
+
+            fun complete(span: CableSpan?) {
+                work = null
+                if (span == null) return
+                val count = space?.obstacles?.size
+                if (accepts(span)) {
+                    result = span
+                } else if (count != space?.obstacles?.size && attempts < 4) {
+                    schedule()
+                }
+            }
+        }
+
+        fun fit(length: Double): CableSpan? {
+            val fit = Fit(length)
+            while (true) {
+                val work = fit.work ?: return fit.result
+                fit.complete(work.solve())
+            }
         }
     }
 

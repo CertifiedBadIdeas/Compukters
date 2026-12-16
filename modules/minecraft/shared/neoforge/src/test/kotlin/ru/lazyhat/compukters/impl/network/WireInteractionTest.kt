@@ -459,6 +459,29 @@ class WireInteractionTest {
     }
 
     @Test
+    fun previewPollDoesNotSolveInlineOrPublishSupersededWork() {
+        val tasks = mutableListOf<Runnable>()
+        val preview = WirePreview { tasks.add(it) }
+        val a = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
+        val b = WireTarget(CablePoint(.66, .4, 1.01), EthernetJack(0, 1, false))
+        fun route() = WireGeometry.Route(a, b, emptyList())
+        val old = route()
+        repeat(30) { assertTrue(!preview.ready(old, 50.0)) }
+        assertEquals(1, tasks.size)
+        preview.clear()
+        val current = route()
+        assertTrue(!preview.ready(current, 8.0))
+        tasks.first().run()
+        assertTrue(!preview.ready(current, 8.0))
+        assertEquals(null, preview.result)
+        tasks.last().run()
+        repeat(30) { assertTrue(preview.ready(current, 8.0)) }
+        assertEquals(2, tasks.size)
+        assertEquals(current.fit(8.0), preview.result)
+        assertEquals(8000, preview.result?.mm)
+    }
+
+    @Test
     fun crossedPanelDropsSpareLengthWithoutMovingItsNeighbours() {
         fun port(x: Double, y: Double, i: Int) = WireTarget(
             CablePoint(x, y, -.01),

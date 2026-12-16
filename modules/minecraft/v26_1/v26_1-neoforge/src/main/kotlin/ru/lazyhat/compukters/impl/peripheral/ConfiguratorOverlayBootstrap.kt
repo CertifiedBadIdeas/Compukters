@@ -29,7 +29,7 @@ internal object ConfiguratorOverlayBootstrap {
             .ContextKey<List<ConfiguratorOutlineMesh.Vertex>>(Identifier.fromNamespaceAndPath("compukters", "configurator_overlay"))
 
     private val wireKey =
-        net.minecraft.util.context.ContextKey<List<ConfiguratorOutlineMesh.Vertex>>(
+        net.minecraft.util.context.ContextKey<List<List<ConfiguratorOutlineMesh.Vertex>>>(
             Identifier.fromNamespaceAndPath("compukters", "ethernet"),
         )
 
@@ -56,12 +56,13 @@ internal object ConfiguratorOverlayBootstrap {
     private fun submit(event: net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent) {
         val wires = event.levelRenderState.getRenderData(wireKey)
         if (!wires.isNullOrEmpty()) {
+            val camera = event.levelRenderState.cameraRenderState.pos
             event.submitNodeCollector.submitCustomGeometry(
                 event.poseStack,
                 net.minecraft.client.renderer.rendertype.RenderTypes
                     .entitySolid(texture),
             ) { saved, vertices ->
-                ConfiguratorOutlineMesh.draw(saved, vertices, wires)
+                for (batch in wires) ConfiguratorOutlineMesh.draw(saved, vertices, batch, camera)
             }
         }
         val frame = event.levelRenderState.getRenderData(key) ?: return

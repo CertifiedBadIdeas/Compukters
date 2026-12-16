@@ -30,11 +30,12 @@ internal object ConfiguratorOutlineMesh {
         pose: PoseStack.Pose,
         vertices: VertexConsumer,
         frame: List<Vertex>,
+        origin: Vec3 = Vec3.ZERO,
     ) {
         frame.forEach { vertex ->
             val point = vertex.point
             vertices
-                .addVertex(pose, point.x.toFloat(), point.y.toFloat(), point.z.toFloat())
+                .addVertex(pose, (point.x - origin.x).toFloat(), (point.y - origin.y).toFloat(), (point.z - origin.z).toFloat())
                 .setColor(vertex.color)
                 .setUv(vertex.u, vertex.v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)

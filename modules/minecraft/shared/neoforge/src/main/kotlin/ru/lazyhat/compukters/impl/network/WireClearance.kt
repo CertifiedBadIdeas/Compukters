@@ -29,6 +29,11 @@ internal class WireClearance(
     var obstruction: CablePoint? = null
         private set
 
+    private fun shapes(pos: BlockPos) =
+        level.getBlockState(pos).getCollisionShape(level, pos).toAabbs().map { it.move(pos) }
+
+    fun unchanged() = boxes.all { (pos, saved) -> level.hasChunkAt(pos) && shapes(pos) == saved }
+
     fun accepts(span: CableSpan): Boolean {
         for (i in 1 until span.points.size) {
             val a = span.points[i - 1]
@@ -40,7 +45,7 @@ internal class WireClearance(
                 if (i == 1 && pos.asLong() == start || i == span.points.lastIndex && pos.asLong() == end) continue
                 val shapes = boxes.getOrPut(pos) {
                     if (!level.hasChunkAt(pos)) return false
-                    level.getBlockState(pos).getCollisionShape(level, pos).toAabbs().map { it.move(pos) }
+                    shapes(pos)
                 }
                 for (box in shapes) {
                     val hit = contact(a, b, box) ?: continue

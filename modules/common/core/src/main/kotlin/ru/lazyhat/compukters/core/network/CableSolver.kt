@@ -34,6 +34,7 @@ class CableSolver(
         const val BEND = 3 * CableRouting.RADIUS
         private const val GAP = 2 * CableRouting.RADIUS
         private const val CLEAR = GAP + .004
+        private const val GROUP_SIZE = 8
         private const val STEPS = 135
         private const val GRAVITY = .00625
         private const val SETTLING_BUDGET = 2 * STEPS
@@ -45,7 +46,7 @@ class CableSolver(
     private val forward = from ?: to ?: CablePoint(.0, .0, 1.0)
     private val side = CablePoint(forward.z, .0, -forward.x)
     private val fixed = edges.map { (x, y) -> Edge(Node(x), Node(y)) }
-    private val groups = fixed.chunked(8).map { group ->
+    private val groups = fixed.chunked(GROUP_SIZE).map { group ->
         Group(group.minOf { min(it.a.x, it.b.x) } - CLEAR, group.maxOf { max(it.a.x, it.b.x) } + CLEAR,
             group.minOf { min(it.a.y, it.b.y) } - CLEAR, group.maxOf { max(it.a.y, it.b.y) } + CLEAR,
             group.minOf { min(it.a.z, it.b.z) } - CLEAR, group.maxOf { max(it.a.z, it.b.z) } + CLEAR, group)
@@ -74,9 +75,27 @@ class CableSolver(
     private class Edge(val a: Node, val b: Node)
 
     private class Group(
-        val x0: Double, val x1: Double, val y0: Double, val y1: Double,
-        val z0: Double, val z1: Double, val edges: List<Edge>,
+        var x0: Double, var x1: Double, var y0: Double, var y1: Double,
+        var z0: Double, var z1: Double, val edges: List<Edge>,
     ) {
+        fun reset(a: Node) {
+            x0 = a.x - CLEAR
+            x1 = a.x + CLEAR
+            y0 = a.y - CLEAR
+            y1 = a.y + CLEAR
+            z0 = a.z - CLEAR
+            z1 = a.z + CLEAR
+        }
+
+        fun include(a: Node) {
+            x0 = min(x0, a.x - CLEAR)
+            x1 = max(x1, a.x + CLEAR)
+            y0 = min(y0, a.y - CLEAR)
+            y1 = max(y1, a.y + CLEAR)
+            z0 = min(z0, a.z - CLEAR)
+            z1 = max(z1, a.z + CLEAR)
+        }
+
         fun overlaps(a: Node, b: Node) =
             max(a.x, b.x) >= x0 && min(a.x, b.x) <= x1 &&
                 max(a.y, b.y) >= y0 && min(a.y, b.y) <= y1 &&
@@ -230,6 +249,16 @@ class CableSolver(
             return delta.set(q.x, q.y, q.z).add(u, s).add(w, -t).length()
         }
 
+        // A projection may move an earlier edge during the same pass. Grow all
+        // affected bounds immediately, including the group sharing a boundary node.
+        val moving = Array(lastEdge / GROUP_SIZE + 1) { Group(.0, .0, .0, .0, .0, .0, emptyList()) }
+
+        fun expand(i: Int) {
+            val group = i / GROUP_SIZE
+            if (group < moving.size) moving[group].include(p[i])
+            if (i > 0 && i % GROUP_SIZE == 0) moving[group - 1].include(p[i])
+        }
+
         fun push(i: Int, j: Int) {
             val f = if (mobile(i)) 1 - s else .0
             val g = if (mobile(i + 1)) s else .0
@@ -238,9 +267,13 @@ class CableSolver(
             delta.scale(1 / max(.15, f * f + g * g + m * m + h * h))
             p[i].add(delta, f)
             p[i + 1].add(delta, g)
+            expand(i)
+            expand(i + 1)
             if (j >= 0) {
                 p[j].add(delta, -m)
                 p[j + 1].add(delta, -h)
+                expand(j)
+                expand(j + 1)
             }
         }
 
@@ -292,17 +325,32 @@ class CableSolver(
         }
 
         fun contacts(check: Boolean): Boolean {
+            for (g in moving.indices) {
+                val start = max(firstEdge, g * GROUP_SIZE)
+                moving[g].reset(p[start])
+                for (j in start + 1..min(lastEdge + 1, (g + 1) * GROUP_SIZE)) moving[g].include(p[j])
+            }
             for (i in firstEdge..lastEdge) {
                 if (check && p[i].y < floor - 1e-7) return false
                 if (!check) {
-                    if (mobile(i)) p[i].y = max(p[i].y, floor + .0003)
+                    if (mobile(i) && p[i].y < floor + .0003) {
+                        p[i].y = floor + .0003
+                        expand(i)
+                    }
                     for (box in boxes) box(i, box)
                 }
                 for (group in groups) {
                     if (!group.overlaps(p[i], p[i + 1])) continue
                     for (edge in group.edges) if (!repel(i, -1, edge.a, edge.b, check)) return false
                 }
-                for (j in firstEdge until i - 2) if (!repel(i, j, p[j], p[j + 1], check)) return false
+                for (g in moving.indices) {
+                    val first = max(firstEdge, g * GROUP_SIZE)
+                    if (first >= i - 2) break
+                    if (!moving[g].overlaps(p[i], p[i + 1])) continue
+                    for (j in first until min(i - 2, (g + 1) * GROUP_SIZE)) {
+                        if (!repel(i, j, p[j], p[j + 1], check)) return false
+                    }
+                }
             }
             return true
         }
@@ -342,6 +390,7 @@ class CableSolver(
             for (attempt in 0 until 8) {
                 seed(attempt)
                 for (step in 0 until STEPS + remaining) {
+                    if (Thread.currentThread().isInterrupted) return null
                     if (step >= STEPS) {
                         if (result != null) break
                         remaining--

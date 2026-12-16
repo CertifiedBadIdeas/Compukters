@@ -42,7 +42,8 @@ internal object ConfiguratorOverlayBootstrap {
             val solid =
                 net.minecraft.client.renderer.RenderType
                     .entitySolid(texture)
-            ConfiguratorOutlineMesh.draw(pose.last(), buffers.getBuffer(solid), cables)
+            val sink = buffers.getBuffer(solid)
+            for (batch in cables) ConfiguratorOutlineMesh.draw(pose.last(), sink, batch, camera)
             buffers.endBatch(solid)
         }
         val type =
