@@ -60,7 +60,7 @@ private fun dispatchWords(words: Array<String>) {
 
         "service" -> service(words)
 
-        "net", "ping" -> {
+        "net", "ping", "ifconfig", "route" -> {
             Process.run(Path("/bin/netd"), words)
         }
 
@@ -156,7 +156,7 @@ private fun writeHelp(words: Array<String>) {
     if (words.size == 1) {
         println("help echo clear pwd ls stat cat mkdir mv rm")
         println("kotlinc edit vmbench cmatrix")
-        println("service ps net ping netd")
+        println("service ps net ping netd ifconfig route")
         println("help <command> for usage")
         println("Relative paths start at /home; quote spaces.")
         println("Arrows: edit/history; Ctrl+U: clear line")
@@ -179,7 +179,9 @@ private fun commandUsage(command: String): String =
     when (command) {
         "help" -> "help [command]"
         "ps" -> "ps"
-        "net" -> "net info | net name [NAME] | net discover"
+        "net" -> "net info | net name [NAME] | net discover [eth0|eth1]"
+        "ifconfig" -> "ifconfig [eth0|eth1]"
+        "route" -> "route [eth0|eth1]"
         "ping" -> "ping [-w|--watch] HOST|IP (Ctrl+C stops watch)"
         "netd" -> "netd status|auto|dhcp eth0|eth1\nnetd static ethN IP/PREFIX [GATEWAY [DNS]]\nnetd lookup ethN NAME"
         "service" -> "service list | add NAME /path | start|stop|restart|status|logs NAME | enable|disable [--now] NAME"

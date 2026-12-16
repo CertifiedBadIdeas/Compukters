@@ -172,7 +172,9 @@ public object Messages {
             val value = FileSystem.readText(path, 64).trim()
             if (Lan.valid(value)) return value
         }
-        return "pc-" + (Network.mac(0) and 4294967295L)
+        // Only attached ports expose a MAC. Both ports share the low 32 bits.
+        val nic = if (Network.generation(0) == 0L && Network.generation(1) != 0L) 1 else 0
+        return "pc-" + (Network.mac(nic) and 4294967295L)
     }
 
     public fun setName(name: String) {

@@ -171,6 +171,56 @@ internal object ComputerNetworkGameTestScenario {
                 setup!!.getNow(null)
                 helper.assertTrue(prompts.ready(), "ping watch did not release the shell")
             }.thenExecute {
+                setup = command(a, "ifconfig")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "reading interfaces")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("eth0 UP mac " in text && "inet 169.254." in text && "eth1 DOWN" in text, text)
+                helper.assertTrue(prompts.ready(), "ifconfig pending")
+            }.thenExecute {
+                setup = command(a, "route eth0")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "reading routes")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("169.254.0.0/16 dev eth0 src 169.254." in text && "default via" !in text, text)
+                helper.assertTrue(prompts.ready(), "route pending")
+            }.thenExecute {
+                setup = command(a, "net discover eth0")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "discovering peers")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("eth0 peers: 2 (self excluded)" in text && "station 169.254." in text, text)
+                helper.assertTrue(prompts.ready(), "discovery pending")
+            }.thenExecute {
+                link(first, 1, fourth, 1, false)
+                setup = CompletableFuture.allOf(command(a, "service start netd1"), command(d, "service start netd1"))
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "starting secondary interfaces")
+                setup!!.getNow(null)
+                helper.assertTrue("netd1 running" in output(0), "first secondary interface pending")
+            }.thenWaitUntil {
+                helper.assertTrue("netd1 running" in output(3), "second secondary interface pending")
+                helper.assertTrue(prompts.ready(), "secondary interfaces pending")
+            }.thenIdle(40)
+            .thenExecute {
+                setup = command(a, "net discover eth1")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "discovering secondary peer")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("eth1 peers: 1 (self excluded)" in text && "pc-" in text, text)
+                helper.assertTrue(prompts.ready(), "secondary discovery pending")
+            }.thenExecute {
+                setup = CompletableFuture.allOf(command(a, "service stop netd1"), command(d, "service stop netd1"))
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "stopping secondary interfaces")
+                setup!!.getNow(null)
+                helper.assertTrue(prompts.ready(), "secondary interfaces still in use")
+            }.thenExecute {
+                book.remove(links.removeAt(links.lastIndex))
                 // Raw-frame programs require exclusive ownership of eth0 on fresh installations.
                 setup =
                     CompletableFuture.allOf(

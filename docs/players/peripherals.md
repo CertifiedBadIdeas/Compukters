@@ -176,7 +176,7 @@ Keep the route loaded while using the link.
 Connect the first rear jack on each computer with one Ethernet cable. On first boot with an empty `/home` and no
 `/etc`, the system enables automatic addressing on the first cable. Give one computer a
 name with `net name station`. The name persists in `/etc/hostname`. Without a custom name
-the system uses a name derived from the first interface. Run this program on the station.
+the system uses a name derived from the low 32 bits of an attached interface MAC. Run this program on the station.
 
 ```kotlin
 import compukter.network.Messages
@@ -214,12 +214,26 @@ fun main() {
   text. Check `isText` before using `text()`, or read `bytes` directly. A timed call such
   as `door.receive(100)` returns null on timeout. Closing the channel or exiting releases the name.
 - `Messages.discover()` lists other computers running the service on this link. A scan
-  takes 16 link ticks. Results are shared for up to 60 ticks. Name and service changes
+  uses two 16-tick rounds and counts each responding MAC once. Results are shared for up to 60 ticks. Name and service changes
   normally invalidate the cache sooner. Retry if the list changed during a scan.
   A snapshot fits up to 32 neighbors and 4058 encoded bytes. Overflow produces an error.
   Messages use best-effort UDP. Sending does not confirm delivery. Names are unauthenticated.
 - For programs also reading local IPC, pass the same `Sockets` instance to
   `MessageClient(sockets, 0)` and use its methods throughout. Pass 1 for the second cable.
+
+## Diagnose a cable
+
+- Run `ifconfig` to check both interfaces or `ifconfig eth1` for one port. The first
+  line shows link state and, on an active link, the 64-bit MAC. A link can be up while its service
+  is stopped. A running service reports its IP and prefix, socket count and any configured
+  gateway, DNS server or lease expiry.
+- Run `route` or `route eth0` to see the connected subnet and any usable default gateway
+  for each managed interface. Each interface has its own IP stack. This command does
+  not inspect static routes inside standalone router programs.
+- Run `net discover` on the first interface or `net discover eth1` on the second.
+  Start the second service with `service start netd1` if needed. On a cache miss the
+  service broadcasts a query to 255.255.255.255 on UDP port 5353. Peers reply directly
+  with their names and published services. The query stays on the local link.
 
 ## Share a cable between applications
 

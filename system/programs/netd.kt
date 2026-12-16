@@ -20,7 +20,9 @@ import compukter.concurrent.Tasks
 import compukter.filesystem.FileSystem
 import compukter.filesystem.Path
 import compukter.io.IOException
+import compukter.network.MessageClient
 import compukter.network.Messages
+import compukter.network.Network
 import compukter.network.NetworkDaemon
 import compukter.network.Sockets
 import compukter.process.Process
@@ -94,6 +96,51 @@ private fun ping(args: Array<String>) {
     }
 }
 
+private fun interfaceNumber(name: String): Int {
+    require(name == "eth0" || name == "eth1")
+    return if (name == "eth0") 0 else 1
+}
+
+private fun macText(address: Long): String {
+    val digits = "0123456789abcdef"
+    var text = ""
+    var shift = 56
+    while (shift >= 0) {
+        val octet = ((address ushr shift) and 255L).toInt()
+        if (shift < 56) text += ":"
+        text += digits[octet ushr 4]
+        text += digits[octet and 15]
+        shift -= 8
+    }
+    return text
+}
+
+private fun inspect(nic: Int, routes: Boolean) {
+    val name = "eth" + nic
+    if (!routes) {
+        if (Network.generation(nic) == 0L) println(name + " DOWN")
+        else println(name + " UP mac " + macText(Network.mac(nic)))
+    }
+    try {
+        val info = Sockets().info(nic)
+        if (routes) {
+            val mask = if (info.prefixLength == 0) 0 else -1 shl (32 - info.prefixLength)
+            println(format(info.address and mask) + "/" + info.prefixLength + " dev " + name + " src " + format(info.address))
+            if (info.gateway != 0 && (info.address ushr 16) != 43518) {
+                println("default via " + format(info.gateway) + " dev " + name)
+            }
+        } else {
+            println("  inet " + format(info.address) + "/" + info.prefixLength)
+            if (info.gateway != 0) println("  gateway " + format(info.gateway))
+            if (info.dns != 0) println("  dns " + format(info.dns))
+            if (info.leaseUntil != 0L) println("  lease until tick " + info.leaseUntil)
+            println("  sockets " + info.sockets)
+        }
+    } catch (failure: IOException) {
+        println(name + " " + (failure.message ?: "Network unavailable"))
+    }
+}
+
 private fun simple(args: Array<String>) {
     if (args[0] == "ping") {
         ping(args)
@@ -108,9 +155,10 @@ private fun simple(args: Array<String>) {
         println("name " + Messages.name())
         val info = Sockets().info(0)
         println("eth0 " + format(info.address) + "/" + info.prefixLength)
-    } else if (args[1] == "discover" && args.size == 2) {
-        val hosts = Messages.discover()
-        if (hosts.size == 0) println("no other computers found")
+    } else if (args[1] == "discover" && args.size <= 3) {
+        val nic = if (args.size == 3) interfaceNumber(args[2]) else 0
+        val hosts = MessageClient(Sockets(), nic).discover()
+        println("eth" + nic + " peers: " + hosts.size + " (self excluded)")
         for (host in hosts) {
             println(host.name + " " + format(host.address))
             for (service in host.services) println("  " + host.name + "/" + service.name)
@@ -119,12 +167,19 @@ private fun simple(args: Array<String>) {
 }
 
 private fun command(args: Array<String>) {
+    if (args.size > 0 && (args[0] == "ifconfig" || args[0] == "route")) {
+        require(args.size <= 2)
+        val routes = args[0] == "route"
+        if (args.size == 2) inspect(interfaceNumber(args[1]), routes)
+        else for (nic in 0..1) inspect(nic, routes)
+        return
+    }
     if (args.size > 0 && (args[0] == "net" || args[0] == "ping")) {
         simple(args)
         return
     }
-    require(args.size >= 2 && (args[1] == "eth0" || args[1] == "eth1"))
-    val nic = if (args[1] == "eth0") 0 else 1
+    require(args.size >= 2)
+    val nic = interfaceNumber(args[1])
     val path = Path("/etc/netd" + nic + ".conf")
     val action = args[0]
     if (action == "serve" || action == "status") {
@@ -162,7 +217,8 @@ fun main(args: Array<String>) {
         command(args)
     } catch (failure: IllegalArgumentException) {
         println("invalid settings or arguments")
-        println("net info | net name [NAME] | net discover")
+        println("net info | net name [NAME] | net discover [eth0|eth1]")
+        println("ifconfig [eth0|eth1] | route [eth0|eth1]")
         println("ping [-w|--watch] HOST|IP")
         println("netd status|auto|dhcp eth0|eth1")
         println("netd static ethN IP/PREFIX [GATEWAY [DNS]]")

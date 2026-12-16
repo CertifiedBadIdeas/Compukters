@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Inspect links with `ifconfig`, view active per-interface routes with `route` and
+  select a cable with `net discover eth0` or `net discover eth1`.
 - Run `ping --watch HOST` to repeat probes through network outages. Press Ctrl+C to stop.
 - Ethernet cables carry independent traffic in each direction. Hold an Ethernet tester to
   see moving traffic markers and inspect throughput, queue depth and drops.

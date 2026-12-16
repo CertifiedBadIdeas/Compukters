@@ -101,6 +101,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     private var overflow = false
     private var expires = 0L
     private var transaction = 0
+    private var retry = false
     private var changed = false
     private var stale = false
     var deadline = -1L
@@ -144,6 +145,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             records = ""
             overflow = false
             peers.clear()
+            retry = true
             deadline = now + 16
         }
         waiting.add(ScanRequest(pid, id))
@@ -199,6 +201,17 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             }
         }
         if (deadline >= 0L && Network.tick >= deadline) {
+            // A second round covers late responders. Keep the transaction and deduplicate by MAC.
+            if (retry && !stale && !overflow && Network.tick < deadline + 16) {
+                retry = false
+                deadline += 16
+                try {
+                    control.send(-1, Lan.PORT, Lan.frame(Lan.QUERY, transaction, ByteArray(0)))
+                } catch (failure: IOException) {
+                    // Keep the first round and accept outstanding replies until the deadline.
+                }
+                return
+            }
             deadline = -1L
             expires = if (stale) 0L else Network.tick + 60
             for (request in waiting) answer(request)
