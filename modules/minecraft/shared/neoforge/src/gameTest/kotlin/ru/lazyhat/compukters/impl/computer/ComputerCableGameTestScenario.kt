@@ -8,6 +8,7 @@ package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.ItemStack
@@ -22,6 +23,7 @@ import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.network.Drawing
 import ru.lazyhat.compukters.impl.network.WireAction
+import ru.lazyhat.compukters.impl.network.WireGeometry
 import ru.lazyhat.compukters.impl.network.WireInstall
 import ru.lazyhat.compukters.impl.network.WireParking
 import ru.lazyhat.compukters.impl.network.WireParts
@@ -713,7 +715,22 @@ internal object ComputerCableGameTestScenario {
                     "lost cut tail",
                 )
                 book.remove(id)
-                helper.setBlock(second, CompuktersRegistry.NETWORK_SWITCH.get())
+                for (face in listOf(Direction.NORTH, Direction.EAST, Direction.WEST, Direction.SOUTH)) {
+                    helper.setBlock(second, CompuktersRegistry.NETWORK_SWITCH.get().defaultBlockState().setValue(NetworkSwitchBlock.FACING, face))
+                    val centre = Vec3.atCenterOf(b)
+                    for (i in 0..3) {
+                        val side = if (i % 2 == 0) -.16 else .16
+                        val hit = centre.add(
+                            face.stepX * .5 + face.clockWise.stepX * side,
+                            if (i < 2) .16 else -.16,
+                            face.stepZ * .5 + face.clockWise.stepZ * side,
+                        )
+                        val target = WireGeometry.target(level, BlockHitResult(hit, face, b, false))
+                        helper.assertTrue(target?.jack == EthernetJack(b.asLong(), i, true), "missed $face socket $i")
+                    }
+                    val back = BlockHitResult(centre, face.opposite, b, false)
+                    helper.assertTrue(WireGeometry.target(level, back) == null, "socket on back of switch")
+                }
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
             }.thenExecuteAfter(2) { click(a) }
             .thenExecuteAfter(2) { click(b) }

@@ -66,9 +66,12 @@ The published image remains visible after the program exits. An adjacent display
 
 A computer has two independent rear Ethernet jacks. Facing the back, the right jack is interface 0
 and the left jack is interface 1. A patch cable can connect these two jacks on the same computer. Crossings keep the lines separate.
-Plug an Ethernet cable into each horizontal port of a Network Switch to connect up to four computers.
-The switch works as soon as the cables are connected.
-Green indicates a live port and amber marks traffic. A switch learns source addresses, floods
+The Network Switch has four identical RJ45 sockets on its front, arranged in two rows.
+Use any socket for a computer or another switch. A cable between switches occupies one socket
+on each. No power or configuration is required. Each switch adds one network tick to delivery.
+A redundant cable stays connected but carries no traffic while another path completes the loop.
+When the active path breaks, the switches can use the spare cable.
+On both computers and switches, green indicates a live port and amber marks traffic. A switch learns source addresses, floods
 broadcasts and unknown destinations, and forwards known unicast to the destination port.
 For separate subnets, use both interfaces on a computer running a router program.
 

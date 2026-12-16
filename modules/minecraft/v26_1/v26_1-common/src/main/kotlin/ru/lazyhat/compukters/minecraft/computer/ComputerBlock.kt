@@ -20,6 +20,7 @@ package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import ru.lazyhat.compukters.minecraft.network.EthernetPort
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
@@ -56,6 +57,7 @@ class ComputerBlock(
 
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
         builder.add(FACING)
+        for (port in EthernetPort.COMPUTER) builder.add(port.indicator)
     }
 
     override fun getStateForPlacement(context: BlockPlaceContext): BlockState =

@@ -6,7 +6,6 @@
 
 package ru.lazyhat.compukters.impl.network
 
-import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.BlockHitResult
@@ -19,6 +18,7 @@ import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
+import ru.lazyhat.compukters.minecraft.network.EthernetPort
 import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
@@ -46,41 +46,17 @@ internal object WireGeometry {
         if (hit.type != HitResult.Type.BLOCK || !level.hasChunkAt(pos)) return null
         val state = level.getBlockState(pos)
         val face = hit.direction
-        val centre = Vec3.atCenterOf(pos)
-        val delta = hit.location.subtract(centre)
-        if (state.block is NetworkSwitchBlock) {
-            val index = NetworkSwitchBlock.FACES.indexOf(face)
-            if (index < 0) return null
-            return socket(pos, face, index, true)
-        }
-        if (state.block is ComputerBlock) {
-            if (face != state.getValue(ComputerBlock.FACING).opposite) return null
-            val side = face.clockWise
-            return socket(pos, face, if (delta.x * side.stepX + delta.z * side.stepZ > 0) 1 else 0, false)
+        val hub = state.block is NetworkSwitchBlock
+        if (hub || state.block is ComputerBlock) {
+            val panel = if (hub) state.getValue(NetworkSwitchBlock.FACING) else state.getValue(ComputerBlock.FACING).opposite
+            if (face != panel) return null
+            val ports = if (hub) EthernetPort.SWITCH else EthernetPort.COMPUTER
+            val port = ports.minBy { it.centre(pos, face).distanceToSqr(hit.location) }
+            return WireTarget(port.centre(pos, face).point(), EthernetJack(pos.asLong(), port.index, hub))
         }
         if (face != Direction.UP) return null
         val p = hit.location
         return WireTarget(CablePoint(CableRouting.snap(p.x), p.y + CableRouting.RADIUS, CableRouting.snap(p.z)))
-    }
-
-    private fun socket(
-        pos: BlockPos,
-        face: Direction,
-        index: Int,
-        hub: Boolean,
-    ): WireTarget {
-        val centre = Vec3.atCenterOf(pos)
-        val offset =
-            if (hub) {
-                0.0
-            } else if (index == 0) {
-                -.16
-            } else {
-                .16
-            }
-        val side = face.clockWise
-        val p = centre.add(face.stepX * .51 + side.stepX * offset, if (hub) 0.0 else -.10, face.stepZ * .51 + side.stepZ * offset)
-        return WireTarget(p.point(), EthernetJack(pos.asLong(), index, hub))
     }
 
     // The seated plug stays rigid through the last rib. Use the same bend radius as the jacket mesh.

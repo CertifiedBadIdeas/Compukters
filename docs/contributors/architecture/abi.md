@@ -31,13 +31,19 @@ topology changes before the affected step. The network has no access to world st
   Directional segments use only listed links, sampled on emission. A link change preserves waits.
 * Operation 3 adds two u32 fields per port, increasing the stride to 40 and the port limit to
   8192. Interface indices 0 and 1 belong to the same worker. Index 1 requires a primary record.
-  The last field is zero on a bus or 1–4 for north, east, south and west switch faces. A segment
+  The last field is zero on a bus or 1–4 for switch sockets (upper right, upper left, lower right, lower left). A segment
   has one consistent medium. The high bit of the internal endpoint key distinguishes the secondary
   NIC and is removed before dispatch to the worker. Hosts supply nonnegative machine IDs.
 * Operation 4 advances one link tick and returns activity for up to 8192 switches. Each u64
-  segment ID following the header is replaced by a mask of the active faces in bits 0–3.
+  segment ID following the header is replaced by a mask of the active ports in bits 0–3.
   Broadcasts and unknown unicast flood all branches. A learned unicast marks ingress and destination.
   The forwarding table learns only on emission and ages entries after 600 ticks.
+* Operation 5 extends operation 3. Header offset 12 stores a u32 trunk count. After the directed
+  links, each trunk contains two u64 sockets encoded as `(segment << 2) | zeroBasedPort`.
+  Limits are 16384 trunks, 8192 trunk-connected switches and 65536 total link records.
+  Sorting socket pairs and selecting a spanning forest prevents loops. Each active egress
+  queues up to 64 batches and forwards up to 64 frames or 16 KiB per tick, whichever binds first.
+  Trunk arrivals enter the next bridge's queues for the following tick.
 * Success overwrites the header with nine u64 fields in order. These give the tick, staged sends,
   waiting receives, replies awaiting mailbox space, retained copies, retained payload bytes,
   cumulative inbox deliveries, dropped copies and native network requests. Delivery counts

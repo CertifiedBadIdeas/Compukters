@@ -86,6 +86,8 @@ class EthernetBook(
     records: List<ByteArray> = emptyList(),
 ) {
     private val lines = linkedMapOf<Long, EthernetRun>()
+    private val bridges = mutableMapOf<Long, EthernetRun>()
+    val trunks: Collection<EthernetRun> get() = bridges.values
     private val sockets = mutableMapOf<EthernetJack, Long>()
     private val byChunk = mutableMapOf<Long, MutableSet<Long>>()
     private val chunks = mutableMapOf<Long, Set<Long>>()
@@ -132,6 +134,7 @@ class EthernetBook(
             bucket.remove(id)
             if (bucket.isEmpty()) byChunk.remove(c)
         }
+        bridges.remove(id)
         encoded.remove(id)
         revision++
         dirty()
@@ -161,6 +164,7 @@ class EthernetBook(
         remove(line.id)
         nextId = maxOf(nextId, line.id + 1)
         lines[line.id] = line
+        if (ends.size == 2 && ends.all { it.switch }) bridges[line.id] = line
         chunks[line.id] = occupied
         for (chunk in occupied)byChunk.getOrPut(chunk) { mutableSetOf() }.add(line.id)
         for (j in ends)sockets[j] = line.id

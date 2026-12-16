@@ -1,0 +1,4 @@
+{
+  "parent": "compukters:block/ethernet_switch0_1",
+  "textures": {"traffic":"minecraft:block/orange_concrete"}
+}

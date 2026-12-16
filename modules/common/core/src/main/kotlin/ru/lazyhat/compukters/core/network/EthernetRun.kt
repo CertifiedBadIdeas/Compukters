@@ -90,7 +90,7 @@ data class CablePoint(
     }
 }
 
-/** Socket indices 0..1 on a computer and 0..3 clockwise on the switch. */
+/** Socket indices 0..1 on a computer and 0..3 on the switch panel. */
 data class EthernetJack(
     val block: Long,
     val socket: Int,
@@ -147,7 +147,6 @@ data class EthernetRun(
         require(id > 0 && color in 0..4 && coilMm in 0..50000 && mm in 1..50000)
         require(spans.size <= 256 && spans.sumOf { it.points.size } <= 4096)
         require(start.jack == null || start.jack != end.jack)
-        require(start.jack?.switch != true || end.jack?.switch != true)
         if (spans.isEmpty()) {
             require(start.point == end.point && start.jack == null && end.jack == null)
         } else {

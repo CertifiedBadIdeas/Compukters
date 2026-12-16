@@ -43,6 +43,8 @@ internal object ComputerNetworkGameTestScenario {
         val second = BlockPos(6, 2, 2)
         val third = BlockPos(4, 2, 4)
         val switch = BlockPos(4, 2, 2)
+        val downstream = BlockPos(6, 2, 4)
+        helper.setBlock(downstream, CompuktersRegistry.NETWORK_SWITCH.get())
         helper.setBlock(first, CompuktersRegistry.COMPUTER.get())
         helper.setBlock(second, CompuktersRegistry.COMPUTER.get())
         helper.setBlock(third, CompuktersRegistry.COMPUTER.get())
@@ -70,6 +72,7 @@ internal object ComputerNetworkGameTestScenario {
             to: BlockPos,
             port: Int,
             hub: Boolean,
+            fromSwitch: Boolean = false,
         ) {
             fun plug(
                 pos: BlockPos,
@@ -79,7 +82,7 @@ internal object ComputerNetworkGameTestScenario {
                 val at = helper.absolutePos(pos)
                 return CableEnd(CablePoint(at.x + .5, at.y + .5, at.z + .5), Termination.PLUG, EthernetJack(at.asLong(), socket, switch))
             }
-            val left = plug(from, nic, false)
+            val left = plug(from, nic, fromSwitch)
             val right = plug(to, port, hub)
             links += book.nextId
             book.put(EthernetRun(book.nextId, left, right, listOf(CableSpan(listOf(left.point, right.point)))))
@@ -87,7 +90,8 @@ internal object ComputerNetworkGameTestScenario {
 
         link(first, 0, switch, 3, true)
         link(second, 0, switch, 1, true)
-        link(third, 0, switch, 2, true)
+        link(third, 0, downstream, 2, true)
+        link(switch, 0, downstream, 0, true, fromSwitch = true)
 
         fun output(index: Int): String {
             val computer = computers[index]
@@ -251,6 +255,9 @@ internal object ComputerNetworkGameTestScenario {
                 val text = output(3)
                 helper.assertTrue(text.contains("ECHO-OK"), "UDP echo failed: $text")
             }.thenExecute {
+                val remote = helper.getBlockState(downstream)
+                helper.assertTrue(remote.getValue(NetworkSwitchBlock.PORTS[0]) != 0, "trunk is dark")
+                helper.assertTrue(remote.getValue(NetworkSwitchBlock.PORTS[2]) != 0, "downstream link is dark")
                 activeSegment = requireNotNull(ComputerCableMessages.segment(helper.level, helper.absolutePos(first)))
                 helper.setBlock(switch.below(), Blocks.REDSTONE_BLOCK)
             }.thenExecuteAfter(2) {

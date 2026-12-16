@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Ethernet switches now have four front RJ45 ports and can be linked together. Computers
+  and switches show link and traffic lights. Redundant links take over after a cable break.
+
 - The bundled `netd` service lets independent programs share a cable through Guest UDP sockets.
   [Configure each interface](players/peripherals.md#share-a-cable-between-applications) with
   link-local addressing, DHCP or persistent static settings. New installations start the first

@@ -24,6 +24,8 @@ import net.minecraft.world.level.ChunkPos
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.WiredAttachment
+import ru.lazyhat.compukters.core.network.WiredFabric
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -33,6 +35,13 @@ import java.util.concurrent.atomic.AtomicLong
 object ComputerCableMessages {
     private val worlds = WeakHashMap<ServerLevel, World>()
     private val nextSegment = AtomicLong(1)
+
+    fun fabric(level: ServerLevel): WiredFabric = world(level)
+
+    private fun world(level: ServerLevel): World =
+        worlds.getOrPut(level) {
+            World(level).also { EthernetStorage.get(level).onChange = it::cableChanged }
+        }
 
     fun segment(
         level: ServerLevel,
@@ -45,7 +54,7 @@ object ComputerCableMessages {
     ): List<WiredAttachment?> {
         check(level.server.isSameThread)
         val book = EthernetStorage.get(level)
-        val world = worlds.getOrPut(level) { World().also { book.onChange = it::invalidateRun } }
+        val world = world(level)
         return (0..1).map { socket ->
             val jack = EthernetJack(position.asLong(), socket, false)
             val line = book.at(jack) ?: return@map null
@@ -53,17 +62,13 @@ object ComputerCableMessages {
             if (!book.loaded(level, line.id)) return@map null
             val destination = BlockPos.of(remote.block)
             val block = level.getBlockState(destination).block
-            when {
-                remote.switch && block is NetworkSwitchBlock -> {
-                    val panel = world.switches.getOrPut(remote.block) { Switch(level, destination) }
-                    panel.attachment(line.id, remote.socket)
-                }
-
-                !remote.switch && block is ComputerBlock -> {
-                    world.direct.getOrPut(line.id) { WiredAttachment(nextSegment.getAndIncrement(), 0) }
-                }
-
-                else -> null
+            val segment = when {
+                remote.switch && block is NetworkSwitchBlock -> world.panel(remote.block)
+                !remote.switch && block is ComputerBlock -> world.direct.getOrPut(line.id) { nextSegment.getAndIncrement() }
+                else -> return@map null
+            }
+            WiredAttachment(segment, if (remote.switch) remote.socket + 1 else 0) { value ->
+                world.computerLight(position, socket, value)
             }
         }
     }
@@ -82,27 +87,44 @@ object ComputerCableMessages {
         worlds.remove(level)
     }
 
-    private class Switch(
-        level: ServerLevel,
-        private val hub: BlockPos,
-    ) {
+    private class World(level: ServerLevel) : WiredFabric {
         private val owner = WeakReference(level)
-        val runs = mutableSetOf<Long>()
-        private val until = LongArray(NetworkSwitchBlock.PORTS.size)
-        private val segment = nextSegment.getAndIncrement()
+        val direct = hashMapOf<Long, Long>()
+        private val switches = hashMapOf<Long, Long>()
+        private val positions = hashMapOf<Long, BlockPos>()
+        override var revision = 0L
+            private set
 
-        fun attachment(
-            run: Long,
-            socket: Int,
-        ): WiredAttachment {
-            runs.add(run)
-            return WiredAttachment(segment, socket + 1, ::updateLights)
+        fun panel(block: Long): Long = switches.getOrPut(block) {
+            nextSegment.getAndIncrement().also { positions[it] = BlockPos.of(block) }
         }
 
-        private fun updateLights(
-            links: Int,
-            traffic: Int,
-        ) {
+        override fun trunks(): Collection<FleetTrunk> {
+            val level = owner.get() ?: return emptyList()
+            val book = EthernetStorage.get(level)
+            fun packed(jack: EthernetJack): Long = (panel(jack.block) shl 2) or jack.socket.toLong()
+            return book.trunks.mapNotNull { line ->
+                if (!book.loaded(level, line.id)) return@mapNotNull null
+                val a = requireNotNull(line.start.jack)
+                val b = requireNotNull(line.end.jack)
+                if (level.getBlockState(BlockPos.of(a.block)).block !is NetworkSwitchBlock ||
+                    level.getBlockState(BlockPos.of(b.block)).block !is NetworkSwitchBlock
+                ) return@mapNotNull null
+                FleetTrunk(packed(a), packed(b))
+            }
+        }
+
+        fun computerLight(pos: BlockPos, socket: Int, value: Int) {
+            val level = owner.get() ?: return
+            if (!level.hasChunkAt(pos)) return
+            val state = level.getBlockState(pos)
+            if (state.block !is ComputerBlock) return
+            val led = EthernetPort.COMPUTER[socket].indicator
+            if (state.getValue(led) != value) level.setBlock(pos, state.setValue(led, value), 2)
+        }
+
+        override fun lights(segment: Long, links: Int, activity: Int) {
+            val hub = positions[segment] ?: return
             val level = owner.get() ?: return
             if (!level.hasChunkAt(hub)) return
             val current = level.getBlockState(hub)
@@ -110,31 +132,50 @@ object ComputerCableMessages {
             var next = current
             for ((i, port) in NetworkSwitchBlock.PORTS.withIndex()) {
                 val bit = 1 shl i
-                if ((traffic and bit) != 0) until[i] = level.gameTime + 3
-                val value =
-                    when {
-                        (links and bit) == 0 -> 0
-                        level.gameTime < until[i] -> 2
-                        else -> 1
-                    }
+                val value = when {
+                    links and bit == 0 -> 0
+                    activity and bit != 0 -> 2
+                    else -> 1
+                }
                 next = next.setValue(port, value)
             }
             if (next != current) level.setBlock(hub, next, 2)
         }
-    }
 
-    private class World {
-        val direct = hashMapOf<Long, WiredAttachment>()
-        val switches = hashMapOf<Long, Switch>()
+        // Passive switches have no VM registration. Their physical trunk LEDs
+        // must also work in dimensions where there are no computers at all.
+        fun cableChanged(run: EthernetRun) {
+            invalidateRun(run)
+            val a = run.start.jack ?: return
+            val b = run.end.jack ?: return
+            if (!a.switch || !b.switch) return
+            val level = owner.get() ?: return
+            val book = EthernetStorage.get(level)
+            val value = if (book.loaded(level, run.id)) 1 else 0
+            for (jack in listOf(a, b)) {
+                val pos = BlockPos.of(jack.block)
+                if (!level.hasChunkAt(pos)) continue
+                val state = level.getBlockState(pos)
+                if (state.block !is NetworkSwitchBlock) continue
+                val led = EthernetPort.SWITCH[jack.socket].indicator
+                if (state.getValue(led) != value) level.setBlock(pos, state.setValue(led, value), 2)
+            }
+        }
 
         fun invalidateRun(run: EthernetRun) {
+            if (run.start.jack == null && run.end.jack == null) return
+            revision++
             direct.remove(run.id)
-            // Other ports keep their segment when one cable is unplugged.
+            val level = owner.get() ?: return
+            val book = EthernetStorage.get(level)
             for (jack in listOfNotNull(run.start.jack, run.end.jack)) {
                 if (!jack.switch) continue
-                val panel = switches[jack.block] ?: continue
-                panel.runs.remove(run.id)
-                if (panel.runs.isEmpty()) switches.remove(jack.block)
+                val segment = switches[jack.block] ?: continue
+                if (EthernetPort.SWITCH.none { book.at(jack.copy(socket = it.index)) != null }) {
+                    lights(segment, 0, 0)
+                    positions.remove(segment)
+                    switches.remove(jack.block)
+                }
             }
         }
     }

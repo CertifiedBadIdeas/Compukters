@@ -58,14 +58,22 @@ class ComputerBlockResourceTest {
 
     @Test
     fun `blockstate rotates the front for every horizontal facing`() {
-        val variants =
-            resourceJson("/assets/compukters/blockstates/compukter.json")
-                .getAsJsonObject("variants")
-
-        mapOf("north" to 0, "east" to 90, "south" to 180, "west" to 270).forEach { (facing, rotation) ->
-            val variant = variants.getAsJsonObject("facing=$facing")
-            assertEquals("compukters:block/compukter", variant["model"].asString, facing)
-            assertEquals(rotation, variant["y"].asInt, facing)
+        for ((block, count) in mapOf("compukter" to 2, "network_switch" to 4)) {
+            val parts = resourceJson("/assets/compukters/blockstates/$block.json").getAsJsonArray("multipart")
+            for ((i, face) in listOf("north", "east", "south", "west").withIndex()) {
+                val panel = parts.map { it.asJsonObject }.filter { it.getAsJsonObject("when")["facing"].asString == face }
+                assertEquals(1 + count * 2, panel.size)
+                assertEquals("compukters:block/$block", panel.first().getAsJsonObject("apply")["model"].asString)
+                for (part in panel) {
+                    val model = part.getAsJsonObject("apply")
+                    assertEquals(i * 90, model["y"].asInt)
+                    resourceJson("/assets/compukters/models/" + model["model"].asString.substringAfter(':') + ".json")
+                }
+                for (socket in 0 until count) {
+                    val lit = panel.mapNotNull { it.getAsJsonObject("when")["port$socket"]?.asString }
+                    assertEquals(listOf("1", "2"), lit)
+                }
+            }
         }
     }
 

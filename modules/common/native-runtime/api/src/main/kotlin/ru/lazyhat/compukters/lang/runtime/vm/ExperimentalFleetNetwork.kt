@@ -30,6 +30,12 @@ data class FleetNetworkLink(
     val toMachine: Long,
 )
 
+/** Each endpoint packs a positive switch ID followed by two socket bits. */
+data class FleetTrunk(
+    val first: Long,
+    val second: Long,
+)
+
 data class FleetNetworkStatus(
     val tick: Long,
     val sending: Long,
@@ -53,12 +59,13 @@ class ExperimentalFleetNetwork(
     fun configure(
         ports: List<FleetNetworkPort>,
         links: List<FleetNetworkLink> = emptyList(),
+        trunks: Collection<FleetTrunk> = emptyList(),
     ): FleetNetworkStatus {
-        require(ports.size <= 8192 && links.size <= 65536)
-        val length = HEADER + ports.size * 40 + links.size * 16
+        require(ports.size <= 8192 && trunks.size <= 16384 && links.size + trunks.size <= 65536)
+        val length = HEADER + ports.size * 40 + (links.size + trunks.size) * 16
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear()
-        storage.putInt(3).putInt(ports.size).putInt(links.size)
+        storage.putInt(if (trunks.isEmpty()) 3 else 5).putInt(ports.size).putInt(links.size).putInt(trunks.size)
         storage.position(HEADER)
         for (port in ports) {
             storage.putLong(port.machine).putLong(port.segment).putLong(port.address)
@@ -66,6 +73,7 @@ class ExperimentalFleetNetwork(
             storage.putInt(port.index).putInt(port.branch)
         }
         for (link in links) storage.putLong(link.fromMachine).putLong(link.toMachine)
+        for (trunk in trunks) storage.putLong(trunk.first).putLong(trunk.second)
         return exchange(length)
     }
 

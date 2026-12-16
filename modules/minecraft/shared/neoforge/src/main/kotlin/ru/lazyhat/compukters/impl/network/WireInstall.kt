@@ -28,6 +28,7 @@ import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
+import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.releasePlug
 import ru.lazyhat.compukters.minecraft.network.vec
@@ -206,7 +207,6 @@ internal object WireInstall {
     ): String? =
         when {
             from == to -> "same_port"
-            to.switch && from?.switch == true -> "switch_pair"
             !validJack(session.level, to) || !unoccupied(session.level, to, session) -> "busy"
             else -> null
         }
@@ -228,6 +228,7 @@ internal object WireInstall {
             }
         if (request != null && valid == null) return false
         val target = valid?.let { WireGeometry.target(level, it) }
+        if (target?.jack?.switch == true) ComputerCableMessages.fabric(level)
         val book = EthernetStorage.get(level)
         WireParking.tick(player, session, book)
         val draft = session.drawing

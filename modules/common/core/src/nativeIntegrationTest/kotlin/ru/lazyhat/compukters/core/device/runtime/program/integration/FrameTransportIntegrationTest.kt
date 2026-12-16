@@ -38,6 +38,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkLink
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
@@ -94,10 +95,18 @@ class FrameTransportIntegrationTest {
         runNetworkPair(temp, false, listOf("lan", "lan", "lan"))
     }
 
+    @Test
+    fun `netd discovers services across three physical switches`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("lan", "lan", "lan"), cascaded = true)
+    }
+
     private fun runNetworkPair(
         temp: Path,
         singleGrant: Boolean,
         roles: List<String> = if (singleGrant) listOf("turn", "turn") else listOf("parent", "peer"),
+        cascaded: Boolean = false,
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
@@ -124,7 +133,14 @@ class FrameTransportIntegrationTest {
                 val deadline = System.nanoTime() + 15_000_000_000L
                 val halted = mutableSetOf<Long>()
                 try {
-                    network.configure(machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) })
+                    if (cascaded) {
+                        network.configure(
+                            machines.mapIndexed { i, machine -> FleetNetworkPort(machine, i + 1L, i + 1L, branch = 1) },
+                            trunks = listOf(FleetTrunk(5, 9), FleetTrunk(10, 13)),
+                        )
+                    } else {
+                        network.configure(machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) })
+                    }
                     if (singleGrant) {
                         machines.forEach { fleet.grantFrame(it, 1, 131072, 1_000_000_000L, deadline) }
                         while (halted.size < machines.size) {

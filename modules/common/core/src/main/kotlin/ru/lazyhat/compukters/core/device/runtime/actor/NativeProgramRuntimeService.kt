@@ -13,6 +13,8 @@ import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramTickBudget
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramWorldRequest
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramWorldResult
+import ru.lazyhat.compukters.core.network.WiredAttachment
+import ru.lazyhat.compukters.core.network.WiredFabric
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
@@ -59,9 +61,24 @@ class NativeProgramRuntimeService(
     private val switches = mutableMapOf<Long, Switch>()
 
     private class Switch(
-        val lamps: (Int, Int) -> Unit,
+        val fabric: WiredFabric,
         var links: Int = 0,
-    )
+    ) {
+        val indicators = mutableListOf<Pair<Int, (Int) -> Unit>>()
+        private var previous = -1
+        private var recent = 0
+        private var older = 0
+
+        fun update(segment: Long, mask: Int) {
+            val traffic = mask or recent or older
+            older = recent
+            recent = mask
+            if (previous == traffic) return
+            previous = traffic
+            fabric.lights(segment, links, traffic)
+            for ((bit, indicator) in indicators) indicator(if (traffic and bit == 0) 1 else 2)
+        }
+    }
 
     private val clockPacket = ExperimentalFleetClockPacket(config.maximumActors)
     private val gates = ArrayDeque<Frame>()
@@ -301,10 +318,21 @@ class NativeProgramRuntimeService(
         for ((endpoint, registration) in registered) {
             val cable = registration.cable ?: continue
             val machine = runtime.clockMachine(endpoint)
+            val revision = cable.fabric.revision
+            if (registration.networkRevision == revision && registration.networkMachine == machine) {
+                if (machine != null) active = true
+                continue
+            }
+            registration.networkRevision = revision
+            registration.networkMachine = machine
+            networkDirty = true
             val wires = if (machine == null) emptyList() else cable.interfaces()
             for (index in 0..1) {
                 val previous = registration.ports[index]
                 val wire = wires.getOrNull(index)
+                val old = registration.wires[index]
+                if (old != null && wire == null) old.indicator(0)
+                registration.wires[index] = wire
                 if (machine == null || (index == 1 && wire == null)) {
                     if (previous != null) {
                         registration.ports[index] = null
@@ -317,7 +345,6 @@ class NativeProgramRuntimeService(
                 val branch = wire?.branch ?: 0
                 if (previous == null || previous.machine != machine || previous.segment != segment || previous.branch != branch) {
                     val address = if (index == 0) registration.address else registration.address xor Long.MIN_VALUE
-                    registration.lights[index] = wire?.lights
                     registration.ports[index] = FleetNetworkPort(machine, segment, address, index = index, branch = branch)
                     networkDirty = true
                 }
@@ -337,18 +364,53 @@ class NativeProgramRuntimeService(
                         it
                     }
                 }
-            control.configure(actual)
-            val previous = switches.toMap()
-            switches.clear()
-            for (registration in registered.values) {
-                for (port in registration.ports) {
-                    if (port == null || port.branch == 0 || counts[port.segment to port.address] != 1) continue
-                    val lamps = registration.lights[port.index] ?: continue
-                    val panel = switches.getOrPut(port.segment) { Switch(lamps) }
-                    panel.links = panel.links or (1 shl (port.branch - 1))
+            val fabrics = registered.values.mapNotNull { it.cable?.fabric }.toSet()
+            // The native activity packet fits 8192 segment IDs. Keep connected
+            // interfaces first and leave excess trunks dark until capacity frees up.
+            val segments = actual.mapNotNullTo(mutableSetOf()) { it.segment.takeIf { id -> id > 0 } }
+            val trunks = fabrics.associateWith { fabric ->
+                fabric.trunks().filter { edge ->
+                    val a = edge.first ushr 2
+                    val b = edge.second ushr 2
+                    val extra = (if (a in segments) 0 else 1) + (if (a == b || b in segments) 0 else 1)
+                    if (segments.size + extra > 8192) {
+                        false
+                    } else {
+                        segments.add(a)
+                        segments.add(b)
+                        true
+                    }
                 }
             }
-            for ((key, panel) in previous) if (key !in switches) panel.lamps(0, 0)
+            control.configure(actual, trunks = trunks.values.flatten())
+            val previous = switches.toMap()
+            switches.clear()
+            for ((fabric, edges) in trunks) {
+                for (edge in edges) {
+                    for (socket in listOf(edge.first, edge.second)) {
+                        val panel = switches.getOrPut(socket ushr 2) { Switch(fabric) }
+                        panel.links = panel.links or (1 shl (socket.toInt() and 3))
+                    }
+                }
+            }
+            for (registration in registered.values) {
+                val fabric = registration.cable?.fabric ?: continue
+                for (port in registration.ports) {
+                    if (port == null) continue
+                    val wire = registration.wires[port.index] ?: continue
+                    if (counts[port.segment to port.address] != 1) {
+                        wire.indicator(0)
+                        continue
+                    }
+                    val panel = switches.getOrPut(port.segment) { Switch(fabric) }
+                    val bit = 1 shl (port.branch - 1).coerceAtLeast(0)
+                    panel.links = panel.links or bit
+                    panel.indicators.add(bit to wire.indicator)
+                }
+            }
+            for ((key, panel) in previous) {
+                if (key !in switches) panel.fabric.lights(key, 0, 0)
+            }
             networkDirty = false
         }
         if (active) {
@@ -357,7 +419,7 @@ class NativeProgramRuntimeService(
             } else {
                 control.advanceWithActivity(switches.keys) { key, mask ->
                     val panel = switches.getValue(key)
-                    panel.lamps(panel.links, mask)
+                    panel.update(key, mask)
                 }
             }
         }
@@ -480,7 +542,12 @@ class NativeProgramRuntimeService(
     }
 
     private fun actorClosing(endpoint: VmActorEndpoint) {
-        if (registered[endpoint]?.cable != null) networkDirty = true
+        registered[endpoint]?.let { registration ->
+            if (registration.cable != null) {
+                registration.wires.forEach { it?.indicator?.invoke(0) }
+                networkDirty = true
+            }
+        }
         clockPacket.invalidateRoster()
         val failure = CancellationException("native actor fenced")
         registered[endpoint]?.frame?.takeIf(::finishFrame)?.let { frame ->
@@ -625,7 +692,9 @@ class NativeProgramRuntimeService(
         var lastSubmittedTick: Long = -1,
     ) {
         val ports = arrayOfNulls<FleetNetworkPort>(2)
-        val lights = arrayOfNulls<(Int, Int) -> Unit>(2)
+        val wires = arrayOfNulls<WiredAttachment>(2)
+        var networkRevision = Long.MIN_VALUE
+        var networkMachine: Long? = null
         var frame: Frame? = null
         var pending = false
         var receiptTick: Long? = null

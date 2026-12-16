@@ -20,7 +20,6 @@
   "key.compukters.wire.fill": "Whole cable or spool",
   "key.compukters.wire.flip": "Reverse cable",
   "message.compukters.wire.same_port": "Select a different jack",
-  "message.compukters.wire.switch_pair": "Switch-to-switch links are unsupported",
   "message.compukters.wire.busy": "Socket unavailable",
   "message.compukters.wire.blocked": "Route blocked · add or move a waypoint",
   "message.compukters.wire.floor": "Aim at a floor or Ethernet jack",

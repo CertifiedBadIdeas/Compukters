@@ -25,12 +25,29 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
-import net.minecraft.world.level.block.state.properties.IntegerProperty
+import net.minecraft.world.level.block.state.properties.BlockStateProperties
+import net.minecraft.world.item.context.BlockPlaceContext
+import net.minecraft.world.level.block.Rotation
+import net.minecraft.world.level.block.Mirror
 
 class NetworkSwitchBlock(
     properties: BlockBehaviour.Properties,
 ) : Block(properties) {
+    init {
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH))
+    }
+
+    override fun getStateForPlacement(context: BlockPlaceContext): BlockState =
+        defaultBlockState().setValue(FACING, context.horizontalDirection.opposite)
+
+    override fun rotate(state: BlockState, rotation: Rotation): BlockState =
+        state.setValue(FACING, rotation.rotate(state.getValue(FACING)))
+
+    override fun mirror(state: BlockState, mirror: Mirror): BlockState =
+        state.setValue(FACING, mirror.mirror(state.getValue(FACING)))
+
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
+        builder.add(FACING)
         for (port in PORTS) builder.add(port)
     }
 
@@ -52,7 +69,7 @@ class NetworkSwitchBlock(
     }
 
     companion object {
-        val FACES = listOf(Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST)
-        val PORTS = FACES.map { IntegerProperty.create(it.serializedName, 0, 2) }
+        val FACING = BlockStateProperties.HORIZONTAL_FACING
+        val PORTS = EthernetPort.SWITCH.map { it.indicator }
     }
 }

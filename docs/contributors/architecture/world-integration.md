@@ -380,7 +380,11 @@ persisted manifest or a Sable dependency in the host.
 Each dimension stores completed and parked runs in `EthernetStorage`. Its `EthernetBook` indexes
 physical sockets and occupied chunks. Only complete runs with loaded chunks can carry traffic.
 Removing a device detaches its plugs. Direct lines get individual segments. Lines terminating
-at a switch share a segment with a port number per face.
+at a switch share its segment ID and carry their front panel socket number. EthernetPort
+defines socket centres and indicator properties for both computers and switches. Cable mutations
+and chunk events invalidate the dimension revision. Unchanged machines reuse their attachments.
+The host sends the trunk index with the next topology snapshot. Activity holds for three ticks
+and the server writes block states only when the indicator changes.
 
 The server checks stock, jack availability, reach, placement and the last span on confirmation.
 Drafts belong to the installing player. Cursor movement previews the open span locally and reuses

@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"link":"minecraft:block/lime_concrete","traffic":"minecraft:block/gray_concrete","particle":"compukters:block/compukter/side"},
+  "elements": [
+    {"from":[11.12,8.325,-0.215],"to":[12.0,8.675,-0.18],"faces":{"south":{"texture":"#link","uv":[5,5,8,8]},"north":{"texture":"#link","uv":[5,5,8,8]},"east":{"texture":"#link","uv":[5,5,8,8]},"west":{"texture":"#link","uv":[5,5,8,8]},"up":{"texture":"#link","uv":[5,5,8,8]},"down":{"texture":"#link","uv":[5,5,8,8]}}},
+    {"from":[9.12,8.325,-0.215],"to":[10.0,8.675,-0.18],"faces":{"south":{"texture":"#traffic","uv":[5,5,8,8]},"north":{"texture":"#traffic","uv":[5,5,8,8]},"east":{"texture":"#traffic","uv":[5,5,8,8]},"west":{"texture":"#traffic","uv":[5,5,8,8]},"up":{"texture":"#traffic","uv":[5,5,8,8]},"down":{"texture":"#traffic","uv":[5,5,8,8]}}}
+  ]
+}

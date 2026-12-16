@@ -1,7 +1,0 @@
-{
-  "textures": {"particle":"compukters:block/compukter/side","panel":"compukters:block/compukter/front","off":"minecraft:block/gray_concrete","link":"minecraft:block/lime_concrete","traffic":"minecraft:block/orange_concrete"},
-  "elements": [
-    {"from":[10.25,11.65,0.17],"to":[12.5,12.75,0.42],"faces":{"west":{"texture":"#off","uv":[5,5,6,6]},"east":{"texture":"#off","uv":[5,5,6,6]},"down":{"texture":"#off","uv":[5,5,6,6]},"up":{"texture":"#off","uv":[5,5,6,6]},"north":{"texture":"#off","uv":[5,5,6,6]},"south":{"texture":"#off","uv":[5,5,6,6]}}},
-    {"from":[3.5,11.65,0.17],"to":[5.75,12.75,0.42],"faces":{"west":{"texture":"#off","uv":[5,5,6,6]},"east":{"texture":"#off","uv":[5,5,6,6]},"down":{"texture":"#off","uv":[5,5,6,6]},"up":{"texture":"#off","uv":[5,5,6,6]},"north":{"texture":"#off","uv":[5,5,6,6]},"south":{"texture":"#off","uv":[5,5,6,6]}}}
-  ]
-}
