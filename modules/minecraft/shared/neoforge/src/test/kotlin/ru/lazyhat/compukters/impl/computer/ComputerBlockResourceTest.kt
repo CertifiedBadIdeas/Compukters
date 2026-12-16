@@ -78,6 +78,29 @@ class ComputerBlockResourceTest {
     }
 
     @Test
+    fun `each RJ45 has two light windows inside the upper rim`() {
+        for ((block, prefix) in mapOf("compukter" to "pc", "network_switch" to "switch")) {
+            fun elements(name: String) = resourceJson("/assets/compukters/models/block/$name.json")
+                .getAsJsonArray("elements").map { it.asJsonObject }
+            val rims = elements(block).filter { it.getAsJsonObject("faces").textureFor("north") == "#steel" }
+            assertEquals(if (prefix == "pc") 2 else 4, rims.size)
+            for ((index, rim) in rims.withIndex()) {
+                val lights = elements("ethernet_$prefix${index}_1")
+                assertEquals(2, lights.size)
+                for (light in lights) {
+                    for (axis in 0..1) {
+                        val low = rim.getAsJsonArray("from")[axis].asDouble
+                        val high = rim.getAsJsonArray("to")[axis].asDouble
+                        val start = light.getAsJsonArray("from")[axis].asDouble
+                        val end = light.getAsJsonArray("to")[axis].asDouble
+                        kotlin.test.assertTrue(start >= low && end <= high && (axis == 0 || start > high - 1))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `creative tab has a localized title`() {
         val translations = resourceJson("/assets/compukters/lang/en_us.json")
 
