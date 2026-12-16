@@ -46,7 +46,7 @@ internal object ComputerNetworkGameTestScenario {
         helper.setBlock(first, CompuktersRegistry.COMPUTER.get())
         helper.setBlock(second, CompuktersRegistry.COMPUTER.get())
         helper.setBlock(third, CompuktersRegistry.COMPUTER.get())
-        helper.setBlock(switch.below(), Blocks.REDSTONE_BLOCK)
+        helper.setBlock(switch.below(), Blocks.STONE)
         helper.setBlock(switch, CompuktersRegistry.NETWORK_SWITCH.get())
         val a = helper.compuktersComputerBlockEntity(first)
         val b = helper.compuktersComputerBlockEntity(second)
@@ -62,6 +62,7 @@ internal object ComputerNetworkGameTestScenario {
         val lastOutput = Array(computers.size) { "" }
         val book = EthernetStorage.get(helper.level)
         val links = mutableListOf<Long>()
+        var activeSegment = 0L
 
         fun link(
             from: BlockPos,
@@ -250,10 +251,21 @@ internal object ComputerNetworkGameTestScenario {
                 val text = output(3)
                 helper.assertTrue(text.contains("ECHO-OK"), "UDP echo failed: $text")
             }.thenExecute {
+                activeSegment = requireNotNull(ComputerCableMessages.segment(helper.level, helper.absolutePos(first)))
+                helper.setBlock(switch.below(), Blocks.REDSTONE_BLOCK)
+            }.thenExecuteAfter(2) {
+                helper.assertTrue(
+                    ComputerCableMessages.segment(helper.level, helper.absolutePos(first)) == activeSegment,
+                    "redstone pulse changed the switch segment",
+                )
                 helper.setBlock(switch.below(), Blocks.STONE)
-            }.thenWaitUntil {
+            }.thenExecuteAfter(2) {
+                helper.assertTrue(
+                    ComputerCableMessages.segment(helper.level, helper.absolutePos(first)) == activeSegment,
+                    "removing redstone interrupted the switch",
+                )
                 val state = helper.getBlockState(switch)
-                helper.assertTrue(NetworkSwitchBlock.PORTS.all { state.getValue(it) == 0 }, "unpowered switch still lit")
+                helper.assertTrue(NetworkSwitchBlock.PORTS.count { state.getValue(it) != 0 } == 3, "switch links lost")
             }.thenExecute { links.forEach(book::remove) }
             .thenSucceed()
     }

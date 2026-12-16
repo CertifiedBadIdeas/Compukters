@@ -67,7 +67,7 @@ The published image remains visible after the program exits. An adjacent display
 A computer has two independent rear Ethernet jacks. Facing the back, the right jack is interface 0
 and the left jack is interface 1. A patch cable can connect these two jacks on the same computer. Crossings keep the lines separate.
 Plug an Ethernet cable into each horizontal port of a Network Switch to connect up to four computers.
-Power the switch with redstone.
+The switch works as soon as the cables are connected.
 Green indicates a live port and amber marks traffic. A switch learns source addresses, floods
 broadcasts and unknown destinations, and forwards known unicast to the destination port.
 For separate subnets, use both interfaces on a computer running a router program.
@@ -301,7 +301,7 @@ disconnect and reopen the interface after checking its new wiring.
 ## Routing, address leases and names
 
 Set up two subnets using four computers. Call the router’s rear interfaces 0 and 1 west and east, respectively. Connect the client, the service computer and the west port to a
-powered switch. Connect the east port directly to the echo server by a separate cable.
+switch. Connect the east port directly to the echo server by a separate cable.
 
 | Computer | Address | Gateway |
 |---|---|---|

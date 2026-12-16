@@ -380,7 +380,7 @@ persisted manifest or a Sable dependency in the host.
 Each dimension stores completed and parked runs in `EthernetStorage`. Its `EthernetBook` indexes
 physical sockets and occupied chunks. Only complete runs with loaded chunks can carry traffic.
 Removing a device detaches its plugs. Direct lines get individual segments. Lines terminating
-at a powered switch share a segment with a port number per face.
+at a switch share a segment with a port number per face.
 
 The server checks stock, jack availability, reach, placement and the last span on confirmation.
 Drafts belong to the installing player. Cursor movement previews the open span locally and reuses

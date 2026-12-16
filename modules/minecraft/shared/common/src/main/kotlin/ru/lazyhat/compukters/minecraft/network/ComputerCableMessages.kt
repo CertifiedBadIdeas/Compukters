@@ -56,7 +56,7 @@ object ComputerCableMessages {
             when {
                 remote.switch && block is NetworkSwitchBlock -> {
                     val panel = world.switches.getOrPut(remote.block) { Switch(level, destination) }
-                    panel.attachment(level, line.id, remote.socket)
+                    panel.attachment(line.id, remote.socket)
                 }
 
                 !remote.switch && block is ComputerBlock -> {
@@ -89,24 +89,14 @@ object ComputerCableMessages {
         private val owner = WeakReference(level)
         val runs = mutableSetOf<Long>()
         private val until = LongArray(NetworkSwitchBlock.PORTS.size)
-        private var powered: Boolean? = null
-        private var sampled = Long.MIN_VALUE
-        private var base = nextSegment.getAndAdd(1L + until.size)
+        private val segment = nextSegment.getAndIncrement()
 
         fun attachment(
-            level: ServerLevel,
             run: Long,
             socket: Int,
         ): WiredAttachment {
             runs.add(run)
-            val branch = socket + 1
-            if (sampled != level.gameTime) {
-                val current = level.hasNeighborSignal(hub)
-                if (powered != null && powered != current) base = nextSegment.getAndAdd(1L + until.size)
-                powered = current
-                sampled = level.gameTime
-            }
-            return if (powered == true) WiredAttachment(base, branch, ::updateLights) else WiredAttachment(base + branch, 0)
+            return WiredAttachment(segment, socket + 1, ::updateLights)
         }
 
         private fun updateLights(

@@ -714,7 +714,6 @@ internal object ComputerCableGameTestScenario {
                 )
                 book.remove(id)
                 helper.setBlock(second, CompuktersRegistry.NETWORK_SWITCH.get())
-                helper.setBlock(second.below(), Blocks.REDSTONE_BLOCK)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
             }.thenExecuteAfter(2) { click(a) }
             .thenExecuteAfter(2) { click(b) }
