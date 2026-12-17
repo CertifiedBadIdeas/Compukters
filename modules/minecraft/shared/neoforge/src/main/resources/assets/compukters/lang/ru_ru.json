@@ -164,6 +164,8 @@
   "message.compukters.wire.retry": "Условия изменились или сервер занят. Повтори укладку.",
   "message.compukters.wire.route": "%s · остаток %s · ПКМ точка",
   "message.compukters.wire.lock": "%s · %s запас %s",
+  "message.compukters.wire.cut_port": "ПКМ · отрезать до порта",
+  "message.compukters.wire.cut_extra": "ПКМ · с запасом   Shift+ПКМ · до порта",
   "message.compukters.wire.cut_here": "ПКМ · отрезать",
   "message.compukters.wire.port_selected": "Порт выбран",
   "message.compukters.wire.split": "%s + %s",

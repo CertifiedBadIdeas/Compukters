@@ -54,6 +54,7 @@ internal object WireClient {
 
     private var lastTarget: WireTarget? = null
     private var lastCutting = false
+    private var lastAllowance = 0
     private var lastOuter: Termination? = null
     private var previewCut: Double? = null
     private var obstruction = emptyList<Vertex>()
@@ -260,7 +261,7 @@ internal object WireClient {
                         pending?.takeIf {
                             preview != null && previewCut == null && available > .0 &&
                                 available < feed.distanceTo(spool) &&
-                                it.floorPath.size >= 2
+                                (!lastCutting || it.toCut == .0) && it.floorPath.size >= 2
                         }
                     if (lead != null) pending = null
                     add(WireMesh.feed(feed, spool, stock.color, available, previewCut, first, last, lead))
@@ -426,7 +427,9 @@ internal object WireClient {
                 return
             }
         }
-        val changed = floorCut.isNotEmpty() || lastTarget != target || lastCutting != cutting || lastOuter != outer
+        val extra = if (cutting) WireGeometry.cutAllowance(target, state.extra, player.isShiftKeyDown) else 0
+        val changed = floorCut.isNotEmpty() || lastTarget != target || lastCutting != cutting || lastOuter != outer || lastAllowance != extra
+        lastAllowance = extra
         if (!changed && caption != null) {
             if (player.tickCount % 5 != 0 || preview.current) return
             invalidatePreview()
@@ -458,7 +461,6 @@ internal object WireClient {
         val fitStock = connecting && !short && routePlan != null
         val measured = if (fitStock) null else routePlan?.minimum
         val used = if (fitStock) state.available else ((fixed + (measured?.metres ?: 0.0)) * 1000).roundToInt()
-        val extra = if (cutting) maxOf(0, state.extra) else 0
         val fitExtra = extra > 0 && measured != null && used + extra <= state.available
         if (routePlan != null && (fitStock || fitExtra)) {
             val length = if (fitStock) available else (used + extra) / 1000.0 - fixed
@@ -488,7 +490,7 @@ internal object WireClient {
             val preview = WireMesh.preview(route, target, state.color, false, from.jack, canCut, connecting, outer, inner)
             tail = preview
             previewLength = if (connecting || exhausted) remaining else route.metres - preview.toCut
-            if (canCut) previewCut = preview.toCut
+            if (canCut && jack == null) previewCut = preview.toCut
         } else if (canCut && extra == 0) {
             previewCut = .0
         }
@@ -503,7 +505,13 @@ internal object WireClient {
                 }
 
                 canCut -> {
-                    instruction = Component.translatable("message.compukters.wire.cut_here")
+                    instruction = Component.translatable(
+                        when {
+                            jack == null -> "message.compukters.wire.cut_here"
+                            extra == 0 -> "message.compukters.wire.cut_port"
+                            else -> "message.compukters.wire.cut_extra"
+                        },
+                    )
                     Component.translatable(
                         "message.compukters.wire.lock",
                         metres(used + extra),

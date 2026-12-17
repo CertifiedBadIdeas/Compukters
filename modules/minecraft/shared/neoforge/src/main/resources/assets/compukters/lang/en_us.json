@@ -74,6 +74,8 @@
   "message.compukters.wire.retry": "Placement changed or busy. Try again.",
   "message.compukters.wire.route": "%s · left %s · RMB mark",
   "message.compukters.wire.lock": "%s · %s slack %s",
+  "message.compukters.wire.cut_port": "RMB · Cut to port",
+  "message.compukters.wire.cut_extra": "RMB · With slack   Shift+RMB · Exact",
   "message.compukters.wire.cut_here": "RMB · Cut",
   "message.compukters.wire.port_selected": "Port selected",
   "message.compukters.wire.split": "%s + %s",

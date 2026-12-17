@@ -519,6 +519,25 @@ class WireInteractionTest {
     }
 
     @Test
+    fun measuredCutMarksTheSocketPlaneForBothFloorRunsAndJumpers() {
+        val port = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
+        val mark = WireTarget(CablePoint(.5, CableRouting.RADIUS, 1.75))
+        val other = WireTarget(CablePoint(.66, .4, 1.01), EthernetJack(0, 1, false))
+        assertEquals(50, WireGeometry.cutAllowance(port, 50, false))
+        assertEquals(0, WireGeometry.cutAllowance(port, 50, true))
+        assertEquals(50, WireGeometry.cutAllowance(mark, 50, true))
+        for (start in listOf(mark, other)) {
+            val route = requireNotNull(WireGeometry.Route(start, port, emptyList()).minimum)
+            val axis = cableLead(port.point, port.jack)[1].vec().subtract(port.point.vec())
+            val ring = WireMesh.cutRing(port.point.vec(), axis)
+            val preview = WireMesh.preview(route, port, 0, false, start.jack, cutting = true)
+            assertEquals(ring, preview.vertices.takeLast(ring.size))
+            val plain = WireMesh.preview(route, port, 0, false, start.jack)
+            assertTrue(plain.vertices.takeLast(ring.size) != ring)
+        }
+    }
+
+    @Test
     fun directJumperClearsTheFloorUntilAMarkIsPlaced() {
         val ports = listOf(.34, .66).mapIndexed { i, x -> WireTarget(CablePoint(x, .4, 1.01), EthernetJack(0, i, false)) }
         val mark = WireTarget(CablePoint(.5, CableRouting.RADIUS, 1.75))

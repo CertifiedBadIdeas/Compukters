@@ -746,19 +746,20 @@ internal class WireMesh(
             val shade = if (bad) 0xff4949 else mesh.color
             val path = socketPath(points.take(floor + 1).map { it.vec() }, start, null)
             mesh.loosePath(path, shade, looseStart, last.takeIf { target.jack == null && index != 5 && !bad })
-            if (cutting && floor < points.lastIndex) {
-                val guide = if (bad) shade else 0xffc258
-                if (split < 0) {
-                    val tip = points[floor].vec()
-                    val jack = target.point.vec()
-                    for (i in 0..4 step 2) {
-                        mesh.tube(listOf(tip.lerp(jack, i / 6.0), tip.lerp(jack, (i + 1) / 6.0)), .011, guide)
-                    }
-                } else {
-                    for (i in 2 until lead.lastIndex step 2) {
-                        mesh.tube(listOf(lead[i].vec(), lead[i + 1].vec()), .011, guide)
+            if (cutting && !bad && target.jack != null && floor < points.lastIndex) {
+                // Project the uncrimped portion onto the measured lead. Its end is fixed in
+                // the socket plane even as the player's reel moves behind the preview.
+                val guide = 0xffc258
+                for (i in floor until points.lastIndex) {
+                    val a = points[i].vec()
+                    val b = points[i + 1].vec()
+                    val count = ceil(a.distanceTo(b) / .064).toInt()
+                    for (step in 0 until count) {
+                        mesh.tube(listOf(a.lerp(b, step.toDouble() / count), a.lerp(b, (step + .55) / count)), .011, guide)
                     }
                 }
+                val axis = lead[1].vec().subtract(target.point.vec())
+                mesh.vertices += cutRing(target.point.vec(), axis)
             }
             val toCut = (floor until points.lastIndex).sumOf { points[it].distance(points[it + 1]) }
             return Preview(mesh.vertices, points[floor].vec(), toCut, path, looseStart)

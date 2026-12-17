@@ -559,7 +559,8 @@ internal object WireInstall {
             when {
                 park -> base
                 connect || (draft.whole && !cutting) -> draft.stock.mm
-                else -> base + if (draft.whole) 0 else draft.extra
+                cutting -> base + WireGeometry.cutAllowance(dest, if (draft.whole) 0 else draft.extra, player.isShiftKeyDown)
+                else -> base + draft.extra
             }
         if (required > draft.stock.mm) return fail("short")
 

@@ -689,8 +689,13 @@ internal object ComputerCableGameTestScenario {
                 )
                 player.setPos(a.x + 1.7, a.y.toDouble(), a.z + 4.2)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
+                helper.assertTrue(WireInstall.act(player, WireAction.EXTRA), "could not select slack before exact cut")
+                helper.assertTrue(session.drawing?.extra == 50, "missing cut allowance")
+            }.thenExecuteAfter(2) {
+                player.isShiftKeyDown = true
                 aim(Vec3.atCenterOf(a).add(-.16, -.1, .5))
-                WireInstall.act(player, WireAction.USE)
+                helper.assertTrue(WireInstall.act(player, WireAction.USE), "exact cut was ignored")
+                player.isShiftKeyDown = false
             }.thenExecuteAfter(2) {
                 val session = WireInstall.session(player, level)
                 WireParking.tick(player, session, book)

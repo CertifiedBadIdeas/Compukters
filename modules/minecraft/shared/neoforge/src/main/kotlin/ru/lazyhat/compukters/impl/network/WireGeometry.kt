@@ -39,6 +39,14 @@ internal data class WireTarget(
 )
 
 internal object WireGeometry {
+    // Shift temporarily bypasses the selected allowance only for a measured port cut.
+    fun cutAllowance(
+        target: WireTarget?,
+        selected: Int,
+        shift: Boolean,
+    ) = if (shift && target?.jack != null) 0 else selected.coerceAtLeast(0)
+
+
     fun target(
         level: Level,
         hit: BlockHitResult,
