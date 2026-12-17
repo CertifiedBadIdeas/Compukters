@@ -30,7 +30,11 @@ internal object WireClient {
     private var pulses = emptyList<List<Vertex>>()
     private var sampled = 0
 
-    private val meshes = linkedMapOf<Long, List<Vertex>>()
+    private val installed = WireBatches()
+    private var draft = emptyList<Vertex>()
+    private var gripped = emptyList<Vertex>()
+
+    fun batches() = installed.snapshot()
     private var plan: WireSnapshot? = null
     private var fixedRun: EthernetRun? = null
     private var startPlug: WireMesh.StartPlug? = null
@@ -73,7 +77,9 @@ internal object WireClient {
         traffic = emptyMap()
         pulses = emptyList()
         lines.clear()
-        meshes.clear()
+        installed.clear()
+        draft = emptyList()
+        gripped = emptyList()
         plan = null
         fixedRun = null
         startPlug = null
@@ -104,8 +110,12 @@ internal object WireClient {
             onFloor = packet.onFloor
             caption = null
             instruction = null
-            lines[kotlin.math.abs(old)]?.let { meshes[it.id] = WireMesh.build(it, it.color) }
-            if (!onFloor) lines[kotlin.math.abs(heldEnd)]?.let { meshes[it.id] = WireMesh.gripped(it, heldEnd) }
+            lines[kotlin.math.abs(old)]?.let(installed::put)
+            gripped = emptyList()
+            if (!onFloor) lines[kotlin.math.abs(heldEnd)]?.let {
+                installed.remove(it.id)
+                gripped = WireMesh.gripped(it, heldEnd)
+            }
             return
         }
         val run = if (packet.bytes.isEmpty()) null else EthernetCodec.decode(packet.bytes)
@@ -122,19 +132,22 @@ internal object WireClient {
             instruction = null
             tail = null
             caption = null
-        } else if (run != null) {
-            lines[packet.id] = run
+            draft = if (run == null) emptyList() else WireMesh.build(run, packet.color)
         } else {
-            lines.remove(packet.id)
-        }
-        if (run == null) {
-            meshes.remove(
-                packet.id,
-            )
-        } else if (!onFloor && packet.id > 0 && packet.id == kotlin.math.abs(heldEnd)) {
-            meshes[packet.id] = WireMesh.gripped(run, heldEnd)
-        } else {
-            meshes[packet.id] = WireMesh.build(run, if (packet.id < 0) packet.color else run.color)
+            val held = !onFloor && packet.id == kotlin.math.abs(heldEnd)
+            if (run == null) {
+                lines.remove(packet.id)
+                installed.remove(packet.id)
+                if (held) gripped = emptyList()
+            } else {
+                lines[packet.id] = run
+                if (held) {
+                    installed.remove(packet.id)
+                    gripped = WireMesh.gripped(run, heldEnd)
+                } else {
+                    installed.put(run)
+                }
+            }
         }
         invalidatePreview()
     }
@@ -194,8 +207,8 @@ internal object WireClient {
     }
 
     fun frame(camera: Vec3): List<List<Vertex>> {
-        if (meshes.isEmpty() && tail == null && plan == null) return emptyList()
-        val out = ArrayList<List<Vertex>>(meshes.size + 5)
+        if (lines.isEmpty() && draft.isEmpty() && tail == null && plan == null) return emptyList()
+        val out = ArrayList<List<Vertex>>(pulses.size + 6)
 
         fun add(vertices: List<Vertex>) {
             if (vertices.isEmpty() || vertices.first().point.distanceToSqr(camera) > 128.0 * 128.0) return
@@ -203,7 +216,8 @@ internal object WireClient {
             // and subtract the camera while streaming vertices to the GPU.
             out.add(vertices)
         }
-        meshes.values.forEach(::add)
+        add(draft)
+        add(gripped)
         pulses.forEach(::add)
         startPlug?.let { add(it.vertices) }
         var pending = tail

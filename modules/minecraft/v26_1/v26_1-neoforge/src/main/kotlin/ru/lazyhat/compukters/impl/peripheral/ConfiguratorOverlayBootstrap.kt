@@ -6,13 +6,32 @@
 
 package ru.lazyhat.compukters.impl.peripheral
 
+import com.mojang.blaze3d.buffers.GpuBuffer
+import com.mojang.blaze3d.systems.RenderSystem
+import com.mojang.blaze3d.vertex.ByteBufferBuilder
+import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.RenderPipelines
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
 import net.neoforged.neoforge.client.event.RenderGuiEvent
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent
 import net.neoforged.neoforge.common.NeoForge
+import org.joml.Matrix4f
+import org.joml.Vector3f
+import org.joml.Vector4f
 import ru.lazyhat.compukters.impl.compat.Identifier
+import ru.lazyhat.compukters.impl.network.WireBatches
+import ru.lazyhat.compukters.impl.network.WireBuffers
+import ru.lazyhat.compukters.impl.network.WireClient
+import java.util.OptionalDouble
+import java.util.OptionalInt
 
 internal object ConfiguratorOverlayBootstrap {
     private val texture = Identifier.fromNamespaceAndPath("compukters", "textures/misc/configurator_outline.png")
+
+    private fun logout(@Suppress("UNUSED_PARAMETER") event: ClientPlayerNetworkEvent.LoggingOut) {
+        installed.close()
+    }
 
     fun register() {
         NeoForge.EVENT_BUS.addListener(ConfiguratorOverlayClient::tick)
@@ -20,13 +39,64 @@ internal object ConfiguratorOverlayBootstrap {
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.input.KeyboardInputClient::tick)
         NeoForge.EVENT_BUS.addListener(ConfiguratorRadialClient::mouse)
         NeoForge.EVENT_BUS.addListener(::hud)
+        NeoForge.EVENT_BUS.addListener(::logout)
         NeoForge.EVENT_BUS.addListener(::extract)
         NeoForge.EVENT_BUS.addListener(::submit)
+        NeoForge.EVENT_BUS.addListener(::drawInstalled)
     }
 
     private val key =
         net.minecraft.util.context
             .ContextKey<List<ConfiguratorOutlineMesh.Vertex>>(Identifier.fromNamespaceAndPath("compukters", "configurator_overlay"))
+
+    private val staticKey =
+        net.minecraft.util.context.ContextKey<List<WireBatches.Batch>>(Identifier.fromNamespaceAndPath("compukters", "installed_cables"))
+
+    private class Geometry(val vertices: GpuBuffer, val count: Int) : AutoCloseable {
+        override fun close() {
+            vertices.close()
+        }
+    }
+
+    private val installed = WireBuffers<Geometry>()
+
+    private fun drawInstalled(event: RenderLevelStageEvent.AfterOpaqueFeatures) {
+        val camera = event.levelRenderState.cameraRenderState
+        val target = Minecraft.getInstance().mainRenderTarget
+        installed.draw(
+            event.levelRenderState.getRenderData(staticKey).orEmpty(),
+            camera.pos,
+            { camera.cullFrustum?.isVisible(it) != false },
+            { batch, sides ->
+                ByteBufferBuilder(65536).use { raw ->
+                    batch.build(raw, sides)?.use { mesh ->
+                        val vertices = RenderSystem.getDevice().createBuffer({ "Ethernet" }, GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())
+                        Geometry(vertices, mesh.drawState().indexCount())
+                    }
+                }
+            },
+        ) { geometry, offset ->
+            val vertices = geometry.vertices
+            val view = Matrix4f(event.modelViewMatrix).translate(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat())
+            val transform = RenderSystem.getDynamicUniforms().writeTransform(view, Vector4f(1f), Vector3f(), Matrix4f())
+            val indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS)
+            val indexBuffer = indices.getBuffer(geometry.count)
+            RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                { "Ethernet" },
+                requireNotNull(target.colorTextureView),
+                OptionalInt.empty(),
+                target.depthTextureView,
+                OptionalDouble.empty(),
+            ).use { pass ->
+                pass.setPipeline(RenderPipelines.DEBUG_QUADS)
+                RenderSystem.bindDefaultUniforms(pass)
+                pass.setUniform("DynamicTransforms", transform)
+                pass.setVertexBuffer(0, vertices)
+                pass.setIndexBuffer(indexBuffer, indices.type())
+                pass.drawIndexed(0, 0, geometry.count, 1)
+            }
+        }
+    }
 
     private val wireKey =
         net.minecraft.util.context.ContextKey<List<List<ConfiguratorOutlineMesh.Vertex>>>(
@@ -34,6 +104,7 @@ internal object ConfiguratorOverlayBootstrap {
         )
 
     private fun extract(event: net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent) {
+        event.renderState.setRenderData(staticKey, WireClient.batches())
         val partialTick = event.deltaTracker.getGameTimeDeltaPartialTick(true)
         event.renderState.setRenderData(
             key,
@@ -48,8 +119,7 @@ internal object ConfiguratorOverlayBootstrap {
         )
         event.renderState.setRenderData(
             wireKey,
-            ru.lazyhat.compukters.impl.network.WireClient
-                .frame(event.renderState.cameraRenderState.pos),
+            WireClient.frame(event.renderState.cameraRenderState.pos),
         )
     }
 

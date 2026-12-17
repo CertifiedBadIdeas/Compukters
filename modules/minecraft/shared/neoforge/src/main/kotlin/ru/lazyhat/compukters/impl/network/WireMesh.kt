@@ -6,6 +6,7 @@
 
 package ru.lazyhat.compukters.impl.network
 
+import com.mojang.blaze3d.vertex.VertexConsumer
 import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CableRouting
@@ -30,6 +31,9 @@ import kotlin.math.tan
 /** World-space geometry is built once on receipt, never during server ticks. */
 internal class WireMesh(
     private val color: Int,
+    private val sides: Int = 8,
+    private val origin: Vec3 = Vec3.ZERO,
+    private val sink: VertexConsumer? = null,
 ) {
     private val vertices = ArrayList<Vertex>()
 
@@ -49,7 +53,17 @@ internal class WireMesh(
         val rgb =
             (0xff shl 24) or (((shade shr 16 and 255) * light).toInt() shl 16) or (((shade shr 8 and 255) * light).toInt() shl 8) or
                 ((shade and 255) * light).toInt()
-        for (p in listOf(a, b, c, d))vertices += Vertex(p, rgb, .5f, .5f, normal.x.toFloat(), normal.y.toFloat(), normal.z.toFloat())
+        fun emit(p: Vec3) {
+            if (sink == null) {
+                vertices += Vertex(p, rgb, .5f, .5f, normal.x.toFloat(), normal.y.toFloat(), normal.z.toFloat())
+            } else {
+                sink.addVertex((p.x - origin.x).toFloat(), (p.y - origin.y).toFloat(), (p.z - origin.z).toFloat()).setColor(rgb)
+            }
+        }
+        emit(a)
+        emit(b)
+        emit(c)
+        emit(d)
     }
 
     /** Fillet visible bends on the client only. Never change the measured path. */
@@ -122,15 +136,15 @@ internal class WireMesh(
             tangent = direction
             val u = tangent.cross(axis).normalize()
             axis = u.cross(tangent).normalize()
-            val ring = List(8) { j -> p.add(u.scale(radius * cos(PI * j / 4))).add(axis.scale(radius * sin(PI * j / 4))) }
+            val ring = List(sides) { j -> p.add(u.scale(radius * cos(2 * PI * j / sides))).add(axis.scale(radius * sin(2 * PI * j / sides))) }
             if (i == 0 || i == points.lastIndex) {
                 val end = if (i == 0) ring else ring.asReversed()
-                for (j in 1..5 step 2) face(end[0], end[j], end[j + 1], end[j + 2], shade)
+                for (j in 1..(sides - 3) step 2) face(end[0], end[j], end[j + 1], end[j + 2], shade)
             }
             val old = previous
             if (old != null) {
                 for (j in ring.indices) {
-                    val k = (j + 1) % 8
+                    val k = (j + 1) % sides
                     face(old[j], ring[j], ring[k], old[k], shade)
                 }
             }
@@ -179,6 +193,11 @@ internal class WireMesh(
 
         // Rectangular 8P8C shell, contact strip, spring latch and jacket grip.
         box(-.079, -.054, .0, .158, .108, .103, 0xc0d3de)
+        if (sides < 8) {
+            if (e.jack == null) box(-.068, -.042, -.098, .136, .082, .098, 0xa2c2d5)
+            box(-.062, -.045, .103, .124, .09, .075, color)
+            return
+        }
         // The spring latch faces up. The mating surface faces down and slides inside the jack.
         if (e.jack == null) {
             // The narrower insert disappears inside the socket up to the shoulder.
@@ -374,6 +393,15 @@ internal class WireMesh(
     )
 
     companion object {
+        fun emit(
+            run: EthernetRun,
+            sides: Int,
+            origin: Vec3,
+            sink: VertexConsumer,
+        ) {
+            WireMesh(colors[run.color], sides, origin, sink).draw(run)
+        }
+
         /** Blend each socket into its own first floor edge without moving a player mark. */
         fun socketPath(
             points: List<Vec3>,
