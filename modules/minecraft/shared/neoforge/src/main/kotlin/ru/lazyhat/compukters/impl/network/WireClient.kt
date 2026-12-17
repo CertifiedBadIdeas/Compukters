@@ -25,6 +25,43 @@ import ru.lazyhat.compukters.minecraft.network.vec
 import kotlin.math.roundToInt
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Parts
 
+/** One physical press is either a preset tap or a scroll gesture, including OS key repeats. */
+internal class WireAllowanceInput {
+    private var held = false
+    private var scrolled = false
+    private var wheel = 0.0
+
+    fun scroll(delta: Double) {
+        scrolled = true
+        wheel = (wheel + delta).coerceIn(-30.0, 30.0)
+    }
+
+    fun reset() {
+        held = false
+        scrolled = false
+        wheel = .0
+    }
+
+    fun poll(down: Boolean, enabled: Boolean, consumeClick: () -> Boolean): WireInput? {
+        // Drain repeats even when the tool is put away. Otherwise queued clicks
+        // become fresh taps on successive ticks after release.
+        while (consumeClick()) held = true
+        if (!enabled) {
+            reset()
+            return null
+        }
+        val steps = wheel.toInt()
+        wheel -= steps
+        val tap = !down && held && !scrolled
+        if (!down) reset()
+        return when {
+            steps != 0 -> WireInput(WireAction.WHEEL, steps)
+            tap -> WireInput(WireAction.EXTRA)
+            else -> null
+        }
+    }
+}
+
 internal object WireClient {
     private val lines = linkedMapOf<Long, EthernetRun>()
     private var traffic = emptyMap<Long, PortTraffic>()
@@ -73,9 +110,7 @@ internal object WireClient {
         NeoForge.EVENT_BUS.addListener(::tick)
     }
 
-    private var reserveHeld = false
-    private var scrolled = false
-    private var wheel = 0.0
+    private val allowanceInput = WireAllowanceInput()
 
     private fun canAdjust(client: Minecraft): Boolean {
         val player = client.player ?: return false
@@ -86,18 +121,11 @@ internal object WireClient {
     private fun scroll(event: InputEvent.MouseScrollingEvent) {
         if (event.scrollDeltaY == .0 || !WireKeys.bindings.getValue(WireAction.EXTRA).isDown || !canAdjust(Minecraft.getInstance())) return
         event.isCanceled = true
-        scrolled = true
-        wheel = (wheel + event.scrollDeltaY).coerceIn(-30.0, 30.0)
-    }
-
-    private fun resetWheel() {
-        reserveHeld = false
-        scrolled = false
-        wheel = .0
+        allowanceInput.scroll(event.scrollDeltaY)
     }
 
     private fun clear() {
-        resetWheel()
+        allowanceInput.reset()
         heldEnd = 0L
         onFloor = false
         automatic = false
@@ -317,30 +345,12 @@ internal object WireClient {
                 lines[id]?.let { WireMesh.traffic(it, player.tickCount, t.received > 0, t.sent > 0, t.dropped > 0 || t.queued > 0) }
             }
         for ((action, key)in WireKeys.bindings) {
-            val pressed = key.consumeClick()
             if (action == WireAction.EXTRA) {
-                if (!canAdjust(client)) {
-                    resetWheel()
-                    continue
-                }
-                // Wait for release so the first wheel notch never cycles a preset too.
-                reserveHeld = reserveHeld || pressed || key.isDown
-                val tap = reserveHeld && !key.isDown && !scrolled
-                if (!key.isDown) {
-                    reserveHeld = false
-                    scrolled = false
-                    wheel = wheel.toInt().toDouble()
-                }
-                val steps = wheel.toInt()
-                wheel -= steps
-                val input = when {
-                    steps != 0 -> WireInput(WireAction.WHEEL, steps)
-                    tap -> WireInput(WireAction.EXTRA)
-                    else -> continue
-                }
+                val input = allowanceInput.poll(key.isDown, canAdjust(client), key::consumeClick) ?: continue
                 client.connection?.send(ServerboundCustomPayloadPacket(input))
                 continue
             }
+            val pressed = key.consumeClick()
             if (client.screen != null || !pressed) continue
             if (plan == null && WireParts.winding(player.offhandItem) == null && heldEnd == 0L &&
                 !(action == WireAction.MODE && WireParts.readyOffhand(player, true) != null) &&

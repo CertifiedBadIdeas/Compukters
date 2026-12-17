@@ -280,8 +280,10 @@ internal object ComputerCableGameTestScenario {
                     "crimped cable could not be connected",
                 )
                 book.remove(requireNotNull(book.at(socket)).id)
+                WireInstall.logout(player)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.PATCH.get()))
                 click(a)
+                helper.assertTrue(WireInstall.session(player, level).drawing?.extra == 50, "lost allowance after cut and session reset")
             }.thenExecuteAfter(2) {
                 val point = Vec3.atCenterOf(a).add(.16, -.5, 2.0)
                 player.gameMode.useItemOn(
@@ -689,8 +691,9 @@ internal object ComputerCableGameTestScenario {
                 )
                 player.setPos(a.x + 1.7, a.y.toDouble(), a.z + 4.2)
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
-                helper.assertTrue(WireInstall.act(player, WireAction.EXTRA), "could not select slack before exact cut")
                 helper.assertTrue(session.drawing?.extra == 50, "missing cut allowance")
+                helper.assertTrue(WireInstall.act(player, WireAction.WHEEL, steps = 2), "could not fine tune slack")
+                helper.assertTrue(session.drawing?.extra == 150, "wheel did not start at saved allowance")
             }.thenExecuteAfter(2) {
                 player.isShiftKeyDown = true
                 aim(Vec3.atCenterOf(a).add(-.16, -.1, .5))
@@ -700,6 +703,7 @@ internal object ComputerCableGameTestScenario {
                 val session = WireInstall.session(player, level)
                 WireParking.tick(player, session, book)
                 val line = requireNotNull(book.at(socket))
+                helper.assertTrue(WireInstall.savedAllowance(player) == 150, "exact cut reset saved allowance")
                 helper.assertTrue(line.mm == 758 && line.end.jack == null && line.end.kind == Termination.CUT, "wrong cut")
                 helper.assertTrue(line.end.point.y < a.y + .05 && book.at(socket.copy(socket = 1)) == null, "bare end in socket")
                 helper.assertTrue(session.onFloor && session.grip?.first === line, "short end lost after cutting to socket")

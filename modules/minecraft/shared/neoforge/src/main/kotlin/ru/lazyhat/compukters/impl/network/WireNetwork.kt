@@ -207,7 +207,7 @@ internal object WireNetwork {
                             draft.current,
                             draft.locked,
                             draft.stock.mm,
-                            if (draft.whole) -1 else draft.extra,
+                            draft.extra,
                             if (draft.measure) 5 else draft.stock.color,
                             automatic = s.automatic,
                             plugged = draft.stock.inner == Termination.PLUG,

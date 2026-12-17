@@ -67,6 +67,7 @@ internal object WireRecovery {
                 laid.stock().copy(mm = line.mm + held.mm, reel = held.reel),
                 source = stack,
                 parked = line,
+                extra = WireInstall.savedAllowance(player),
                 spans = laid.spans.toMutableList(),
             ).also { it.lastStep = player.position() }
         session.grip = null

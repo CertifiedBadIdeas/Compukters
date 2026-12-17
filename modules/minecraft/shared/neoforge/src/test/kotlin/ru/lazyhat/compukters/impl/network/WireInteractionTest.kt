@@ -559,6 +559,33 @@ class WireInteractionTest {
     }
 
     @Test
+    fun scrollReleaseConsumesQueuedRepeatsWithoutCyclingPresets() {
+        val input = WireAllowanceInput()
+        var pending = 0
+        fun tick(down: Boolean, clicks: Int = 0, enabled: Boolean = true): WireInput? {
+            pending += clicks
+            return input.poll(down, enabled) {
+                if (pending == 0) false else {
+                    pending--
+                    true
+                }
+            }
+        }
+        assertEquals(null, tick(true, 1))
+        input.scroll(2.0)
+        assertEquals(WireInput(WireAction.WHEEL, 2), tick(true, 7))
+        repeat(4) { assertEquals(null, tick(true, 3)) }
+        assertEquals(null, tick(false, 5))
+        repeat(10) { assertEquals(null, tick(false)) }
+        assertEquals(WireInput(WireAction.EXTRA), tick(false, 1))
+        input.scroll(-1.0)
+        assertEquals(WireInput(WireAction.WHEEL, -1), tick(false, 3))
+        assertEquals(null, tick(false))
+        assertEquals(null, tick(true, 4, enabled = false))
+        assertEquals(null, tick(false))
+    }
+
+    @Test
     fun wheelAdjustsSlackWithoutWrappingAndTapStillCyclesPresets() {
         assertEquals(0, WireInstall.allowance(0, -1))
         assertEquals(100, WireInstall.allowance(50, 1))

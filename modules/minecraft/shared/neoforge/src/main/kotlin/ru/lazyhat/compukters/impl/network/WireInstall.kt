@@ -18,6 +18,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import net.neoforged.neoforge.common.extensions.IEntityExtension
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
@@ -50,6 +51,7 @@ internal class Drawing(
     val startedInOffhand: Boolean = false,
     val parked: EthernetRun? = null,
     val spans: MutableList<CableSpan> = mutableListOf(),
+    var extra: Int = 0,
 ) {
     // Creative inventory sync may rebuild the offhand stack. Match the original
     // components (including winding token), but always consume the live stack.
@@ -66,7 +68,6 @@ internal class Drawing(
 
     var lastStep: Vec3? = null
     var locked: WireTarget? = null
-    var extra = 0
     var whole = !stock.reel || (stock.outer == Termination.PLUG && stock.inner == Termination.PLUG)
     val current get() = spans.lastOrNull()?.let { WireTarget(it.points.last()) } ?: start
     var length = spans.sumOf { it.metres }
@@ -131,6 +132,12 @@ internal fun ServerPlayer.hint(
 internal object WireInstall {
     private val sessions = WeakHashMap<ServerPlayer, Installer>()
     private val reserves = intArrayOf(0, 50, 200, 1500)
+
+    private const val SLACK_KEY = "compukters:cable_slack_mm"
+
+    fun savedAllowance(player: ServerPlayer): Int =
+        EthernetStorage.string((player as IEntityExtension).persistentData, SLACK_KEY)
+            .toIntOrNull()?.takeIf { it in 0..reserves.last() && it % 50 == 0 } ?: 0
 
     internal fun allowance(current: Int, steps: Int?): Int =
         if (steps == null) reserves.firstOrNull { it > current } ?: 0
@@ -445,6 +452,7 @@ internal object WireInstall {
                     tape,
                     source = stack.takeUnless { tape },
                     startedInOffhand = offhand != null,
+                    extra = if (tape) 0 else savedAllowance(player),
                 )
             session.drawing?.lastStep = player.position()
             session.grip = null
@@ -500,14 +508,18 @@ internal object WireInstall {
         }
         if (action == WireAction.EXTRA || action == WireAction.WHEEL) {
             if (draft.measure || !WireParts.cutter(stack)) return false
+            val selected = allowance(draft.extra, if (action == WireAction.WHEEL) steps else null)
+            if (selected == draft.extra) return true
             draft.whole = false
-            draft.extra = allowance(draft.extra, if (action == WireAction.WHEEL) steps else null)
+            draft.extra = selected
             session.revision++
+            (player as IEntityExtension).persistentData.putString(SLACK_KEY, draft.extra.toString())
             player.hint("extra", metres(draft.extra))
             return true
         }
         if (action == WireAction.FILL) {
             draft.whole = true
+            draft.extra = 0
             session.revision++
             return fail("whole")
         }
@@ -564,8 +576,8 @@ internal object WireInstall {
             when {
                 park -> base
                 connect || (draft.whole && !cutting) -> draft.stock.mm
-                cutting -> base + WireGeometry.cutAllowance(dest, if (draft.whole) 0 else draft.extra, player.isShiftKeyDown)
-                else -> base + draft.extra
+                cutting -> base + WireGeometry.cutAllowance(dest, draft.extra, player.isShiftKeyDown)
+                else -> base
             }
         if (required > draft.stock.mm) return fail("short")
 
