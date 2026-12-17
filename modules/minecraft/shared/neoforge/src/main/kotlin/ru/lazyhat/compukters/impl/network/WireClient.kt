@@ -14,6 +14,7 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.neoforge.client.event.ClientTickEvent
+import net.neoforged.neoforge.client.event.InputEvent
 import net.neoforged.neoforge.common.NeoForge
 import ru.lazyhat.compukters.core.network.EthernetCodec
 import ru.lazyhat.compukters.core.network.EthernetRun
@@ -68,10 +69,35 @@ internal object WireClient {
     fun register(bus: IEventBus) {
         bus.addListener(WireKeys::register)
         NeoForge.EVENT_BUS.addListener(::dropKey)
+        NeoForge.EVENT_BUS.addListener(::scroll)
         NeoForge.EVENT_BUS.addListener(::tick)
     }
 
+    private var reserveHeld = false
+    private var scrolled = false
+    private var wheel = 0.0
+
+    private fun canAdjust(client: Minecraft): Boolean {
+        val player = client.player ?: return false
+        return client.screen == null && plan?.from != null && plan?.color != 5 &&
+            WireParts.cutter(player.mainHandItem) && WireParts.stock(player.offhandItem, true) != null
+    }
+
+    private fun scroll(event: InputEvent.MouseScrollingEvent) {
+        if (event.scrollDeltaY == .0 || !WireKeys.bindings.getValue(WireAction.EXTRA).isDown || !canAdjust(Minecraft.getInstance())) return
+        event.isCanceled = true
+        scrolled = true
+        wheel = (wheel + event.scrollDeltaY).coerceIn(-30.0, 30.0)
+    }
+
+    private fun resetWheel() {
+        reserveHeld = false
+        scrolled = false
+        wheel = .0
+    }
+
     private fun clear() {
+        resetWheel()
         heldEnd = 0L
         onFloor = false
         automatic = false
@@ -292,6 +318,29 @@ internal object WireClient {
             }
         for ((action, key)in WireKeys.bindings) {
             val pressed = key.consumeClick()
+            if (action == WireAction.EXTRA) {
+                if (!canAdjust(client)) {
+                    resetWheel()
+                    continue
+                }
+                // Wait for release so the first wheel notch never cycles a preset too.
+                reserveHeld = reserveHeld || pressed || key.isDown
+                val tap = reserveHeld && !key.isDown && !scrolled
+                if (!key.isDown) {
+                    reserveHeld = false
+                    scrolled = false
+                    wheel = wheel.toInt().toDouble()
+                }
+                val steps = wheel.toInt()
+                wheel -= steps
+                val input = when {
+                    steps != 0 -> WireInput(WireAction.WHEEL, steps)
+                    tap -> WireInput(WireAction.EXTRA)
+                    else -> continue
+                }
+                client.connection?.send(ServerboundCustomPayloadPacket(input))
+                continue
+            }
             if (client.screen != null || !pressed) continue
             if (plan == null && WireParts.winding(player.offhandItem) == null && heldEnd == 0L &&
                 !(action == WireAction.MODE && WireParts.readyOffhand(player, true) != null) &&
@@ -459,7 +508,7 @@ internal object WireClient {
         val available = state.available / 1000.0 - fixed
         val short = connecting && routePlan?.tooShort(available) == true
         val fitStock = connecting && !short && routePlan != null
-        val measured = if (fitStock) null else routePlan?.minimum
+        val measured = if (fitStock) null else routePlan?.measured
         val used = if (fitStock) state.available else ((fixed + (measured?.metres ?: 0.0)) * 1000).roundToInt()
         val fitExtra = extra > 0 && measured != null && used + extra <= state.available
         if (routePlan != null && (fitStock || fitExtra)) {

@@ -40,7 +40,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry as Parts
 
-internal enum class WireAction { USE, EXTRA, BACK, PARK, WIND, FLIP, FILL, MODE, DROP }
+internal enum class WireAction { USE, EXTRA, BACK, PARK, WIND, FLIP, FILL, MODE, DROP, WHEEL }
 
 internal class Drawing(
     val start: WireTarget,
@@ -131,6 +131,10 @@ internal fun ServerPlayer.hint(
 internal object WireInstall {
     private val sessions = WeakHashMap<ServerPlayer, Installer>()
     private val reserves = intArrayOf(0, 50, 200, 1500)
+
+    internal fun allowance(current: Int, steps: Int?): Int =
+        if (steps == null) reserves.firstOrNull { it > current } ?: 0
+        else (current + 50 * steps.coerceIn(-30, 30)).coerceIn(0, reserves.last())
 
     fun session(
         player: ServerPlayer,
@@ -229,6 +233,7 @@ internal object WireInstall {
         player: ServerPlayer,
         action: WireAction,
         request: BlockHitResult? = null,
+        steps: Int = 0,
     ): Boolean {
         val level = player.level() as? ServerLevel ?: return false
         if (!player.isAlive || player.isSpectator || !player.mayBuild()) return false
@@ -493,10 +498,10 @@ internal object WireInstall {
                 return true
             }
         }
-        if (action == WireAction.EXTRA) {
+        if (action == WireAction.EXTRA || action == WireAction.WHEEL) {
             if (draft.measure || !WireParts.cutter(stack)) return false
             draft.whole = false
-            draft.extra = reserves[(reserves.indexOf(draft.extra) + 1) % reserves.size]
+            draft.extra = allowance(draft.extra, if (action == WireAction.WHEEL) steps else null)
             session.revision++
             player.hint("extra", metres(draft.extra))
             return true
@@ -517,7 +522,7 @@ internal object WireInstall {
         val obstacles = if (parked == null) nearby else nearby.filterNot { it === parked }
         val route = if (last) null else WireGeometry.Route(from, dest, obstacles, level, draft.spans)
         val connect = !draft.measure && !cutting && endJack != null && draft.stock.inner == Termination.PLUG
-        val segment = if (connect) null else route?.minimum
+        val segment = if (connect) null else route?.measured
         if (!connect && !last && segment == null) return fail("blocked")
         val total = draft.length + (segment?.metres ?: 0.0)
         val base = (total * 1000).roundToInt()

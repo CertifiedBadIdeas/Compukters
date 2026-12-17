@@ -30,6 +30,7 @@ import ru.lazyhat.compukters.minecraft.network.chunkKey
 
 internal data class WireInput(
     val action: WireAction,
+    val steps: Int = 0,
 ) : CustomPacketPayload {
     override fun type() = TYPE
 
@@ -37,8 +38,14 @@ internal data class WireInput(
         val TYPE = CustomPacketPayload.Type<WireInput>(Identifier.fromNamespaceAndPath("compukters", "wire_input"))
         val CODEC: StreamCodec<RegistryFriendlyByteBuf, WireInput> =
             StreamCodec.of(
-                StreamEncoder { b, p -> b.writeEnum(p.action) },
-                StreamDecoder { b -> WireInput(b.readEnum(WireAction::class.java)) },
+                StreamEncoder { b, p ->
+                    b.writeEnum(p.action)
+                    if (p.action == WireAction.WHEEL) b.writeByte(p.steps)
+                },
+                StreamDecoder { b ->
+                    val action = b.readEnum(WireAction::class.java)
+                    WireInput(action, if (action == WireAction.WHEEL) b.readByte().toInt() else 0)
+                },
             )
     }
 }
@@ -138,7 +145,7 @@ internal object WireNetwork {
         val registrar = event.registrar("1")
         registrar.playToServer(WireInput.TYPE, WireInput.CODEC) { payload, context ->
             val player = context.player() as? ServerPlayer ?: return@playToServer
-            if (payload.action != WireAction.USE) WireInstall.act(player, payload.action)
+            if (payload.action != WireAction.USE) WireInstall.act(player, payload.action, steps = payload.steps)
         }
         registrar.playToClient(WireSnapshot.TYPE, WireSnapshot.CODEC) { payload, _ -> WireClient.receive(payload) }
     }

@@ -105,6 +105,9 @@ fun releasePlug(
             coilMm = 0,
         )
     }
+    // A taut tail from a waypoint may touch the floor only at its first point.
+    // Withdraw the sleeve without moving the waypoint or consuming the loose length.
+    if (index < 1 && span.points.size > 2) index = span.points.lastIndex - 1
     if (index < 1) return line.copy(end = line.end.copy(jack = null))
     val tip = span.points[index]
     val kept = CableSpan(span.points.take(index) + if (index < span.points.lastIndex && abs(tip.y - support) <= .012) tip.copy(y = support) else tip)

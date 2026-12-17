@@ -110,6 +110,59 @@ internal object WireGeometry {
             tight?.let { taut(it / 1000.0) } ?: floorLeg(a, b, near, level, laid, ::accepts)
         }
 
+        // A measured end only needs enough jacket to reach the next socket.
+        // Leave floor waypoints in place and use the same path again after crimping.
+        private val direct by lazy(LazyThreadSafetyMode.NONE) { stretched() }
+        val measured get() = direct ?: minimum
+
+        private fun stretched(): CableSpan? {
+            val endAxis = to ?: return null
+            if (panel || distance > 8.001) return null
+            val radius = MIN_BEND_RADIUS
+            val start = from?.let { a.point + it * SLEEVE_LENGTH } ?: a.point
+            val end = b.point + endAxis * SLEEVE_LENGTH
+            val gap = end - start
+            if (gap.norm() < .001) return null
+
+            // Each circular fillet trims r*tan(angle/2) off both incident lines.
+            // Move the virtual corners until the bridge is tangent to both arcs.
+            var direction = gap * (1 / gap.norm())
+            fun trim(cosine: Double): Double = radius * sqrt((1 - cosine.coerceAtMost(1.0)) / (1 + cosine))
+            for (iteration in 0 until 16) {
+                val leftCos = from?.dot(direction) ?: 1.0
+                val rightCos = -endAxis.dot(direction)
+                if (min(leftCos, rightCos) < -.00001) return null
+                val leftTrim = trim(leftCos)
+                val rightTrim = trim(rightCos)
+                val bridge = gap - endAxis * rightTrim - (from ?: direction) * leftTrim
+                val length = bridge.norm()
+                if (length <= leftTrim + rightTrim + .00001) return null
+                val next = bridge * (1 / length)
+                if (direction.distance(next) > 1e-7) {
+                    direction = next
+                    continue
+                }
+
+                fun lead(origin: CablePoint, axis: CablePoint?, tangent: CablePoint): List<CablePoint> = buildList {
+                    add(origin)
+                    if (axis == null) return@buildList
+                    val sleeve = origin + axis * SLEEVE_LENGTH
+                    add(sleeve)
+                    val cosine = axis.dot(tangent).coerceIn(-1.0, 1.0)
+                    val angle = kotlin.math.acos(cosine)
+                    if (angle < .0001) return@buildList
+                    val normal = (tangent - axis * cosine) * (1 / sin(angle))
+                    val steps = ceil(angle * 24 / PI).toInt()
+                    for (i in 1..steps) {
+                        val t = angle * i / steps
+                        add(sleeve + axis * (radius * sin(t)) + normal * (radius * (1 - cos(t))))
+                    }
+                }
+                return clearSpan(lead(a.point, from, direction) + lead(b.point, endAxis, direction * -1.0).asReversed())
+            }
+            return null
+        }
+
         // At the geometric lower bound the bend constraint is saturated. Integrate the
         // two quarter turns directly to avoid a singular length projection on a taut cord.
         private fun taut(length: Double): CableSpan? {
@@ -127,6 +180,10 @@ internal object WireGeometry {
                 }
             }
             val path = turn(a.point, 1.0) + turn(b.point, -1.0).asReversed()
+            return clearSpan(path)
+        }
+
+        private fun clearSpan(path: List<CablePoint>): CableSpan? {
             if (edges.isNotEmpty()) for ((x, y) in path.zipWithNext()) {
                 val n = ceil(x.distance(y) / .025).toInt().coerceAtLeast(1)
                 for (j in 0..n) {
@@ -175,9 +232,14 @@ internal object WireGeometry {
                 private set
 
             init {
-                if (length <= 50 && !tooShort(length) && distance <= 8.001 && support != null) {
+                if (length <= 50 && !tooShort(length) && distance <= 8.001) {
+                    // Avoid probing a taut bridge when even two quarter turns leave slack.
+                    if (length <= distance + 2 * SLEEVE_LENGTH + PI * MIN_BEND_RADIUS) {
+                        result = direct?.takeIf { abs(it.metres - length) <= .00050001 }
+                    }
+
                     if (tight != null && length < tight / 1000.0 + MIN_BEND_RADIUS) result = taut(length)
-                    if (result == null) schedule()
+                    if (result == null && support != null) schedule()
                 }
             }
 

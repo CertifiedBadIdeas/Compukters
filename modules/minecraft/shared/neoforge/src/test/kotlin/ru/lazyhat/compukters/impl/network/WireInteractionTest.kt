@@ -519,6 +519,57 @@ class WireInteractionTest {
     }
 
     @Test
+    fun opposedPortsMeasureStraightAndReconnectAtTheCutLength() {
+        val a = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
+        for (height in listOf(.4, 1.4)) {
+            val b = WireTarget(CablePoint(.34, height, 2.99), EthernetJack(BlockPos(0, height.toInt(), 3).asLong(), 1, false))
+            val route = WireGeometry.Route(a, b, emptyList())
+            val span = requireNotNull(route.measured)
+            if (height == .4) assertEquals(1980, span.mm)
+            assertTrue(span.points.all { it.y in .4..height })
+            assertEquals(span.mm, WireGeometry.Route(b, a, emptyList()).measured?.mm)
+            assertEquals(span.mm, route.fit(span.mm / 1000.0)?.mm)
+        }
+    }
+
+    @Test
+    fun measuredBridgeDoesNotPassThroughAnExistingCable() {
+        val a = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
+        val b = WireTarget(CablePoint(.34, .4, 2.99), EthernetJack(BlockPos(0, 0, 3).asLong(), 1, false))
+        val cross = CableSpan(listOf(CablePoint(.0, .4, 2.0), CablePoint(1.0, .4, 2.0)))
+        val other = EthernetRun(1, CableEnd(cross.points.first(), Termination.CUT), CableEnd(cross.points.last(), Termination.CUT), listOf(cross))
+        val route = requireNotNull(WireGeometry.Route(a, b, listOf(other)).measured)
+        assertTrue(route.mm > 1980)
+        assertClear(route, cross)
+    }
+
+    @Test
+    fun measuredTailLeavesTheMarkFixedAndTheBareEndOutsideTheSocket() {
+        val mark = WireTarget(CablePoint(.34, CableRouting.RADIUS, 2.5))
+        val port = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
+        val route = WireGeometry.Route(mark, port, emptyList())
+        val tail = requireNotNull(route.measured)
+        assertTrue(tail.mm < requireNotNull(route.minimum).mm)
+        val run = EthernetRun(1, CableEnd(mark.point, Termination.CUT), CableEnd(port.point, Termination.CUT), listOf(tail))
+        val free = releasePlug(run, requireNotNull(port.jack))
+        assertEquals(run.mm, free.mm)
+        assertEquals(mark.point, free.start.point)
+        assertTrue(free.end.point.distance(port.point) > .17)
+        assertEquals(run.mm, route.fit(run.mm / 1000.0)?.mm)
+    }
+
+    @Test
+    fun wheelAdjustsSlackWithoutWrappingAndTapStillCyclesPresets() {
+        assertEquals(0, WireInstall.allowance(0, -1))
+        assertEquals(100, WireInstall.allowance(50, 1))
+        assertEquals(350, WireInstall.allowance(100, 5))
+        assertEquals(50, WireInstall.allowance(100, -1))
+        assertEquals(200, WireInstall.allowance(100, null))
+        assertEquals(1500, WireInstall.allowance(1500, 1))
+        assertEquals(0, WireInstall.allowance(1500, null))
+    }
+
+    @Test
     fun measuredCutMarksTheSocketPlaneForBothFloorRunsAndJumpers() {
         val port = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
         val mark = WireTarget(CablePoint(.5, CableRouting.RADIUS, 1.75))
