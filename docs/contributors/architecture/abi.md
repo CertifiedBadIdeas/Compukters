@@ -75,7 +75,7 @@ Server-side carriers call `WiredNetworkHost.moveRadio` before the network tick.
 A topology update in the same tick includes the new positions instead of sending a
 separate batch. Position changes preserve tuning, generation, mailboxes and waits.
 Recipients are selected at submission. A multi-tick survey retains completed terrain
-pages so continuous motion cannot starve the broadcast. Subsequent pages use the
+pages through carrier contention so continuous motion cannot starve the broadcast. Subsequent pages use the
 new positions. Pending transmissions recheck distance at
 admission, while frames already in flight keep their original delivery schedule.
 
