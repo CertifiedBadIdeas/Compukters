@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.minecraft.network
 
 import net.minecraft.core.BlockPos
+import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
 import ru.lazyhat.compukters.core.network.EthernetJack
@@ -99,8 +100,63 @@ object ComputerCableMessages {
 
     fun traffic(level: ServerLevel, id: Long) = worlds[level]?.meters?.get(id)?.read(level.gameTime)
 
+    // Traverse voxel centres with exact boundary ties. Exclude both computers.
+    private inline fun samplePath(from: RadioPosition, to: RadioPosition, cost: (BlockPos) -> Int): Int {
+        val pos = intArrayOf(from.x, from.y, from.z)
+        val end = intArrayOf(to.x, to.y, to.z)
+        val distance = IntArray(3) { kotlin.math.abs(end[it] - pos[it]) }
+        if (distance.any { it !in 0..64 }) return 100
+        val step = IntArray(3) { end[it].compareTo(pos[it]) }
+        val boundary = intArrayOf(1, 1, 1)
+        var loss = 0
+        while (loss < 100) {
+            var axis = -1
+            for (i in 0..2) {
+                if (pos[i] == end[i]) continue
+                if (axis < 0 || boundary[i] * distance[axis] < boundary[axis] * distance[i]) axis = i
+            }
+            if (axis < 0) return loss
+            val numerator = boundary[axis]
+            for (i in 0..2) {
+                if (boundary[i] * distance[axis] == numerator * distance[i]) {
+                    pos[i] += step[i]
+                    boundary[i] += 2
+                }
+            }
+            if (pos.contentEquals(end)) return loss
+            loss += cost(BlockPos(pos[0], pos[1], pos[2]))
+        }
+        return 100
+    }
+
     private class World(level: ServerLevel) : WiredFabric {
         val radioWorld = nextSegment.getAndIncrement()
+        private val paths = LinkedHashMap<Pair<RadioPosition, RadioPosition>, Pair<Long, Int>>()
+
+        override fun radioLoss(from: RadioPosition, to: RadioPosition): Int {
+            val level = owner.get() ?: return 100
+            check(level.server.isSameThread)
+            val key = from to to
+            val tick = level.gameTime
+            paths[key]?.let { if (tick - it.first in 0L..19L) return it.second }
+            val loss = samplePath(from, to) { pos ->
+                if (!level.hasChunkAt(pos)) {
+                    100
+                } else {
+                    val state = level.getBlockState(pos)
+                    when {
+                        state.isAir -> 0
+                        !state.fluidState.isEmpty -> 18
+                        state.canOcclude() -> 12
+                        else -> 3
+                    }
+                }
+            }
+            paths.remove(key)
+            if (paths.size >= 640) paths.remove(paths.keys.first())
+            paths[key] = tick to loss
+            return loss
+        }
         private val owner = WeakReference(level)
         private var generation = 1L
         val interfaces = hashMapOf<Long, Long>()

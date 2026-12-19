@@ -170,6 +170,30 @@ internal object ComputerNetworkGameTestScenario {
                 val text = output(0)
                 helper.assertTrue("reply from beacon in " in text, text)
             }.thenExecute {
+                setup = command(a, "net radio")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "initial signal " + lastOutput[0])
+                setup!!.getNow(null)
+                val text = output(0)
+                // The path crosses a non-occluding switch (3) and an opaque computer (12).
+                helper.assertTrue("Last RX: 85/100" in text && "Busy ticks:" in text, text)
+            }.thenExecute {
+                helper.setBlock(BlockPos(5, 2, 2), Blocks.STONE)
+            }.thenIdle(21)
+            .thenExecute {
+                setup = command(a, "ping wlan0 beacon")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "ping through stone")
+                setup!!.getNow(null)
+            }.thenExecute {
+                setup = command(a, "net radio")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "attenuation through stone " + lastOutput[0])
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("Last RX: 73/100" in text, text)
+            }.thenExecute {
+                helper.setBlock(BlockPos(5, 2, 2), Blocks.AIR)
                 setup = CompletableFuture.allOf(command(a, "net radio off"), command(d, "net radio off"))
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone && prompts.ready(), "stopping radios")

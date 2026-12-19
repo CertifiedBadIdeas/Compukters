@@ -65,6 +65,8 @@ class WiredNetworkHost(
 interface WiredFabric {
     val revision: Long
 
+    fun radioLoss(from: RadioPosition, to: RadioPosition): Int = 0
+
     fun trunks(): Collection<FleetTrunk>
 
     fun traffic(

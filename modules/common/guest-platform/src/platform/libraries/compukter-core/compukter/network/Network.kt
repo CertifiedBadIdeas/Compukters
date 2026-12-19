@@ -31,6 +31,8 @@ public object Network {
     }
     /** Channel zero powers down the radio. Reading the channel never enables it. */
     public val radioChannel: Int get() = NetworkBindings.radio(-1)
+    public val radioSignal: Int get() = NetworkBindings.radio(-2)
+    public val radioBusyTicks: Int get() = NetworkBindings.radio(-3)
 
     public fun tuneRadio(channel: Int) {
         require(channel in 0..255)

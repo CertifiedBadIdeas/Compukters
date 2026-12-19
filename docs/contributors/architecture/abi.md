@@ -63,9 +63,22 @@ The radio segment identifies a dimension. Set the directional flag and branch ze
 Endpoint bit 62 selects the radio. A receiver must be tuned to the sender's channel
 and at most 64 blocks away at submission. Tuning changes invalidate pending traffic.
 
+Operation 8 enables terrain sampling and returns pending radio paths without advancing
+time. Supply 1–32 slots of 24 bytes after the header. Each slot contains two base machine
+IDs and a loss field (three little-endian u64 values). Unused slots are zeroed. Operation 9
+returns the populated prefix in order with loss values in 0–100. The host samples only
+loaded blocks outside the scheduler lock. A staged batch waits for all its samples.
+Hosts that never poll use open air. The Minecraft adapter caches up to 640 directed paths
+per dimension for 20 ticks. The signal score inside the 64-block sphere is
+`max(0, 100 - floor(99 * squaredDistance / 4096) - loss)`. Zero suppresses delivery.
+Radio senders take turns in rotating order, one batch per tick within 64 blocks on
+the same channel and dimension. Carrier sensing ignores terrain.
+
 Guest core 13.4.0 appends operation 11 to network 3.0. It accepts an I32 channel
 (-1 queries, 0 disables, 1–255 tunes) and returns the resulting channel as I32.
-An enabled radio has a nonzero generation even when alone. Radio tuning is transient.
+Guest core 13.5.0 adds two read-only selectors to operation 11. -2 returns the last
+received signal (0 if unknown) and -3 the saturating count of channel deferrals in ticks.
+Retuning resets both. An enabled radio has a nonzero generation even when alone. Radio tuning is transient.
 
 Configured machines use native `compukters:network` 3.0. Operation 0 checks for another active interface,
 1 sends a ByteArray, 2 waits for one and 3 returns the interface address as I64. These calls use NIC 0.
@@ -102,7 +115,7 @@ and groups frames only within one submitted envelope. The whole envelope fits 40
 A port stages one send batch and one receive. Each request consumes normal host credit. A step
 services batches in rotating machine order. Duplex links serialize at 1024 bytes per tick for
 access and 2048 for trunks in each direction. Charge 18 bytes per frame and pad to 64 bytes.
-A batch completes only after its last byte. Shared buses and radio retain the independent limit
+A batch completes only after its last byte. Shared buses retain the independent limit
 of 64 frames and 16384 payload bytes per ingress branch. Branch contention defers a batch. Shared limits reject an excess batch with an I/O
 failure. The fleet admits up to 4096 copies per step and holds up to 16384 copies and 1 MiB
 across flights and inboxes. Each inbox holds 16 frames. Staged requests and mailbox replies

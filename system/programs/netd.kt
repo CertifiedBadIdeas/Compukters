@@ -136,6 +136,11 @@ private fun radio(args: Array<String>) {
     }
     val current = Network.radioChannel
     println(if (current == 0) "wlan0 off" else "wlan0 channel " + current)
+    if (current != 0 && args.size == 2) {
+        val signal = Network.radioSignal
+        println(if (signal == 0) "Last RX: none" else "Last RX: " + signal + "/100")
+        println("Busy ticks: " + Network.radioBusyTicks)
+    }
 }
 
 private fun macText(address: Long): String {

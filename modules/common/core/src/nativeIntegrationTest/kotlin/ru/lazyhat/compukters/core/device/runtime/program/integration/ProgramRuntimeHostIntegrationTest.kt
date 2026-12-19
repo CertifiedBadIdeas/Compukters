@@ -510,7 +510,7 @@ class ProgramRuntimeHostIntegrationTest {
                         11 -> {
                             val value = (request.arguments.first() as VmValue.I32).value
                             if (value >= 0) channel = value
-                            HostResponse.IntSuccess(channel)
+                            HostResponse.IntSuccess(when (value) { -2 -> 81; -3 -> 7; else -> channel })
                         }
                         else -> error("Unexpected detached request ${request.operation}")
                     }
@@ -546,6 +546,8 @@ class ProgramRuntimeHostIntegrationTest {
             command("net radio on", "wlan0 channel 1")
             assertEquals(1, channel)
             command("net radio on 42", "wlan0 channel 42")
+            command("net radio", "Last RX: 81/100")
+            command("net radio", "Busy ticks: 7")
             assertEquals(42, channel)
             command("net radio off", "wlan0 off")
             assertEquals(0, channel)

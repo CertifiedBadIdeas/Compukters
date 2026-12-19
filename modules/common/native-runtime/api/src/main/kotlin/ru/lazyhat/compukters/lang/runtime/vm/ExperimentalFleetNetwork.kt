@@ -95,6 +95,25 @@ class ExperimentalFleetNetwork(
         return exchange(length)
     }
 
+    /** Poll staged links without holding the native network lock while sampling the world. */
+    fun sampleRadio(loss: (Long, Long) -> Int) {
+        val length = HEADER + 32 * 24
+        if (storage.capacity() < length) storage = allocate(length)
+        storage.clear().putInt(8)
+        transport.exchangeNetwork(this, length)
+        var at = HEADER
+        while (at < length) {
+            val from = storage.getLong(at)
+            val to = storage.getLong(at + 8)
+            if (from == to) break
+            storage.putLong(at + 16, loss(from, to).coerceIn(0, 100).toLong())
+            at += 24
+        }
+        if (at == HEADER) return
+        storage.putInt(0, 9)
+        transport.exchangeNetwork(this, at)
+    }
+
     fun advance(): FleetNetworkStatus {
         storage.putInt(0, 1)
         return exchange(HEADER)

@@ -59,6 +59,7 @@ class NativeProgramRuntimeService(
     private val waiting = ArrayDeque<Frame>()
     private var network: ExperimentalFleetNetwork? = null
     private var networkDirty = false
+    private val radios = mutableMapOf<Long, Registration>()
     private val switches = mutableMapOf<Long, Switch>()
 
     private class Switch(
@@ -429,6 +430,11 @@ class NativeProgramRuntimeService(
                     }
                 }
             control.configure(actual, trunks = trunks.values.flatten())
+            radios.clear()
+            for (registration in registered.values) {
+                val radio = registration.ports[2] ?: continue
+                radios[radio.machine] = registration
+            }
             val previous = switches.toMap()
             switches.clear()
             for ((fabric, edges) in trunks) {
@@ -461,6 +467,14 @@ class NativeProgramRuntimeService(
             networkDirty = false
         }
         if (active) {
+            if (radios.isNotEmpty()) {
+                control.sampleRadio { from, to ->
+                    val source = radios[from]?.cable ?: return@sampleRadio 100
+                    val a = source.radio ?: return@sampleRadio 100
+                    val b = radios[to]?.cable?.radio ?: return@sampleRadio 100
+                    source.fabric.radioLoss(a, b)
+                }
+            }
             if (switches.isEmpty()) {
                 control.advance()
             } else {
