@@ -203,15 +203,14 @@ object ComputerAddonHosts {
         }
     }
 
-    internal fun create(
-        level: ServerLevel,
-        position: BlockPos,
-        state: BlockState,
-    ): ProgramAddonHost {
+    internal fun create(binding: ComputerWorldBinding): WiredNetworkHost {
+        val level = binding.level
         // Capture registrations for this computer; each program owns fresh host state for the same context.
         val factories = registrations.toList()
         val delegate =
             programScopedAddonHostOf {
+                val position = binding.position
+                val state = binding.state
                 val peripherals =
                     ComputerPeripheralRuntime(level, position, state.getValue(ComputerBlock.FACING), factories.flatMap { it.contracts })
                 val hosts =
@@ -230,18 +229,21 @@ object ComputerAddonHosts {
                             requireAddonCapabilitySchemas(registration.guestApiBundles, host.capabilitySchemas)
                         }
                     }
-                    withCommandBatches(programAddonHostOf(hosts))
+                    binding.track(withCommandBatches(programAddonHostOf(hosts)))
                 } catch (failure: Throwable) {
                     hosts.asReversed().forEach { host -> runCatching(host::close).onFailure(failure::addSuppressed) }
                     throw failure
                 }
             }
+        // Release the schema probe. Only processes that actually use a world host pin the housing.
+        delegate.reset()
+        val position = binding.position
         return WiredNetworkHost(
             delegate,
             ComputerCableMessages.fabric(level),
             RadioPosition(ComputerCableMessages.radioWorld(level), position.x, position.y, position.z),
-            { ComputerCableMessages.interfaceRevision(level, position) },
-            { ComputerCableMessages.interfaces(level, position) },
+            { ComputerCableMessages.interfaceRevision(level, binding.position) },
+            { ComputerCableMessages.interfaces(level, binding.position) },
         )
     }
 
@@ -301,3 +303,46 @@ private fun AddonRecordSchema.toHostRecordSchema(): HostRecordSchema =
             )
         },
     )
+
+internal class ComputerWorldBinding(
+    val level: ServerLevel,
+    position: BlockPos,
+    state: BlockState,
+) {
+    var position = position.immutable()
+        private set
+    var state = state
+        private set
+    private var sessions = 0
+    val pinned get() = sessions != 0
+    val host = ComputerAddonHosts.create(this)
+
+    fun move(position: BlockPos, state: BlockState) {
+        this.position = position.immutable()
+        this.state = state
+        host.moveRadio(position.x, position.y, position.z)
+    }
+
+    fun track(delegate: ProgramAddonHost): ProgramAddonHost {
+        sessions++
+        return object : ProgramAddonHost by delegate {
+            private var released = false
+
+            override fun close() {
+                if (released) return
+                released = true
+                delegate.close()
+                sessions--
+            }
+        }
+    }
+
+    companion object {
+        fun wired(level: ServerLevel, position: BlockPos): Boolean {
+            val book = ru.lazyhat.compukters.minecraft.network.EthernetStorage.get(level)
+            return (0..1).any { socket ->
+                book.at(ru.lazyhat.compukters.core.network.EthernetJack(position.asLong(), socket, false)) != null
+            }
+        }
+    }
+}

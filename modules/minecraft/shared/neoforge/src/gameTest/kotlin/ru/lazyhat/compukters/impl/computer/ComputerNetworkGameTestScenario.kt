@@ -56,9 +56,10 @@ internal object ComputerNetworkGameTestScenario {
         val b = helper.compuktersComputerBlockEntity(second)
         val c = helper.compuktersComputerBlockEntity(third)
         val fourth = BlockPos(8, 2, 2)
-        helper.setBlock(fourth, CompuktersRegistry.COMPUTER.get())
-        val d = helper.compuktersComputerBlockEntity(fourth)
-        val computers = listOf(a, b, c, d)
+        val origin = BlockPos(8, 2, 3)
+        helper.setBlock(origin, CompuktersRegistry.COMPUTER.get())
+        var d = helper.compuktersComputerBlockEntity(origin)
+        val computers = mutableListOf(a, b, c, d)
         computers.forEach { it.prepareTerminalAsync() }
         var setup: CompletableFuture<Void>? = null
         val snapshots = arrayOfNulls<CompletableFuture<TerminalState?>>(computers.size)
@@ -173,7 +174,7 @@ internal object ComputerNetworkGameTestScenario {
                 a.submitTerminalKeyAsync(TerminalKey.TAB, TerminalKeyAction.PRESS)
             }.thenAccept { check(it) }
 
-        val prompts = ShellPromptProbe(helper, *computers.toTypedArray())
+        var prompts = ShellPromptProbe(helper, *computers.toTypedArray())
         helper
             .startSequence()
             .thenWaitUntil {
@@ -194,6 +195,20 @@ internal object ComputerNetworkGameTestScenario {
                 val text = output(0)
                 helper.assertTrue("wlan0 channel 17" in text, text)
             }.thenExecute {
+                val epoch = d.terminalMachineId
+                val id = d.computerId()
+                helper.setBlock(fourth, CompuktersRegistry.COMPUTER.get())
+                val target = helper.compuktersComputerBlockEntity(fourth)
+                link(first, 0, origin, 0, false)
+                helper.assertTrue(!d.transferRuntimeTo(target), "wired computer must stay in its housing")
+                book.remove(links.removeAt(links.lastIndex))
+                helper.assertTrue(d.transferRuntimeTo(target), "radio peer handoff")
+                helper.assertTrue(epoch != null && target.terminalMachineId == epoch && d.terminalMachineId == null, "machine epoch")
+                helper.assertTrue(target.computerId() == id, "radio peer identity")
+                helper.setBlock(origin, Blocks.AIR)
+                d = target
+                computers[3] = d
+                prompts = ShellPromptProbe(helper, *computers.toTypedArray())
                 setup = command(a, "net discover")
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone && prompts.ready(), "radio discovery")

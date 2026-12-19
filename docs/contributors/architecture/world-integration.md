@@ -12,6 +12,24 @@ permalink: /ARCHITECTURE/world-integration/
 * On this page
 {:toc}
 
+## Moving a live computer
+
+On the server thread, place a fresh housing in the same loaded level and call
+`source.transferRuntimeTo(target)` before removing the source. On success, remove
+the retired source in the same tick. On failure, roll back the fresh placement.
+The operation only transfers ownership. The caller handles placement and removal.
+
+`ComputerRuntime` keeps the identity, actor, terminal epoch, filesystem lease and
+radio. Its last server tick travels with it to prevent a second advancement.
+Sound and redstone use the current housing, and the next input sample covers all
+sides. Radio movement uses the existing position batch. A stale carrier cannot
+publish state into a later epoch.
+
+A restored or previously booted destination is never overwritten. A physical cable,
+a pending block transfer or an active position-bound addon host prevents movement.
+New process hosts resolve the current housing when first used. Chunk unload and
+construction transfers still follow the checkpoint path.
+
 ## World-thread effects and devices
 
 The Minecraft carrier owns exactly one actor endpoint and submits ordinary advancement once per server tick. Eligible host continuations may reuse the remaining frame credit, deadline and cumulative quotas described in [runtime ownership](runtime.md). Rust starts

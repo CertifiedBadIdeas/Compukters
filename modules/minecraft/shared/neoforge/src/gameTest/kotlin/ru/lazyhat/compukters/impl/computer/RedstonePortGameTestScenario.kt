@@ -24,7 +24,6 @@ import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.VmValue
-import ru.lazyhat.compukters.minecraft.computer.ComputerAddonHosts
 import ru.lazyhat.compukters.minecraft.computer.ComputerPeripheralIdentity
 import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralNames
 import ru.lazyhat.compukters.minecraft.redstone.RedstonePortBlockEntity
@@ -99,22 +98,18 @@ internal object RedstonePortGameTestScenario {
                     "computer shells are not ready",
                 )
             }.thenExecute {
-                // The loader GameTest compilation cannot access the common module's internal factory in Kotlin.
-                // Invoke that production factory by its JVM signature without adding a public test-only API.
-                val factory =
-                    ComputerAddonHosts::class.java.methods.single {
-                        it.returnType == ProgramAddonHost::class.java &&
-                            it.parameterTypes.contentEquals(
-                                arrayOf(
-                                    net.minecraft.server.level.ServerLevel::class.java,
-                                    BlockPos::class.java,
-                                    net.minecraft.world.level.block.state.BlockState::class.java,
-                                ),
-                            )
-                    }
+                // Loader tests use the common module's internal world binding through its JVM signature.
+                val binding = Class.forName("ru.lazyhat.compukters.minecraft.computer.ComputerWorldBinding")
+                val constructor =
+                    binding.getConstructor(
+                        net.minecraft.server.level.ServerLevel::class.java,
+                        BlockPos::class.java,
+                        net.minecraft.world.level.block.state.BlockState::class.java,
+                    )
+                val host = binding.getMethod("getHost")
 
                 fun processHost(position: BlockPos): ProgramAddonHost =
-                    factory.invoke(ComputerAddonHosts, level, position, level.getBlockState(position)) as ProgramAddonHost
+                    host.invoke(constructor.newInstance(level, position, level.getBlockState(position))) as ProgramAddonHost
                 val owner = processHost(computer.blockPos)
                 val competitor = processHost(other.blockPos)
                 owner.use {

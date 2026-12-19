@@ -443,6 +443,73 @@ class ComputerBlockEntityTest {
         assertEquals(2, fixture.carriers.size)
     }
 
+    @Test
+    fun `live handoff keeps the same machine and retires each previous housing`() {
+        val first = fixture()
+        val middle = fixture()
+        val last = fixture()
+        val source = first.entity
+        source.serverTick()
+        val carrier = first.carriers.single()
+        val id = source.computerId()
+        val epoch = requireNotNull(source.terminalMachineId)
+        assertTrue(source.transferRuntimeTo(middle.entity))
+        assertTrue(middle.entity.transferRuntimeTo(last.entity))
+        for (old in listOf(source, middle.entity)) {
+            old.setRemoved()
+            old.serverTick()
+            assertNull(old.terminalMachineId)
+            assertNull(old.prepareTerminalAsync().join())
+        }
+        val destination = last.entity
+        destination.serverTick()
+        assertEquals(id, destination.computerId())
+        assertEquals(epoch, destination.terminalMachineId)
+        assertEquals(carrier.terminal, destination.prepareTerminalAsync().join())
+        assertEquals(listOf(false), carrier.restoreRequirements)
+        assertEquals(2, carrier.serverTickCalls)
+        assertEquals(0, carrier.closeCalls)
+        assertTrue(middle.carriers.isEmpty() && last.carriers.isEmpty())
+        val stopped = carrier.publishState(ProgramComputerState.PoweredOff(ProgramComputerStopReason.Shutdown))
+        assertEquals(stopped, destination.runtimeState)
+        assertEquals(neverStarted(), source.runtimeState)
+        destination.setRemoved()
+        assertEquals(1, carrier.closeCalls)
+    }
+
+    @Test
+    fun `handoff refuses live or persisted destinations without changing either owner`() {
+        val source = fixture().entity
+        val other = fixture().entity
+        assertFalse(source.transferRuntimeTo(other))
+        source.serverTick()
+        other.serverTick()
+        val epoch = source.terminalMachineId
+        val otherEpoch = other.terminalMachineId
+        val saved = fixture().entity
+        saved.loadForTest(other.saveForTest())
+        assertFalse(source.transferRuntimeTo(source))
+        assertFalse(source.transferRuntimeTo(other))
+        assertFalse(source.transferRuntimeTo(saved))
+        assertEquals(epoch, source.terminalMachineId)
+        assertEquals(otherEpoch, other.terminalMachineId)
+        assertEquals(other.computerId(), saved.computerId())
+    }
+
+    @Test
+    fun `a stale callback from an earlier epoch cannot shut down the restored computer`() {
+        val fixture = fixture()
+        val source = fixture.entity
+        source.serverTick()
+        val old = fixture.carriers.single()
+        source.prepareBlockTransferAsync().join()
+        source.serverTick()
+        old.publishState(ProgramComputerState.PoweredOff(ProgramComputerStopReason.Shutdown))
+        assertEquals(ProgramComputerState.Running, source.runtimeState)
+        source.serverTick()
+        assertEquals(2, fixture.carriers.last().serverTickCalls)
+    }
+
     private fun fixture(bootTicks: Int = 0): Fixture {
         val carriers = mutableListOf<FakeCarrier>()
         val entity =
