@@ -71,8 +71,13 @@ time. Supply 1–32 slots of 24 bytes after the header. Each slot contains two b
 IDs and a loss field (three little-endian u64 values). Unused slots are zeroed. Operation 9
 returns the populated prefix in order with loss values in 0–100. The host samples only
 loaded blocks outside the scheduler lock. A staged batch waits for all its samples.
-Hosts that never poll use open air. The Minecraft adapter caches up to 640 directed paths
-per dimension for 20 ticks. Traverse intermediate voxels exactly up to 128 blocks
+Hosts that never poll use open air. The VM caches up to 640 terrain samples
+per fleet for 20 network ticks, keyed by dimension and unordered endpoint positions.
+Only misses consume slots. Both directions share terrain but compute reception independently.
+Active receivers use 64-block cells per dimension, channel and sensitivity. Cell size does
+not limit range. Broadcast delivery retains address order. Carrier sensing groups active
+transmitters by power and tests the reverse direction. The Minecraft adapter samples as follows.
+Traverse intermediate voxels exactly up to 128 blocks
 of Manhattan distance. Beyond that, take 128 uniformly spaced samples, skipping
 duplicates and endpoints. Unloaded terrain adds no loss and never forces chunk loads.
 

@@ -146,15 +146,11 @@ object ComputerCableMessages {
 
     private class World(level: ServerLevel) : WiredFabric {
         val radioWorld = nextSegment.getAndIncrement()
-        private val paths = LinkedHashMap<Pair<RadioPosition, RadioPosition>, Pair<Long, Int>>()
 
         override fun radioLoss(from: RadioPosition, to: RadioPosition): Int {
             val level = owner.get() ?: return 100
             check(level.server.isSameThread)
-            val key = from to to
-            val tick = level.gameTime
-            paths[key]?.let { if (tick - it.first in 0L..19L) return it.second }
-            val loss = samplePath(from, to) { pos ->
+            return samplePath(from, to) { pos ->
                 if (!level.hasChunkAt(pos)) {
                     0
                 } else {
@@ -167,10 +163,6 @@ object ComputerCableMessages {
                     }
                 }
             }
-            paths.remove(key)
-            if (paths.size >= 640) paths.remove(paths.keys.first())
-            paths[key] = tick to loss
-            return loss
         }
         private val owner = WeakReference(level)
         private var generation = 1L
