@@ -101,11 +101,26 @@ object ComputerCableMessages {
     fun traffic(level: ServerLevel, id: Long) = worlds[level]?.meters?.get(id)?.read(level.gameTime)
 
     // Traverse voxel centres with exact boundary ties. Exclude both computers.
-    private inline fun samplePath(from: RadioPosition, to: RadioPosition, cost: (BlockPos) -> Int): Int {
+    private fun samplePath(from: RadioPosition, to: RadioPosition, cost: (BlockPos) -> Int): Int {
         val pos = intArrayOf(from.x, from.y, from.z)
         val end = intArrayOf(to.x, to.y, to.z)
-        val distance = IntArray(3) { kotlin.math.abs(end[it] - pos[it]) }
-        if (distance.any { it !in 0..64 }) return 100
+        val distance = LongArray(3) { kotlin.math.abs(end[it].toLong() - pos[it]) }
+        // Bound server-thread work on long paths. Symmetric samples exclude both endpoints.
+        if (distance.sum() > 128) {
+            fun coordinate(axis: Int, i: Long): Int =
+                Math.floorDiv(pos[axis] * (129L - i) + end[axis] * i + 64L, 129L).toInt()
+            var previous = BlockPos(from.x, from.y, from.z)
+            val target = BlockPos(to.x, to.y, to.z)
+            var loss = 0
+            for (i in 1L..128L) {
+                val sample = BlockPos(coordinate(0, i), coordinate(1, i), coordinate(2, i))
+                if (sample == previous || sample == target) continue
+                previous = sample
+                loss += cost(sample)
+                if (loss >= 100) return 100
+            }
+            return loss
+        }
         val step = IntArray(3) { end[it].compareTo(pos[it]) }
         val boundary = intArrayOf(1, 1, 1)
         var loss = 0
@@ -141,7 +156,7 @@ object ComputerCableMessages {
             paths[key]?.let { if (tick - it.first in 0L..19L) return it.second }
             val loss = samplePath(from, to) { pos ->
                 if (!level.hasChunkAt(pos)) {
-                    100
+                    0
                 } else {
                     val state = level.getBlockState(pos)
                     when {

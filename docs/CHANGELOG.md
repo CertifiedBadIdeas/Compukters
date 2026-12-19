@@ -13,6 +13,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Radio reception now depends on transmit power and receiver sensitivity in each direction.
 - Run Guest commands and copy files between trusted computers with an approved `remote` session.
 - Inspect signal strength and local channel contention with `net radio`. Terrain affects reception.
 - Connect nearby computers without cables using `net radio on`, `net discover` and `ping`.

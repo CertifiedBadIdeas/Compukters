@@ -20,7 +20,13 @@ data class RadioPosition(
     val x: Int,
     val y: Int,
     val z: Int,
-)
+    val powerMilliwatts: Int = 100,
+    val sensitivityPicowatts: Int = 100,
+) {
+    init {
+        require(powerMilliwatts > 0 && sensitivityPicowatts > 0)
+    }
+}
 
 data class FleetNetworkPort(
     val machine: Long,
@@ -71,12 +77,12 @@ class ExperimentalFleetNetwork(
     ): FleetNetworkStatus {
         require(ports.size <= 4096 * 3 && trunks.size <= 16384 && links.size + trunks.size <= 65536)
         val radio = ports.any { it.radio != null }
-        val stride = if (radio) 52 else 40
+        val stride = if (radio) 60 else 40
         val length = HEADER + ports.size * stride + (links.size + trunks.size) * 16
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear()
         storage
-            .putInt(if (radio) 7 else if (trunks.isEmpty()) 3 else 5)
+            .putInt(if (radio) 10 else if (trunks.isEmpty()) 3 else 5)
             .putInt(ports.size)
             .putInt(links.size)
             .putInt(trunks.size)
@@ -88,6 +94,7 @@ class ExperimentalFleetNetwork(
             if (radio) {
                 val position = port.radio
                 storage.putInt(position?.x ?: 0).putInt(position?.y ?: 0).putInt(position?.z ?: 0)
+                storage.putInt(position?.powerMilliwatts ?: 0).putInt(position?.sensitivityPicowatts ?: 0)
             }
         }
         for (link in links) storage.putLong(link.fromMachine).putLong(link.toMachine)

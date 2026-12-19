@@ -61,7 +61,10 @@ Operation 7 extends topology operation 5 to 12288 records of 52 bytes each. The 
 little-endian i32 fields are block coordinates X, Y, Z for NIC 2 (zero otherwise).
 The radio segment identifies a dimension. Set the directional flag and branch zero.
 Endpoint bit 62 selects the radio. A receiver must be tuned to the sender's channel
-and at most 64 blocks away at submission. Tuning changes invalidate pending traffic.
+at submission. Tuning changes invalidate pending traffic.
+Operation 10 extends each record to 60 bytes. The two appended little-endian u32
+fields specify transmit power in mW and minimum received power in pW. Use positive
+values for radios and zeros for wired ports. Operation 7 defaults to 100 mW and 100 pW.
 
 Operation 8 enables terrain sampling and returns pending radio paths without advancing
 time. Supply 1–32 slots of 24 bytes after the header. Each slot contains two base machine
@@ -69,10 +72,15 @@ IDs and a loss field (three little-endian u64 values). Unused slots are zeroed. 
 returns the populated prefix in order with loss values in 0–100. The host samples only
 loaded blocks outside the scheduler lock. A staged batch waits for all its samples.
 Hosts that never poll use open air. The Minecraft adapter caches up to 640 directed paths
-per dimension for 20 ticks. The signal score inside the 64-block sphere is
-`max(0, 100 - floor(99 * squaredDistance / 4096) - loss)`. Zero suppresses delivery.
-Radio senders take turns in rotating order, one batch per tick within 64 blocks on
-the same channel and dimension. Carrier sensing ignores terrain.
+per dimension for 20 ticks. Traverse intermediate voxels exactly up to 128 blocks
+of Manhattan distance. Beyond that, take 128 uniformly spaced samples, skipping
+duplicates and endpoints. Unloaded terrain adds no loss and never forces chunk loads.
+
+The game model uses a directional ratio of `4096 * sender_mW / (max(1, distance²) * receiver_pW)`.
+A ratio below one or terrain loss 100 blocks reception. Otherwise the signal score is
+`clamp(1 + floor(12 * log2(ratio)) - loss, 0, 100)`. Zero suppresses delivery.
+Radio senders take turns in rotating order. A sender defers if it can hear a previous
+sender this tick on the same channel in its dimension. Carrier sensing ignores terrain.
 
 Guest core 13.4.0 appends operation 11 to network 3.0. It accepts an I32 channel
 (-1 queries, 0 disables, 1–255 tunes) and returns the resulting channel as I32.

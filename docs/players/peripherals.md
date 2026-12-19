@@ -234,16 +234,19 @@ With the first cable unplugged, both programs use the radio without code changes
   Channels 1–255 are shared. Anyone in range can join the same channel.
 - `net radio off` stops the service and switches the radio off. Tuning is local
   to the current session. After a reload, turn the radio on again.
-- Range is 64 blocks in open air, measured centre to centre in three dimensions.
-  Computers do not relay frames. An unloaded chunk on the path blocks reception.
+- Two built-in radios reach 64 blocks in open air, measured centre to centre
+  in three dimensions. Each direction depends on the sender's power and the
+  listener's sensitivity. Hearing a transmission alone does not guarantee
+  a reply will reach the sender. Computers do not relay frames.
+  Both endpoints must run. Unloaded terrain between them contributes no loss.
 - Run `ping wlan0 station`, then `net radio`. **Last RX** shows the last received
   signal on this interface, from any sender. It stays at that reading until
   another frame arrives or you retune. A reading of 1 still works.
-- At 32 blocks the signal starts at 76/100. Each opaque block costs 12 points,
+- At 32 blocks the signal starts at 25/100. Each opaque block costs 12 points,
   fluid costs 18 and other non-air blocks cost 3. At zero the frame is lost.
   Allow 20 ticks after changing a wall before testing again.
 - **Busy ticks** counts ticks spent waiting for nearby transmitters since tuning.
-  Within 64 blocks on the same channel, one transmitter sends a batch per tick.
+  A transmitter waits if it can hear an earlier transmission on its channel.
   Walls affect reception only. Distant transmitters can reuse the channel.
   If the counter grows rapidly, try another channel on both computers.
 - Channel numbers are public. Use a separate cable network for physical isolation.

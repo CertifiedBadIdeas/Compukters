@@ -209,7 +209,7 @@ internal object ComputerNetworkGameTestScenario {
                 setup!!.getNow(null)
                 val text = output(0)
                 // The path crosses a non-occluding switch (3) and an opaque computer (12).
-                helper.assertTrue("Last RX: 85/100" in text && "Busy ticks:" in text, text)
+                helper.assertTrue("Last RX: 67/100" in text && "Busy ticks:" in text, text)
             }.thenExecute {
                 helper.setBlock(BlockPos(5, 2, 2), Blocks.STONE)
             }.thenIdle(21)
@@ -224,7 +224,7 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(setup!!.isDone && prompts.ready(), "attenuation through stone " + lastOutput[0])
                 setup!!.getNow(null)
                 val text = output(0)
-                helper.assertTrue("Last RX: 73/100" in text, text)
+                helper.assertTrue("Last RX: 55/100" in text, text)
             }.thenExecute {
                 helper.setBlock(BlockPos(5, 2, 2), Blocks.AIR)
                 setup = CompletableFuture.allOf(command(a, "net radio off"), command(d, "net radio off"))
