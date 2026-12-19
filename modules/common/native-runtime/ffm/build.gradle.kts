@@ -89,7 +89,7 @@ val downloadedRuntimeBundleDirectory = run {
     runtimeBundleContract.map { runtimeCacheRoot.resolve(it.runtimeVersion) }
 }
 val selectedReleaseRuntimeBundleDirectory = runtimeBundleDirectory.orElse(downloadedRuntimeBundleDirectory)
-val shellArtifact = project(":compiler-k2").layout.buildDirectory.file("generated/system/shell.cpkt")
+val shellArtifact = project(":compiler-k2").layout.buildDirectory.file("generated/conformance/standalone-shell.cpkt")
 val blockingCallArtifact = project(":compiler-k2").layout.buildDirectory.file("generated/conformance/blocking-call.cpkt")
 val exceptionsArtifact = project(":compiler-k2").layout.buildDirectory.file("generated/conformance/exceptions.cpkt")
 

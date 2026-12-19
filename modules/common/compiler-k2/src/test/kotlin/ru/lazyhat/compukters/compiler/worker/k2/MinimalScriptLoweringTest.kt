@@ -12338,6 +12338,17 @@ class MinimalScriptLoweringTest {
             assertContentEquals(artifact, assertNotNull(second.artifact).toByteArray())
             assertOrdinaryEntry(artifact)
             assertTrue(first.diagnostics.none { it.severity.name == "ERROR" }, first.diagnostics.toString())
+            // Bare VM sessions start with zero entry arguments. The OS passes argv to /bin/shell.
+            System.getProperty("compukters.shell.standalone")?.let { output ->
+                val entry = "fun main(args: Array<String>)"
+                check(entry in source)
+                val standalone = source.replace(entry, "fun runShell(args: Array<String>)") + "\nfun main() = runShell(arrayOf<String>())\n"
+                val inputs = sources.copyOf()
+                inputs[0] = inputs[0].first to standalone
+                val result = adapter.compile(request(*inputs))
+                val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+                Path.of(output).also { it.parent.createDirectories() }.writeBytes(bytes)
+            }
             System.getProperty("compukters.shell.artifact")?.let { output ->
                 Path.of(output).also { it.parent.createDirectories() }.writeBytes(artifact)
             }
