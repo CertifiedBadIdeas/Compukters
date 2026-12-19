@@ -286,6 +286,12 @@ get pump.kt "pump backup.kt"
 exit
 ```
 
+Press Tab at `remote>` to complete on the destination computer. This sends your
+draft to the approved peer before you press Enter. For `put`, the source path
+completes locally and the destination remotely. For `get`, the source completes
+remotely and the destination locally. Tab on a local path stays on your computer.
+A second Tab lists the cached matches.
+
 Append an interface on either side to override automatic selection, for example
 `remote serve eth1` and `remote station eth0`. Both sides need a working return
 path. The server listens on UDP port 4022 for one connection. It stops after

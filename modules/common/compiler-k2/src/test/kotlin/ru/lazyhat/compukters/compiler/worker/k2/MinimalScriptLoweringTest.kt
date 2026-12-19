@@ -12363,7 +12363,9 @@ class MinimalScriptLoweringTest {
                 request(
                     "system/programs/netd.kt" to source,
                     "system/programs/remote.kt" to repositoryFile("system/programs/remote.kt").readText(),
+                    "system/programs/shell/Completion.kt" to repositoryFile("system/programs/shell/Completion.kt").readText(),
                     "system/programs/shell/Lexer.kt" to repositoryFile("system/programs/shell/Lexer.kt").readText(),
+                    "system/programs/shell/ShellEditor.kt" to repositoryFile("system/programs/shell/ShellEditor.kt").readText(),
                 )
             val first = adapter.compile(request)
             val artifact = assertNotNull(first.artifact, first.diagnostics.joinToString()).toByteArray()
@@ -12650,6 +12652,26 @@ class MinimalScriptLoweringTest {
                             check(Process.terminate(next))
                             while (Process.status(next) == -1) Tasks.sleepTicks(1)
                             check(Process.status(next) == 0)
+                        }
+                        """.trimIndent(),
+                    "completion" to
+                        """
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+                        fun main() {
+                            check(Ipc.bind("complete.probe"))
+                            while (!Process.isStopping) {
+                                val message = Ipc.receive() ?: continue
+                                val fields = message.text().split('\n')
+                                val id = fields[0].substringAfter(' ')
+                                if (fields[1] == "silent") continue
+                                Ipc.sendText(message.sender, "CHOICES/1 wrong\ninvalid")
+                                if (fields.size == 3 && fields[2] == "probe") {
+                                    Ipc.sendText(message.sender, "CHOICES/1 " + id + "\nopen\nclose")
+                                } else if (fields.size == 4 && fields[3] == "open") {
+                                    Ipc.sendText(message.sender, "CHOICES/1 " + id + "\nloading bay")
+                                }
+                            }
                         }
                         """.trimIndent(),
                     "echo" to

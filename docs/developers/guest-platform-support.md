@@ -470,6 +470,46 @@ and
 test `platform callable lookalike remains an ordinary project call`.
 
 
+## Shell completion
+
+A Guest service can answer Tab for a command without a description file.
+For a command named `pump`, register `complete.pump` in a running process.
+The following example offers two fixed actions. A service can instead build
+its list from live state. Save the source as `suggest.kt`, run
+`kotlinc suggest.kt -o suggest`, then `service add suggest /home/suggest` and
+`service start suggest`. Type `pump st` and press Tab twice.
+
+```kotlin
+import compukter.process.Ipc
+import compukter.process.Process
+
+fun main() {
+    check(Ipc.bind("complete.pump"))
+    while (!Process.isStopping) {
+        val message = Ipc.receive() ?: continue
+        val fields = message.text().split('\n')
+        if (fields.size < 3 || !fields[0].startsWith("COMPLETE/1 ")) continue
+        val id = fields[0].substringAfter(' ')
+        val choices = if (fields.size == 3) "\nstart\nstop" else ""
+        Ipc.sendText(message.sender, "CHOICES/1 " + id + choices)
+    }
+}
+```
+
+The request starts with `COMPLETE/1 ID`, followed by the current prefix,
+the command and each preceding argument in order, one field per line.
+Fields are unquoted. The reply starts with `CHOICES/1 ID` and gives one
+unquoted candidate per line. A header alone means no matches. Use at most
+4092 UTF-8 bytes per message. The editor filters by prefix, quotes spaces
+and appends a separator. End directory candidates in `/`.
+
+Built-in rules have priority. Other simple command names (up to 55 ASCII
+letters, digits, dots, underscores or hyphens) use local IPC. A missing
+provider or no reply after six one-tick waits falls back to path completion.
+Tab does not run the named command. The registered service can read the
+partial argument and previous arguments, so treat it as trusted.
+For an approved remote session the server uses its own providers.
+
 ## Computer network messages
 
 `compukter:core` 13.6.0 exposes `compukter.network.Network` over capability ABI 3.0.

@@ -60,7 +60,10 @@ prefix. Press Tab again to list matches and continue editing the same line. Try
 `net discover e` followed by Tab twice to see `eth0` and `eth1`.
 
 Completion uses local commands, executables in `/home` and `/bin`, paths and known options.
-It does not send discovery requests. Run `net discover` to look up computer names.
+A running [completion service](../developers/guest-platform-support.md#shell-completion)
+can also suggest arguments for a program. Tab never launches the program.
+Only use trusted services because they receive the arguments you have typed.
+The shell does not send discovery requests. Run `net discover` to look up computer names.
 
 Use Left/Right, Home/End and Delete/Backspace to edit commands. Up/Down recall the last 32 commands;
 Down past the newest entry restores your unfinished draft and its cursor. History is bounded and belongs to the

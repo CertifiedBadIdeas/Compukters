@@ -30,6 +30,12 @@ import compukter.network.Sockets
 import compukter.process.Process
 import compukter.system.shell.LexResult
 import compukter.system.shell.lex
+import compukter.system.shell.ShellEditor
+import compukter.system.shell.ShellCompletion
+import compukter.system.shell.localCompletion
+import compukter.system.shell.localTransfer
+import compukter.system.shell.remoteChoices
+import compukter.system.shell.insertRemote
 
 // One outstanding request. Both peers retain a sequence number and the server
 // replays its last reply so a retry never spawns a second process or writes twice.
@@ -44,6 +50,7 @@ private const val DATA = 6
 private const val EXIT = 7
 private const val OK = 8
 private const val ERROR = 9
+private const val COMPLETE = 10
 private const val CHUNK = 4000
 
 private fun number(bytes: ByteArray, offset: Int): Int {
@@ -157,6 +164,11 @@ private class Transfer {
     fun handle(op: Int, payload: ByteArray): ByteArray {
         if (op != NEXT && op != DATA) close()
         when (op) {
+            COMPLETE -> {
+                if (payload.size !in 4..516) return ByteArray(0)
+                val header = number(payload, 0)
+                return textBytes(remoteChoices(text(payload).substring(2), header and 65535, header ushr 16))
+            }
             COMMAND -> return textBytes(runLine(text(payload)))
             GET -> reader = FileSystem.openRead(path(text(payload)))
             PUT -> writer = create(text(payload))
@@ -294,13 +306,27 @@ private class Client(private val socket: Socket, private val address: Int) {
         println("Copied " + count + " bytes")
     }
 
+    private fun complete(line: String, cursor: Int, width: Int): ShellCompletion? {
+        if (localTransfer(line, cursor)) return localCompletion(line, cursor, width)
+        val query = textBytes("  " + line)
+        query[0] = (width ushr 8).toByte()
+        query[1] = width.toByte()
+        query[2] = (cursor ushr 8).toByte()
+        query[3] = cursor.toByte()
+        return try {
+            insertRemote(line, cursor, width, text(request(COMPLETE, query)))
+        } catch (failure: IOException) {
+            null
+        }
+    }
+
     fun run() {
         println("Waiting for approval #" + token)
         request(HELLO, ByteArray(0))
         println("Connected. get put exit or command")
+        val editor = ShellEditor("remote> ") { line, cursor, width -> complete(line, cursor, width) }
         while (true) {
-            print("remote> ")
-            val line = readln()
+            val line = editor.readCommand() ?: continue
             try {
                 val args = words(line)
                 if (args.size == 0) continue

@@ -406,6 +406,26 @@ class ProgramRuntimeHostIntegrationTest {
         }
 
     @Test
+    fun `builtin shell queries a live completion provider and survives missing replies`() =
+        withShell { host ->
+            fun screen() = terminalText(requireNotNull(host.terminalFullState()))
+            shellCommand(host, "service add completer /bin/completion")
+            assertTrue(shellCommand(host, "service start completer").contains("completer running"))
+            submit(host, "probe op")
+            press(host, TerminalKey.TAB)
+            assertTrue(screen().endsWith("> probe open\n"), screen())
+            submit(host, "loa")
+            press(host, TerminalKey.TAB)
+            assertTrue(screen().endsWith("> probe open \"loading bay\"\n"), screen())
+            press(host, TerminalKey.U, setOf(TerminalModifier.CONTROL))
+            submit(host, "probe silent")
+            press(host, TerminalKey.TAB)
+            assertTrue(screen().endsWith("> probe silent\n"), screen())
+            press(host, TerminalKey.U, setOf(TerminalModifier.CONTROL))
+            assertTrue(shellCommand(host, "echo alive").endsWith("alive\n>\n"))
+        }
+
+    @Test
     fun `builtin shell edits scalar boundaries and restores history drafts`() =
         withShell { host ->
             submit(host, "echo first")
@@ -1142,6 +1162,7 @@ class ProgramRuntimeHostIntegrationTest {
                 "/bin/netd" to Path.of(requiredProperty("compukters.netdRuntime.artifact")).readBytes(),
                 "/bin/edit" to edit,
                 "/bin/hello" to child,
+                "/bin/completion" to Path.of(requiredProperty("compukters.services.directory"), "completion.cpkt").readBytes(),
                 "/bin/echo-service" to Path.of(requiredProperty("compukters.services.directory"), "echo.cpkt").readBytes(),
                 "/bin/probe" to Path.of(requiredProperty("compukters.services.directory"), "probe.cpkt").readBytes(),
                 "/bin/kotlinc" to kotlinc,

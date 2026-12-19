@@ -13,7 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
-- Complete commands, arguments and paths with Tab in the shell. Press Tab again to list ambiguous matches.
+- Complete commands, arguments and paths with Tab in the shell and approved remote sessions.
+  Press Tab again to list matches. Guest services can provide live choices over IPC.
 - Radio reception now depends on transmit power and receiver sensitivity in each direction.
 - Run Guest commands and copy files between trusted computers with an approved `remote` session.
 - Inspect signal strength and local channel contention with `net radio`. Terrain affects reception.

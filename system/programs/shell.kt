@@ -35,7 +35,7 @@ fun main(args: Array<String>) {
         dispatchWords(args)
         return
     }
-    val editor = ShellEditor()
+    val editor = ShellEditor("> ") { line, cursor, width -> localCompletion(line, cursor, width) }
     while (true) {
         val command = editor.readCommand()
         if (command != null) dispatch(command)
@@ -153,8 +153,6 @@ fun shellFallbackPath(
     }
     return ""
 }
-
-fun resolvePath(path: String): String = if (path.startsWith("/")) path else "/home/" + path
 
 private fun writeHelp(words: Array<String>) {
     if (words.size == 1) {

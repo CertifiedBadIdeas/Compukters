@@ -23,6 +23,12 @@ import compukter.filesystem.FileSystem
 import compukter.filesystem.FileSystemException
 import compukter.filesystem.Path
 import compukter.io.use
+import compukter.concurrent.Tasks
+import compukter.io.IOException
+import compukter.process.Ipc
+import compukter.process.Process
+
+fun resolvePath(path: String): String = if (path.startsWith("/")) path else "/home/" + path
 
 class ShellCompletion(val line: String, val cursor: Int, val choices: String)
 
@@ -34,7 +40,8 @@ private class Matches(val prefix: String, val width: Int) {
     private var rows = 1
 
     fun add(value: String) {
-        if (!value.startsWith(prefix)) return
+        if (value.isEmpty() || value.length > 256 || !value.startsWith(prefix)) return
+        for (c in value) if (c < ' ' || c.code == 127) return
         if (count == 0) {
             common = value
         } else {
@@ -109,8 +116,9 @@ private fun shellBuiltin(name: String): Boolean {
 private fun shellBuiltins(): String =
     "cat clear echo help ifconfig ls mkdir mv net ping ps pwd remote rm route service stat"
 
-private fun candidates(m: Matches, args: Array<String>) {
+private fun candidates(m: Matches, args: Array<String>, remote: Boolean) {
     if (args.size == 0) {
+        if (remote) m.options("exit get put")
         m.options(shellBuiltins())
         m.paths(true)
         return
@@ -118,6 +126,10 @@ private fun candidates(m: Matches, args: Array<String>) {
     val interfaces = "eth0 eth1 wlan0"
     val n = args.size
     val command = args[0]
+    if (remote && (command == "get" || command == "put")) {
+        if (n <= 2) m.paths(false)
+        return
+    }
     when (command) {
         "help" -> if (n == 1) m.options(shellBuiltins() + " cmatrix edit kotlinc netd vmbench")
         "net" -> {
@@ -153,7 +165,7 @@ private fun candidates(m: Matches, args: Array<String>) {
         "ls", "cat", "stat", "edit", "rm" -> if (n == 1) m.paths(false)
         "mv" -> if (n <= 2) m.paths(false)
         "clear", "echo", "ps", "pwd" -> return
-        else -> m.paths(false)
+        else -> if (!liveChoices(m, args)) m.paths(false)
     }
 }
 
@@ -169,12 +181,86 @@ private fun shellQuote(value: String, quoted: Boolean, close: Boolean): String {
     return if (close) result + "\"" else result
 }
 
-fun completeShell(line: String, cursor: Int, width: Int): ShellCompletion? {
+// A provider only returns candidate words. It cannot replace a command line.
+private object Requests {
+    var next = 0
+}
+
+private fun liveChoices(m: Matches, args: Array<String>): Boolean {
+    val name = args[0]
+    if (name.isEmpty() || name.length > 55) return false
+    for (c in name) {
+        if (c !in '0'..'9' && c !in 'a'..'z' && c !in 'A'..'Z' && c != '-' && c != '_' && c != '.') return false
+    }
+    val pid = Ipc.lookup("complete." + name)
+    if (pid <= 1 || pid == Process.pid) return false
+    val id = Requests.next++
+    var request = "COMPLETE/1 " + id + "\n" + m.prefix
+    for (arg in args) request += "\n" + arg
+    try {
+        if (!Ipc.sendText(pid, request)) return false
+        for (tick in 0..6) {
+            for (i in 0 until 8) {
+                val response = Ipc.receive(false) ?: break
+                if (response.sender != pid) continue
+                val lines = response.text().split('\n')
+                if (lines[0] != "CHOICES/1 " + id) continue
+                for (j in 1 until lines.size) m.add(lines[j])
+                return true
+            }
+            if (tick < 6) Tasks.sleepTicks(1)
+        }
+    } catch (failure: IOException) {
+        return false
+    }
+    return false
+}
+
+fun localCompletion(line: String, cursor: Int, width: Int): ShellCompletion? {
     val word = ShellWord(cursor)
     val parsed = scanWords(line, word)
     if (parsed !is LexResult.Success) return null
     val m = Matches(word.prefix, width)
-    candidates(m, parsed.words)
+    candidates(m, parsed.words, false)
+    return insertMatch(line, word, m)
+}
+
+// A remote prompt owns both ends of a copy. Never ask the server to complete a local path.
+fun localTransfer(line: String, cursor: Int): Boolean {
+    val parsed = scanWords(line, ShellWord(cursor))
+    if (parsed !is LexResult.Success) return false
+    val args = parsed.words
+    return (args.size == 1 && args[0] == "put") || (args.size == 2 && args[0] == "get")
+}
+
+fun remoteChoices(line: String, cursor: Int, width: Int): String {
+    if (line.length > 256 || cursor !in 0..line.length || width !in 8..256) return ""
+    for (c in line) if (c < ' ') return ""
+    val word = ShellWord(cursor)
+    val parsed = scanWords(line, word)
+    if (parsed !is LexResult.Success) return ""
+    val m = Matches(word.prefix, width)
+    candidates(m, parsed.words, true)
+    if (m.count == 0) return ""
+    return m.common + "\n" + (if (m.count > 1) m.listing else "")
+}
+
+fun insertRemote(line: String, cursor: Int, width: Int, response: String): ShellCompletion? {
+    val sep = response.indexOf('\n')
+    if (sep !in 0..256) return null
+    for (c in response) if ((c < ' ' && c != '\n') || c.code == 127) return null
+    val word = ShellWord(cursor)
+    if (scanWords(line, word) !is LexResult.Success) return null
+    val m = Matches(word.prefix, width)
+    m.common = response.substring(0, sep)
+    if (!m.common.startsWith(word.prefix)) return null
+    m.listing = response.substring(sep + 1)
+    m.count = if (m.listing.isEmpty()) 1 else 2
+    return insertMatch(line, word, m)
+}
+
+private fun insertMatch(line: String, word: ShellWord, m: Matches): ShellCompletion? {
+    val cursor = word.cursor
     if (m.count == 0) return null
     val choices = if (m.count > 1) m.listing else ""
     if (m.count > 1 && m.common == word.prefix) return ShellCompletion(line, cursor, choices)

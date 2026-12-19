@@ -1631,6 +1631,8 @@ val generateNetdArtifact = tasks.register<Test>("generateNetdArtifact") {
     filter.includeTestsMatching("*checked in netd compiles deterministically*")
     inputs.file(rootProject.file("system/programs/netd.kt"))
     inputs.file(rootProject.file("system/programs/remote.kt"))
+    inputs.file(rootProject.file("system/programs/shell/Completion.kt"))
+    inputs.file(rootProject.file("system/programs/shell/ShellEditor.kt"))
     inputs.file(rootProject.file("system/programs/shell/Lexer.kt"))
     inputs.file(workerJar)
     outputs.file(netdArtifact)

@@ -27,7 +27,10 @@ import kotlin.math.Rect2i
 import kotlin.math.Vector2i
 
 /** Bounded session history; draft edits never change stored commands. */
-class ShellEditor {
+class ShellEditor(
+    private val prompt: String,
+    private val complete: (String, Int, Int) -> ShellCompletion?,
+) {
     private val history = Array(32) { "" }
     private var count = 0
 
@@ -45,7 +48,7 @@ class ShellEditor {
     fun readCommand(): String? {
         Terminal.setColors(TerminalColor.WHITE, TerminalColor.BLACK)
         if (Terminal.cursor.x != 0) println()
-        print("> ")
+        print(prompt)
         var row = Terminal.cursor.y
         var choices = ""
         val width = Terminal.size.x
@@ -56,7 +59,7 @@ class ShellEditor {
         var draft = ""
         var draftCursor = 0
         while (true) {
-            offset = shellRenderLine(line, cursor, offset, row, width)
+            offset = shellRenderLine(line, cursor, offset, row, width, prompt)
             when (val event = Terminal.readEvent(if (line.isEmpty()) 256 else 0)) {
                 is TerminalEvent.Text -> {
                     choices = ""
@@ -69,7 +72,7 @@ class ShellEditor {
                     line = event.text
                     Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
                     Terminal.setCursor(Vector2i(0, row))
-                    print("> " + line + "\n")
+                    print(prompt + line + "\n")
                     remember(line)
                     return line
                 }
@@ -84,7 +87,7 @@ class ShellEditor {
                             row = Terminal.cursor.y
                             choices = ""
                         } else {
-                            val result = completeShell(line, cursor, width)
+                            val result = complete(line, cursor, width)
                             if (result != null) {
                                 line = result.line
                                 cursor = result.cursor
@@ -98,7 +101,7 @@ class ShellEditor {
                     if (event.modifiers.control && key == TerminalKey.C) {
                         Terminal.setCursor(Vector2i(0, row))
                         Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
-                        print("> ^C\n")
+                        print(prompt + "^C\n")
                         return null
                     } else if (event.modifiers.control && key == TerminalKey.U) {
                         line = ""
@@ -109,7 +112,7 @@ class ShellEditor {
                                 if (event.action == TerminalKeyAction.PRESS) {
                                     Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
                                     Terminal.setCursor(Vector2i(0, row))
-                                    print("> " + line + "\n")
+                                    print(prompt + line + "\n")
                                     remember(line)
                                     return line
                                 }
@@ -236,23 +239,24 @@ private fun shellRenderLine(
     previousOffset: Int,
     row: Int,
     width: Int,
+    prompt: String,
 ): Int {
     var offset = previousOffset
     if (offset > cursor) offset = cursor
     var cursorColumns = shellColumns(text, offset, cursor)
-    while (cursorColumns >= width - 2) {
+    while (cursorColumns >= width - prompt.length) {
         offset = shellNext(text, offset)
         cursorColumns--
     }
     var end = offset
     var columns = 0
-    while (end < text.length && columns < width - 2) {
+    while (end < text.length && columns < width - prompt.length) {
         end = shellNext(text, end)
         columns++
     }
     Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
-    Terminal.writeAt(Vector2i(0, row), "> " + text.substring(offset, end))
-    Terminal.setCursor(Vector2i(2 + cursorColumns, row))
+    Terminal.writeAt(Vector2i(0, row), prompt + text.substring(offset, end))
+    Terminal.setCursor(Vector2i(prompt.length + cursorColumns, row))
     Terminal.setCursorVisible(true)
     return offset
 }

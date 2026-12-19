@@ -168,6 +168,11 @@ internal object ComputerNetworkGameTestScenario {
         fun line(computer: NeoForgeComputerBlockEntity, input: String): CompletableFuture<Void> =
             computer.submitCanonicalLineAsync(input.toCharArray()).thenAccept { check(it) { "input rejected: $input" } }
 
+        fun tab(input: String) =
+            a.submitTerminalTextAsync(input).thenCompose {
+                a.submitTerminalKeyAsync(TerminalKey.TAB, TerminalKeyAction.PRESS)
+            }.thenAccept { check(it) }
+
         val prompts = ShellPromptProbe(helper, *computers.toTypedArray())
         helper
             .startSequence()
@@ -302,7 +307,11 @@ internal object ComputerNetworkGameTestScenario {
             }.thenWaitUntil {
                 expect(0, "remote>")
             }.thenExecute {
-                setup = line(a, "cat /etc/hostname")
+                setup = tab("cat /etc/hos")
+            }.thenWaitUntil {
+                expect(0, "remote> cat /etc/hostname")
+            }.thenExecute {
+                setup = a.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS).thenAccept { check(it) }
             }.thenWaitUntil {
                 expect(0, "\nstation\n")
             }.thenExecute {
@@ -310,7 +319,11 @@ internal object ComputerNetworkGameTestScenario {
             }.thenWaitUntil {
                 expect(0, "Copied ${binary.size} bytes")
             }.thenExecute {
-                setup = line(a, "put sample received")
+                setup = tab("put sam")
+            }.thenWaitUntil {
+                expect(0, "remote> put sample")
+            }.thenExecute {
+                setup = command(a, "received")
             }.thenWaitUntil {
                 val text = output(0)
                 helper.assertTrue(text.lines().count { "Copied ${binary.size} bytes" in it } == 2, text)
@@ -320,7 +333,12 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(setup!!.isDone, "checking round trip")
                 setup!!.getNow(null)
             }.thenExecute {
-                setup = line(a, "put sample received")
+                setup = tab("put sample rec")
+            }.thenWaitUntil {
+                val text = output(0)
+                helper.assertTrue(text.lines().count { "remote> put sample received" in it } == 2, text)
+            }.thenExecute {
+                setup = a.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS).thenAccept { check(it) }
             }.thenWaitUntil {
                 expect(0, "Destination exists")
             }.thenExecute {
