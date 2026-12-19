@@ -192,7 +192,16 @@ fun main() {
 ```
 
 On the other computer, use `net info` to see its own name and address, `net discover` to
-list nearby computers and services, and `ping station` to check the round trip in ticks.
+list nearby computers and services, and `ping station` to time an ICMP Echo round trip in ticks.
+The timer starts after name discovery and includes address resolution on the link.
+To reach a different subnet, configure routable addresses and use a numeric target such as
+`ping eth0 10.0.1.2`. Name discovery stays local. A router can return `Time exceeded`
+when the packet runs out of hops or `Destination unreachable` for a missing route.
+
+Use `net probe station` or `net probe eth0 10.0.0.2` to test the local UDP service on port
+5353. An IP stack can answer ICMP even when the directory service is absent. If the
+name cannot be discovered, try both commands with the computer's IP address.
+
 Use `ping --watch station` or `ping -w 169.254.202.207` to keep checking connectivity.
 The first probe runs immediately. After each reply or network error, the next probe
 starts 20 game ticks later. Names are resolved again on every attempt. Press **Ctrl+C** to stop.

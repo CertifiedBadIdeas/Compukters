@@ -285,6 +285,11 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue("eth0 peers: 2 (self excluded)" in text && "station 169.254." in text, text)
                 helper.assertTrue(prompts.ready(), "discovery pending")
             }.thenExecute {
+                setup = command(a, "net probe eth0 station")
+            }.thenWaitUntil {
+                expect(0, "service reply from station in ")
+                helper.assertTrue(prompts.ready(), "probe pending")
+            }.thenExecute {
                 setup = command(b, "remote serve")
             }.thenWaitUntil {
                 expect(1, "Waiting for one client")

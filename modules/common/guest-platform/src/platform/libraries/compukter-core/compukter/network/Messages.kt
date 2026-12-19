@@ -104,10 +104,18 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         return found ?: throw IOException("Computer not found")
     }
 
+    public fun probe(name: String): Long = probe(find(discover(), name).address)
+
     public fun ping(name: String): Long = ping(find(discover(), name).address)
 
-    /** Round trip to a live netd, in link ticks. */
     public fun ping(address: Int): Long {
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val response = sockets.request(nic, pid, NetProtocol.ECHO, 0, 0, address, ByteArray(0))
+        return NetProtocol.longValue(response)
+    }
+
+    /** Round trip to a live netd, in link ticks. */
+    public fun probe(address: Int): Long {
         require(address != 0 && address != -1)
         val socket = sockets.bind(nic, 0)
         try {

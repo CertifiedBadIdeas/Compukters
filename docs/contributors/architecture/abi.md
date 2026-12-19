@@ -84,6 +84,11 @@ sender this tick on the same channel in its dimension. Carrier sensing ignores t
 
 Guest core 13.4.0 appends operation 11 to network 3.0. It accepts an I32 channel
 (-1 queries, 0 disables, 1–255 tunes) and returns the resulting channel as I32.
+Guest core 13.6.0 adds Guest-only netd IPC operation 10 for ICMP Echo.
+The request supplies a destination IPv4 address. The response carries elapsed ticks
+in the long field or the usual IPC error. The daemon tracks up to 16 concurrent
+requests per NIC, each with an 80-tick deadline. Host network ABI 3.0 is unchanged.
+
 Guest core 13.5.0 adds two read-only selectors to operation 11. -2 returns the last
 received signal (0 if unknown) and -3 the saturating count of channel deferrals in ticks.
 Retuning resets both. An enabled radio has a nonzero generation even when alone. Radio tuning is transient.

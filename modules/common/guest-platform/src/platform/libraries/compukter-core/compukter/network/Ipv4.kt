@@ -26,6 +26,8 @@ public class Ipv4Packet internal constructor(
     public val protocol: Int,
     public val ttl: Int,
     public val payload: ByteArray,
+    /** Original IPv4 header and up to eight payload bytes for ICMP errors. */
+    public val quote: ByteArray,
 )
 
 /** One IPv4 receiver owns the interface. Supports unfragmented packets with a fixed 20-byte header. */
@@ -58,7 +60,9 @@ public object Ipv4 {
         if (ttl == 0 || checksum(frame, 10) != 0) return null
         val payload = ByteArray(frame.size - 30)
         frame.copyInto(payload, 0, 30, frame.size)
-        return Ipv4Packet(Network.source(frame), readAddress(frame, 22), readAddress(frame, 26), frame[19].toInt() and 255, ttl, payload)
+        val quote = ByteArray(if (payload.size < 8) 20 + payload.size else 28)
+        frame.copyInto(quote, 0, 10, 10 + quote.size)
+        return Ipv4Packet(Network.source(frame), readAddress(frame, 22), readAddress(frame, 26), frame[19].toInt() and 255, ttl, payload, quote)
     }
 
     internal fun encode(local: Int, destination: Int, protocol: Int, ttl: Int, payload: ByteArray): ByteArray {

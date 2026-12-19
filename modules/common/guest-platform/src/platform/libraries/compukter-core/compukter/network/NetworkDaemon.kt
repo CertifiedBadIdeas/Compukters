@@ -78,6 +78,10 @@ public class NetworkDaemon(private val nic: Int) {
             Ipc.send(pid, reply)
             return
         }
+        if (op == NetProtocol.ECHO) {
+            net.beginEcho(Wire.get32(b, 13), 64, pid, id)
+            return
+        }
         if (op == NetProtocol.DISCOVER) {
             directory!!.discover(pid, id)
             return
@@ -154,7 +158,7 @@ public class NetworkDaemon(private val nic: Int) {
             if (now >= c.deadline) throw IOException("Neighbor did not answer")
             val probe = now >= c.probeAt
             if (probe) c.probeAt = now + 20
-            if (!net.trySend(c.destination, 17, out, probe)) return
+            if (!net.trySend(c.destination, 17, out, probe, 64)) return
             Ipc.send(c.owner, NetProtocol.packet(NetProtocol.SEND, c.request, c.handle, 0, 0, ByteArray(0)))
         } else {
             val d = c.socket.poll()
@@ -170,10 +174,36 @@ public class NetworkDaemon(private val nic: Int) {
         c.outbound = null
     }
 
-    private fun nextWait(): Int {
+    private fun progressEchoes(net: IpStack) {
+        var i = 0
+        while (i < net.echoes.size) {
+            val echo = net.echoes[i]
+            if (Process.status(echo.owner) == -1) {
+                try {
+                    echo.progress(net)
+                    if (!echo.done) {
+                        i++
+                        continue
+                    }
+                    if (echo.failure.isNotEmpty()) throw IOException(echo.failure)
+                    val reply = NetProtocol.packet(NetProtocol.ECHO, echo.request, 0, 0, echo.target, ByteArray(0))
+                    NetProtocol.putLong(reply, Network.tick - echo.start)
+                    Ipc.send(echo.owner, reply)
+                } catch (failure: IOException) {
+                    problem(echo.owner, echo.request, failure.message ?: "Ping failed")
+                }
+            }
+            net.echoes.removeAt(i)
+        }
+    }
+
+    private fun nextWait(net: IpStack): Int {
         // With no bindings only a frame, mail, lease expiry or a stop matters.
         // Reap abandoned ports periodically, and before dispatch on every wake.
         var first = directory!!.deadline
+        for (echo in net.echoes) {
+            if (first < 0L || echo.next < first) first = echo.next
+        }
         if (clients.size == 0 && first < 0L) return 65535
         for (c in clients) {
             if (!c.waiting) continue
@@ -189,7 +219,7 @@ public class NetworkDaemon(private val nic: Int) {
     private fun serve(net: IpStack) {
         directory = LanDirectory(net, clients)
         while (true) {
-            net.pump(nextWait(), true)
+            net.pump(nextWait(net), true)
             if (Process.isStopping) return
             var i = 0
             while (i < clients.size) {
@@ -197,6 +227,7 @@ public class NetworkDaemon(private val nic: Int) {
             }
             directory!!.progress()
             dispatch(net)
+            progressEchoes(net)
             directory!!.announce()
             for (c in clients) {
                 if (c.waiting) {
@@ -224,7 +255,11 @@ public class NetworkDaemon(private val nic: Int) {
                         if (address == 0) net.autoConfigure()
                         else if (address == -1) Dhcp.acquire(net)
                         else net.configure(address, prefix, gateway, dns)
-                        serve(net)
+                        try {
+                            serve(net)
+                        } finally {
+                            for (echo in net.echoes) problem(echo.owner, echo.request, "Interface offline")
+                        }
                     }
                 } catch (failure: IOException) {
                     println(failure.message ?: "Network offline")

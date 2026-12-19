@@ -76,7 +76,9 @@ private fun ping(args: Array<String>) {
     var watch = false
     var nic = -1
     var target = ""
-    for (i in 1 until args.size) {
+    val probe = args[0] == "net"
+    val first = if (probe) 2 else 1
+    for (i in first until args.size) {
         val word = args[i]
         if (watchFlag(word)) {
             require(!watch)
@@ -97,8 +99,10 @@ private fun ping(args: Array<String>) {
         try {
             val active = if (nic < 0) Network.defaultInterface() else nic
             val client = MessageClient(Sockets(), active)
-            val ticks = if (numeric) client.ping(address) else client.ping(target)
-            println("reply from " + target + " in " + ticks + " ticks")
+            val ticks = if (probe) {
+                if (numeric) client.probe(address) else client.probe(target)
+            } else if (numeric) client.ping(address) else client.ping(target)
+            println((if (probe) "service reply from " else "reply from ") + target + " in " + ticks + " ticks")
         } catch (failure: IOException) {
             if (!watch) throw failure
             println(failure.message ?: "Network unavailable")
@@ -184,7 +188,7 @@ private fun inspect(nic: Int, routes: Boolean) {
 }
 
 private fun simple(args: Array<String>) {
-    if (args[0] == "ping") {
+    if (args[0] == "ping" || (args.size >= 2 && args[1] == "probe")) {
         ping(args)
         return
     }
@@ -266,7 +270,7 @@ fun main(args: Array<String>) {
         command(args)
     } catch (failure: IllegalArgumentException) {
         println("invalid settings or arguments")
-        println("net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]")
+        println("net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP")
         println("ifconfig [eth0|eth1|wlan0] | route [eth0|eth1|wlan0]")
         println("ping [-w|--watch] [IFACE] HOST|IP")
         println("netd status|auto|dhcp eth0|eth1|wlan0")

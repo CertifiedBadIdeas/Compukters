@@ -3041,9 +3041,23 @@ class MinimalScriptLoweringTest {
                             val host = Dns.lookup(stack, "Echo.Test")
                             require(host == 0x0a000102)
                             println("NAME-OK")
+                            try {
+                                stack.ping(host, 1)
+                                error("TTL was ignored")
+                            } catch (e: IOException) { require(e.message == "Time exceeded") }
+                            try {
+                                stack.ping(0x0a000302, 64)
+                                error("missing route")
+                            } catch (e: IOException) { require(e.message == "Destination unreachable") }
+                            require(stack.ping(host, 64) >= 0L)
+                            println("ICMP-OK")
                             val one = stack.bind(2000)
                             val two = stack.bind(2001)
                             try { stack.bind(2000); error("double bind") } catch (e: IOException) { }
+                            one.send(host, 3001, byteArrayOf(42))
+                            val closed = stack.receive()
+                            require(closed.protocol == 1 && closed.source == host)
+                            require(closed.payload.size == 36 && closed.payload[0].toInt() == 3 && closed.payload[1].toInt() == 3)
                             one.send(host, 3000, byteArrayOf(42))
                             val answer = two.receive(300) ?: error("No reply")
                             require(answer.source == host && answer.port == 3000 && answer.payload[0].toInt() == 43)
@@ -3088,7 +3102,7 @@ class MinimalScriptLoweringTest {
                             router.route(0x0a000200, 24, 1, 0x0a000102)
                             println("ROUTER-READY")
                             var total = 0
-                            while (total < 3) {
+                            while (total < 7) {
                                 total += router.step()
                                 compukter.concurrent.Tasks.sleepTicks(1)
                             }

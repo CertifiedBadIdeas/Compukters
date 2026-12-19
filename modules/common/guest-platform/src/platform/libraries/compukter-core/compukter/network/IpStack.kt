@@ -58,6 +58,8 @@ public class IpStack(public val nic: Int) {
     private var collision = false
     private val neighbors = ArrayList<Neighbor>()
     private val pending = ArrayList<Ipv4Packet>()
+    internal val echoes = ArrayList<Echo>()
+    private var sequence = Network.tick.toInt()
     private val sockets = ArrayList<UdpSocket>()
     internal var forwarding = false
     // A UDP service never consumes raw IP packets. Bound its shared receive
@@ -207,7 +209,7 @@ public class IpStack(public val nic: Int) {
     }
 
     // A daemon must keep servicing other ports during neighbor discovery.
-    internal fun trySend(destination: Int, protocol: Int, payload: ByteArray, probe: Boolean): Boolean {
+    internal fun trySend(destination: Int, protocol: Int, payload: ByteArray, probe: Boolean, ttl: Int): Boolean {
         checkLink()
         if (destination == -1) {
             send(destination, protocol, payload)
@@ -219,11 +221,37 @@ public class IpStack(public val nic: Int) {
             if (probe) arp(1, local, next, 0L)
             return false
         }
-        Network.unicast(nic, entry.mac, Ipv4.encode(local, destination, protocol, 64, payload))
+        Network.unicast(nic, entry.mac, Ipv4.encode(local, destination, protocol, ttl, payload))
         return true
     }
 
     /** Service at most one frame, including requests unrelated to the current socket. */
+    internal fun beginEcho(destination: Int, ttl: Int, pid: Int, id: Int): Echo {
+        if (echoes.size >= 16) throw IOException("Too many pings")
+        if (destination == -1 || (destination ushr 28) >= 14) throw IOException("Invalid IP endpoint")
+        nextHop(destination)
+        val echo = Echo(destination, sequence++, ttl, pid, id)
+        echoes.add(echo)
+        return echo
+    }
+
+    /** For standalone stacks. A managed NIC uses MessageClient instead. */
+    public fun ping(destination: Int, ttl: Int): Long {
+        require(ttl in 1..255)
+        val echo = beginEcho(destination, ttl, 0, 0)
+        try {
+            while (!echo.done) {
+                echo.progress(this)
+                val left = (echo.next - Network.tick).toInt()
+                if (left > 0) pump(left)
+            }
+            if (echo.failure.isNotEmpty()) throw IOException(echo.failure)
+            return Network.tick - echo.start
+        } finally {
+            echoes.remove(echo)
+        }
+    }
+
     public fun pump(ticks: Int) { pump(ticks, false) }
 
     internal fun pump(ticks: Int, interruptible: Boolean) {
@@ -241,11 +269,18 @@ public class IpStack(public val nic: Int) {
         val packet = Ipv4.decode(b) ?: return
         val mine = packet.destination == local || packet.destination == -1
         if (!mine && !forwarding) return
-        if (mine && packet.protocol == 17 && sockets.size > 0) {
+        if (packet.destination == local && packet.protocol == 1 && Icmp.accept(this, packet, echoes)) return
+        if (mine && packet.protocol == 17 && (sockets.size > 0 || forwarding)) {
             val data = packet.payload
             if (data.size < 8 || Wire.get16(data, 4) != data.size || Wire.get16(data, 6) != 0) return
             val port = Wire.get16(data, 2)
-            for (socket in sockets) if (socket.port == port) socket.offer(packet)
+            for (socket in sockets) {
+                if (socket.port == port) {
+                    socket.offer(packet)
+                    return
+                }
+            }
+            if (packet.destination == local) Icmp.error(this, packet, 3, 3)
             return
         }
         if (!udpOnly && pending.size < 16) pending.add(packet)

@@ -46,9 +46,13 @@ public class Router(private val first: IpStack, private val second: IpStack) {
 
     private fun forward(input: IpStack): Boolean {
         val p = input.poll() ?: return false
-        if (p.ttl <= 1 || p.destination == -1 || p.destination == 0 || p.source == 0 || p.source == -1) return false
+        if (p.destination == -1 || p.destination == 0 || p.source == 0 || p.source == -1) return false
         if (Wire.linkLocal(p.destination) || Wire.linkLocal(p.source)) return false
         if (p.destination == first.address || p.destination == second.address) return false
+        if (p.ttl <= 1) {
+            Icmp.error(input, p, 11, 0)
+            return false
+        }
         var best = -1
         var target = p.destination
         var nic = -1
@@ -67,13 +71,17 @@ public class Router(private val first: IpStack, private val second: IpStack) {
                 target = r.gateway
             }
         }
-        if (nic == -1 || nic == input.nic) return false
+        if (nic == -1 || nic == input.nic) {
+            Icmp.error(input, p, 3, 0)
+            return false
+        }
         val out = if (nic == first.nic) first else second
         val packet = Ipv4.encode(p.source, p.destination, p.protocol, p.ttl - 1, p.payload)
         try {
             Network.unicast(out.nic, out.resolve(target), packet)
             return true
         } catch (failure: IOException) {
+            Icmp.error(input, p, 3, 1)
             return false
         }
     }

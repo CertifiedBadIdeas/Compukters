@@ -472,7 +472,7 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 13.5.0 exposes `compukter.network.Network` over capability ABI 3.0.
+`compukter:core` 13.6.0 exposes `compukter.network.Network` over capability ABI 3.0.
 See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the packet
 layout, three interface selectors, deadlines and observation behavior. All higher protocols use
 ordinary metered Guest Kotlin and have no access to the operating system network.
@@ -494,8 +494,12 @@ The socket client waits for mail or peer exit and reuses the remaining timeout o
 [Named messages](../players/peripherals.md#send-a-message-over-a-cable) share the same
 socket owner. Up to eight callers can share a pending discovery scan on one interface.
 Replies go directly to the requesting neighbor. The daemon drops the directory on disconnect.
-`ping` measures a live UDP echo from the peer's daemon on this link. It accepts a computer
-name or dotted IPv4 address.
+`Messages.ping` and `MessageClient.ping` now time ICMPv4 Echo. The name overload
+uses local discovery first. `MessageClient.probe` retains the local UDP service check.
+On a standalone stack, `stack.ping(destination, ttl)` accepts a hop limit of 1–255.
+Incoming echo requests are answered while the stack pumps frames. ICMP errors for
+unbound UDP ports can be read from the standalone stack's raw packet queue.
+Rebuild the Guest programs and daemon together for the new IPC operation.
 
 On the native fleet, `Network.readOrMessage(nic, ticks)` reads at most one envelope. It returns
 an empty array on timeout, stop or local mail. `Network.awaitMessage(ticks, peerPid)` watches
