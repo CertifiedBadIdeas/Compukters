@@ -28,7 +28,7 @@ import compukter.network.Sockets
 import compukter.process.Ipc
 import compukter.process.Process
 
-private fun ip(text: String): Int {
+internal fun ip(text: String): Int {
     val parts = text.split('.')
     require(parts.size == 4)
     var result = 0
@@ -42,7 +42,7 @@ private fun ip(text: String): Int {
     return result
 }
 
-private fun format(n: Int): String =
+internal fun format(n: Int): String =
     (n ushr 24).toString() + "." + ((n ushr 16) and 255) + "." + ((n ushr 8) and 255) + "." + (n and 255)
 
 private class Settings(val address: Int, val prefix: Int, val gateway: Int, val dns: Int) {
@@ -108,7 +108,7 @@ private fun ping(args: Array<String>) {
     }
 }
 
-private fun interfaceNumber(name: String): Int {
+internal fun interfaceNumber(name: String): Int {
     return Network.interfaceIndex("/dev/net/" + name)
 }
 
@@ -212,6 +212,10 @@ private fun simple(args: Array<String>) {
 }
 
 private fun command(args: Array<String>) {
+    if (args.size > 0 && args[0] == "remote") {
+        remote(args)
+        return
+    }
     if (args.size > 0 && (args[0] == "ifconfig" || args[0] == "route")) {
         require(args.size <= 2)
         val routes = args[0] == "route"

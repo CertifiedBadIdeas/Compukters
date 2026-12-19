@@ -12344,7 +12344,12 @@ class MinimalScriptLoweringTest {
     fun `checked in netd compiles deterministically`() =
         withAdapter { adapter ->
             val source = repositoryFile("system/programs/netd.kt").readText()
-            val request = request("system/programs/netd.kt" to source)
+            val request =
+                request(
+                    "system/programs/netd.kt" to source,
+                    "system/programs/remote.kt" to repositoryFile("system/programs/remote.kt").readText(),
+                    "system/programs/shell/Lexer.kt" to repositoryFile("system/programs/shell/Lexer.kt").readText(),
+                )
             val first = adapter.compile(request)
             val artifact = assertNotNull(first.artifact, first.diagnostics.joinToString()).toByteArray()
             assertContentEquals(artifact, assertNotNull(adapter.compile(request).artifact).toByteArray())

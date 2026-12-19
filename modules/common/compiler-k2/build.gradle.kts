@@ -1629,6 +1629,8 @@ val generateNetdArtifact = tasks.register<Test>("generateNetdArtifact") {
     classpath = sourceSets.test.get().runtimeClasspath
     filter.includeTestsMatching("*checked in netd compiles deterministically*")
     inputs.file(rootProject.file("system/programs/netd.kt"))
+    inputs.file(rootProject.file("system/programs/remote.kt"))
+    inputs.file(rootProject.file("system/programs/shell/Lexer.kt"))
     inputs.file(workerJar)
     outputs.file(netdArtifact)
     systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)

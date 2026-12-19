@@ -30,7 +30,11 @@ import compukter.process.ProcessFailureReason
 import compukter.process.ProcessResult
 import compukter.terminal.Terminal
 
-fun main() {
+fun main(args: Array<String>) {
+    if (args.size > 0) {
+        dispatchWords(args)
+        return
+    }
     val editor = ShellEditor()
     while (true) {
         val command = editor.readCommand()
@@ -60,7 +64,7 @@ private fun dispatchWords(words: Array<String>) {
 
         "service" -> service(words)
 
-        "net", "ping", "ifconfig", "route" -> {
+        "remote", "net", "ping", "ifconfig", "route" -> {
             Process.run(Path("/bin/netd"), words)
         }
 
@@ -156,7 +160,7 @@ private fun writeHelp(words: Array<String>) {
     if (words.size == 1) {
         println("help echo clear pwd ls stat cat mkdir mv rm")
         println("kotlinc edit vmbench cmatrix")
-        println("service ps net ping netd ifconfig route")
+        println("service ps net ping netd ifconfig route remote")
         println("help <command> for usage")
         println("Relative paths start at /home; quote spaces.")
         println("Arrows: edit/history; Ctrl+U: clear line")
@@ -183,6 +187,7 @@ private fun commandUsage(command: String): String =
         "ifconfig" -> "ifconfig [eth0|eth1|wlan0]"
         "route" -> "route [eth0|eth1|wlan0]"
         "ping" -> "ping [-w|--watch] [IFACE] HOST|IP (Ctrl+C stops watch)"
+        "remote" -> "remote serve [IFACE] | remote HOST [IFACE]\nTrusted networks only. Session: get put exit"
         "netd" -> "netd status|auto|dhcp eth0|eth1|wlan0\nnetd static ethN IP/PREFIX [GATEWAY [DNS]]\nnetd lookup ethN NAME"
         "service" -> "service list | add NAME /path | start|stop|restart|status|logs NAME | enable|disable [--now] NAME"
         "echo" -> "echo [words...]"

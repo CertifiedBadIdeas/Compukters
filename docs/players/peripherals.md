@@ -252,6 +252,44 @@ With the first cable unplugged, both programs use the radio without code changes
   to the enabled radio. Check its address with `ifconfig wlan0`.
   Each automatic `ping --watch` attempt selects the current default interface again.
 
+## Run commands on another computer
+
+Use a trusted in-game network. An approved client can run programs, read files
+and modify the Guest filesystem with the same permissions as the owner. The
+protocol sends plain datagrams. The displayed number helps identify a request,
+but it cannot authenticate either computer. A public radio channel is a poor
+choice for private files.
+
+1. On the destination computer run `net name station`, then `remote serve`.
+2. On the client run `remote station`. You can also use its IPv4 address.
+3. Check the client address and compare the number on both screens. Enter
+   `yes` on the destination to allow this one session. Any other answer denies it.
+4. At the client's `remote>` prompt, try the following commands. The first
+   reads the destination's name. The next two copy a local file there and back.
+
+```text
+cat /etc/hostname
+put "pump control.kt" pump.kt
+get pump.kt "pump backup.kt"
+exit
+```
+
+Append an interface on either side to override automatic selection, for example
+`remote serve eth1` and `remote station eth0`. Both sides need a working return
+path. The server listens on UDP port 4022 for one connection. It stops after
+the session ends. Ctrl+C on the server stops remote access. The idle timeout is
+2400 network ticks.
+
+- Paths without a leading slash start in `/home` on the corresponding computer.
+  Omit the destination to use the source's file name. Existing files are refused.
+- Copies preserve bytes, including binary data. They do not install executables.
+  Each side commits the destination only after the final block. A lost final
+  reply can leave the sender uncertain, so check the destination after a timeout.
+- Commands run as Guest background processes. The client sees the tail of the
+  process log after completion. Long-running commands are stopped after 200
+  network ticks. Programs needing keyboard input or a full-screen display
+  require the local console.
+
 ## Diagnose a cable
 
 - Run `ifconfig` to check all interfaces or `ifconfig eth1` for one port. The first

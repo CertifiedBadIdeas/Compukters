@@ -28,6 +28,7 @@ import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
+import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
@@ -135,6 +136,38 @@ internal object ComputerNetworkGameTestScenario {
                     check(accepted)
                     computer.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS)
                 }.thenAccept { check(it) }
+        val binary = requireNotNull(javaClass.getResourceAsStream("/system/programs/cmatrix")).use { it.readAllBytes() }
+        fun verifyCopy(): CompletableFuture<Void> {
+            val path = VmVirtualPath.of("/home/received")
+            return b.fileStatAsync(path).thenCompose { stat ->
+                val info = requireNotNull(stat).metadata
+                check(info.logicalBytes == binary.size.toLong() && binary.size > 4000)
+                fun compare(at: Int): CompletableFuture<Void> =
+                    b.fileReadAsync(path, at.toLong(), 4096, info.generation).thenCompose { result ->
+                        val chunk = requireNotNull(result)
+                        val end = chunk.nextOffset.toInt()
+                        check(end > at && binary.copyOfRange(at, end).contentEquals(chunk.bytes))
+                        if (chunk.eof) {
+                            check(end == binary.size)
+                            CompletableFuture.completedFuture(null)
+                        } else {
+                            compare(end)
+                        }
+                    }
+                compare(0)
+            }
+        }
+
+        fun expect(index: Int, expected: String) {
+            helper.assertTrue(setup!!.isDone, "awaiting $expected")
+            setup!!.getNow(null)
+            val text = output(index)
+            helper.assertTrue(expected in text, "$expected missing in $text")
+        }
+
+        fun line(computer: NeoForgeComputerBlockEntity, input: String): CompletableFuture<Void> =
+            computer.submitCanonicalLineAsync(input.toCharArray()).thenAccept { check(it) { "input rejected: $input" } }
+
         val prompts = ShellPromptProbe(helper, *computers.toTypedArray())
         helper
             .startSequence()
@@ -251,6 +284,45 @@ internal object ComputerNetworkGameTestScenario {
                 val text = output(0)
                 helper.assertTrue("eth0 peers: 2 (self excluded)" in text && "station 169.254." in text, text)
                 helper.assertTrue(prompts.ready(), "discovery pending")
+            }.thenExecute {
+                setup = command(b, "remote serve")
+            }.thenWaitUntil {
+                expect(1, "Waiting for one client")
+            }.thenExecute {
+                setup = command(a, "remote station")
+            }.thenWaitUntil {
+                expect(1, "Type yes")
+            }.thenExecute {
+                setup = line(b, "yes")
+            }.thenWaitUntil {
+                expect(0, "remote>")
+            }.thenExecute {
+                setup = line(a, "cat /etc/hostname")
+            }.thenWaitUntil {
+                expect(0, "\nstation\n")
+            }.thenExecute {
+                setup = line(a, "get /bin/cmatrix sample")
+            }.thenWaitUntil {
+                expect(0, "Copied ${binary.size} bytes")
+            }.thenExecute {
+                setup = line(a, "put sample received")
+            }.thenWaitUntil {
+                val text = output(0)
+                helper.assertTrue(text.lines().count { "Copied ${binary.size} bytes" in it } == 2, text)
+            }.thenExecute {
+                setup = verifyCopy()
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "checking round trip")
+                setup!!.getNow(null)
+            }.thenExecute {
+                setup = line(a, "put sample received")
+            }.thenWaitUntil {
+                expect(0, "Destination exists")
+            }.thenExecute {
+                setup = line(a, "exit")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "remote sessions still active")
+                setup!!.getNow(null)
             }.thenExecute {
                 link(first, 1, fourth, 1, false)
                 setup = CompletableFuture.allOf(command(a, "service start netd1"), command(d, "service start netd1"))
