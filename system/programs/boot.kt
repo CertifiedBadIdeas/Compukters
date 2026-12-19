@@ -241,10 +241,11 @@ private class Supervisor {
             FileSystem.createDirectories(Path("/etc/services"))
             FileSystem.createDirectories(Path("/etc/autostart"))
             if (FileSystem.statOrNull(Path("/bin/netd")) != null) {
-                for (nic in 0 until 2) {
+                for (nic in 0..2) {
+                    val device = if (nic == 2) "wlan0" else "eth" + nic
                     val file = definition("netd" + nic)
                     if (FileSystem.statOrNull(file) == null) {
-                        FileSystem.writeText(file, "exec = \"/bin/netd\"\nargs = [\"serve\", \"eth" + nic + "\"]\n")
+                        FileSystem.writeText(file, "exec = \"/bin/netd\"\nargs = [\"serve\", \"" + device + "\"]\n")
                     }
                 }
                 if (fresh) FileSystem.writeText(marker("netd0"), "")

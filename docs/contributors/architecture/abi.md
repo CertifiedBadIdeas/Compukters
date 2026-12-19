@@ -33,7 +33,7 @@ topology changes before the affected step. The network has no access to world st
   8192. Interface indices 0 and 1 belong to the same worker. Index 1 requires a primary record.
   The last field is zero on a bus or 1–4 for switch sockets (upper right, upper left, lower right, lower left). A segment
   has one consistent medium. The high bit of the internal endpoint key distinguishes the secondary
-  NIC and is removed before dispatch to the worker. Hosts supply nonnegative machine IDs.
+  NIC and is removed before dispatch to the worker. Hosts supply machine IDs below 2^62.
 * Operation 4 advances one link tick and returns activity for up to 8192 switches. Each u64
   segment ID following the header is replaced by a mask of the active ports in bits 0–3.
   Broadcasts and unknown unicast flood all branches. A learned unicast marks ingress and destination.
@@ -56,6 +56,16 @@ topology changes before the affected step. The network has no access to world st
   cumulative inbox deliveries, dropped copies and native network requests. Delivery counts
   individual frames. Drops include unreachable peers, flight invalidation and full inboxes.
   Rejected submissions are separate from drops.
+
+Operation 7 extends topology operation 5 to 12288 records of 52 bytes each. The last three
+little-endian i32 fields are block coordinates X, Y, Z for NIC 2 (zero otherwise).
+The radio segment identifies a dimension. Set the directional flag and branch zero.
+Endpoint bit 62 selects the radio. A receiver must be tuned to the sender's channel
+and at most 64 blocks away at submission. Tuning changes invalidate pending traffic.
+
+Guest core 13.4.0 appends operation 11 to network 3.0. It accepts an I32 channel
+(-1 queries, 0 disables, 1–255 tunes) and returns the resulting channel as I32.
+An enabled radio has a nonzero generation even when alone. Radio tuning is transient.
 
 Configured machines use native `compukters:network` 3.0. Operation 0 checks for another active interface,
 1 sends a ByteArray, 2 waits for one and 3 returns the interface address as I64. These calls use NIC 0.

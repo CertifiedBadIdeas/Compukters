@@ -38,7 +38,7 @@ internal object NetProtocol {
     val HEADER: Int get() = 25
 
     fun name(nic: Int): String {
-        require(nic in 0..1)
+        require(nic in 0..2)
         return "system.netd" + nic
     }
 

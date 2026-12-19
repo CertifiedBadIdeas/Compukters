@@ -90,11 +90,6 @@ internal object ComputerNetworkGameTestScenario {
             book.put(EthernetRun(book.nextId, left, right, listOf(CableSpan(listOf(left.point, right.point)))))
         }
 
-        link(first, 0, switch, 3, true)
-        link(second, 0, switch, 1, true)
-        link(third, 0, downstream, 2, true)
-        link(switch, 0, downstream, 0, true, fromSwitch = true)
-
         fun output(index: Int): String {
             val computer = computers[index]
             if (snapshots[index] == null) snapshots[index] = computer.terminalFullStateAsync()
@@ -149,11 +144,49 @@ internal object ComputerNetworkGameTestScenario {
                     "network computer shells are not ready",
                 )
             }.thenExecute {
+                setup = command(d, "net name beacon")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "naming radio peer")
+                setup!!.getNow(null)
+            }.thenExecute {
+                setup = CompletableFuture.allOf(command(a, "net radio on 17"), command(d, "net radio on 17"))
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "starting radios")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("wlan0 channel 17" in text, text)
+            }.thenExecute {
+                setup = command(a, "net discover")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "radio discovery")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("wlan0 peers: 1" in text && "beacon 169.254." in text, text)
+            }.thenExecute {
+                setup = command(a, "ping wlan0 beacon")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "radio ping")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("reply from beacon in " in text, text)
+            }.thenExecute {
+                setup = CompletableFuture.allOf(command(a, "net radio off"), command(d, "net radio off"))
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && prompts.ready(), "stopping radios")
+                setup!!.getNow(null)
+                val text = output(0)
+                helper.assertTrue("wlan0 off" in text, text)
+            }.thenExecute {
+                link(first, 0, switch, 3, true)
+                link(second, 0, switch, 1, true)
+                link(third, 0, downstream, 2, true)
+                link(switch, 0, downstream, 0, true, fromSwitch = true)
                 setup = command(a, "ping --watch station")
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone, "starting ping watch")
                 setup!!.getNow(null)
-                helper.assertTrue("Computer not found" in output(0), "waiting for missing peer")
+                val text = output(0)
+                helper.assertTrue("Computer not found" in text, text)
             }.thenExecute {
                 setup = command(b, "net name station")
             }.thenWaitUntil {
@@ -211,7 +244,7 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(setup!!.isDone, "discovering secondary peer")
                 setup!!.getNow(null)
                 val text = output(0)
-                helper.assertTrue("eth1 peers: 1 (self excluded)" in text && "pc-" in text, text)
+                helper.assertTrue("eth1 peers: 1 (self excluded)" in text && "beacon" in text, text)
                 helper.assertTrue(prompts.ready(), "secondary discovery pending")
             }.thenExecute {
                 setup = CompletableFuture.allOf(command(a, "service stop netd1"), command(d, "service stop netd1"))

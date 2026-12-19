@@ -37,6 +37,8 @@ object ComputerCableMessages {
     private val worlds = WeakHashMap<ServerLevel, World>()
     private val nextSegment = AtomicLong(1)
 
+    fun radioWorld(level: ServerLevel): Long = world(level).radioWorld
+
     fun fabric(level: ServerLevel): WiredFabric = world(level)
 
     private fun world(level: ServerLevel): World =
@@ -98,6 +100,7 @@ object ComputerCableMessages {
     fun traffic(level: ServerLevel, id: Long) = worlds[level]?.meters?.get(id)?.read(level.gameTime)
 
     private class World(level: ServerLevel) : WiredFabric {
+        val radioWorld = nextSegment.getAndIncrement()
         private val owner = WeakReference(level)
         private var generation = 1L
         val interfaces = hashMapOf<Long, Long>()

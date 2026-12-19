@@ -19,14 +19,27 @@
 package compukter.network
 
 import compukter.io.IOException
+import compukter.process.Ipc
 
-/** One shared cable interface. Addresses are opaque 64-bit values, independent of IP. */
+/** Frame interfaces for cables and direct radio. Addresses are opaque 64-bit values, independent of IP. */
 public object Network {
     public fun interfaceIndex(path: String): Int = when (path) {
         "/dev/net/eth0" -> 0
         "/dev/net/eth1" -> 1
+        "/dev/net/wlan0" -> 2
         else -> throw IllegalArgumentException("Invalid network device")
     }
+    /** Channel zero powers down the radio. Reading the channel never enables it. */
+    public val radioChannel: Int get() = NetworkBindings.radio(-1)
+
+    public fun tuneRadio(channel: Int) {
+        require(channel in 0..255)
+        NetworkBindings.radio(channel)
+    }
+
+    public fun defaultInterface(): Int =
+        if (Ipc.lookup(NetProtocol.name(2)) > 0 && generation(0) == 0L && generation(2) != 0L) 2 else 0
+
     public val connected: Boolean get() = NetworkBindings.connected()
     public val address: Long get() = NetworkBindings.address()
 
@@ -56,7 +69,7 @@ public object Network {
 
     public fun mac(nic: Int): Long = NetworkBindings.mac(nic)
 
-    /** Changes on reconnect. Zero means no active neighbor. */
+    /** Changes on reconnect. Zero means link down. An enabled radio can listen alone. */
     public fun generation(nic: Int): Long = NetworkBindings.generation(nic)
 
     /** Zero ticks polls once. An empty array indicates timeout. */
@@ -64,7 +77,7 @@ public object Network {
 
     /** A frame, or an empty array on timeout, local mail or stop. Leaves IPC queued. */
     public fun readOrMessage(nic: Int, ticks: Int): ByteArray {
-        require(nic in 0..1 && ticks in 0..65535)
+        require(nic in 0..2 && ticks in 0..65535)
         try {
             return NetworkBindings.readOrMessage(nic, ticks)
         } catch (unavailable: IllegalStateException) {
@@ -111,6 +124,7 @@ public object Network {
 }
 
 private object NetworkBindings {
+    external fun radio(channel: Int): Int
     external fun connected(): Boolean
     external fun send(message: ByteArray)
     external fun receive(): ByteArray

@@ -358,6 +358,20 @@ class NativeProgramRuntimeService(
             registration.networkMachine = machine
             networkDirty = true
             val wires = if (machine == null) emptyList() else cable.interfaces()
+            val radio = cable.radio
+            registration.ports[2] =
+                if (machine == null || radio == null) {
+                    null
+                } else {
+                    FleetNetworkPort(
+                        machine,
+                        radio.world,
+                        registration.address xor 0x4000000000008000L,
+                        directional = true,
+                        index = 2,
+                        radio = radio,
+                    )
+                }
             for (index in 0..1) {
                 val previous = registration.ports[index]
                 val wire = wires.getOrNull(index)
@@ -372,7 +386,7 @@ class NativeProgramRuntimeService(
                     continue
                 }
                 active = true
-                val segment = wire?.segment ?: (machine * 2).inv()
+                val segment = wire?.segment ?: (machine * 3).inv()
                 val branch = wire?.branch ?: 0
                 if (previous == null || previous.machine != machine || previous.segment != segment || previous.branch != branch) {
                     val address = if (index == 0) registration.address else registration.address xor Long.MIN_VALUE
@@ -390,7 +404,7 @@ class NativeProgramRuntimeService(
             val actual =
                 ports.map {
                     if (counts.getValue(it.segment to it.address) > 1) {
-                        it.copy(segment = (it.machine * 2 + it.index).inv(), branch = 0)
+                        it.copy(segment = (it.machine * 3 + it.index).inv(), branch = 0)
                     } else {
                         it
                     }
@@ -428,7 +442,7 @@ class NativeProgramRuntimeService(
             for (registration in registered.values) {
                 val fabric = registration.cable?.fabric ?: continue
                 for (port in registration.ports) {
-                    if (port == null) continue
+                    if (port == null || port.radio != null) continue
                     val wire = registration.wires[port.index] ?: continue
                     if (counts[port.segment to port.address] != 1) {
                         wire.indicator(0)
@@ -725,7 +739,7 @@ class NativeProgramRuntimeService(
         var state: ProgramRuntimeState = ProgramRuntimeState.Idle,
         var lastSubmittedTick: Long = -1,
     ) {
-        val ports = arrayOfNulls<FleetNetworkPort>(2)
+        val ports = arrayOfNulls<FleetNetworkPort>(3)
         val wires = arrayOfNulls<WiredAttachment>(2)
         var trunkRevision = Long.MIN_VALUE
         var networkRevision = Long.MIN_VALUE

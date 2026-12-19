@@ -500,12 +500,18 @@ class ProgramRuntimeHostIntegrationTest {
     @Test
     fun `netd starts and stops through init even with no cable`() {
         val replies = ArrayDeque<ProgramAddonCompletion>()
+        var channel = 0
         val detached =
             ProgramAddonRequestPort { request ->
                 val response =
                     when (request.operation) {
                         7 -> HostResponse.LongSuccess(0)
                         10 -> HostResponse.IntSuccess((request.arguments.first() as VmValue.I32).value - 1)
+                        11 -> {
+                            val value = (request.arguments.first() as VmValue.I32).value
+                            if (value >= 0) channel = value
+                            HostResponse.IntSuccess(channel)
+                        }
                         else -> error("Unexpected detached request ${request.operation}")
                     }
                 replies.addLast(ProgramAddonCompletion(request.identity, response))
@@ -534,6 +540,15 @@ class ProgramRuntimeHostIntegrationTest {
                 error(terminalText(requireNotNull(host.terminalFullState())))
             }
             command("service status netd0", "netd0 running yes")
+            command("service status netd2", "netd2 stopped no")
+            command("net radio on 256", "invalid settings")
+            assertEquals(0, channel)
+            command("net radio on", "wlan0 channel 1")
+            assertEquals(1, channel)
+            command("net radio on 42", "wlan0 channel 42")
+            assertEquals(42, channel)
+            command("net radio off", "wlan0 off")
+            assertEquals(0, channel)
             command("net name station", "name station")
             command("ifconfig", "eth1 DOWN")
             command("route eth0", "eth0 Interface offline")

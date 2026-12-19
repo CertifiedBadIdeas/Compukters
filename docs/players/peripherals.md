@@ -219,11 +219,31 @@ fun main() {
   A snapshot fits up to 32 neighbors and 4058 encoded bytes. Overflow produces an error.
   Messages use best-effort UDP. Sending does not confirm delivery. Names are unauthenticated.
 - For programs also reading local IPC, pass the same `Sockets` instance to
-  `MessageClient(sockets, 0)` and use its methods throughout. Pass 1 for the second cable.
+  `MessageClient(sockets, 0)` and use its methods throughout. Pass 1 for the second cable or 2 for direct radio.
+
+## Direct radio
+
+Each computer has a built-in `wlan0` interface. Radio starts off. To connect two
+running computers within 64 blocks of each other in the same dimension, run
+`net radio on` on both. This starts `netd2` on channel 1. On the first computer
+run `net name station`. On the second run `net discover`, then `ping station`.
+Try the [door programs](#send-a-message-over-a-cable) above on these two computers.
+With the first cable unplugged, both programs use the radio without code changes.
+
+- `net radio` shows the current channel. `net radio on 17` selects channel 17.
+  Channels 1–255 are shared. Anyone in range can join the same channel.
+- `net radio off` stops the service and switches the radio off. Tuning is local
+  to the current session. After a reload, turn the radio on again.
+- Walls have no effect. Range uses the straight-line distance between blocks.
+  Computers do not relay frames between peers.
+- With an active first cable, select radio explicitly with `net discover wlan0`,
+  `ping wlan0 station` or `ping -w wlan0 station`. Otherwise the default switches
+  to the enabled radio. Check its address with `ifconfig wlan0`.
+  Each automatic `ping --watch` attempt selects the current default interface again.
 
 ## Diagnose a cable
 
-- Run `ifconfig` to check both interfaces or `ifconfig eth1` for one port. The first
+- Run `ifconfig` to check all interfaces or `ifconfig eth1` for one port. The first
   line shows link state and, on an active link, the 64-bit MAC. A link can be up while its service
   is stopped. A running service reports its IP and prefix, socket count and any configured
   gateway, DNS server or lease expiry.

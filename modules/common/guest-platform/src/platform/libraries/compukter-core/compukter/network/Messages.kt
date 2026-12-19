@@ -158,7 +158,7 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
 
 /** Simple programs using only LAN messages can use the primary cable directly. */
 public object Messages {
-    private fun client(): MessageClient = MessageClient(Sockets(), 0)
+    private fun client(): MessageClient = MessageClient(Sockets(), Network.defaultInterface())
     public fun open(service: String): MessageChannel = client().open(service)
     public fun send(target: String, text: String) { client().send(target, text) }
     public fun send(target: String, bytes: ByteArray) { client().send(target, bytes) }
@@ -180,7 +180,7 @@ public object Messages {
     public fun setName(name: String) {
         require(Lan.valid(name))
         FileSystem.writeText(Path("/etc/hostname"), name + "\n")
-        for (nic in 0 until 2) {
+        for (nic in 0..2) {
             val pid = Ipc.lookup(NetProtocol.name(nic))
             if (pid > 0) Ipc.send(pid, NetProtocol.packet(NetProtocol.RENAMED, 0, 0, 0, 0, ByteArray(0)))
         }

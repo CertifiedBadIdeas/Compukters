@@ -472,10 +472,15 @@ test `platform callable lookalike remains an ordinary project call`.
 
 ## Computer network messages
 
-`compukter:core` 13.3.0 exposes `compukter.network.Network` over capability ABI 3.0.
+`compukter:core` 13.4.0 exposes `compukter.network.Network` over capability ABI 3.0.
 See [native frames](../contributors/architecture/abi.md#native-fleet-frame-network) for the packet
-layout, two interface selectors, deadlines and observation behavior. All higher protocols use
+layout, three interface selectors, deadlines and observation behavior. All higher protocols use
 ordinary metered Guest Kotlin and have no access to the operating system network.
+
+NIC 2 (`/dev/net/wlan0`) supports [direct radio](../players/peripherals.md#direct-radio).
+Read `Network.radioChannel` and use `Network.tuneRadio(channel)` for raw frames.
+Zero turns the radio off. To share the radio, use `net radio on` and
+`MessageClient(Sockets(), 2)` instead of reading frames alongside the daemon.
 
 For multiple processes, use the [system network service](../players/peripherals.md#share-a-cable-between-applications).
 Each enabled instance owns one stack. The online event loop wakes for incoming frames, local

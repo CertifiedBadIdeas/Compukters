@@ -25,6 +25,7 @@ import compukter.network.Messages
 import compukter.network.Network
 import compukter.network.NetworkDaemon
 import compukter.network.Sockets
+import compukter.process.Ipc
 import compukter.process.Process
 
 private fun ip(text: String): Int {
@@ -72,12 +73,21 @@ private fun parse(text: String): Settings {
 private fun watchFlag(value: String): Boolean = value == "--watch" || value == "-w"
 
 private fun ping(args: Array<String>) {
-    val watch = args.size == 3
-    val target = when {
-        args.size == 2 -> args[1]
-        watch && watchFlag(args[1]) -> args[2]
-        watch && watchFlag(args[2]) -> args[1]
-        else -> throw IllegalArgumentException("Invalid ping arguments")
+    var watch = false
+    var nic = -1
+    var target = ""
+    for (i in 1 until args.size) {
+        val word = args[i]
+        if (watchFlag(word)) {
+            require(!watch)
+            watch = true
+        } else if (i < args.size - 1 && (word == "eth0" || word == "eth1" || word == "wlan0")) {
+            require(nic < 0)
+            nic = interfaceNumber(word)
+        } else {
+            require(target.isEmpty())
+            target = word
+        }
     }
     require(target.isNotEmpty() && !watchFlag(target))
     val numeric = target.indexOf('.') >= 0
@@ -85,7 +95,9 @@ private fun ping(args: Array<String>) {
     if (watch) println("Watching " + target + " (Ctrl+C to stop)")
     while (true) {
         try {
-            val ticks = if (numeric) Messages.ping(address) else Messages.ping(target)
+            val active = if (nic < 0) Network.defaultInterface() else nic
+            val client = MessageClient(Sockets(), active)
+            val ticks = if (numeric) client.ping(address) else client.ping(target)
             println("reply from " + target + " in " + ticks + " ticks")
         } catch (failure: IOException) {
             if (!watch) throw failure
@@ -97,8 +109,33 @@ private fun ping(args: Array<String>) {
 }
 
 private fun interfaceNumber(name: String): Int {
-    require(name == "eth0" || name == "eth1")
-    return if (name == "eth0") 0 else 1
+    return Network.interfaceIndex("/dev/net/" + name)
+}
+
+private fun device(nic: Int): String = if (nic == 2) "wlan0" else "eth" + nic
+
+private fun radio(args: Array<String>) {
+    if (args.size > 2) {
+        val enable = args[2] == "on"
+        require((enable && args.size <= 4) || (args[2] == "off" && args.size == 3))
+        val channel = if (args.size == 4) args[3].toIntOrNull() ?: 0 else 1
+        require(channel in 1..255)
+        val action = if (enable) "start" else "stop"
+        if (Ipc.lookup("system.init") != 1 || !Ipc.sendText(1, action + "\nnetd2")) {
+            throw IOException("init unavailable or busy")
+        }
+        while (true) {
+            val reply = Ipc.receive()
+            if (reply != null && reply.sender == 1) {
+                val status = reply.text()
+                if (enable && !status.startsWith("netd2 running")) throw IOException(status)
+                break
+            }
+        }
+        Network.tuneRadio(if (enable) channel else 0)
+    }
+    val current = Network.radioChannel
+    println(if (current == 0) "wlan0 off" else "wlan0 channel " + current)
 }
 
 private fun macText(address: Long): String {
@@ -116,7 +153,7 @@ private fun macText(address: Long): String {
 }
 
 private fun inspect(nic: Int, routes: Boolean) {
-    val name = "eth" + nic
+    val name = device(nic)
     if (!routes) {
         if (Network.generation(nic) == 0L) println(name + " DOWN")
         else println(name + " UP mac " + macText(Network.mac(nic)))
@@ -147,18 +184,21 @@ private fun simple(args: Array<String>) {
         return
     }
     require(args.size >= 2)
-    if (args[1] == "name") {
+    if (args[1] == "radio") {
+        radio(args)
+    } else if (args[1] == "name") {
         require(args.size <= 3)
         if (args.size == 3) Messages.setName(args[2])
         println("name " + Messages.name())
     } else if (args[1] == "info" && args.size == 2) {
         println("name " + Messages.name())
-        val info = Sockets().info(0)
-        println("eth0 " + format(info.address) + "/" + info.prefixLength)
+        val nic = Network.defaultInterface()
+        val info = Sockets().info(nic)
+        println(device(nic) + " " + format(info.address) + "/" + info.prefixLength)
     } else if (args[1] == "discover" && args.size <= 3) {
-        val nic = if (args.size == 3) interfaceNumber(args[2]) else 0
+        val nic = if (args.size == 3) interfaceNumber(args[2]) else Network.defaultInterface()
         val hosts = MessageClient(Sockets(), nic).discover()
-        println("eth" + nic + " peers: " + hosts.size + " (self excluded)")
+        println(device(nic) + " peers: " + hosts.size + " (self excluded)")
         for (host in hosts) {
             println(host.name + " " + format(host.address))
             for (service in host.services) println("  " + host.name + "/" + service.name)
@@ -171,7 +211,7 @@ private fun command(args: Array<String>) {
         require(args.size <= 2)
         val routes = args[0] == "route"
         if (args.size == 2) inspect(interfaceNumber(args[1]), routes)
-        else for (nic in 0..1) inspect(nic, routes)
+        else for (nic in 0..2) inspect(nic, routes)
         return
     }
     if (args.size > 0 && (args[0] == "net" || args[0] == "ping")) {
@@ -217,10 +257,10 @@ fun main(args: Array<String>) {
         command(args)
     } catch (failure: IllegalArgumentException) {
         println("invalid settings or arguments")
-        println("net info | net name [NAME] | net discover [eth0|eth1]")
-        println("ifconfig [eth0|eth1] | route [eth0|eth1]")
-        println("ping [-w|--watch] HOST|IP")
-        println("netd status|auto|dhcp eth0|eth1")
+        println("net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]")
+        println("ifconfig [eth0|eth1|wlan0] | route [eth0|eth1|wlan0]")
+        println("ping [-w|--watch] [IFACE] HOST|IP")
+        println("netd status|auto|dhcp eth0|eth1|wlan0")
         println("netd static ethN IP/PREFIX [GATEWAY [DNS]]")
         println("netd lookup ethN NAME")
         Process.exit(1)

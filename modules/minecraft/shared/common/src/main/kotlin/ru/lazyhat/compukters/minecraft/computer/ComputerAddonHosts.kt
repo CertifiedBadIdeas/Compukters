@@ -34,6 +34,7 @@ import ru.lazyhat.compukters.core.device.runtime.program.programAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.programScopedAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.withCommandBatches
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
+import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordField
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordSchema
@@ -238,6 +239,7 @@ object ComputerAddonHosts {
         return WiredNetworkHost(
             delegate,
             ComputerCableMessages.fabric(level),
+            RadioPosition(ComputerCableMessages.radioWorld(level), position.x, position.y, position.z),
             { ComputerCableMessages.interfaceRevision(level, position) },
             { ComputerCableMessages.interfaces(level, position) },
         )

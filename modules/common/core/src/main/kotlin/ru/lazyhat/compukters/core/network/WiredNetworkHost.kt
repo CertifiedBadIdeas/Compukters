@@ -24,11 +24,13 @@ import ru.lazyhat.compukters.lang.runtime.capability.HostOperationSchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostValueType
 import ru.lazyhat.compukters.lang.runtime.vm.CapabilityIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
+import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 
 /** The server samples the loaded segment. Only the native worker handles network operations. */
 class WiredNetworkHost(
     delegate: ProgramAddonHost,
     val fabric: WiredFabric,
+    val radio: RadioPosition? = null,
     val interfaceRevision: () -> Long = { fabric.revision },
     val interfaces: () -> List<WiredAttachment?>,
 ) : ProgramAddonHost by delegate {
@@ -54,6 +56,7 @@ class WiredNetworkHost(
                     HostOperationSchema(listOf(HostValueType.I32, HostValueType.BYTE_ARRAY), HostValueType.UNIT, true),
                     HostOperationSchema(listOf(HostValueType.I32, HostValueType.I32), HostValueType.BYTE_ARRAY, true),
                     HostOperationSchema(listOf(HostValueType.I32, HostValueType.I32), HostValueType.I32, true),
+                    HostOperationSchema(listOf(HostValueType.I32), HostValueType.I32, true),
                 ),
             )
     }

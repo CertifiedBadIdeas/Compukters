@@ -15,6 +15,13 @@ interface ExperimentalFleetNetworkTransport : ExperimentalFleetCommandTransport 
     )
 }
 
+data class RadioPosition(
+    val world: Long,
+    val x: Int,
+    val y: Int,
+    val z: Int,
+)
+
 data class FleetNetworkPort(
     val machine: Long,
     val segment: Long,
@@ -23,6 +30,7 @@ data class FleetNetworkPort(
     val directional: Boolean = false,
     val index: Int = 0,
     val branch: Int = 0,
+    val radio: RadioPosition? = null,
 )
 
 data class FleetNetworkLink(
@@ -61,12 +69,14 @@ class ExperimentalFleetNetwork(
         links: List<FleetNetworkLink> = emptyList(),
         trunks: Collection<FleetTrunk> = emptyList(),
     ): FleetNetworkStatus {
-        require(ports.size <= 8192 && trunks.size <= 16384 && links.size + trunks.size <= 65536)
-        val length = HEADER + ports.size * 40 + (links.size + trunks.size) * 16
+        require(ports.size <= 4096 * 3 && trunks.size <= 16384 && links.size + trunks.size <= 65536)
+        val radio = ports.any { it.radio != null }
+        val stride = if (radio) 52 else 40
+        val length = HEADER + ports.size * stride + (links.size + trunks.size) * 16
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear()
         storage
-            .putInt(if (trunks.isEmpty()) 3 else 5)
+            .putInt(if (radio) 7 else if (trunks.isEmpty()) 3 else 5)
             .putInt(ports.size)
             .putInt(links.size)
             .putInt(trunks.size)
@@ -75,6 +85,10 @@ class ExperimentalFleetNetwork(
             storage.putLong(port.machine).putLong(port.segment).putLong(port.address)
             storage.putInt(port.delayTicks).putInt(if (port.directional) 1 else 0)
             storage.putInt(port.index).putInt(port.branch)
+            if (radio) {
+                val position = port.radio
+                storage.putInt(position?.x ?: 0).putInt(position?.y ?: 0).putInt(position?.z ?: 0)
+            }
         }
         for (link in links) storage.putLong(link.fromMachine).putLong(link.toMachine)
         for (trunk in trunks) storage.putLong(trunk.first).putLong(trunk.second)

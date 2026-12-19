@@ -13,6 +13,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Connect nearby computers without cables using `net radio on`, `net discover` and `ping`.
 - Inspect links with `ifconfig`, view active per-interface routes with `route` and
   select a cable with `net discover eth0` or `net discover eth1`.
 - Run `ping --watch HOST` to repeat probes through network outages. Press Ctrl+C to stop.
