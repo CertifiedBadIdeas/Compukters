@@ -66,6 +66,19 @@ Operation 10 extends each record to 60 bytes. The two appended little-endian u32
 fields specify transmit power in mW and minimum received power in pW. Use positive
 values for radios and zeros for wired ports. Operation 7 defaults to 100 mW and 100 pW.
 
+Operation 11 moves existing radios within their dimension without advancing the clock.
+The little-endian u32 count at offset 4 is 1–4096. Each 20-byte record after the
+72-byte header contains a base u64 machine ID and signed i32 X, Y, Z. The batch
+rejects unknown, tagged or duplicate IDs before changing any position. This additive
+operation requires the paired VM pin and leaves the exported transport ABI unchanged.
+Server-side carriers call `WiredNetworkHost.moveRadio` before the network tick.
+A topology update in the same tick includes the new positions instead of sending a
+separate batch. Position changes preserve tuning, generation, mailboxes and waits.
+Recipients are selected at submission. A multi-tick survey retains completed terrain
+pages so continuous motion cannot starve the broadcast. Subsequent pages use the
+new positions. Pending transmissions recheck distance at
+admission, while frames already in flight keep their original delivery schedule.
+
 Operation 8 enables terrain sampling and returns pending radio paths without advancing
 time. Supply 1–32 slots of 24 bytes after the header. Each slot contains two base machine
 IDs and a loss field (three little-endian u64 values). Unused slots are zeroed. Operation 9

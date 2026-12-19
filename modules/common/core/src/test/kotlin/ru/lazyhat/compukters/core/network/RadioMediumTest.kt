@@ -18,6 +18,9 @@
 
 package ru.lazyhat.compukters.core.network
 
+import ru.lazyhat.compukters.core.device.runtime.program.programAddonHostOf
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
+import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -28,6 +31,30 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RadioMediumTest {
+    @Test
+    fun `radio motion preserves hardware without revising wired attachments`() {
+        val fabric =
+            object : WiredFabric {
+                override val revision = 42L
+
+                override fun trunks() = emptyList<FleetTrunk>()
+
+                override fun lights(
+                    segment: Long,
+                    links: Int,
+                    activity: Int,
+                ) = Unit
+            }
+        val origin = RadioPosition(9, 0, 0, 0, 250, 25)
+        val host = WiredNetworkHost(programAddonHostOf(emptyList()), fabric, origin) { error("unexpected cable read") }
+        host.moveRadio(1, 0, 0)
+        host.moveRadio(-65, 17, 200)
+        assertEquals(origin.copy(x = -65, y = 17, z = 200), host.radio)
+        assertEquals(42L, host.interfaceRevision())
+        val wired = WiredNetworkHost(programAddonHostOf(emptyList()), fabric) { emptyList() }
+        assertFailsWith<IllegalStateException> { wired.moveRadio(0, 1, 2) }
+    }
+
     private val origin = RadioVector(0.0, 0.0, 0.0)
     private val omni = AntennaPattern.OMNI
 

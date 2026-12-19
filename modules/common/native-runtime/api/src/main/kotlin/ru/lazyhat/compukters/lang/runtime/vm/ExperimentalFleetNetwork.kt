@@ -81,8 +81,14 @@ class ExperimentalFleetNetwork(
         val length = HEADER + ports.size * stride + (links.size + trunks.size) * 16
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear()
+        val operation =
+            when {
+                radio -> 10
+                trunks.isEmpty() -> 3
+                else -> 5
+            }
         storage
-            .putInt(if (radio) 10 else if (trunks.isEmpty()) 3 else 5)
+            .putInt(operation)
             .putInt(ports.size)
             .putInt(links.size)
             .putInt(trunks.size)
@@ -99,6 +105,23 @@ class ExperimentalFleetNetwork(
         }
         for (link in links) storage.putLong(link.fromMachine).putLong(link.toMachine)
         for (trunk in trunks) storage.putLong(trunk.first).putLong(trunk.second)
+        return exchange(length)
+    }
+
+    /** Position-only updates for existing radio interfaces. World and hardware stay fixed. */
+    fun moveRadios(positions: Map<Long, RadioPosition>): FleetNetworkStatus {
+        require(positions.size in 1..4096)
+        val length = HEADER + positions.size * 20
+        if (storage.capacity() < length) storage = allocate(length)
+        storage.clear().putInt(11).putInt(positions.size)
+        storage.position(HEADER)
+        for ((machine, pos) in positions) {
+            storage
+                .putLong(machine)
+                .putInt(pos.x)
+                .putInt(pos.y)
+                .putInt(pos.z)
+        }
         return exchange(length)
     }
 

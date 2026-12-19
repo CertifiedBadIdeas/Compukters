@@ -30,10 +30,25 @@ import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 class WiredNetworkHost(
     delegate: ProgramAddonHost,
     val fabric: WiredFabric,
-    val radio: RadioPosition? = null,
+    radio: RadioPosition? = null,
     val interfaceRevision: () -> Long = { fabric.revision },
     val interfaces: () -> List<WiredAttachment?>,
 ) : ProgramAddonHost by delegate {
+    var radio: RadioPosition? = radio
+        private set
+
+    /** Called by the owning server thread before the network tick. */
+    fun moveRadio(
+        x: Int,
+        y: Int,
+        z: Int,
+    ) {
+        val current = checkNotNull(radio)
+        if (current.x != x || current.y != y || current.z != z) {
+            radio = current.copy(x = x, y = y, z = z)
+        }
+    }
+
     override val capabilitySchemas = delegate.capabilitySchemas + SCHEMA
 
     companion object {

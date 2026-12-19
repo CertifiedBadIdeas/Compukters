@@ -28,6 +28,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetwork
 import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
+import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import java.nio.ByteBuffer
@@ -59,6 +60,7 @@ class NativeProgramRuntimeService(
     private val waiting = ArrayDeque<Frame>()
     private var network: ExperimentalFleetNetwork? = null
     private var networkDirty = false
+    private val movedRadios = mutableMapOf<Long, RadioPosition>()
     private val radios = mutableMapOf<Long, Registration>()
     private val switches = mutableMapOf<Long, Switch>()
 
@@ -341,6 +343,7 @@ class NativeProgramRuntimeService(
     // Idle shells still own an interface. Sample all attached machines once per world tick,
     // independently of CPU demand, clock retries and the number of registered dimensions.
     private fun advanceNetwork() {
+        movedRadios.clear()
         var active = false
         for ((endpoint, registration) in registered) {
             val cable = registration.cable ?: continue
@@ -352,7 +355,15 @@ class NativeProgramRuntimeService(
             }
             val revision = cable.interfaceRevision()
             if (registration.networkRevision == revision && registration.networkMachine == machine) {
-                if (machine != null) active = true
+                if (machine != null) {
+                    active = true
+                    val port = registration.ports[2]
+                    val position = cable.radio
+                    if (port != null && position != null && port.radio != position) {
+                        movedRadios[machine] = position
+                        registration.ports[2] = port.copy(radio = position)
+                    }
+                }
                 continue
             }
             registration.networkRevision = revision
@@ -465,13 +476,16 @@ class NativeProgramRuntimeService(
                 if (key !in switches) panel.fabric.lights(key, 0, 0)
             }
             networkDirty = false
+        } else if (movedRadios.isNotEmpty()) {
+            control.moveRadios(movedRadios)
         }
         if (active) {
             if (radios.isNotEmpty()) {
                 control.sampleRadio { from, to ->
-                    val source = radios[from]?.cable ?: return@sampleRadio 100
-                    val a = source.radio ?: return@sampleRadio 100
-                    val b = radios[to]?.cable?.radio ?: return@sampleRadio 100
+                    val sender = radios[from] ?: return@sampleRadio 100
+                    val source = sender.cable ?: return@sampleRadio 100
+                    val a = sender.ports[2]?.radio ?: return@sampleRadio 100
+                    val b = radios[to]?.ports?.get(2)?.radio ?: return@sampleRadio 100
                     source.fabric.radioLoss(a, b)
                 }
             }

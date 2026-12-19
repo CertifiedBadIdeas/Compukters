@@ -34,6 +34,7 @@ class JniExperimentalFleetIntegrationTest {
             val initial = network.configure(emptyList())
             assertEquals(0L, initial.tick)
             kotlin.test.assertFails { network.configure(listOf(FleetNetworkPort(42, 1, 1))) }
+            kotlin.test.assertFails { network.moveRadios(mapOf(42L to RadioPosition(1, 0, 0, 0))) }
             assertEquals(initial, network.status())
             assertEquals(initial.copy(tick = 1), network.advance())
             val masks = mutableMapOf<Long, Int>()
@@ -82,6 +83,16 @@ class JniExperimentalFleetIntegrationTest {
         }
         try {
             assertEquals(FleetExecutionMode.AUTONOMOUS_FRAMES, fleet.executionMode)
+            val network = ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport)
+            val pos = RadioPosition(2, 0, 0, 0)
+            val before =
+                network.configure(
+                    listOf(
+                        FleetNetworkPort(machine, 1, 1),
+                        FleetNetworkPort(machine, 2, 2, directional = true, index = 2, radio = pos),
+                    ),
+                )
+            assertEquals(before, network.moveRadios(mapOf(machine to pos.copy(x = -65, y = 124, z = 99))))
             if (clock) {
                 val packet = ExperimentalFleetClockPacket(1)
                 packet.beginRoster()

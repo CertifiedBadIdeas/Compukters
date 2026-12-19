@@ -41,6 +41,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
 import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
+import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import ru.lazyhat.compukters.lang.runtime.vm.VmSession
@@ -359,6 +360,13 @@ class FrameTransportIntegrationTest {
             }
 
             try {
+                val origin = RadioPosition(2, 0, 0, 0)
+                val receivers = ports.map { it.copy(segment = 2, directional = true, index = 2, radio = origin) }
+                val initial = network.configure(ports + receivers)
+                val positions = machines.associateWith { origin.copy(x = -65, y = 256, z = 1) }
+                assertEquals(initial, network.moveRadios(positions))
+                kotlin.test.assertFails { network.moveRadios(positions + (Long.MAX_VALUE to origin)) }
+                assertEquals(initial, network.status())
                 if (radio) aimStation(false) else network.configure(ports)
                 machines.forEach { fleet.grantFrame(it, 1, 131072, 1_000_000_000L, deadline) }
                 await { network.status().let { it.sending == 1L && it.receiving == 2L } }
