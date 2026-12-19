@@ -46,7 +46,8 @@ class ShellEditor {
         Terminal.setColors(TerminalColor.WHITE, TerminalColor.BLACK)
         if (Terminal.cursor.x != 0) println()
         print("> ")
-        val row = Terminal.cursor.y
+        var row = Terminal.cursor.y
+        var choices = ""
         val width = Terminal.size.x
         var line = ""
         var cursor = 0
@@ -58,6 +59,7 @@ class ShellEditor {
             offset = shellRenderLine(line, cursor, offset, row, width)
             when (val event = Terminal.readEvent(if (line.isEmpty()) 256 else 0)) {
                 is TerminalEvent.Text -> {
+                    choices = ""
                     val inserted = shellInputText(event.text, 256 - line.length)
                     line = line.substring(0, cursor) + inserted + line.substring(cursor, line.length)
                     cursor += inserted.length
@@ -74,6 +76,25 @@ class ShellEditor {
 
                 is TerminalEvent.Key -> {
                     val key = event.key
+                    if (key == TerminalKey.TAB) {
+                        if (event.action != TerminalKeyAction.PRESS || event.modifiers.control) continue
+                        if (choices.isNotEmpty()) {
+                            println()
+                            println(choices)
+                            row = Terminal.cursor.y
+                            choices = ""
+                        } else {
+                            val result = completeShell(line, cursor, width)
+                            if (result != null) {
+                                line = result.line
+                                cursor = result.cursor
+                                choices = result.choices
+                                offset = 0
+                            }
+                        }
+                        continue
+                    }
+                    choices = ""
                     if (event.modifiers.control && key == TerminalKey.C) {
                         Terminal.setCursor(Vector2i(0, row))
                         Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))

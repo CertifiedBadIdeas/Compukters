@@ -24,7 +24,16 @@ sealed interface LexResult {
     value class Error(val message: String) : LexResult
 }
 
-fun lex(source: String): LexResult {
+fun lex(source: String): LexResult = scanWords(source, null)
+
+// Completion may stop in an open quote. Keep the execution rules strict.
+class ShellWord(val cursor: Int) {
+    var start = 0
+    var end = 0
+    var prefix = ""
+}
+
+fun scanWords(source: String, word: ShellWord?): LexResult {
     val maximumWords = 17
     val maximumWordCodeUnits = 256
     val maximumArgumentCodeUnits = 256
@@ -43,6 +52,7 @@ fun lex(source: String): LexResult {
     var index = 0
 
     while (index < source.length) {
+        if (word != null && index == word.cursor) word.prefix = token.concatToString(0, tokenLength)
         val character = source[index]
         if (state == escaped) {
             if (tokenLength >= maximumWordCodeUnits) {
@@ -88,6 +98,10 @@ fun lex(source: String): LexResult {
                 totalLength = totalLength + 1
             }
         } else if (character == ' ' || character == '\t' || character == '\n' || character == '\r') {
+            if (word != null) {
+                if (index >= word.cursor) break
+                word.start = index + 1
+            }
             if (tokenPresent) {
                 if (wordCount >= maximumWords) return LexResult.Error("too many words (maximum 17)")
                 words[wordCount] = token.concatToString(0, tokenLength)
@@ -120,6 +134,11 @@ fun lex(source: String): LexResult {
         index = index + 1
     }
 
+    if (word != null) {
+        word.end = index
+        if (index == word.cursor) word.prefix = token.concatToString(0, tokenLength)
+        return LexResult.Success(words.copyOfRange(0, wordCount))
+    }
     if (state == escaped) return LexResult.Error("trailing escape")
     if (state == singleQuoted) return LexResult.Error("unterminated single quote")
     if (state == doubleQuoted) return LexResult.Error("unterminated double quote")

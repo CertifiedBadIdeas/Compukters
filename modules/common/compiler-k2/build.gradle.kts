@@ -1614,6 +1614,7 @@ val generateShellArtifact = tasks.register<Test>("generateShellArtifact") {
     inputs.file(rootProject.file("system/programs/shell.kt"))
     inputs.file(rootProject.file("system/programs/shell/Lexer.kt"))
     inputs.file(rootProject.file("system/programs/shell/ShellEditor.kt"))
+    inputs.file(rootProject.file("system/programs/shell/Completion.kt"))
     inputs.file(workerJar)
     outputs.file(shellArtifact)
     systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)

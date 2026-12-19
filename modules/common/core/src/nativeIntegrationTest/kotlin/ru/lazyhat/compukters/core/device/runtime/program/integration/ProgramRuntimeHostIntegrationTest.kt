@@ -339,6 +339,73 @@ class ProgramRuntimeHostIntegrationTest {
         }
 
     @Test
+    fun `builtin shell completes commands and arguments at the cursor and lists on second tab`() =
+        withShell { host ->
+            fun screen() = terminalText(requireNotNull(host.terminalFullState()))
+            fun tab() = press(host, TerminalKey.TAB)
+            fun clearLine() = press(host, TerminalKey.U, setOf(TerminalModifier.CONTROL))
+
+            submit(host, "sta")
+            tab()
+            submit(host, "/home")
+            assertTrue(screen().endsWith("> stat /home\n"), screen())
+            clearLine()
+            submit(host, "ec")
+            tab()
+            assertTrue(screen().endsWith("> echo\n"), screen())
+            tab()
+            assertTrue(screen().contains("echo-service") && screen().endsWith("> echo\n"), screen())
+            clearLine()
+            submit(host, "net di eth0")
+            repeat(5) { press(host, TerminalKey.LEFT) }
+            tab()
+            assertTrue(screen().endsWith("> net discover eth0\n"), screen())
+            clearLine()
+            submit(host, "net discover e")
+            tab()
+            assertTrue(screen().endsWith("> net discover eth\n"), screen())
+            tab()
+            assertTrue(screen().contains("eth0") && screen().contains("eth1") && screen().endsWith("> net discover eth\n"), screen())
+            submit(host, "1")
+            assertTrue(screen().endsWith("> net discover eth1\n"), screen())
+            clearLine()
+            submit(host, "ping --w")
+            tab()
+            assertTrue(screen().endsWith("> ping --watch\n"), screen())
+            clearLine()
+            submit(host, "net ra")
+            tab()
+            submit(host, "of")
+            tab()
+            assertTrue(screen().endsWith("> net radio off\n"), screen())
+        }
+
+    @Test
+    fun `builtin shell completes quoted directories executables and nested paths without losing arguments`() =
+        withShell { host ->
+            fun screen() = terminalText(requireNotNull(host.terminalFullState()))
+            fun tab() = press(host, TerminalKey.TAB)
+            shellCommand(host, "mkdir -p \"notes folder/child\"")
+            submit(host, "stat \"not")
+            tab()
+            submit(host, "chi")
+            tab()
+            pressEnter(host)
+            assertTrue(screen().contains("directory:"), screen())
+            submit(host, "stat notes\\ f")
+            tab()
+            pressEnter(host)
+            assertTrue(screen().substringAfterLast("> stat").contains("directory:"), screen())
+            submit(host, "/bin/edi")
+            tab()
+            assertTrue(screen().endsWith("> /bin/edit\n"), screen())
+            press(host, TerminalKey.U, setOf(TerminalModifier.CONTROL))
+            submit(host, "ls missing/na")
+            tab()
+            assertTrue(screen().endsWith("> ls missing/na\n"), screen())
+        }
+
+    @Test
     fun `builtin shell edits scalar boundaries and restores history drafts`() =
         withShell { host ->
             submit(host, "echo first")

@@ -154,7 +154,7 @@ fun shellFallbackPath(
     return ""
 }
 
-private fun resolvePath(path: String): String = if (path.startsWith("/")) path else "/home/" + path
+fun resolvePath(path: String): String = if (path.startsWith("/")) path else "/home/" + path
 
 private fun writeHelp(words: Array<String>) {
     if (words.size == 1) {
@@ -163,6 +163,7 @@ private fun writeHelp(words: Array<String>) {
         println("service ps net ping netd ifconfig route remote")
         println("help <command> for usage")
         println("Relative paths start at /home; quote spaces.")
+        println("Tab: complete, twice: list matches")
         println("Arrows: edit/history; Ctrl+U: clear line")
         println("Ctrl+C: cancel input or stop program")
         return
@@ -206,6 +207,14 @@ private fun commandUsage(command: String): String =
         else -> ""
     }
 
+// A slash inserted by Tab denotes a directory, even if the entry changes before Enter.
+private fun shellFile(path: String): Path {
+    if (path == "/" || !path.endsWith("/")) return Path(path)
+    val directory = Path(path.substring(0, path.length - 1))
+    require(FileSystem.stat(directory).kind == FileKind.DIRECTORY)
+    return directory
+}
+
 private fun executeFileCommand(words: Array<String>) {
     val command = words[0]
     val parents = command == "mkdir" && words.size > 1 && words[1] == "-p"
@@ -215,7 +224,7 @@ private fun executeFileCommand(words: Array<String>) {
         return
     }
     try {
-        val path = Path(resolvePath(if (parents) words[2] else words[1]))
+        val path = shellFile(resolvePath(if (parents) words[2] else words[1]))
         when (command) {
             "cat" -> {
                 val text = FileSystem.readText(path, 65536)
@@ -250,7 +259,7 @@ private fun executeFileCommand(words: Array<String>) {
 
 private fun writeList(path: String) {
     try {
-        val entry = Path(path)
+        val entry = shellFile(path)
         if (FileSystem.stat(entry).kind == FileKind.FILE) {
             println(path)
         } else {
@@ -270,7 +279,7 @@ private fun writeList(path: String) {
 
 private fun writeStat(path: String) {
     try {
-        val info = FileSystem.stat(Path(path))
+        val info = FileSystem.stat(shellFile(path))
         println(if (info.kind == FileKind.FILE) "file: $path" else "directory: $path")
     } catch (failure: FileSystemException) {
         Stderr.write((failure.message ?: "filesystem error") + "\n")

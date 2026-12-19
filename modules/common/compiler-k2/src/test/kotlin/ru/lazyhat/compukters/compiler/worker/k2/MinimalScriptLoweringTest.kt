@@ -12327,6 +12327,7 @@ class MinimalScriptLoweringTest {
             val sources =
                 arrayOf(
                     "system/programs/shell.kt" to source,
+                    "system/programs/shell/Completion.kt" to repositoryFile("system/programs/shell/Completion.kt").readText(),
                     "system/programs/shell/Lexer.kt" to lexer,
                     "system/programs/shell/ShellEditor.kt" to editor,
                 )

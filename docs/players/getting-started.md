@@ -53,6 +53,15 @@ take a **Compukter**, or run:
 Place the block and use it with an empty hand. Its terminal opens and the built-in shell displays a `>` prompt after the
 computer boots. Run `help` to see the currently available shell commands.
 
+Press **Tab** to complete the word at the cursor. For example, type `net di` and press Tab
+to get `net discover `. A unique command or file gets a trailing space and a directory gets
+`/`. The shell quotes paths with spaces. If several choices match, Tab inserts their common
+prefix. Press Tab again to list matches and continue editing the same line. Try
+`net discover e` followed by Tab twice to see `eth0` and `eth1`.
+
+Completion uses local commands, executables in `/home` and `/bin`, paths and known options.
+It does not send discovery requests. Run `net discover` to look up computer names.
+
 Use Left/Right, Home/End and Delete/Backspace to edit commands. Up/Down recall the last 32 commands;
 Down past the newest entry restores your unfinished draft and its cursor. History is bounded and belongs to the
 running shell session. Long commands scroll horizontally while editing; input is limited to 256 UTF-16 units.
