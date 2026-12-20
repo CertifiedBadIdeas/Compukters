@@ -42,6 +42,8 @@ import ru.lazyhat.compukters.impl.redstone.NeoForgeRedstonePortBlockEntity
 import ru.lazyhat.compukters.impl.terminal.TerminalNetwork
 import ru.lazyhat.compukters.minecraft.computer.ComputerAddonCreativeItems
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+import ru.lazyhat.compukters.minecraft.computer.DroneBlock
+import ru.lazyhat.compukters.minecraft.computer.ManipulatorItem
 import ru.lazyhat.compukters.minecraft.display.DisplayBlock
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.peripheral.PeripheralConfiguratorItem
@@ -71,16 +73,16 @@ object CompuktersRegistry {
         blocks.register(
             "drone",
             Supplier {
-                ComputerBlock(
+                DroneBlock(
                     BlockBehaviour.Properties.of().strength(2.0f).noOcclusion(),
                     ::NeoForgeComputerBlockEntity,
                     Supplier { COMPUTER_BLOCK_ENTITY.get() },
                     TerminalNetwork::open,
-                    mobile = true,
                 )
             },
         )
 
+    val MANIPULATOR = items.registerItem("manipulator", ::ManipulatorItem, Item.Properties().stacksTo(1))
     val DRONE_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(DRONE)
     val COMPUTER_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(COMPUTER)
 
@@ -159,6 +161,7 @@ object CompuktersRegistry {
                     .displayItems { _, output ->
                         output.accept(COMPUTER_ITEM.get())
                         output.accept(DRONE_ITEM.get())
+                        output.accept(MANIPULATOR.get())
                         output.accept(DISPLAY_ITEM.get())
                         output.accept(REDSTONE_PORT_ITEM.get())
                         output.accept(REEL.get())

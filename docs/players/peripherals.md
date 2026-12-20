@@ -312,6 +312,14 @@ Right-click a drone to open the terminal alongside its 4×4 cargo grid and your
 inventory. Shift-click to move a stack between them. Slots 1 through 16 travel with the drone,
 survive saves and drop their contents when the drone is broken.
 
+The four **Modules** slots beside the cargo grid accept drone hardware. Find the
+**Drone Manipulator** in the creative tab or use `/give @s compukters:manipulator`.
+Shift-click it in your inventory to install it. A folded gripper appears between the runners.
+Shift-click the installed arm to remove it. Only one arm can be fitted. A second one goes
+into cargo if there is space. Modules travel and drop with the drone. The Guest inventory
+still addresses cargo slots 1 through 16 only. This version supports fitting the arm.
+Tool actions are not available yet.
+
 Place a barrel of stone below the drone and an empty barrel one block ahead at
 the same level as the first barrel. Leave the flight path clear.
 

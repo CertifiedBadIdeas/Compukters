@@ -333,6 +333,8 @@ internal class TerminalScreen(
         graphics.fill(left - 1, top - 1, right + 1, panel.bottom + 1, TerminalScreenStyle.PANEL_BORDER_COLOR)
         graphics.fill(left, top, right, panel.bottom, TerminalScreenStyle.PANEL_COLOR)
         graphics.drawString(font, Component.translatable("container.compukters.drone"), left + 10, top + 10, TerminalScreenStyle.TITLE_COLOR, false)
+        val modules = Component.translatable("container.compukters.modules")
+        graphics.drawString(font, modules, left + 120, top + 10, TerminalScreenStyle.TITLE_COLOR, false)
         graphics.fill(left + 10, top + 139, right - 10, top + 140, TerminalScreenStyle.PANEL_BORDER_COLOR)
         graphics.drawString(font, Component.translatable("container.inventory"), left + 10, top + 151, TerminalScreenStyle.TITLE_COLOR, false)
         val hover = panel.hit(x, y)

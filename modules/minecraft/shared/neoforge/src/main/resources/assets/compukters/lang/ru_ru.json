@@ -1,4 +1,8 @@
 {
+  "block.compukters.drone": "Дрон",
+  "container.compukters.drone": "Груз",
+  "container.compukters.modules": "Модули",
+  "item.compukters.manipulator": "Манипулятор дрона",
   "screen.compukters.admin.title": "Compukters  /  Сервер",
   "screen.compukters.admin.live": "Онлайн",
   "screen.compukters.admin.stale": "Задержка",

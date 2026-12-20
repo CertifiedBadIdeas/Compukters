@@ -46,6 +46,8 @@ import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+import ru.lazyhat.compukters.minecraft.computer.DroneBlock
+import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
 import java.util.concurrent.CompletableFuture
 
 /** A switched subnet routed to a second cable, on both native transports. */
@@ -231,6 +233,8 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(prompts.ready() && !d.isRemoved, "tethered drone moved")
             }.thenExecute {
                 book.remove(links.removeAt(links.lastIndex))
+                val equipment = requireNotNull(d.cargoInventory())
+                equipment.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
                 setup = launch(d, "drone-flight")
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone, "flight deployment")
@@ -574,16 +578,26 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(terminal.current(player) == null, "remote drone still accepts terminal input")
                 player.setPos(at.x + 0.5, at.y + 1.0, at.z + 0.5)
                 val menu = DroneMenu(1, player.inventory, hold)
-                helper.assertTrue(menu.slots.size == 52, "16 cargo slots and 36 player slots")
-                helper.assertTrue(menu.quickMoveStack(player, 0).count == 3 && hold.isEmpty, "shift-click unload")
+                helper.assertTrue(menu.slots.size == 56, "16 cargo slots, four modules and 36 player slots")
+                val arm = CompuktersRegistry.MANIPULATOR.get()
+                helper.assertTrue(body.blockState.getValue(DroneBlock.MANIPULATOR), "folded arm follows the drone")
+                helper.assertTrue(hold.getItem(16).item == arm, "module lost during flight")
+                helper.assertTrue(!menu.slots[17].mayPlace(ItemStack(arm)), "duplicate arm allowed")
+                helper.assertTrue(!menu.slots[17].mayPlace(ItemStack(Items.STONE)), "ordinary item in module slot")
+                helper.assertTrue(menu.quickMoveStack(player, 16).item == arm && hold.getItem(16).isEmpty, "remove module")
+                val spare = menu.slots.indexOfFirst { it.item.item == arm }
+                helper.assertTrue(spare >= 20 && menu.quickMoveStack(player, spare).item == arm, "install module")
+                helper.assertTrue(hold.getItem(16).item == arm, "arm placed in cargo instead of equipment")
+                helper.assertTrue(menu.quickMoveStack(player, 0).count == 3 && hold.getItem(0).isEmpty, "shift-click unload")
                 val loaded = menu.slots.indexOfFirst { it.item.item == Items.STONE }
-                helper.assertTrue(loaded >= 16 && menu.quickMoveStack(player, loaded).count == 3, "shift-click load")
+                helper.assertTrue(loaded >= 20 && menu.quickMoveStack(player, loaded).count == 3, "shift-click load")
                 val registries = level.registryAccess()
                 val saved = body.saveWithFullMetadata(registries)
                 val restored = requireNotNull(BlockEntity.loadStatic(at, body.blockState, saved, registries))
                 helper.assertTrue(saved.contains("Items") && saved.get("Items") == restored.saveWithoutMetadata(registries).get("Items"), "cargo reload")
                 helper.setBlock(fourth, Blocks.AIR)
                 val drops = level.getEntitiesOfClass(ItemEntity::class.java, AABB(at).inflate(3.0))
+                helper.assertTrue(drops.filter { it.item.item == arm }.sumOf { it.item.count } == 1, "arm dropped exactly once")
                 helper.assertTrue(drops.filter { it.item.item == Items.STONE }.sumOf { it.item.count } == 3, "cargo dropped exactly once")
             }
             .thenSucceed()

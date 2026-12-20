@@ -31,6 +31,7 @@ import net.minecraft.world.item.ItemStack
 import net.neoforged.neoforge.registries.DeferredRegister
 import ru.lazyhat.compukters.core.MOD_ID
 import ru.lazyhat.compukters.core.drone.CargoHost
+import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
 import java.util.function.Supplier
 
 internal class DroneMenu(
@@ -40,7 +41,17 @@ internal class DroneMenu(
     val terminal: TerminalTarget? = null,
 ) : AbstractContainerMenu(type.get(), id) {
     init {
-        for (i in 0 until CargoHost.SIZE) addSlot(Slot(cargo, i, 59 + i % 4 * 22, 38 + i / 4 * 22))
+        for (i in 0 until CargoHost.SIZE) addSlot(Slot(cargo, i, 12 + i % 4 * 22, 38 + i / 4 * 22))
+        for (i in DroneEquipment.FIRST until DroneEquipment.END) {
+            val module = i - DroneEquipment.FIRST
+            addSlot(
+                object : Slot(cargo, i, 126 + module % 2 * 26, 38 + module / 2 * 26) {
+                    override fun mayPlace(stack: ItemStack) = DroneEquipment.accepts(cargo, stack)
+
+                    override fun getMaxStackSize() = 1
+                },
+            )
+        }
         for (i in 0 until 36) {
             val row = i / 9
             addSlot(Slot(inventory, (i + 9) % 36, 12 + i % 9 * 20, 171 + row * 20 + if (row == 3) 5 else 0))
@@ -54,11 +65,12 @@ internal class DroneMenu(
         if (!slot.hasItem() || !slot.mayPickup(player)) return ItemStack.EMPTY
         val stack = slot.item
         val before = stack.copy()
-        val moved = if (index < CargoHost.SIZE) {
-            moveItemStackTo(stack, CargoHost.SIZE, slots.size, true)
-        } else {
-            moveItemStackTo(stack, 0, CargoHost.SIZE, false)
-        }
+        val moved =
+            when {
+                index < DroneEquipment.END -> moveItemStackTo(stack, DroneEquipment.END, slots.size, true)
+                DroneEquipment.accepts(cargo, stack) -> moveItemStackTo(stack, DroneEquipment.FIRST, DroneEquipment.END, false)
+                else -> moveItemStackTo(stack, 0, CargoHost.SIZE, false)
+            }
         if (!moved) return ItemStack.EMPTY
         if (stack.isEmpty) slot.set(ItemStack.EMPTY) else slot.setChanged()
         slot.onTake(player, stack)
@@ -68,7 +80,10 @@ internal class DroneMenu(
     companion object {
         val types = DeferredRegister.create(Registries.MENU, MOD_ID)
         val type = types.register("drone", Supplier {
-            MenuType<DroneMenu>({ id, inventory -> DroneMenu(id, inventory, SimpleContainer(CargoHost.SIZE)) }, FeatureFlags.DEFAULT_FLAGS)
+            MenuType<DroneMenu>(
+                { id, inventory -> DroneMenu(id, inventory, SimpleContainer(DroneEquipment.END)) },
+                FeatureFlags.DEFAULT_FLAGS,
+            )
         })
     }
 }

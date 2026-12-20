@@ -1,6 +1,8 @@
 {
   "block.compukters.drone": "Drone",
-  "container.compukters.drone": "Drone cargo",
+  "container.compukters.drone": "Cargo",
+  "container.compukters.modules": "Modules",
+  "item.compukters.manipulator": "Drone Manipulator",
   "block.compukters.compukter": "Compukter",
   "block.compukters.display": "Display",
   "key.category.compukters.ethernet": "Compukters Ethernet",

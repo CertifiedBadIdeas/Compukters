@@ -46,7 +46,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
 import java.util.function.Supplier
 
 // Input and output sides are independent GPIO, not a passive redstone conductor.
-class ComputerBlock(
+open class ComputerBlock(
     properties: BlockBehaviour.Properties,
     private val factory: (BlockPos, BlockState) -> ComputerBlockEntity,
     private val blockEntityType: Supplier<out BlockEntityType<out ComputerBlockEntity>>,

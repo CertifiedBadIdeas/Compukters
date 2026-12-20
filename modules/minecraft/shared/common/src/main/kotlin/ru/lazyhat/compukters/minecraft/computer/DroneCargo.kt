@@ -13,13 +13,45 @@ import net.minecraft.world.SimpleContainer
 import net.minecraft.world.WorldlyContainer
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.block.Block
 import ru.lazyhat.compukters.core.drone.CargoHost
 import ru.lazyhat.compukters.core.drone.CargoPort
 import ru.lazyhat.compukters.core.drone.CargoStatus
 import ru.lazyhat.compukters.core.drone.CargoTransfer
 
-internal class DroneCargo(private val housing: () -> ComputerHousingBlockEntity) : SimpleContainer(CargoHost.SIZE), CargoPort {
+internal class DroneCargo(
+    private val housing: () -> ComputerHousingBlockEntity,
+) : SimpleContainer(DroneEquipment.END),
+    CargoPort {
+    private var equipmentDirty = true
+
+    override fun canPlaceItem(
+        slot: Int,
+        stack: ItemStack,
+    ): Boolean =
+        slot in 0 until CargoHost.SIZE || (slot in DroneEquipment.FIRST until DroneEquipment.END && DroneEquipment.accepts(this, stack))
+
+    fun equipmentChanged() {
+        equipmentDirty = true
+    }
+
+    // Project the inventory onto the current housing only after loads and menu transactions complete.
+    fun syncEquipment() {
+        if (!equipmentDirty) return
+        val body = housing()
+        val level = body.level as? ServerLevel ?: return
+        val state = body.blockState
+        if (body.isRemoved || state.block !is DroneBlock) return
+        val fitted = DroneEquipment.hasManipulator(this)
+        if (state.getValue(DroneBlock.MANIPULATOR) == fitted ||
+            level.setBlock(body.blockPos, state.setValue(DroneBlock.MANIPULATOR, fitted), Block.UPDATE_CLIENTS)
+        ) {
+            equipmentDirty = false
+        }
+    }
+
     override fun setChanged() {
+        equipmentChanged()
         super.setChanged()
         housing().setChanged()
     }

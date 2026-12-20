@@ -140,7 +140,10 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     internal fun sampleRedstoneInputs(sample: (Direction) -> Int) = computer.sampleRedstoneInputs(sample)
 
-    internal fun serverTick() = computer.serverTick()
+    internal fun serverTick() {
+        computer.cargo?.syncEquipment()
+        computer.serverTick()
+    }
 
     internal fun destroyFileSystem() = computer.destroyFileSystem()
 

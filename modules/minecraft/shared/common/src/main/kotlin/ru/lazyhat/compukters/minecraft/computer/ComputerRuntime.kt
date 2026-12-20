@@ -179,6 +179,7 @@ internal class ComputerRuntime(
     }
 
     fun loaded() {
+        cargo?.equipmentChanged()
         fresh = false
         sampledRedstoneInputs = IntArray(RedstoneWire.SIDE_COUNT)
         pendingInitialRedstoneInput = null
