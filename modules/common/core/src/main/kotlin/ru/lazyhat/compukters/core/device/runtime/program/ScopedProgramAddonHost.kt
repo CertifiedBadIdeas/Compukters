@@ -30,15 +30,31 @@ import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Synchronous server-thread device owned by the computer. Its state lives outside process checkpoints. */
+/** Server-thread device owned by the computer. */
 interface BuiltInDevice {
     val schema: HostCapabilitySchema
 
-    fun dispatch(request: ProgramAddonRequest): ProgramAddonDispatch.Completed
+    fun dispatch(request: ProgramAddonRequest): ProgramAddonDispatch
 }
 
 interface ExclusiveBuiltInDevice : BuiltInDevice {
     var owner: Long?
+}
+
+interface ProcessDevice : ExclusiveBuiltInDevice {
+    fun poll(): ProgramAddonCompletion?
+
+    fun stopped(programId: Long)
+
+    fun reset()
+
+    fun saveResources(): ByteArray
+
+    fun restoreResources(
+        bytes: ByteArray,
+        saved: Set<Long>,
+        live: List<Long>,
+    )
 }
 
 fun programScopedAddonHostOf(
@@ -62,6 +78,7 @@ private class ScopedProgramAddonHost(
             val id = it.schema.identity
             "${id.namespace}:${id.name}:${id.abiMajor}:${id.abiMinor}"
         }
+    private val managed = exclusive.values.filterIsInstance<ProcessDevice>()
     override val capabilitySchemas = processSchemas + devices.map { it.schema }
 
     init {
@@ -80,6 +97,7 @@ private class ScopedProgramAddonHost(
     override fun programStopped(programId: Long) {
         require(hosts.containsKey(programId)) { "unknown addon process scope" }
         exclusive.values.forEach { if (it.owner == programId) it.owner = null }
+        managed.forEach { it.stopped(programId) }
         hosts.remove(programId)?.close()
     }
 
@@ -102,6 +120,10 @@ private class ScopedProgramAddonHost(
     override fun poll(maximumCompletions: Int): List<ProgramAddonCompletion> {
         require(maximumCompletions > 0)
         val result = mutableListOf<ProgramAddonCompletion>()
+        for (device in managed) {
+            if (result.size == maximumCompletions) break
+            device.poll()?.let(result::add)
+        }
         hosts.values.filterNotNull().forEach { host ->
             val remaining = maximumCompletions - result.size
             if (remaining == 0) return@forEach
@@ -121,6 +143,15 @@ private class ScopedProgramAddonHost(
                 device.owner?.let { owner ->
                     output.writeUTF(key)
                     output.writeLong(owner)
+                }
+                if (device is ProcessDevice) {
+                    val bytes = device.saveResources()
+                    if (bytes.isNotEmpty()) {
+                        output.writeUTF("")
+                        output.writeUTF(key)
+                        output.writeInt(bytes.size)
+                        output.write(bytes)
+                    }
                 }
             }
         }
@@ -164,14 +195,24 @@ private class ScopedProgramAddonHost(
         }
         require(saved.isNotEmpty())
         val claims = mutableMapOf<ExclusiveBuiltInDevice, Long>()
+        val resources = mutableMapOf<ProcessDevice, ByteArray>()
         DataInputStream(parts.first().inputStream(8, parts.first().size - 8)).use { input ->
             while (input.available() > 0) {
-                val device = requireNotNull(exclusive[input.readUTF()])
+                val key = input.readUTF()
+                if (key.isEmpty()) {
+                    val device = requireNotNull(exclusive[input.readUTF()] as? ProcessDevice)
+                    val size = input.readInt()
+                    require(size in 1..input.available() && device !in resources)
+                    resources[device] = ByteArray(size).also(input::readFully)
+                    continue
+                }
+                val device = requireNotNull(exclusive[key])
                 val owner = input.readLong()
                 require(owner in saved && claims.put(device, owner) == null)
             }
         }
         reset()
+        resources.forEach { (device, bytes) -> device.restoreResources(bytes, saved.keys, programScopes) }
         hosts.clear()
         claims.forEach { (device, owner) -> if (owner in programScopes) device.owner = owner }
         lastProgramId = maxOf(highWater, programScopes.last())
@@ -196,6 +237,7 @@ private class ScopedProgramAddonHost(
 
     override fun reset() {
         exclusive.values.forEach { it.owner = null }
+        managed.forEach { it.reset() }
         val previous = hosts.values.filterNotNull().asReversed()
         hosts.clear()
         hosts[0] = null

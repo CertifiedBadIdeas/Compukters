@@ -31,6 +31,17 @@ public value class TransferResult internal constructor(
     }
 }
 
+public value class ItemInfo internal constructor(
+    public val id: String,
+    public val count: Int,
+    private val tagIds: String,
+) {
+    public val tags: List<String> get() = if (tagIds == "") emptyList() else tagIds.split(',')
+
+    public fun matches(selector: String): Boolean =
+        if (selector.startsWith("#")) selector.removePrefix("#") in tags else selector == id
+}
+
 public object Inventory {
     public val currentOrNull: Cargo?
         get() = if (CargoBindings.count(0) == 16) Cargo(16) else null
@@ -48,6 +59,14 @@ public value class Cargo internal constructor(public val size: Int) {
     public fun item(slot: Int): String {
         require(slot in 1..size)
         return CargoBindings.item(slot)
+    }
+
+    public fun inspect(slot: Int): ItemInfo? {
+        require(slot in 1..size)
+        val snapshot = CargoBindings.inspect(slot)
+        if (snapshot == "") return null
+        val fields = snapshot.split('|')
+        return ItemInfo(fields[0], fields[1].toInt(), fields[2])
     }
 
     public fun pull(side: Side, slot: Int, count: Int = 1): TransferResult = transfer(0, side, slot, count)
@@ -72,6 +91,7 @@ public value class Cargo internal constructor(public val size: Int) {
 
 private object CargoBindings {
     external fun count(slot: Int): Int
+    external fun inspect(slot: Int): String
     external fun item(slot: Int): String
     external fun transfer(mode: Int, side: Int, slot: Int, count: Int): Int
 }

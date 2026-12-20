@@ -100,6 +100,9 @@ public value class BlockInfo internal constructor(
     public val properties: List<String> get() = if (states == "") emptyList() else states.split(',')
     public val tags: List<String> get() = if (tagIds == "") emptyList() else tagIds.split(',')
 
+    public fun matches(selector: String): Boolean =
+        if (selector.startsWith("#")) selector.removePrefix("#") in tags else selector == id
+
     public fun property(name: String): String? {
         for (entry in properties) {
             if (entry.substringBefore('=') == name) return entry.substringAfter('=')

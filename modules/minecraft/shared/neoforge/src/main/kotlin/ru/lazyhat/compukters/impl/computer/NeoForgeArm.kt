@@ -9,12 +9,14 @@ package ru.lazyhat.compukters.impl.computer
 import com.mojang.authlib.GameProfile
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
 import net.minecraft.world.Containers
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ServerItemCooldowns
@@ -22,22 +24,31 @@ import net.minecraft.world.level.GameType
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.common.CommonHooks
+import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayer
+import net.neoforged.neoforge.event.level.BlockDropsEvent
 import ru.lazyhat.compukters.core.drone.ArmClick
 import ru.lazyhat.compukters.core.drone.ArmStatus
 import ru.lazyhat.compukters.core.drone.CargoHost
+import ru.lazyhat.compukters.core.drone.MiningWork
 import ru.lazyhat.compukters.minecraft.computer.ArmDriver
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.computer.ComputerHousingBlockEntity
 import ru.lazyhat.compukters.minecraft.computer.DroneBlock
+import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
 import java.util.UUID
 
 // Keep vanilla cooldown handling, including shared groups and early cancellation.
-private class ArmCooldowns(player: FakePlayer) : ServerItemCooldowns(player) {
+private class ArmCooldowns(
+    player: FakePlayer,
+) : ServerItemCooldowns(player) {
     private val active = mutableSetOf<ArmCooldownKey>()
     val idle get() = active.isEmpty()
 
-    override fun onCooldownStarted(key: ArmCooldownKey, ticks: Int) {
+    override fun onCooldownStarted(
+        key: ArmCooldownKey,
+        ticks: Int,
+    ) {
         active.add(key)
         super.onCooldownStarted(key, ticks)
     }
@@ -48,8 +59,21 @@ private class ArmCooldowns(player: FakePlayer) : ServerItemCooldowns(player) {
     }
 }
 
-private class ArmPlayer(level: ServerLevel, profile: GameProfile) : FakePlayer(level, profile) {
+private class ArmPlayer(
+    level: ServerLevel,
+    profile: GameProfile,
+) : FakePlayer(level, profile) {
     override fun createItemCooldowns() = ArmCooldowns(this)
+
+    var capture: ((BlockDropsEvent) -> Unit)? = null
+
+    companion object {
+        init {
+            NeoForge.EVENT_BUS.addListener(BlockDropsEvent::class.java) { event ->
+                (event.breaker as? ArmPlayer)?.capture?.invoke(event)
+            }
+        }
+    }
 }
 
 internal class NeoForgeArm(
@@ -59,7 +83,7 @@ internal class NeoForgeArm(
 
     private val body get() = housing()
     private val id = body.computerId()
-    private var cached: FakePlayer? = null
+    private var cached: ArmPlayer? = null
     private var ticksLeft = 0
 
     override fun tick() {
@@ -72,7 +96,7 @@ internal class NeoForgeArm(
         }
     }
 
-    private fun borrow(level: ServerLevel): FakePlayer {
+    private fun borrow(level: ServerLevel): ArmPlayer {
         val player = cached
         if (player != null && player.level() === level && player.isAlive) return player
         val uuid = UUID.nameUUIDFromBytes(("compukters:arm:" + id.highBits + ":" + id.lowBits).toByteArray())
@@ -108,10 +132,22 @@ internal class NeoForgeArm(
         if (!level.mayInteract(player, target) || !player.mayBuild()) return ArmStatus.DENIED
         if (!action.attack && stack.item is BlockItem && !level.mayInteract(player, placement)) return ArmStatus.DENIED
 
+        val mining = action.mining
+        if (mining != null) {
+            // The arm is braced against the chassis, even when the drone is hovering.
+            player.setOnGround(true)
+            val job = Dig(level, target, face, player, action, stack.copy())
+            val result = job.advance()
+            if (result != null) {
+                job.cancel()
+                return result
+            }
+            mining.work = job
+            return ArmStatus.SUCCESS
+        }
+
         // Transfer ownership only for this synchronous server call. Never leave a stack in the fake player.
-        cached = null
-        if (index >= 0) player.setItemInHand(hand, cargo.removeItemNoUpdate(index))
-        try {
+        return withHand(level, cargo, player, index) {
             if (action.attack) {
                 val event = CommonHooks.onLeftClickBlock(player, target, face, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK)
                 if (event.isCanceled || event.useBlock.isFalse || event.useItem.isFalse ||
@@ -129,11 +165,25 @@ internal class NeoForgeArm(
             }
             val hit = BlockHitResult(Vec3.atCenterOf(target).relative(face, 0.5), face, target, false)
             val result = player.gameMode.useItemOn(player, level, player.mainHandItem, hand, hit)
-            return when {
+            when {
                 result.consumesAction() -> ArmStatus.SUCCESS
                 result == InteractionResult.FAIL -> ArmStatus.DENIED
                 else -> ArmStatus.NO_ACTION
             }
+        }
+    }
+
+    private inline fun <T> withHand(
+        level: ServerLevel,
+        cargo: Container,
+        player: ArmPlayer,
+        index: Int,
+        block: () -> T,
+    ): T {
+        cached = null
+        if (index >= 0) player.setItemInHand(hand, cargo.removeItemNoUpdate(index))
+        try {
+            return block()
         } finally {
             player.stopUsingItem()
             player.setShiftKeyDown(false)
@@ -149,6 +199,99 @@ internal class NeoForgeArm(
                 cached = player
                 ticksLeft = 100
             }
+        }
+    }
+
+    private inner class Dig(
+        private val level: ServerLevel,
+        private val target: BlockPos,
+        private val face: Direction,
+        private val player: ArmPlayer,
+        private val action: ArmClick,
+        private val tool: ItemStack,
+    ) : MiningWork {
+        private val source = body
+        private val facing = source.blockState.getValue(ComputerBlock.FACING)
+        private val state = level.getBlockState(target)
+        private val index = action.slot - 1
+        private var lastTick = Long.MIN_VALUE
+        private var progress = 0f
+        private var stage = -1
+
+        override fun advance(): ArmStatus? {
+            if (lastTick == level.gameTime) return null
+            lastTick = level.gameTime
+            if (source !== body || source.isRemoved || source.blockState.getValue(ComputerBlock.FACING) != facing) {
+                return ArmStatus.INTERRUPTED
+            }
+            val cargo = source.cargoInventory() ?: return ArmStatus.UNAVAILABLE
+            if (!DroneEquipment.hasManipulator(cargo)) return ArmStatus.UNAVAILABLE
+            if (!level.hasChunkAt(target)) return ArmStatus.UNLOADED
+            if (level.getBlockState(target) != state || (index >= 0 && !ItemStack.matches(tool, cargo.getItem(index)))) {
+                return ArmStatus.INTERRUPTED
+            }
+            if (!level.worldBorder.isWithinBounds(target) || !level.mayInteract(player, target) || !player.mayBuild() ||
+                player.gameMode.gameModeForPlayer != GameType.SURVIVAL
+            ) {
+                return ArmStatus.DENIED
+            }
+
+            val drops = mutableListOf<ItemEntity>()
+            val result =
+                withHand(level, cargo, player, index) {
+                    if (progress == 0f) {
+                        val event =
+                            CommonHooks.onLeftClickBlock(
+                                player,
+                                target,
+                                face,
+                                ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                            )
+                        if (event.isCanceled || event.useBlock.isFalse || event.useItem.isFalse ||
+                            player.blockActionRestricted(level, target, GameType.SURVIVAL)
+                        ) {
+                            return ArmStatus.DENIED
+                        }
+                        state.attack(level, target, player)
+                        if (level.getBlockState(target) != state) return ArmStatus.INTERRUPTED
+                    }
+                    val delta = state.getDestroyProgress(player, level, target)
+                    if (!(delta > 0f)) return ArmStatus.UNBREAKABLE
+                    progress += delta
+                    if (progress < 1f) {
+                        val next = (progress * 10).toInt()
+                        if (next != stage) level.destroyBlockProgress(player.id, target, next)
+                        stage = next
+                        return null
+                    }
+                    player.capture = { event ->
+                        if (event.level === level && event.pos == target) drops.addAll(event.drops)
+                    }
+                    try {
+                        player.gameMode.destroyBlock(target)
+                    } finally {
+                        player.capture = null
+                    }
+                }
+            if (!result) return ArmStatus.DENIED
+            if (body === source && !source.isRemoved) {
+                val filter = requireNotNull(action.mining).filter
+                for (drop in drops) {
+                    if (drop.isRemoved || !drop.isAddedToLevel || drop.level() !== level) continue
+                    val remaining = drop.item.copy()
+                    val item = BuiltInRegistries.ITEM.getKey(remaining.item).toString()
+                    val holder = remaining.item.builtInRegistryHolder()
+                    if (!filter.accepts(item) { holder.tags().map { it.location().toString() }.iterator() }) continue
+                    returnArmItems(cargo, remaining)
+                    if (remaining.isEmpty) drop.discard() else drop.item = remaining
+                }
+            }
+            return ArmStatus.SUCCESS
+        }
+
+        override fun cancel() {
+            if (stage >= 0) level.destroyBlockProgress(player.id, target, -1)
+            stage = -1
         }
     }
 

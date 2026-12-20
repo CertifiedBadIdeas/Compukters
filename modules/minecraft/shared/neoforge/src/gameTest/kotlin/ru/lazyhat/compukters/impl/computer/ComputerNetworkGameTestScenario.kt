@@ -253,6 +253,9 @@ internal object ComputerNetworkGameTestScenario {
                 val equipment = requireNotNull(d.cargoInventory())
                 helper.setBlock(fourth.east(), Blocks.NOTE_BLOCK)
                 equipment.setItem(1, ItemStack(Items.TORCH))
+                equipment.setItem(2, ItemStack(Items.TORCH))
+                equipment.setItem(3, ItemStack(Items.IRON_PICKAXE))
+                equipment.setItem(4, ItemStack(Items.OAK_LOG))
                 equipment.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
                 beforeFlight = observeClick(origin.south(), Direction.NORTH, true)
                 beforeFlight.cooldowns.addCooldown(armTestItem, 100000)
@@ -269,6 +272,10 @@ internal object ComputerNetworkGameTestScenario {
                 prompts = ShellPromptProbe(helper, *computers.toTypedArray())
             }.thenWaitUntil {
                 expect(3, "FLIGHT-OK")
+                helper.assertTrue(requireNotNull(d.cargoInventory()).getItem(3).damageValue == 1, "iron pickaxe wear")
+                val loot = helper.level.getEntitiesOfClass(ItemEntity::class.java, AABB(position).inflate(4.0))
+                helper.assertTrue(loot.none { it.item.item == Items.FURNACE }, "collected furnace left a duplicate")
+                helper.assertTrue(loot.filter { it.item.item == Items.TORCH }.sumOf { it.item.count } == 2, "filtered or prior torch lost")
                 helper.assertTrue(barrel(origin).isEmpty && barrel(fourth).getItem(0).count == 6, "cargo delivery")
                 helper.assertTrue(prompts.ready(), "landing")
             }.thenExecute {

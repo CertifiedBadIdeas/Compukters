@@ -35,7 +35,7 @@ payload crosses the boundary. The guest raises on `!unavailable`, `!out_of_world
 
 ## Built-in drone manipulator
 
-`compukters:manipulator` 1.0 adds three suspending I32 results to the existing host
+`compukters:manipulator` 1.0 exposes six suspending I32 results to the existing host
 transport. Operation 0 takes no arguments and probes the installed module. Operation
 1 takes five I32 values in order. Action 1 is attack and 2 is use. Side is 0–5
 in cargo order. Face is −1 for the near face or 0–5. Slot is 0 for an empty
@@ -52,6 +52,27 @@ append a modified UTF capability key and a big-endian owner ID per device.
 Restore keeps only claims with a surviving program scope. The native VM
 transport is unchanged.
 
+Operations 3–5 append to the existing manipulator table. Register (3) takes
+one string. The first line is `*` (unrestricted) or `+` (allow list). Subsequent
+LF-separated lines start with `+` or `-` and contain a namespaced item ID
+or `#` followed by a namespaced item tag ID.
+Each ID is at most 256 ASCII characters. A policy has at most 512 entries
+and 16 KiB encoded. Each process can register 16 policies per computer.
+A computer holds up to 64 policies and 64 KiB of encoded filters. Invalid
+input returns −1 and quota exhaustion returns zero. Dynamic handles increase
+monotonically from 1 through 2147483646. Zero and 2147483647 are reserved
+for ALL and NONE. Close (4) takes one handle and only releases an owned entry.
+Mine (5) takes side, slot and handle as I32 values. It can remain pending over
+several ticks. Additional results are 9 invalid policy, 10 interrupted and 11
+unbreakable. The operation retains its immutable filter until completion.
+
+Scoped metadata can also contain an empty UTF marker, a UTF device key, a
+big-endian I32 length and resource bytes. The policy payload contains I32
+version 1, high-water mark and count followed by ordered I32 handle, I64
+owner and modified UTF filter records. Restore validates limits and owners
+before retaining only live processes. Even an empty registry retains its
+high-water mark after a close. Older snapshots without resources remain valid.
+
 ## Built-in drone cargo
 
 `compukters:cargo` 1.0 uses the existing suspending host transport. All inputs
@@ -61,7 +82,10 @@ name as a string, empty for an empty slot. Operation 2 takes mode (0 pull,
 1 push), relative Side index (0–5), drone slot and quantity (1–99). Its I32
 result packs `100 * status + moved`. Status codes 0–5 mean success, no
 container, empty, full, unloaded and unavailable. The host resolves the
-current housing for each call. Stacks persist in the block's vanilla Items list.
+current housing for each call. Operation 3 takes a slot from 1 through 16
+and returns an empty string for an empty slot or `itemId|count|tags`.
+Tags are comma-separated item tag IDs without the hash prefix.
+Stacks persist in the block's vanilla Items list.
 
 ## Native fleet frame network
 

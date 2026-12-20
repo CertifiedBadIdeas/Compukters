@@ -436,9 +436,13 @@ object CanonicalTrustedIntrinsics {
                 Triple("count", "fun(Int):Int", 0u),
                 Triple("item", "fun(Int):String", 1u),
                 Triple("transfer", "fun(Int,Int,Int,Int):Int", 2u),
+                Triple("inspect", "fun(Int):String", 3u),
             ).forEach { (name, signature, operation) ->
                 capability("compukter", "core", "compukter.drone", "CargoBindings.$name", signature, cargo, operation, true)
             }
+            capability("compukter", "core", "compukter.drone", "ArmBindings.register", "fun(String):Int", manipulator, 3u, true)
+            capability("compukter", "core", "compukter.drone", "ArmBindings.closePolicy", "fun(Int):Int", manipulator, 4u, true)
+            capability("compukter", "core", "compukter.drone", "ArmBindings.mine", "fun(Int,Int,Int):Int", manipulator, 5u, true)
             capability("compukter", "core", "compukter.drone", "ArmBindings.probe", "fun():Int", manipulator, 0u, true)
             capability("compukter", "core", "compukter.drone", "ArmBindings.release", "fun():Int", manipulator, 2u, true)
             capability("compukter", "core", "compukter.drone", "ArmBindings.click", "fun(Int,Int,Int,Int,Int):Int", manipulator, 1u, true)

@@ -32,7 +32,7 @@ class ManipulatorHostTest {
             vararg values: Int,
         ): HostResponse {
             val request = ProgramAddonRequest(VmHostRequestIdentity(1, 1), host.schema.identity, op, values.map { VmValue.I32(it) }, 1)
-            return host.dispatch(request).response
+            return assertIs<ProgramAddonDispatch.Completed>(host.dispatch(request)).response
         }
 
         assertIs<HostResponse.Failure>(call(0, 0))

@@ -20,6 +20,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.VmValue
 interface CargoPort {
     fun count(slot: Int): Int
     fun item(slot: Int): String
+    fun inspect(slot: Int): String
     fun transfer(push: Boolean, side: Int, slot: Int, count: Int): CargoTransfer
 }
 
@@ -37,14 +38,15 @@ class CargoHost(private val resolve: () -> CargoPort?) : BuiltInDevice {
         if (request.capability != schema.identity) return invalid()
         val args = request.arguments.map { (it as? VmValue.I32)?.value ?: return invalid() }
         val reply = when (request.operation) {
-            0, 1 -> {
+            0, 1, 3 -> {
                 val slot = args.singleOrNull() ?: return invalid()
-                if (slot !in request.operation..SIZE) return invalid()
+                if (slot !in 0..SIZE || (slot == 0 && request.operation != 0)) return invalid()
                 val cargo = resolve()
                 when {
                     slot == 0 -> HostResponse.IntSuccess(if (cargo == null) 0 else SIZE)
                     cargo == null -> HostResponse.Failure(HostFailureKind.OTHER, "Cargo unavailable")
                     request.operation == 0 -> HostResponse.IntSuccess(cargo.count(slot))
+                    request.operation == 3 -> HostResponse.StringSuccess(cargo.inspect(slot))
                     else -> HostResponse.StringSuccess(cargo.item(slot))
                 }
             }
@@ -68,6 +70,7 @@ class CargoHost(private val resolve: () -> CargoPort?) : BuiltInDevice {
                 HostOperationSchema(listOf(HostValueType.I32), HostValueType.I32, true),
                 HostOperationSchema(listOf(HostValueType.I32), HostValueType.STRING, true),
                 HostOperationSchema(List(4) { HostValueType.I32 }, HostValueType.I32, true),
+                HostOperationSchema(listOf(HostValueType.I32), HostValueType.STRING, true),
             ),
         )
     }

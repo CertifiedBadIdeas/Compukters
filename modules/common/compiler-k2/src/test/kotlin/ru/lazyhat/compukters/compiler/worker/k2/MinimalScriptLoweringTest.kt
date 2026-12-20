@@ -3061,6 +3061,8 @@ class MinimalScriptLoweringTest {
                             require(furnace.id == "minecraft:furnace" && furnace.property("lit") == "false")
                             require(furnace.hardness > 0f && furnace.requiresCorrectToolForDrops)
                             require("minecraft:mineable/pickaxe" in furnace.tags)
+                            require(furnace.matches("#minecraft:mineable/pickaxe") && furnace.matches("minecraft:furnace"))
+                            require(!furnace.matches("minecraft:mineable/pickaxe"))
                             val cargo = Inventory.current
                             require(cargo.size == 16 && cargo.count(1) == 0)
                             val loaded = cargo.pull(Side.bottom, 1, 12)
@@ -3073,6 +3075,34 @@ class MinimalScriptLoweringTest {
                             require(drone.down().error == MoveError.BLOCKED)
                             require(drone.turnRight().isSuccess)
                             require(drone.inspect(Side.right)?.id == "minecraft:furnace" && !drone.detect(Side.back))
+                            DropPolicy.ALL.close()
+                            DropPolicy.NONE.close()
+                            val policy = DropPolicy.register(
+                                include = setOf("minecraft:furnace", "#minecraft:logs", "minecraft:torch"),
+                                exclude = setOf("minecraft:torch")
+                            )
+                            arm.select(4)
+                            val miner = arm.withDropPolicy(policy)
+                            arm.emptyHand()
+                            miner.mine(Side.right).getOrThrow()
+                            require(!drone.detect(Side.right) && cargo.item(2) == "minecraft:furnace")
+                            arm.select(5)
+                            arm.use(Side.right).getOrThrow()
+                            require(cargo.count(5) == 0)
+                            arm.emptyHand()
+                            arm.mine(Side.right, policy).getOrThrow()
+                            val log = cargo.inspect(5) ?: error("Filtered log missing")
+                            require(log.count == 1 && log.matches("minecraft:oak_log"))
+                            require(log.matches("#minecraft:logs") && !log.matches("#minecraft:mineable/axe"))
+                            require(cargo.inspect(16) == null)
+                            arm.select(3)
+                            arm.use(Side.left, Side.top, sneaking = true).getOrThrow()
+                            arm.emptyHand()
+                            arm.withDropPolicy(policy) { mine(Side.left) }.getOrThrow()
+                            require(cargo.count(3) == 0 && !drone.detect(Side.left))
+                            policy.close()
+                            policy.close()
+                            require(arm.mine(Side.left, policy).error == ArmError.INVALID_POLICY)
                             require(drone.turnLeft().isSuccess)
                             require(drone.up().isSuccess)
                             require(!drone.detect(Side.bottom) && furnace.property("lit") == "false")
@@ -4488,6 +4518,24 @@ class MinimalScriptLoweringTest {
 
             assertTrue(decoded.modules.count { it.kind == ModuleKind.LIBRARY } >= 2)
             assertTrue(result.diagnostics.none { it.severity.name == "ERROR" }, result.diagnostics.toString())
+        }
+
+    @Test
+    fun `platform scalar companion constants coexist with factory methods without emitting field getters`() =
+        withAdapter { adapter ->
+            val source =
+                """
+                import compukter.drone.DropPolicy
+
+                fun main() {
+                    val policy = DropPolicy.register(include = setOf("minecraft:stone"))
+                    policy.close()
+                    DropPolicy.ALL.close()
+                    DropPolicy.NONE.close()
+                }
+                """.trimIndent()
+            val result = adapter.compile(request(source))
+            assertNotNull(result.artifact, result.diagnostics.joinToString())
         }
 
     @Test

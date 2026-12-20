@@ -253,7 +253,8 @@ fun main() {
     if (drone.detect(Side.front)) println("Block ahead")
     val below = drone.inspect(Side.bottom) ?: return
     println(below.id)
-    if (below.id == "minecraft:furnace") println(below.property("lit"))
+    if (below.matches("#minecraft:mineable/pickaxe")) println("Use a pickaxe")
+    if (below.matches("minecraft:furnace")) println(below.property("lit"))
 }
 ```
 
@@ -362,8 +363,8 @@ an empty adjacent cell. A single attack can break a torch. Harder blocks only
 receive the initial hit. Drops appear in the world. The returned `ArmResult`
 describes the click, so inspect the block to check its new state.
 
-Only single block clicks are supported. There is no sustained mining, entity
-combat or held item use. The drone acts through a survival-mode fake player
+Use `mine` for sustained block breaking. Entity combat and held item use are
+not supported. The drone acts through a survival-mode fake player
 named `Drone-<device ID>`. Its profile UUID stays stable across movement.
 Protection mods can deny interactions. The drone does not inherit an operator’s
 permissions.
@@ -372,6 +373,63 @@ Open a drone or computer terminal to see its unsigned decimal device ID.
 Click the title to copy the number. The drone title matches the actor name
 shown in interaction logs. The number is a short label derived from the permanent
 identity. Use the full profile UUID for permissions since short labels can collide.
+
+### Mine blocks and choose which drops to keep
+
+Install a manipulator and put a pickaxe in cargo slot 1. This example mines
+the block ahead and the block above. It leaves dirt and cobblestone in the world.
+
+```kotlin
+import compukter.drone.*
+import compukter.peripheral.Side
+
+fun main() {
+    val arm = Manipulator.current
+    val policy = DropPolicy.register(
+        exclude = setOf("minecraft:dirt", "minecraft:cobblestone")
+    )
+    try {
+        arm.select(1)
+        val miner = arm.withDropPolicy(policy)
+        miner.mine(Side.front).getOrThrow()
+        arm.mine(Side.top, policy).getOrThrow()
+    } finally {
+        arm.release()
+        policy.close()
+    }
+}
+```
+
+`mine` waits for the block to break over game ticks. Tool choice affects speed,
+wear and drops. Check the returned `ArmResult` before moving. A changed target,
+tool or housing can interrupt mining. Removing the arm stops the action.
+Stopping the process releases the arm and clears the breaking animation.
+
+The default `DropPolicy.ALL` collects eligible drops. `DropPolicy.NONE` leaves
+every drop in the world. Items that do not fit stay beside the broken block.
+Filters accept item IDs and item tags prefixed with `#`. For example,
+`include = setOf("#c:ores", "#c:raw_materials", "#c:gems", "minecraft:ancient_debris")`
+matches any listed item or tag. A mined ore can drop raw material, so filtering
+only on `#c:ores` may miss it. Each collection checks the current item tags,
+including changes from data pack reloads. Unknown tags match nothing.
+`BlockInfo.matches` uses the same syntax with the inspected block's ID and block
+tags from the snapshot. Its `tags` list still contains IDs without `#`.
+
+Use `val stack = Inventory.current.inspect(1) ?: return` to read an occupied
+slot in one call. The snapshot contains `id`, `count` and item `tags` without
+the prefix. Both `stack.matches("minecraft:oak_log")` and
+`stack.matches("#minecraft:logs")` run locally. Inspect again to refresh the
+snapshot after a transfer or a tag reload. An empty slot returns null.
+
+Omit `include` to allow every item. An empty include set
+accepts nothing. Exclusions win if both lists contain the same ID.
+
+Register a policy once and reuse it across tasks in one process. A configured
+arm copies the selected slot. Changing that copy leaves the original selection
+alone. The scoped form `arm.withDropPolicy(policy) { mine(Side.front) }` reuses
+the same policy and does not close it. Close it once finished. Closing twice
+is safe. New calls with a stale policy return `INVALID_POLICY`. Exit cleans up
+all registrations. Policies survive hibernation for restored processes.
 
 ### Transfer cargo
 

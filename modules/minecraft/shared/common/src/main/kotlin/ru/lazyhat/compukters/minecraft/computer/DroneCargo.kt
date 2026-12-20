@@ -66,6 +66,12 @@ internal class DroneCargo(
         return if (stack.isEmpty) "" else BuiltInRegistries.ITEM.getKey(stack.item).toString()
     }
 
+    override fun inspect(slot: Int): String {
+        val stack = getItem(slot - 1)
+        if (stack.isEmpty) return ""
+        val tags = stack.item.builtInRegistryHolder().tags().map { it.location().toString() }.sorted().toList()
+        return "${BuiltInRegistries.ITEM.getKey(stack.item)}|${stack.count}|${tags.joinToString(",")}"
+    }
 
     override fun transfer(push: Boolean, side: Int, slot: Int, count: Int): CargoTransfer {
         val body = housing()
