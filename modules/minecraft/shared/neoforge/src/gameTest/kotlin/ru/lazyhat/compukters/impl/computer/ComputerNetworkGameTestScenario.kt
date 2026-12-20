@@ -593,6 +593,13 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(menu.quickMoveStack(player, 0).count == 3 && hold.getItem(0).isEmpty, "shift-click unload")
                 val loaded = menu.slots.indexOfFirst { it.item.item == Items.STONE }
                 helper.assertTrue(loaded >= 20 && menu.quickMoveStack(player, loaded).count == 3, "shift-click load")
+                for (slot in 1..15) hold.setItem(slot, ItemStack(Items.DIRT, 64))
+                val extra = ItemStack(Items.STONE, 62)
+                returnArmItems(hold, extra)
+                helper.assertTrue(hold.getItem(0).count == 64 && extra.count == 1, "merge extra items into full cargo")
+                helper.assertTrue(hold.getItem(17).isEmpty, "overflow entered equipment")
+                for (slot in 1..15) hold.removeItemNoUpdate(slot)
+                hold.setItem(0, ItemStack(Items.STONE, 3))
                 val registries = level.registryAccess()
                 val saved = body.saveWithFullMetadata(registries)
                 val restored = requireNotNull(BlockEntity.loadStatic(at, body.blockState, saved, registries))

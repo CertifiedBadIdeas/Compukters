@@ -109,19 +109,37 @@ internal class NeoForgeArm(
         index: Int,
     ) {
         if (!body.isRemoved && body.cargoInventory() === cargo) {
-            if (index >= 0 && cargo.getItem(index).isEmpty) {
-                cargo.setItem(index, stack)
-                return
-            }
-            if (stack.isEmpty) return
-            for (slot in 0 until CargoHost.SIZE) {
-                if (cargo.getItem(slot).isEmpty) {
-                    cargo.setItem(slot, stack)
-                    return
-                }
-            }
+            returnArmItems(cargo, stack, index)
+            if (index >= 0) cargo.setChanged()
         }
         val pos = body.blockPos
         if (!stack.isEmpty) Containers.dropItemStack(level, pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, stack)
+    }
+}
+
+/** Put the held item back first, then merge compatible stacks before using empty cargo slots. */
+fun returnArmItems(
+    cargo: Container,
+    stack: ItemStack,
+    preferred: Int = -1,
+) {
+    if (stack.isEmpty) return
+
+    fun insert(slot: Int) {
+        val stored = cargo.getItem(slot)
+        if (!stored.isEmpty && !ItemStack.isSameItemSameComponents(stored, stack)) return
+        val space = minOf(cargo.getMaxStackSize(stack), stack.maxStackSize) - stored.count
+        if (space <= 0 || !cargo.canPlaceItem(slot, stack)) return
+        val count = minOf(space, stack.count)
+        cargo.setItem(slot, stack.copyWithCount(stored.count + count))
+        stack.shrink(count)
+    }
+
+    if (preferred in 0 until CargoHost.SIZE) insert(preferred)
+    for (empty in listOf(false, true)) {
+        for (slot in 0 until CargoHost.SIZE) {
+            if (stack.isEmpty) return
+            if (cargo.getItem(slot).isEmpty == empty) insert(slot)
+        }
     }
 }
