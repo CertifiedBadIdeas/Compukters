@@ -59,6 +59,42 @@ import kotlin.test.assertTrue
 
 class IdeScreenControllerTest {
     @Test
+    fun `project search routes keyboard and filtered clicks to the displayed project`() {
+        Fixture(projects = listOf("alpha", "quarry", "quartz")).use { fixture ->
+            val ui = fixture.ui
+
+            fun rows() =
+                ui
+                    .frame(0, 0)
+                    .model.hitTargets
+                    .filter { it.action == IdeHitAction.ProjectChoice }
+
+            assertTrue(ui.charTyped(IdeCharacterInput("missing")))
+            assertTrue(rows().isEmpty())
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ENTER)))
+            assertTrue(fixture.controller.viewState().page is IdePageState.Start)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertEquals(3, rows().size)
+            fixture.host.clipboard = "QUAR"
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.V, paste = true)))
+            assertTrue(ui.charTyped(IdeCharacterInput("v")))
+            assertEquals(2, rows().size)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.DOWN)))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ENTER)))
+            fixture.awaitProject("quartz")
+            fixture.click(IdeHitAction.ProjectSwitcher)
+            assertTrue(ui.charTyped(IdeCharacterInput("rry")))
+            assertEquals(1, rows().size)
+            fixture.click(IdeHitAction.ProjectChoice, 0)
+            fixture.awaitProject("quarry")
+            fixture.click(IdeHitAction.ProjectSwitcher)
+            assertEquals(3, rows().size)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertTrue(rows().isEmpty())
+        }
+    }
+
+    @Test
     fun `plain device name copies without lookup metadata or a source file despite duplicates`() {
         val entries =
             listOf(
@@ -1046,6 +1082,7 @@ class IdeScreenControllerTest {
     private class Fixture(
         request: (IdeTargetReference) -> CompletableFuture<IdeTargetReply>? = { null },
         rename: (IdeTargetReference, IdePeripheralReference, String, String) -> CompletableFuture<IdeTargetReply>? = { _, _, _, _ -> null },
+        projects: List<String> = emptyList(),
     ) : AutoCloseable {
         private val root = createTempDirectory("ide-screen-controller-")
         private val workspace = DefaultIdeWorkspace(root.resolve("projects"))
@@ -1136,6 +1173,7 @@ class IdeScreenControllerTest {
             )
 
         init {
+            projects.forEach { workspace.createProject(it).get() }
             controller.start()
             val deadline = System.nanoTime() + 5_000_000_000L
             while (controller.viewState().page !is IdePageState.Start && System.nanoTime() < deadline) {
@@ -1195,6 +1233,9 @@ class IdeScreenControllerTest {
                 ),
             )
         }
+
+        fun awaitProject(name: String) =
+            await { (controller.viewState().page as? IdePageState.Workspace)?.value?.project?.displayName == name }
 
         fun awaitWorkspace() = await { controller.viewState().page is IdePageState.Workspace }
 

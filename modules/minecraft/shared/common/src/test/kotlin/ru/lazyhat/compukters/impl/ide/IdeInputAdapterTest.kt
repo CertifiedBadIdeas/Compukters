@@ -221,7 +221,7 @@ class IdeInputAdapterTest {
                 IdePointerContext(geometry, projects = projects, hitTargets = first.hitTargets),
             ),
         )
-        assertTrue(fixture.adapter.projectFirstRow > 0)
+        assertEquals(1, fixture.adapter.projectFirstRow)
         val scrolled = IdeRenderer.extract(state, geometry, projectFirstRow = fixture.adapter.projectFirstRow)
         val selected = scrolled.hitTargets.first { it.action == IdeHitAction.ProjectChoice }
         assertTrue(

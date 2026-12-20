@@ -129,7 +129,7 @@ class IdeInputAdapter(
     private val editorInput = IdeEditorInputRouter(sink, clipboard, limits, uiActions, clipboardWriter, selectionSource)
 
     var projectFirstRow: Int = 0
-        private set
+        internal set
     var treeFirstRow: Int = 0
         private set
     private var selectingText = false
@@ -736,10 +736,9 @@ class IdeInputAdapter(
             }
         }
 
-    fun scroll(
+    internal fun scrollProjects(
         x: Double,
         y: Double,
-        horizontal: Double,
         vertical: Double,
         context: IdePointerContext,
     ): Boolean {
@@ -755,10 +754,21 @@ class IdeInputAdapter(
         ) {
             val first = projectRows.minOf { it.choiceIndex ?: 0 }
             projectFirstRow =
-                (first + (-vertical * SCROLL_ROWS).toInt()).coerceIn(0, (context.projects.size - projectRows.size).coerceAtLeast(0))
+                (first - vertical.compareTo(0.0)).coerceIn(0, (context.projects.size - projectRows.size).coerceAtLeast(0))
             pointerActivity()
             return true
         }
+        return false
+    }
+
+    fun scroll(
+        x: Double,
+        y: Double,
+        horizontal: Double,
+        vertical: Double,
+        context: IdePointerContext,
+    ): Boolean {
+        if (scrollProjects(x, y, vertical, context)) return true
         if (context.bottomTab == ru.lazyhat.compukters.ide.client.state.IdeBottomTab.GitLog &&
             context.geometry.diagnostics?.contains(x, y) == true
         ) {

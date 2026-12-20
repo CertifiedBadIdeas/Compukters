@@ -301,11 +301,12 @@ object IdeTextFields {
         bounds: IdeRect,
         z: Int,
         font: IdeCodeFontProfile = IdeCodeFontProfile.DEFAULT,
+        focused: Boolean = true,
     ): IdeTextFieldDraw {
         val layout = IdeTextFieldLayout.compute(view, bounds, font)
-        val fills = IdeControls.field(bounds, layout.inside, true, z).toMutableList()
+        val fills = IdeControls.field(bounds, layout.inside, focused, z).toMutableList()
         layout.selection?.let { fills += IdeFillDraw(IdeFillKind.Selection, it, IdeColors.TEXT_SELECTION, z + 2) }
-        layout.caret?.let { fills += IdeFillDraw(IdeFillKind.Caret, it, IdeColors.CARET, z + 3) }
+        if (focused) layout.caret?.let { fills += IdeFillDraw(IdeFillKind.Caret, it, IdeColors.CARET, z + 3) }
         return IdeTextFieldDraw(
             fills,
             IdeTextDraw(

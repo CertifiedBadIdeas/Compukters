@@ -601,6 +601,27 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `project filters combine name and path without changing folder action identities`() {
+        val projects =
+            listOf(
+                IdeProjectSummary("local", "Quarry", "/home/local"),
+                IdeProjectSummary(".registered-1", "Quarry", "/home/Шахта/source", external = true),
+            )
+        val state = IdeViewState.startPage(projects)
+        IdeProjectSearch().use { search ->
+            search.type("шахТА  QUAR")
+            val filtered = search.filtered(state)
+            val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)
+            val model = IdeRenderer.extract(filtered, geometry, projectField = search.view())
+            val context = IdePresentationSnapshot(filtered, geometry, model, 0).pointer
+            assertEquals(listOf(projects.last()), context.projects)
+            val remove = context.hitTargets.single { it.action == IdeHitAction.ForgetExternalProject }
+            assertEquals(projects.last(), context.projects[requireNotNull(remove.choiceIndex)])
+            assertTrue(context.hitTargets.none { it.action == IdeHitAction.DeleteProjectFolder })
+        }
+    }
+
+    @Test
     fun `project menu routes folder management controls instead of treating them as outside clicks`() {
         val projects =
             listOf(

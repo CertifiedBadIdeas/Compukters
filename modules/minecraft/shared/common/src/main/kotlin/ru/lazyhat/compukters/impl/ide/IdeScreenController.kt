@@ -132,7 +132,59 @@ class IdeScreenController(
     private var shortcutKey: Int? = null
     private var pointerX: Double? = null
     private var pointerY: Double? = null
+    private val projectSearch = IdeProjectSearch()
     private var projectSwitcherOpen = false
+        set(value) {
+            if (value != field) resetProjectSearch()
+            field = value
+        }
+
+    private fun resetProjectSearch() {
+        projectSearch.clear()
+        input.projectFirstRow = 0
+    }
+
+    private fun searchingProjects() = projectSwitcherOpen || (!terminalOverlay.visible && controller.viewState().page is IdePageState.Start)
+
+    private fun projectKey(event: IdeKeyInput): Boolean {
+        when (event.key) {
+            IdeKeyCode.ESCAPE -> {
+                if (projectSwitcherOpen) {
+                    projectSwitcherOpen = false
+                } else if (projectSearch.view().text.isNotEmpty()) {
+                    resetProjectSearch()
+                } else {
+                    return input.keyPressed(event, focusState())
+                }
+            }
+
+            IdeKeyCode.UP, IdeKeyCode.DOWN, IdeKeyCode.ENTER -> {
+                val snapshot = presentation()
+                val projects = snapshot.pointer.projects
+                val rows = snapshot.model.hitTargets.filter { it.action == IdeHitAction.ProjectChoice }
+                if (rows.isEmpty()) return true
+                val first = rows.first().choiceIndex ?: 0
+                if (event.key == IdeKeyCode.ENTER) {
+                    if (snapshot.state.busy.isNotEmpty()) return true
+                    val project = projects.getOrNull(projectSearch.selected.takeIf { it >= 0 } ?: first) ?: return true
+                    val current = (snapshot.state.page as? IdePageState.Workspace)?.value?.project
+                    if (projectSwitcherOpen) projectSwitcherOpen = false else resetProjectSearch()
+                    focusArea = IdeFocusArea.Editor
+                    if (project.directoryName != current?.directoryName) controller.dispatch(IdeCommand.OpenProject(project.directoryName))
+                } else {
+                    projectSearch.move(if (event.key == IdeKeyCode.UP) -1 else 1, projects.size, first)
+                    val selected = projectSearch.selected
+                    input.projectFirstRow = first.coerceIn((selected - rows.size + 1).coerceAtLeast(0), selected)
+                }
+            }
+
+            else -> {
+                if (projectSearch.edit(event, { host.clipboard }, { host.clipboard = it })) input.projectFirstRow = 0
+            }
+        }
+        return true
+    }
+
     private val peripheralObserver = IdePeripheralObserver(peripheralInspection, controller::observePeripherals)
     private var peripheralPicker: IdePeripheralPickerView? = null
     private var peripheralFuture: CompletableFuture<IdeTargetReply>? = null
@@ -183,6 +235,11 @@ class IdeScreenController(
                 } else {
                     IdeFocusArea.Editor
                 }
+            host.clearFocus()
+            return true
+        }
+        if (uiEvent.button() == 0 && searchingProjects() && projectSearch.press(uiEvent, presentation(geometry).model, doubleClick)) {
+            input.pointerActivity()
             host.clearFocus()
             return true
         }
@@ -275,7 +332,7 @@ class IdeScreenController(
                 .firstOrNull { it.enabled && it.bounds.contains(uiEvent.x(), uiEvent.y()) }
                 ?.action
         if (input.pointerClicked(uiEvent.x(), uiEvent.y(), uiEvent.modifiers(), pointerContext, doubleClick)) {
-            if (hitAction == IdeHitAction.ProjectChoice) projectSwitcherOpen = false
+            if (hitAction == IdeHitAction.ProjectChoice) resetProjectSearch()
             if (hitAction == IdeHitAction.GitOperation || hitAction == IdeHitAction.Build ||
                 hitAction == IdeHitAction.Run
             ) {
@@ -334,7 +391,7 @@ class IdeScreenController(
         val uiEvent = event.map(viewport)
         val geometry = geometry()
         synchronizeQuickOpen()
-        if (overlays.drag(uiEvent, geometry.panel)) return true
+        if (overlays.drag(uiEvent, geometry.panel) || projectSearch.drag(uiEvent.x())) return true
         if (controller.viewState().dialog != null) {
             scrollbarInteraction.release()
             return true
@@ -358,6 +415,7 @@ class IdeScreenController(
     }
 
     fun mouseReleased(event: IdePointerInput): Boolean {
+        projectSearch.release()
         input.endTextSelection()
         if (resizingDevices) {
             resizingDevices = false
@@ -414,6 +472,12 @@ class IdeScreenController(
         if (controller.viewState().dialog != null) return true
         if ((controller.viewState().page as? IdePageState.Workspace)?.value?.git?.menu != null) {
             return input.scroll(uiMouseX, uiMouseY, scrollX, scrollY, pointerContext(geometry))
+        }
+        if (searchingProjects()) {
+            val first = input.projectFirstRow
+            input.scrollProjects(uiMouseX, uiMouseY, scrollY, pointerContext(geometry))
+            if (first != input.projectFirstRow) projectSearch.scrolled(input.projectFirstRow)
+            return true
         }
         peripheralPicker?.takeIf { !projectSwitcherOpen && !terminalOverlay.visible }?.let { view ->
             if (geometry.deviceBounds.contains(uiMouseX, uiMouseY)) {
@@ -491,10 +555,7 @@ class IdeScreenController(
             if ((controller.viewState().page as? IdePageState.Workspace)?.value?.git?.menu == null) focusArea = IdeFocusArea.Editor
             return handled
         }
-        if (projectSwitcherOpen) {
-            if (event.key == IdeKeyCode.ESCAPE) projectSwitcherOpen = false
-            return true
-        }
+        if (searchingProjects()) return projectKey(event)
         if ((event.key == IdeKeyCode.N || event.key == IdeKeyCode.B) &&
             event.modifiers and (IdeModifier.CONTROL or IdeModifier.SHIFT) == (IdeModifier.CONTROL or IdeModifier.SHIFT) &&
             event.modifiers and IdeModifier.ALT == 0 && focusArea != IdeFocusArea.Terminal
@@ -564,7 +625,11 @@ class IdeScreenController(
         }
         if (!viewport().supported) return true
         synchronizeQuickOpen()
-        if (overlays.type(event.text) || projectSwitcherOpen) return true
+        if (overlays.type(event.text)) return true
+        if (controller.viewState().dialog == null && searchingProjects()) {
+            if (projectSearch.type(event.text)) input.projectFirstRow = 0
+            return true
+        }
         if (focusArea == IdeFocusArea.Peripherals && peripheralPicker != null && !projectSwitcherOpen &&
             !terminalOverlay.visible
         ) {
@@ -716,7 +781,8 @@ class IdeScreenController(
             val area = IdeSourceGeometry(source, geometry)
             controller.updateEditorViewport(area.visibleColumns, area.visibleRows)
         }
-        val state = controller.viewState()
+        val raw = controller.viewState()
+        val state = if (projectSwitcherOpen || raw.page is IdePageState.Start) projectSearch.filtered(raw) else raw
         synchronizeQuickOpen(state)
         prompt.admitLayout(geometry.panel)
         admitFileTabScroll(geometry, state)
@@ -745,6 +811,8 @@ class IdeScreenController(
                 terminalVisible = terminalOverlay.visible,
                 explorerDrag = input.explorerDragVisual,
                 projectFirstRow = input.projectFirstRow,
+                projectField = projectSearch.view(),
+                projectSelection = projectSearch.selected,
                 fileTabFirstIndex = fileTabFirstIndex,
                 peripheralPicker =
                     peripheralPicker
@@ -1248,6 +1316,7 @@ class IdeScreenController(
         closePeripherals()
         if (sessionClosed) return
         sessionClosed = true
+        projectSearch.close()
         peripheralObserver.close()
         host.closeSession()
     }

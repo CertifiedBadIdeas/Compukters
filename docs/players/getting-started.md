@@ -195,6 +195,11 @@ more CPU work and can increase contention with the rest of the server.
 The IDE stores projects on the client under `<game directory>/compukters/ide/projects`. A project can contain multiple
 Kotlin files and can be deployed to the computer you opened it from.
 
+Type in the project list to search by name or folder path. Use spaces to combine terms.
+Press ↑ or ↓ to select a result and Enter to open it. On the start screen Esc clears
+the search. In an open project, click its name in the header to search other projects
+and press Esc to return to the editor.
+
 1. Click **IDE** in the computer terminal or press **Ctrl+I**. Opening the IDE from the terminal automatically attaches
    that computer as the target. You can also look directly at a computer and press Ctrl+I.
 2. Choose **Create**, enter `hello`, and confirm. The IDE creates `compukter.toml` and opens `src/main.kt`.

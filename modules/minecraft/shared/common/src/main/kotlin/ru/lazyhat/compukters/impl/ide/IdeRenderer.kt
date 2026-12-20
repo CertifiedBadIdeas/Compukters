@@ -77,6 +77,8 @@ object IdeRenderer {
         uiScale: IdeUiScale = IdeUiScale.AUTO,
         viewportSupported: Boolean = true,
         projectFirstRow: Int = 0,
+        projectField: IdeTextFieldView = IdeTextFieldView(""),
+        projectSelection: Int = -1,
         fileTabFirstIndex: Int = 0,
         quickOpen: IdeQuickOpenView? = null,
         statusDetails: IdeStatusDetailsView? = null,
@@ -96,6 +98,9 @@ object IdeRenderer {
                 explorerDrag,
                 projectSwitcherOpen,
                 projectFirstRow,
+                projectField,
+                projectSelection,
+                prompt == null && state.dialog == null && !terminalVisible && statusDetails == null && quickOpen == null,
                 fileTabFirstIndex,
                 hoverScroll,
                 hoverDocumentation,
@@ -175,6 +180,9 @@ object IdeRenderer {
         private val explorerDrag: IdeExplorerDragVisual?,
         private val projectSwitcherOpen: Boolean,
         private val projectFirstRow: Int,
+        private val projectField: IdeTextFieldView,
+        private val projectSelection: Int,
+        private val projectFocused: Boolean,
         private val fileTabFirstIndex: Int,
         hoverScroll: Int,
         hoverDocumentation: IdeHoverDocumentation?,
@@ -232,6 +240,18 @@ object IdeRenderer {
             }
         }
 
+        private fun searchProjects(
+            panel: IdeRect,
+            switcher: Boolean,
+        ) {
+            val bounds = IdeProjectSearch.bounds(panel, switcher)
+            val z = if (switcher) Z_PROJECT_SWITCHER + 1 else Z_CONTENT
+            val field = IdeTextFields.draw(projectField, bounds, z, font, focused = projectFocused)
+            fills += field.fills
+            text += field.text.copy(kind = IdeTextKind.StartProject)
+            ui(IdeTextKind.StartProject, "Search", panel.left + 8, font.centeredCellTop(bounds), clip = panel, z = z + 3)
+        }
+
         fun start(
             page: IdePageState.Start,
             targetState: IdeTargetState,
@@ -249,7 +269,7 @@ object IdeRenderer {
             val top = geometry.content.top + (geometry.content.height - height) / 2
             val bounds = IdeRect(left, top, left + width, top + height)
             panel(IdePanelKind.ProjectSelection, bounds, IdeColors.PANEL_ALT)
-            ui(IdeTextKind.StartProject, "Projects", bounds.left + 6, bounds.top + 5, clip = bounds)
+            searchProjects(bounds, false)
             val sideActions = width >= 660 && height >= 160
             val actionsLeft = if (sideActions) bounds.right - 168 else bounds.left + 4
             val actionsTop = if (sideActions) bounds.top + 24 else bounds.bottom - 44
@@ -274,7 +294,7 @@ object IdeRenderer {
                 target(action, actionBounds, enabled, label, style = role)
                 buttonLabel(IdeTextKind.ProjectAction, label, actionBounds, role.label(enabled))
             }
-            val listTop = bounds.top + 24
+            val listTop = bounds.top + IdeProjectSearch.HEIGHT
             val listBottom = if (sideActions) bounds.bottom - 4 else actionsTop - 4
             val listRight = if (sideActions) actionsLeft - 8 else bounds.right - 4
             val maximumRows = ((listBottom - listTop) / PROJECT_ROW_HEIGHT).coerceAtLeast(0)
@@ -294,7 +314,7 @@ object IdeRenderer {
             if (page.projects.isEmpty()) {
                 ui(
                     IdeTextKind.StartProject,
-                    "No saved projects. Create, open or clone a project.",
+                    if (projectField.text.isBlank()) "No saved projects. Create, open or clone a project." else "No matching projects",
                     bounds.left + 6,
                     listTop + 5,
                     IdeColors.MUTED,
@@ -390,7 +410,7 @@ object IdeRenderer {
         ) {
             val availableHeight = (geometry.status.top - geometry.header.bottom - 4).coerceAtLeast(PROJECT_ROW_HEIGHT)
             val projectRows =
-                ((availableHeight - PROJECT_ACTIONS_HEIGHT - 2 * IdeWindowSurface.PADDING) / PROJECT_ROW_HEIGHT)
+                ((availableHeight - IdeProjectSearch.HEIGHT - PROJECT_ACTIONS_HEIGHT - 2 * IdeWindowSurface.PADDING) / PROJECT_ROW_HEIGHT)
                     .coerceAtLeast(
                         0,
                     )
@@ -402,18 +422,32 @@ object IdeRenderer {
                     control.left,
                     geometry.header.bottom,
                     control.left + width,
-                    geometry.header.bottom + visibleProjects.size * PROJECT_ROW_HEIGHT + PROJECT_ACTIONS_HEIGHT +
+                    geometry.header.bottom + IdeProjectSearch.HEIGHT + visibleProjects.size.coerceAtLeast(1) * PROJECT_ROW_HEIGHT +
+                        PROJECT_ACTIONS_HEIGHT +
                         2 * IdeWindowSurface.PADDING,
                 )
             panel(IdePanelKind.ProjectSwitcher, bounds, IdeColors.DIALOG, Z_PROJECT_SWITCHER)
             scissors += IdeScissorDraw(IdeScissorKind.ProjectSwitcher, bounds, Z_PROJECT_SWITCHER)
+            searchProjects(bounds, true)
+            val listTop = bounds.top + IdeWindowSurface.PADDING + IdeProjectSearch.HEIGHT
+            if (visibleProjects.isEmpty()) {
+                ui(
+                    IdeTextKind.StartProject,
+                    "No matching projects",
+                    bounds.left + 8,
+                    listTop + 6,
+                    IdeColors.MUTED,
+                    clip = bounds,
+                    z = Z_PROJECT_SWITCHER_TEXT,
+                )
+            }
             visibleProjects.forEachIndexed { index, project ->
                 val row =
                     IdeRect(
                         bounds.left + IdeWindowSurface.PADDING,
-                        bounds.top + IdeWindowSurface.PADDING + index * PROJECT_ROW_HEIGHT,
+                        listTop + index * PROJECT_ROW_HEIGHT,
                         bounds.right - IdeWindowSurface.PADDING,
-                        bounds.top + IdeWindowSurface.PADDING + (index + 1) * PROJECT_ROW_HEIGHT,
+                        listTop + (index + 1) * PROJECT_ROW_HEIGHT,
                     )
                 projectRow(
                     project,
@@ -427,7 +461,7 @@ object IdeRenderer {
                 )
             }
             if (visibleProjects.isNotEmpty()) {
-                val y = bounds.top + IdeWindowSurface.PADDING + visibleProjects.size * PROJECT_ROW_HEIGHT - 2
+                val y = listTop + visibleProjects.size * PROJECT_ROW_HEIGHT - 2
                 val divider = IdeRect(bounds.left + 8, y, bounds.right - 8, y + 1)
                 fills += IdeFillDraw(IdeFillKind.Border, divider, IdeColors.CONTROL_BORDER, Z_PROJECT_SWITCHER_TEXT)
             }
@@ -492,7 +526,7 @@ object IdeRenderer {
                 project.path,
                 focusGroup = focusGroup,
                 z = targetZ,
-                selected = selected,
+                selected = selected || index == projectSelection,
                 style = IdeControlStyle.Ghost,
                 choiceIndex = index,
             )
