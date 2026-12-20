@@ -20,6 +20,7 @@ package ru.lazyhat.compukters.ide.analysis.k2.query
 
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.components.containingSymbol
 import org.jetbrains.kotlin.analysis.api.components.render
 import org.jetbrains.kotlin.analysis.api.renderer.declarations.impl.KaDeclarationRendererForSource
 import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
@@ -28,10 +29,14 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaClassLikeSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaDeclarationSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolOrigin
+import org.jetbrains.kotlin.analysis.api.symbols.KaValueParameterSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.findClass
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
+import org.jetbrains.kotlin.psi.KtClass
+import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.types.Variance
 import ru.lazyhat.compukters.ide.analysis.DeclarationLocation
@@ -72,11 +77,34 @@ internal object DeclarationOriginMapper {
                 ),
             )
         }
+        if (navigableSymbol is KaValueParameterSymbol) {
+            val owner = navigableSymbol.containingSymbol as? KaFunctionSymbol ?: return null
+            val mapped = map(owner, snapshot)
+            if (mapped !is MappedDeclaration.PlatformTarget) return mapped
+            val function = mapped.declaration(snapshot) as? KtFunction ?: return null
+            val parameter = function.valueParameters.singleOrNull { it.name == navigableSymbol.name.asString() } ?: return null
+            return mapped.copy(startUtf16 = parameter.textRange.startOffset, endUtf16 = parameter.textRange.endOffset)
+        }
         val stableId = navigableSymbol.stableId()?.replace('/', '.') ?: return null
         val targetSignature =
             (navigableSymbol as? KaDeclarationSymbol)?.render(KaDeclarationRendererForSource.WITH_QUALIFIED_NAMES)
         val canonicalSignature = (navigableSymbol as? KaFunctionSymbol)?.let(::canonicalPlatformSignature)
         val candidates = snapshot.platform.declarations.filter { it.symbol == stableId }
+        // The runtime metadata keeps value-class storage in its owner, without separate field entries.
+        if (candidates.isEmpty() && navigableSymbol is KaPropertySymbol) {
+            val owner = navigableSymbol.callableId?.classId?.let(::findClass) ?: return null
+            return when (val mapped = map(owner, snapshot)) {
+                is MappedDeclaration.PlatformTarget -> {
+                    val klass = mapped.declaration(snapshot) as? KtClass ?: return null
+                    val parameter = klass.primaryConstructorParameters.singleOrNull {
+                        it.hasValOrVar() && it.name == navigableSymbol.name.asString()
+                    } ?: return null
+                    mapped.copy(startUtf16 = parameter.textRange.startOffset, endUtf16 = parameter.textRange.endOffset)
+                }
+                is MappedDeclaration.Location -> mapped.takeIf { it.value is DeclarationLocation.SourceUnavailable }
+                null -> null
+            }
+        }
         val platformDeclaration =
             candidates.singleOrNull()
                 ?: candidates.singleOrNull { declaration -> declaration.signature == canonicalSignature }
@@ -99,21 +127,20 @@ internal object DeclarationOriginMapper {
         }
     }
 
-    @OptIn(KaExperimentalApi::class)
+    private fun MappedDeclaration.PlatformTarget.declaration(snapshot: AdmittedK2Snapshot): KtNamedDeclaration? {
+        val file = snapshot.platformSourceFiles[sourcePath] ?: return null
+        if (file.textLength == 0) return null
+        return generateSequence(file.findElementAt(startUtf16.coerceAtMost(file.textLength - 1))) { it.parent }
+            .filterIsInstance<KtNamedDeclaration>()
+            .firstOrNull { it.textRange.startOffset <= startUtf16 && it.textRange.endOffset >= endUtf16 }
+    }
+
     fun resolvePlatformSource(
         target: MappedDeclaration.PlatformTarget,
         snapshot: AdmittedK2Snapshot,
     ): DeclarationLocation {
-        val file =
-            snapshot.platformSourceFiles[target.sourcePath]
-                ?: return DeclarationLocation.SourceUnavailable(DeclarationOrigin.Platform(target.identity))
-        val declaration =
-            generateSequence(file.findElementAt(target.startUtf16.coerceAtMost(file.textLength - 1))) { it.parent }
-                .filterIsInstance<KtNamedDeclaration>()
-                .firstOrNull {
-                    it.textRange.startOffset <= target.startUtf16 && it.textRange.endOffset >= target.endUtf16
-                }
-                ?: return DeclarationLocation.SourceUnavailable(DeclarationOrigin.Platform(target.identity))
+        val declaration = target.declaration(snapshot)
+            ?: return DeclarationLocation.SourceUnavailable(DeclarationOrigin.Platform(target.identity))
         val identifier =
             declaration.nameIdentifier
                 ?: return DeclarationLocation.SourceUnavailable(DeclarationOrigin.Platform(target.identity))

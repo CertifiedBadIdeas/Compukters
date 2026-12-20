@@ -31,6 +31,17 @@ import kotlin.test.assertFailsWith
 
 class ReferenceQueryTest {
     @Test
+    fun `references include parameter callback and return types`() {
+        val source = "class Item\nfun copy(value: Item, f: (Item) -> Item): Item = f(value)"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            val query = AnalysisQuery.References(fixture.identity, VirtualSourcePath.kotlin("main.kt"), source.indexOf("Item"))
+            val result = fixture.execute(query) as AnalysisResult.References
+            val expected = Regex("Item").findAll(source).drop(1).map { sourceLocation("main.kt", it.range.first, "Item") }
+            assertEquals(expected.toList(), result.locations)
+        }
+    }
+
+    @Test
     fun `references do not mix shadowed locals with the same name`() {
         val source = "fun main() { val item = 1; println(item); run { val item = 2; println(item) }; println(item) }"
         K2QueryFixture.source("main.kt" to source).use { fixture ->

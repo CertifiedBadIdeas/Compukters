@@ -181,6 +181,7 @@ class IdeClientController(
     private val projectHistory = ProjectEditHistory()
     private val find = IdeFindSession()
     private var editorColumns = 0
+    private var editorRows = 0
     private val selectionOccurrences = IdeSelectionOccurrences()
     private var binary: IdeEditorView.Binary? = null
     private var computerPreview: ComputerPreviewSession? = null
@@ -1259,6 +1260,12 @@ class IdeClientController(
     private fun currentSource(): SourceSession? = attachedSourcePreview ?: computerPreview ?: editor
 
     private fun currentDocument(): EditorDocument? = currentSource()?.document
+
+    fun updateEditorViewport(columns: Int, rows: Int) {
+        checkOwner()
+        editorRows = rows
+        updateEditorColumns(columns)
+    }
 
     /** Width in complete code cells, excluding the gutter and scrollbar. */
     fun updateEditorColumns(columns: Int) {
@@ -3773,6 +3780,12 @@ class IdeClientController(
 
     private fun navigateToDeclaration(target: IdeDeclarationTarget) {
         val from = currentNavigationPosition() ?: return
+        val destination =
+            when (target) {
+                is IdeDeclarationTarget.Project -> IdeNavigationSource.Project(target.path)
+                is IdeDeclarationTarget.AttachedSource -> IdeNavigationSource.Attached(target.module, target.path)
+            }
+        if (from.source == destination && currentSource()?.isVisible(target.range, editorColumns, editorRows) == true) return
         val transition = NavigationTransition.Fresh(from)
         when (target) {
             is IdeDeclarationTarget.Project -> {
@@ -4487,6 +4500,13 @@ class IdeClientController(
         private var lastColumns = 0
         private var lastCaret = -1
         private var lastRevision = -1L
+
+        fun isVisible(range: EditorRange, columns: Int, rows: Int): Boolean {
+            if (range.endUtf16 > document.length || rows <= 0 || columns <= 0) return false
+            return document.lineContaining(range.startUtf16) - firstVisibleLine in 0 until rows &&
+                document.visualColumn(range.startUtf16) >= firstVisibleColumn &&
+                document.visualColumn(range.endUtf16) - firstVisibleColumn <= columns
+        }
 
         // Repainting, analysis responses and manual scrolling must not recenter the document.
         fun revealCaret(

@@ -2051,6 +2051,30 @@ class IdeClientControllerTest {
     }
 
     @Test
+    fun `a fully visible declaration leaves the caret and viewport alone while a clipped one navigates`() {
+        val requests = ControllerRecordingAnalysisRequests()
+        val fixture = navigationFixture(requests)
+        activateNavigation(fixture, requests)
+        val token = fixture.textEditor().visibleLines.joinToString("\n").indexOf("main")
+        assertTrue(token > 0)
+        val target = DeclarationLocation.Source(
+            DeclarationOrigin.Project,
+            VirtualSourcePath.kotlin("src/main.kt"),
+            EditorRange(token, token + 4),
+        )
+        val origin = fixture.textEditor()
+        val line = origin.visibleLines.first { "main" in it }
+        val endColumn = line.indexOf("main") + 4
+        for (width in listOf(endColumn, endColumn - 1)) {
+            fixture.controller.updateEditorViewport(width, origin.visibleLines.size)
+            fixture.controller.dispatch(IdeCommand.GoToDeclaration(token + 1))
+            requests.completeNavigation(listOf(target))
+            fixture.controller.tick()
+            assertEquals(if (width == endColumn) origin.caretUtf16 else token, fixture.textEditor().caretUtf16)
+        }
+    }
+
+    @Test
     fun `navigation history exposed by the controller evicts its 129th oldest position`() {
         val requests = ControllerRecordingAnalysisRequests()
         val fixture = navigationFixture(requests)

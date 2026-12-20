@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- Ctrl-click types in signatures, enum entries and constructor properties such as `remaining` in the IDE.
+  A declaration already in view keeps the editor in place.
 - Fly a Drone with `Drone.current.forward(10)` and inspect partial progress. The running program and `wlan0` travel with the block.
 - Right-click a drone to see its 16 cargo slots beside the terminal. Transfer items with `Inventory.current.pull` and `push`.
   Reopening a drone after leaving the IDE no longer requires walking out of range.

@@ -21,14 +21,18 @@ package ru.lazyhat.compukters.ide.analysis.k2.query
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.components.resolveToSymbols
 import org.jetbrains.kotlin.analysis.api.components.tryResolveSymbols
 import org.jetbrains.kotlin.analysis.api.resolution.KaSymbolResolutionError
 import org.jetbrains.kotlin.analysis.api.resolution.KaSymbolResolutionSuccess
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
+import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtExperimentalApi
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.resolution.KtResolvable
 import ru.lazyhat.compukters.ide.analysis.AnalysisQuery
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
@@ -84,6 +88,13 @@ internal fun KaSession.resolveCursorSymbols(
     val element = file.findElementAt(offsetUtf16.coerceAtMost(file.textLength - 1)) ?: return emptyList()
     val declaration = generateSequence(element) { it.parent }.filterIsInstance<KtDeclaration>().firstOrNull()
     if (declaration != null && declaration.nameIdentifierRangeContains(offsetUtf16)) return listOf(declaration.symbol)
+    // Only names can inherit a call's target. Literal text and comments inside its arguments cannot.
+    if (element.parent !is KtSimpleNameExpression) return emptyList()
+    val reference = element.parent as? KtNameReferenceExpression
+    if (reference != null) {
+        val symbols = reference.mainReference.resolveToSymbols()
+        if (symbols.isNotEmpty()) return symbols.toList()
+    }
     generateSequence(element) { it.parent }.filterIsInstance<KtResolvable>().forEach { resolvable ->
         val symbols =
             when (val attempt = resolvable.tryResolveSymbols()) {

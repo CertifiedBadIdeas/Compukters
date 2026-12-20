@@ -690,7 +690,8 @@ class IdeScreenController(
         val geometry = geometryOverride ?: geometry(viewport, initial)
         val source = (initial.page as? IdePageState.Workspace)?.value?.editor as? IdeEditorView.Text
         if (source != null && geometry.supported && viewport.supported) {
-            controller.updateEditorColumns(IdeSourceGeometry(source, geometry).visibleColumns)
+            val area = IdeSourceGeometry(source, geometry)
+            controller.updateEditorViewport(area.visibleColumns, area.visibleRows)
         }
         val state = controller.viewState()
         synchronizeQuickOpen(state)

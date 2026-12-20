@@ -49,6 +49,8 @@ class EditorDocument(
     val caretVisualColumn: Int
         get() = lines.visualColumn(caretOffset)
 
+    fun visualColumn(offsetUtf16: Int): Int = lines.visualColumn(offsetUtf16)
+
     val lineCount: Int
         get() = lines.lineCount
 

@@ -32,6 +32,172 @@ import kotlin.test.assertIs
 
 class DeclarationQueryTest {
     @Test
+    fun `literal words and comments do not link to enclosing calls but interpolated references navigate`() {
+        val source = listOf(
+            "class Item(val field: Int)",
+            "fun show(value: Any?) {}",
+            "fun run(item: Item) {",
+            "    show(\"plain \$item \${item.field}\")",
+            "    show(\"\"\"raw words\"\"\")",
+            "    show(/* comment */ null)",
+            "    show(true)",
+            "    show(false)",
+            "    show(123)",
+            "}",
+        ).joinToString("\n")
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            fun locations(word: String): List<DeclarationLocation> {
+                val query = AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin("main.kt"), source.lastIndexOf(word) + 1)
+                return (fixture.execute(query) as AnalysisResult.Declaration).locations
+            }
+            for (word in listOf("plain", "words", "comment", "null", "true", "false", "123")) {
+                assertEquals(emptyList(), locations(word), word)
+            }
+            assertEquals(listOf(sourceLocation("main.kt", source.indexOf("item:"), "item")), locations("\$item"))
+            assertEquals(listOf(sourceLocation("main.kt", source.indexOf("field"), "field")), locations("field"))
+        }
+    }
+
+    @Test
+    fun `navigation inside function types enum branches and named arguments`() {
+        val source =
+            """
+            import compukter.drone.*
+            import compukter.drone.MoveError.ATTACHED
+            fun visit(handler: (MoveError) -> MoveResult, nested: ((Cargo?) -> Unit) -> TransferResult?) {
+                val move = Drone.current.forward(steps = 3)
+                when (move.error) {
+                    ATTACHED -> return
+                    MoveError.OCCUPIED -> return
+                    else -> return
+                }
+            }
+            """.trimIndent()
+        val names = listOf("MoveError", "MoveResult", "Cargo", "Unit", "TransferResult", "ATTACHED", "OCCUPIED", "steps")
+        K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
+            for (name in names) {
+                fixture.assertNavigation(name, source.indexOf(name, source.indexOf("fun visit")))
+            }
+        }
+    }
+
+    @Test
+    fun `navigation within the attached drone source itself`() {
+        val path = "compukters-platform/sources/libraries/compukter-core/compukter/drone/Drone.kt"
+        val guestApi = Path.of(requireNotNull(System.getProperty("compukters.test.guestApi")))
+        val source = ZipFile(guestApi.toFile()).use { archive ->
+            archive.getInputStream(requireNotNull(archive.getEntry(path))).reader().readText()
+        }
+        K2QueryFixture.sourceWithGuestApi(true, path to source).use { fixture ->
+            for ((name, after) in listOf(
+                "MoveError" to "handler:", "Unit" to "handler:", "MoveResult" to "handler:",
+                "BLOCKED" to "when (result)", "OCCUPIED" to "when (result)",
+                "Int" to "fun forward(", "MoveResult" to "fun forward(",
+            )) {
+                fixture.assertNavigation(name, source.indexOf(name, source.indexOf(after)))
+            }
+            fixture.assertNavigation("IllegalStateException", source.lastIndexOf("IllegalStateException"))
+            val message = "This computer has no drone drive"
+            val start = source.indexOf(message)
+            require(start >= 0)
+            for (word in Regex("[a-zA-Z]+").findAll(message)) {
+                val query = AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin(path), start + word.range.first)
+                assertEquals(emptyList(), (fixture.execute(query) as AnalysisResult.Declaration).locations, word.value)
+            }
+            val constructor = source.indexOf("DroneController(0)")
+            require(constructor >= 0)
+            fixture.assertNavigation("DroneController", constructor)
+            for (literal in Regex("""\b(null|[0-9]+)\b""").findAll(source)) {
+                val result = fixture.execute(
+                    AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin(path), literal.range.first),
+                ) as AnalysisResult.Declaration
+                assertEquals(emptyList(), result.locations)
+            }
+        }
+    }
+
+    @Test
+    fun `member properties and enum constants navigate across project files`() {
+        val declarations =
+            """
+            package demo
+            enum class Status { WAIT, READY }
+            class Flight(val remaining: Int) {
+                val status: Status get() = Status.READY
+            }
+            """.trimIndent()
+        val usage =
+            """
+            package demo
+            fun main() {
+                val flight = Flight(2)
+                val count = flight.remaining
+                val ready = flight.status == Status.READY
+            }
+            """.trimIndent()
+        K2QueryFixture.source("declarations.kt" to declarations, "main.kt" to usage).use { fixture ->
+            for (name in listOf("Flight", "remaining", "status", "Status", "READY")) {
+                val result = fixture.execute(
+                    AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin("main.kt"), usage.lastIndexOf(name) + 1),
+                ) as AnalysisResult.Declaration
+                assertEquals(listOf(sourceLocation("declarations.kt", declarations.indexOf(name), name)), result.locations, name)
+            }
+        }
+    }
+
+    @Test
+    fun `drone and inventory members navigate to their exact library identifiers`() {
+        val source =
+            """
+            import compukter.drone.*
+            import compukter.terminal.*
+            import kotlin.math.Vector2i
+            import compukter.peripheral.Side
+            fun main() {
+                val drone = Drone.current
+                val result = drone.forward(2)
+                val left = result.remaining
+                val done = result.completed
+                val ok = result.isSuccess
+                val blocked = result.error == MoveError.BLOCKED
+                val hold = Inventory.current
+                val size = hold.size
+                val loaded = hold.pull(Side.bottom, 1)
+                val rest = loaded.remaining
+                val full = loaded.error == TransferError.FULL
+                val action = TerminalKeyAction.PRESS
+                val value = TerminalEvent.Text("ok").text
+                val point = Vector2i(1, 2).x
+            }
+            """.trimIndent()
+        val cases = listOf(
+            "Drone" to "Drone.kt", "current" to "Drone.kt", "forward" to "Drone.kt",
+            "remaining" to "Drone.kt", "completed" to "Drone.kt", "isSuccess" to "Drone.kt",
+            "error" to "Drone.kt", "MoveError" to "Drone.kt", "BLOCKED" to "Drone.kt",
+            "size" to "Inventory.kt", "pull" to "Inventory.kt", "bottom" to "Peripherals.kt",
+            "remaining" to "Inventory.kt", "FULL" to "Inventory.kt",
+            "PRESS" to "Terminal.kt", "text" to "Terminal.kt", "x" to "Vectors.kt",
+        )
+        K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
+            for ((name, file) in cases) {
+                val offset = if (file == "Inventory.kt" || name == "x") source.lastIndexOf(name) else source.indexOf(name)
+                fixture.assertNavigation(name, offset, file)
+            }
+        }
+    }
+
+    private fun K2QueryFixture.assertNavigation(name: String, offset: Int, file: String? = null) {
+        val path = sources.keys.single()
+        assertEquals(name, sources.getValue(path).substring(offset, offset + name.length))
+        val query = AnalysisQuery.Declaration(identity, path, offset + name.length / 2)
+        val result = execute(query) as AnalysisResult.Declaration
+        val location = assertIs<DeclarationLocation.Source>(result.locations.singleOrNull(), "$name at $offset")
+        if (file != null) assertEquals(file, location.path.value.substringAfterLast('/'), name)
+        val text = sources[location.path] ?: snapshot.platformSourceFiles.getValue(location.path).text
+        assertEquals(name, text.substring(location.range.startUtf16, location.range.endUtf16), "$name at $offset")
+    }
+
+    @Test
     fun `navigation resolves every link styled declaration kind`() {
         val source =
             """

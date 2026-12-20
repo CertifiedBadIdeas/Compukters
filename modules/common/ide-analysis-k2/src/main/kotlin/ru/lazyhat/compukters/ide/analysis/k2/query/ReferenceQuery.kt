@@ -21,7 +21,9 @@ package ru.lazyhat.compukters.ide.analysis.k2.query
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.components.resolveSymbol
+import org.jetbrains.kotlin.analysis.api.components.resolveToSymbols
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
+import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
@@ -56,7 +58,7 @@ internal object ReferenceQuery {
                                     super.visitSimpleNameExpression(expression)
                                     return
                                 }
-                                val resolved: KaSymbol? = expression.resolveSymbol()
+                                val resolved: KaSymbol? = expression.resolveSymbol() ?: expression.mainReference.resolveToSymbols().singleOrNull()
                                 if (resolved != null && targets.any { target -> target == resolved }) {
                                     if (found.size >= limits.references) {
                                         throw AnalysisOutputLimitException("references exceed negotiated limit")
