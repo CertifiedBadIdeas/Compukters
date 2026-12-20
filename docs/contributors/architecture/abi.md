@@ -443,6 +443,13 @@ handle and requested mask. Player identity/consent, nonce, sequence, heartbeat a
 are transient world/client resources and never restored from a program checkpoint. Schema/ABI producer,
 server host and Guest decoding are covered by focused core and compiler/GameTest fixtures.
 
+## Registry IDs in Kotlin hover
+
+Analysis protocol **21** appends an optional UTF-8 resource ID after expression documentation,
+bounded by the negotiated detail text limit. K2 reads a plain string initializer on a resolved
+immutable property without a custom getter or evaluates a Kotlin string constant. The client looks up the ID in its block and item
+registries. Workers using older layouts fail the version handshake.
+
 ## Named argument semantic highlighting
 
 Analysis protocol **20** adds the `NamedArgument` semantic category for argument labels,
@@ -908,7 +915,7 @@ Protocol 17 workers are rejected at handshake; compiler, platform, artifact and 
 | Base platform | Bundle format 10, standalone module format 6, platform ABI 3 | `PlatformBundleCodec` in `modules/common/platform-bundle` |
 | Kotlin metadata carrier | Private format 6 | `platform-k2` |
 | Compiler worker | Protocol 5; explicit source-free library preparation | `compiler-client` and `compiler-k2` |
-| IDE analysis | Protocol 19 | `ide-analysis-client` and `ide-analysis-k2` |
+| IDE analysis | Protocol 21 | `ide-analysis-client` and `ide-analysis-k2` |
 
 ## Reference-array loop surface
 

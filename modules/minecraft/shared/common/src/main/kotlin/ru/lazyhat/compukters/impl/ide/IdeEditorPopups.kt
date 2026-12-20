@@ -118,7 +118,14 @@ internal class IdeEditorPopups(
     private fun semanticHover(hover: IdeSemanticInteraction.Hover) {
         val anchor = source.anchor(hover.anchor.tokenRange) ?: return
         val availableHeight = maxOf(anchor.top - geometry.editor.top, geometry.editor.bottom - anchor.bottom)
-        val maximumRows = minOf(20, (availableHeight - 2 * IdeMetrics.TOOLTIP_Y) / font.cellHeight)
+        val available = availableHeight - 2 * IdeMetrics.TOOLTIP_Y
+        val preview =
+            hover.info.resourceId
+                ?.let(output.blockLookup)
+                ?.let { IdeResourceCard(it, output, font) }
+                ?.takeIf { geometry.editor.width >= 96 && it.height + 2 * font.cellHeight <= available }
+        val footer = preview?.height ?: 0
+        val maximumRows = minOf(20, (available - footer) / font.cellHeight)
         if (maximumRows <= 0) return
         val maximumColumns = minOf(80, ((geometry.editor.width - 2 * IdeMetrics.TOOLTIP_X - 10) / font.cellWidth).coerceAtLeast(1))
         val documentation = output.hoverDocumentation?.takeIf { it.info == hover.info } ?: IdeHoverDocumentation(hover.info)
@@ -132,6 +139,7 @@ internal class IdeEditorPopups(
         val visible = lines.subList(first, first + visibleRows)
         val requestedWidth =
             maxOf(
+                preview?.width ?: 0,
                 if (scrolling) 26 * font.cellWidth + 2 * IdeMetrics.TOOLTIP_X else 0,
                 documentation.widthColumns * font.cellWidth + 2 * IdeMetrics.TOOLTIP_X + if (scrolling) 10 else 0,
             )
@@ -139,16 +147,21 @@ internal class IdeEditorPopups(
             geometry.anchoredPopup(
                 anchor,
                 requestedWidth,
-                (visibleRows + if (scrolling) 1 else 0) * font.cellHeight + 2 * IdeMetrics.TOOLTIP_Y,
+                (visibleRows + if (scrolling) 1 else 0) * font.cellHeight + 2 * IdeMetrics.TOOLTIP_Y + footer,
             )
         output.panel(IdePanelKind.Tooltip, popup.bounds, IdeColors.DIALOG, Z_POPUP)
         output.scissor(IdeScissorDraw(IdeScissorKind.SemanticPopup, popup.bounds, Z_POPUP))
         output.hoverViewport(popup.bounds, maximumScroll)
+        if (preview != null) {
+            val area = popup.bounds.copy(top = popup.bounds.bottom - footer)
+            output.fill(IdeFillDraw(IdeFillKind.Border, area.copy(bottom = area.top + 1), IdeColors.CONTROL_BORDER, Z_POPUP + 1))
+            preview.draw(area, Z_POPUP_TEXT)
+        }
         if (scrolling) {
             output.scrollbar(
                 IdeScrollbar(
                     IdeScrollTarget.Hover,
-                    IdeRect(popup.bounds.right - 10, popup.bounds.top + 4, popup.bounds.right - 2, popup.bounds.bottom - 4),
+                    IdeRect(popup.bounds.right - 10, popup.bounds.top + 4, popup.bounds.right - 2, popup.bounds.bottom - footer - 4),
                     first,
                     maximumScroll,
                     visibleRows,

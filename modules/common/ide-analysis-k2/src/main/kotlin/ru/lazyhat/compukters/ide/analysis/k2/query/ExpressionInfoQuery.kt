@@ -19,9 +19,13 @@
 package ru.lazyhat.compukters.ide.analysis.k2.query
 
 import com.intellij.psi.PsiComment
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
+import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.base.KaConstantValue
+import org.jetbrains.kotlin.analysis.api.components.evaluate
 import org.jetbrains.kotlin.analysis.api.components.expressionType
 import org.jetbrains.kotlin.analysis.api.components.render
 import org.jetbrains.kotlin.analysis.api.components.resolveSymbol
@@ -31,9 +35,13 @@ import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSo
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaDeclarationSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.types.Variance
 import ru.lazyhat.compukters.ide.analysis.AnalysisQuery
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
@@ -44,6 +52,27 @@ import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisLimits
 import ru.lazyhat.compukters.ide.editor.EditorRange
 
 internal object ExpressionInfoQuery {
+    private val resourcePattern = Regex("[a-z0-9_.-]+:[a-z0-9_./-]+")
+
+    // Use the resolved declaration, never an arbitrary literal on the same line.
+    @OptIn(KaExperimentalApi::class)
+    private fun KaSession.resourceId(
+        declaration: PsiElement?,
+        limit: Int,
+    ): String? {
+        val property = declaration as? KtProperty ?: return null
+        if (property.isVar || property.getter != null) return null
+        val initializer = property.initializer ?: return null
+        if (property.hasModifier(KtTokens.CONST_KEYWORD)) {
+            val value = (initializer.evaluate() as? KaConstantValue.StringValue)?.value ?: return null
+            return value.takeIf { it.length <= limit && resourcePattern.matches(it) }
+        }
+        val literal = initializer as? KtStringTemplateExpression ?: return null
+        val entry = literal.entries.singleOrNull() as? KtLiteralStringTemplateEntry ?: return null
+        if (entry.textLength > limit) return null
+        return entry.text.takeIf(resourcePattern::matches)
+    }
+
     @OptIn(KaExperimentalApi::class)
     private val hoverDeclarationRenderer =
         KaDeclarationRendererForSource.WITH_SHORT_NAMES.with {
@@ -102,6 +131,7 @@ internal object ExpressionInfoQuery {
                                 DeclarationOriginMapper
                                     .run { map(declarationSymbol, snapshot) }
                                     ?.let { mapped -> DeclarationOriginMapper.run { mapped.origin() } },
+                            resourceId = resourceId(declaration, limits.detailTextBytes),
                             documentation = SymbolDocumentation.run { documentation(declarationSymbol, snapshot, limits.detailTextBytes) },
                         )
                     }
@@ -136,6 +166,7 @@ internal object ExpressionInfoQuery {
                         rendered,
                         signature = signature,
                         origin = origin,
+                        resourceId = resourceId(symbol?.psi, limits.detailTextBytes),
                         documentation = symbol?.let { SymbolDocumentation.run { documentation(it, snapshot, limits.detailTextBytes) } },
                     )
                 }

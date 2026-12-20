@@ -47,7 +47,8 @@ internal open class IdeDrawBuilder(
     protected val gitFieldFocusScroll = mutableMapOf<IdeGitField, Int>()
     protected var bottomScrollMaximum = 0
     private val scrollbars = mutableListOf<IdeScrollbar>()
-    private var hoverBounds: IdeRect? = null
+    var hoverBounds: IdeRect? = null
+        private set
     private var hoverScrollMaximum = 0
 
     fun scrollbar(

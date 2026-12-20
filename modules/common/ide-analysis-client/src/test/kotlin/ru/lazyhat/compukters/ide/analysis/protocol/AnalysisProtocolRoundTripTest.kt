@@ -416,6 +416,7 @@ class AnalysisProtocolRoundTripTest {
                             "val answer: kotlin.Int",
                             origin,
                             "The answer.\n@return 😀",
+                            resourceId = "minecraft:furnace",
                         ),
                         sourceLengths(),
                     ),

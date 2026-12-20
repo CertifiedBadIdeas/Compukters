@@ -90,6 +90,7 @@ class IdeScreenController(
     ) -> CompletableFuture<IdeTargetReply>? = { _, _, _, _ -> null },
     private val peripheralInspection: (IdeTargetReference) -> CompletableFuture<IdeTargetReply>? = { null },
     private val catalog: () -> Map<String, IdeBlock> = { IdeBlockCatalog.entries },
+    private val resourceLookup: (String) -> IdeBlock? = IdeBlockCatalog::lookup,
 ) {
     private val overlays =
         IdeLocalOverlays(
@@ -711,7 +712,7 @@ class IdeScreenController(
             IdeRenderer.extract(
                 state,
                 geometry,
-                blockLookup = { catalog()[it] },
+                blockLookup = resourceLookup,
                 prompt = prompt.state,
                 hoverScroll = hoverViewport.scroll,
                 hoverDocumentation = hoverViewport.documentation,

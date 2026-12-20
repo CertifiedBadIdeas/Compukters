@@ -1164,6 +1164,45 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `variable preview shares the Kotlin panel and suppresses unrelated line hints`() {
+        val id = "minecraft:furnace"
+        val range = EditorRange(4, 11)
+        val g = geometry()
+
+        fun render(
+            resource: String?,
+            source: String,
+        ): IdeDrawModel {
+            val editor =
+                semanticEditor(source) { identity, path ->
+                    IdeSemanticInteraction.Hover(
+                        IdeSemanticAnchor(identity, path, 0, 4, range),
+                        EditorExpressionInfo(path, range, "String", "val furnace: String", null, resourceId = resource),
+                    )
+                }
+            return IdeRenderer.extract(
+                workspaceState(editor, IdeBuildState.Idle),
+                g,
+                pointerX = g.editor.left + 10 * g.font.cellWidth,
+                pointerY = g.editor.top + 2,
+                blockLookup = { IdeBlock(it, it, { "Example" }, if (it == id) 3.5f else null, true) },
+            )
+        }
+        val declaration = "val furnace = \"$id\""
+        val preview = render(id, declaration)
+        val bounds = requireNotNull(preview.hoverBounds)
+        assertEquals(1, preview.panels.count { it.kind == IdePanelKind.Tooltip })
+        assertTrue(preview.text.any { it.kind == IdeTextKind.Hover && it.value.contains("furnace") })
+        assertTrue(preview.text.any { it.kind == IdeTextKind.Tooltip && it.value == id })
+        assertTrue(bounds.contains(preview.icons.single { it.itemId == id && it.bounds.width == 32 }.bounds))
+        val unrelated = render(null, declaration)
+        assertFalse(unrelated.text.any { it.kind == IdeTextKind.Tooltip })
+        val usage = render("minecraft:stick", "use(furnace)")
+        assertTrue(usage.text.any { it.value == "Item" })
+        assertTrue(usage.icons.any { it.itemId == "minecraft:stick" })
+    }
+
+    @Test
     fun `inferred type hover fits its content without a fixed minimum width`() {
         val range = EditorRange(0, 1)
         val editor =

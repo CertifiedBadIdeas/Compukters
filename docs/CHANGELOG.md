@@ -16,6 +16,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Inspect neighbouring blocks with `Drone.current.inspect(side)` and `detect(side)`.
   In the IDE, press Ctrl+Shift+B to search installed blocks and insert an ID into Kotlin.
   Hover a light pink block ID to preview its icon, hardness and tool requirement.
+  Hover a `val` or `const val` initialized with a block or item ID to see its preview alongside the Kotlin signature.
 - Ctrl-click types in signatures, enum entries and constructor properties such as `remaining` in the IDE.
   A declaration already in view keeps the editor in place.
 - Fly a Drone with `Drone.current.forward(10)` and inspect partial progress. The running program and `wlan0` travel with the block.

@@ -25,7 +25,7 @@ class IdeBlock(
     val id: String,
     val itemId: String?,
     val name: () -> String,
-    val hardness: Float,
+    val hardness: Float?,
     val needsTool: Boolean,
 ) {
     fun icon(
@@ -35,6 +35,15 @@ class IdeBlock(
 }
 
 internal object IdeBlockCatalog {
+    private val items by lazy {
+        BuiltInRegistries.ITEM.associate { item ->
+            val id = BuiltInRegistries.ITEM.getKey(item).toString()
+            id to IdeBlock(id, id, { item.defaultInstance.hoverName.string }, null, false)
+        }
+    }
+
+    fun lookup(id: String): IdeBlock? = entries[id] ?: items[id]
+
     // Registry keys are stable after bootstrap. Resolve the localized label only for a hovered entry.
     val entries by lazy {
         BuiltInRegistries.BLOCK

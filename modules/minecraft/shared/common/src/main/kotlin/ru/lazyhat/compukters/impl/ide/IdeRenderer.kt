@@ -947,32 +947,14 @@ object IdeRenderer {
             layer: Int,
         ): Boolean {
             val block = blockHints.firstOrNull { it.first.contains(x, y) }?.second ?: return false
-            val name = block.name()
-            val info =
-                if (block.hardness < 0) {
-                    "Unbreakable"
-                } else {
-                    "Hardness ${block.hardness}" + if (block.needsTool) " · Tool required for drops" else ""
-                }
-            val width = minOf(geometry.panel.width - 12, 56 + maxOf(uiWidth(name), uiWidth(block.id), uiWidth(info)))
-            val height = 3 * font.cellHeight + 16
+            val preview = IdeResourceCard(block, this, font)
+            val width = minOf(geometry.panel.width - 12, preview.width)
+            val height = preview.height
             val left = (x - 24).coerceIn(geometry.panel.left + 6, geometry.panel.right - width - 6)
             val top = if (y + height + 18 < geometry.panel.bottom) y + 14 else y - height - 14
             val bounds = IdeRect(left, top, left + width, top + height)
             panel(IdePanelKind.Tooltip, bounds, IdeColors.DIALOG, layer)
-            val mid = top + height / 2
-            icon(block.icon(IdeRect(left + 8, mid - 16, left + 40, mid + 16), layer + 1))
-            listOf(name, block.id, info).forEachIndexed { index, text ->
-                ui(
-                    IdeTextKind.Tooltip,
-                    fitUi(text, width - 56),
-                    left + 48,
-                    top + 8 + index * font.cellHeight,
-                    if (index == 0) IdeColors.TEXT else IdeColors.MUTED,
-                    bounds,
-                    layer + 1,
-                )
-            }
+            preview.draw(bounds, layer + 1)
             return true
         }
 
@@ -987,7 +969,7 @@ object IdeRenderer {
                     else -> 0
                 }
             val hovered = hitTargets.filter { it.zIndex >= minimumLayer && it.bounds.contains(pointerX, pointerY) }
-            if (minimumLayer == 0 && hovered.none { it.zIndex >= IdeDrawLayers.Z_POPUP } &&
+            if (hoverBounds == null && minimumLayer == 0 && hovered.none { it.zIndex >= IdeDrawLayers.Z_POPUP } &&
                 panels.none { it.zIndex >= IdeDrawLayers.Z_POPUP && it.bounds.contains(pointerX, pointerY) } &&
                 blockTooltip(pointerX, pointerY, Z_TOOLTIP)
             ) {

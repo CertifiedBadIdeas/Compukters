@@ -1026,10 +1026,19 @@ class IdeScreenControllerTest {
             )
         private val terminal = IdeTargetTerminalClient { }
         val host = Host(controller::close)
+        private val blocks = listOf("minecraft:stone", "compukters:drone").associateWith { IdeBlock(it, it, { "Block" }, 1f, true) }
         val ui =
-            IdeScreenController(controller, preferences, terminal, IdeVisibleLatencyTrace.None, host, request, rename, catalog = {
-                listOf("minecraft:stone", "compukters:drone").associateWith { IdeBlock(it, it, { "Block" }, 1f, true) }
-            })
+            IdeScreenController(
+                controller,
+                preferences,
+                terminal,
+                IdeVisibleLatencyTrace.None,
+                host,
+                request,
+                rename,
+                catalog = { blocks },
+                resourceLookup = blocks::get,
+            )
 
         init {
             controller.start()

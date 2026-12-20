@@ -865,6 +865,7 @@ private class MessageSink {
             nullableString(info.signature)
             nullableOrigin(info.origin)
             nullableString(info.documentation)
+            nullableString(info.resourceId)
         }
     }
 
@@ -1327,6 +1328,7 @@ private class MessageSource(
                 string(context.limits.detailTextBytes),
                 nullableString(context.limits.detailTextBytes),
                 nullableOrigin(),
+                nullableString(context.limits.detailTextBytes),
                 nullableString(context.limits.detailTextBytes),
             )
         }

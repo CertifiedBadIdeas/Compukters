@@ -34,6 +34,53 @@ import kotlin.test.assertTrue
 
 class ExpressionInfoQueryTest {
     @Test
+    fun `constant IDs retain their value on declaration and qualified reference`() {
+        val source =
+            """
+            const val STICK = "minecraft:stick"
+            object Ids {
+                const val FURNACE = "minecraft:" + "furnace"
+            }
+            fun main() { println(Ids.FURNACE); println(STICK) }
+            """.trimIndent()
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            fun at(offset: Int): String? {
+                val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), offset)
+                return assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value).resourceId
+            }
+            for ((name, id) in listOf("FURNACE" to "minecraft:furnace", "STICK" to "minecraft:stick")) {
+                assertEquals(id, at(source.indexOf(name)))
+                assertEquals(id, at(source.lastIndexOf(name)))
+            }
+        }
+    }
+
+    @Test
+    fun `hover identifies only a resolved immutable ID including shadowed and cross-file uses`() {
+        val source =
+            """
+            fun main() {
+                println(target)
+                val target = "minecraft:furnace"
+                println(target)
+                var changing = "minecraft:stone"
+                val computed = "minecraft:" + "stone"
+                val ordinary = "hello"
+            }
+            """.trimIndent()
+        K2QueryFixture.source("main.kt" to source, "ids.kt" to "val target = \"minecraft:stick\"").use { fixture ->
+            fun at(offset: Int): String? {
+                val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), offset)
+                return assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value).resourceId
+            }
+            assertEquals("minecraft:stick", at(source.indexOf("target")))
+            assertEquals("minecraft:furnace", at(source.indexOf("target =")))
+            assertEquals("minecraft:furnace", at(source.lastIndexOf("target")))
+            for (name in listOf("changing", "computed", "ordinary")) assertEquals(null, at(source.indexOf(name)))
+        }
+    }
+
+    @Test
     fun `attached console resolves the internal helper used by a public overload`() {
         val project = "fun main() { println(\"hello\") }"
         val (path, text) =

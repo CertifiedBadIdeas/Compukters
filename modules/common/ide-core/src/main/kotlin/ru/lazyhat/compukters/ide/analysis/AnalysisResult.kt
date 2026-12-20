@@ -47,6 +47,7 @@ data class EditorExpressionInfo(
     val signature: String?,
     val origin: DeclarationOrigin?,
     val documentation: String? = null,
+    val resourceId: String? = null,
 ) {
     init {
         VirtualSourcePath.kotlin(path.value)
@@ -55,6 +56,7 @@ data class EditorExpressionInfo(
         strictUtf8Size(renderedType)
         signature?.let(::strictUtf8Size)
         documentation?.let(::strictUtf8Size)
+        resourceId?.let(::strictUtf8Size)
     }
 }
 
@@ -168,6 +170,9 @@ sealed interface AnalysisResult {
                     require(strictUtf8Size(info.renderedType) <= limits.maxDetailUtf8Bytes) { "rendered type exceeds limit" }
                     info.signature?.let { signature ->
                         require(strictUtf8Size(signature) <= limits.maxDetailUtf8Bytes) { "expression signature exceeds limit" }
+                    }
+                    info.resourceId?.let {
+                        require(strictUtf8Size(it) <= limits.maxDetailUtf8Bytes) { "resource ID exceeds limit" }
                     }
                     info.documentation?.let {
                         require(strictUtf8Size(it) <= limits.maxDetailUtf8Bytes) { "expression documentation exceeds limit" }
