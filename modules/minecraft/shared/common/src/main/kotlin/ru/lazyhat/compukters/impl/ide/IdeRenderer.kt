@@ -83,6 +83,7 @@ object IdeRenderer {
         peripheralPicker: IdePeripheralPickerView? = null,
         hoverScroll: Int = 0,
         hoverDocumentation: IdeHoverDocumentation? = null,
+        blockLookup: (String) -> IdeBlock? = { null },
     ): IdeDrawModel {
         val output =
             Builder(
@@ -99,6 +100,7 @@ object IdeRenderer {
                 hoverScroll,
                 hoverDocumentation,
             )
+        output.blockLookup = blockLookup
         if (state.page == IdePageState.Opening) {
             output.background()
             return output.build()
@@ -149,7 +151,9 @@ object IdeRenderer {
         if (statusDetails != null && dialog == null && prompt == null) {
             IdeStatusDetailsRenderer.draw(output, geometry.panel, statusDetails)
         } else if (quickOpen != null) {
+            output.blockHints.clear()
             output.quickOpen(quickOpen)
+            if (pointerX != null && pointerY != null) output.blockTooltip(pointerX, pointerY, Z_DIALOG_TEXT + 1)
         } else if (prompt != null) {
             output.prompt(prompt)
         } else if (dialog != null) {
@@ -937,6 +941,41 @@ object IdeRenderer {
             }
         }
 
+        fun blockTooltip(
+            x: Int,
+            y: Int,
+            layer: Int,
+        ): Boolean {
+            val block = blockHints.firstOrNull { it.first.contains(x, y) }?.second ?: return false
+            val name = block.name()
+            val info =
+                if (block.hardness < 0) {
+                    "Unbreakable"
+                } else {
+                    "Hardness ${block.hardness}" + if (block.needsTool) " · Tool required for drops" else ""
+                }
+            val width = minOf(geometry.panel.width - 12, 56 + maxOf(uiWidth(name), uiWidth(block.id), uiWidth(info)))
+            val height = 3 * font.cellHeight + 16
+            val left = (x - 24).coerceIn(geometry.panel.left + 6, geometry.panel.right - width - 6)
+            val top = if (y + height + 18 < geometry.panel.bottom) y + 14 else y - height - 14
+            val bounds = IdeRect(left, top, left + width, top + height)
+            panel(IdePanelKind.Tooltip, bounds, IdeColors.DIALOG, layer)
+            val mid = top + height / 2
+            icon(block.icon(IdeRect(left + 8, mid - 16, left + 40, mid + 16), layer + 1))
+            listOf(name, block.id, info).forEachIndexed { index, text ->
+                ui(
+                    IdeTextKind.Tooltip,
+                    fitUi(text, width - 56),
+                    left + 48,
+                    top + 8 + index * font.cellHeight,
+                    if (index == 0) IdeColors.TEXT else IdeColors.MUTED,
+                    bounds,
+                    layer + 1,
+                )
+            }
+            return true
+        }
+
         fun tooltip(
             pointerX: Int,
             pointerY: Int,
@@ -948,6 +987,12 @@ object IdeRenderer {
                     else -> 0
                 }
             val hovered = hitTargets.filter { it.zIndex >= minimumLayer && it.bounds.contains(pointerX, pointerY) }
+            if (minimumLayer == 0 && hovered.none { it.zIndex >= IdeDrawLayers.Z_POPUP } &&
+                panels.none { it.zIndex >= IdeDrawLayers.Z_POPUP && it.bounds.contains(pointerX, pointerY) } &&
+                blockTooltip(pointerX, pointerY, Z_TOOLTIP)
+            ) {
+                return
+            }
             val target = hovered.filter { it.tooltip != null }.maxByOrNull { it.zIndex } ?: return
             val diagnosticTargets = hovered.filter { it.diagnostic != null }
             if (diagnosticTargets.isNotEmpty()) {
@@ -1581,10 +1626,18 @@ object IdeRenderer {
                             Z_DIALOG + 3,
                         )
                 }
+                val labelX =
+                    if (path is QuickChoice.Block) {
+                        icon(path.entry.icon(IdeRect(row.left + 6, top + 5, row.left + 26, top + 25), Z_DIALOG_TEXT))
+                        blockHints += row to path.entry
+                        row.left + 32
+                    } else {
+                        row.left + 8
+                    }
                 ui(
                     IdeTextKind.Dialog,
                     if (view.blocks) path.value.substringAfter(':') else path.value.substringAfterLast('/'),
-                    row.left + 8,
+                    labelX,
                     font.centeredCellTop(row, rows = 2),
                     clip = row,
                     z = Z_DIALOG_TEXT,
@@ -1592,7 +1645,7 @@ object IdeRenderer {
                 ui(
                     IdeTextKind.Dialog,
                     path.value,
-                    row.left + 8,
+                    labelX,
                     font.centeredCellTop(row, rows = 2) + font.cellHeight,
                     IdeColors.MUTED,
                     row,

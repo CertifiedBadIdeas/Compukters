@@ -89,11 +89,7 @@ class IdeScreenController(
         String,
     ) -> CompletableFuture<IdeTargetReply>? = { _, _, _, _ -> null },
     private val peripheralInspection: (IdeTargetReference) -> CompletableFuture<IdeTargetReply>? = { null },
-    private val blockIds: () -> List<String> = {
-        net.minecraft.core.registries.BuiltInRegistries.BLOCK
-            .keySet()
-            .map { it.toString() }
-    },
+    private val catalog: () -> Map<String, IdeBlock> = { IdeBlockCatalog.entries },
 ) {
     private val overlays =
         IdeLocalOverlays(
@@ -715,6 +711,7 @@ class IdeScreenController(
             IdeRenderer.extract(
                 state,
                 geometry,
+                blockLookup = { catalog()[it] },
                 prompt = prompt.state,
                 hoverScroll = hoverViewport.scroll,
                 hoverDocumentation = hoverViewport.documentation,
@@ -1134,7 +1131,7 @@ class IdeScreenController(
         input.pointerActivity()
         terminalOverlay.focusLost()
         controller.dispatch(IdeCommand.EditorFocusLost)
-        if (blocks) quickOpen.openBlocks(workspace, blockIds()) else quickOpen.open(workspace)
+        if (blocks) quickOpen.openBlocks(workspace, catalog().values) else quickOpen.open(workspace)
         host.clearFocus()
         return true
     }

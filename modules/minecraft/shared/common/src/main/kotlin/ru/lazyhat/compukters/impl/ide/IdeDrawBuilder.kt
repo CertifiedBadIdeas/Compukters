@@ -33,6 +33,8 @@ internal open class IdeDrawBuilder(
     val hoverScroll: Int = 0,
     val hoverDocumentation: IdeHoverDocumentation? = null,
 ) {
+    var blockLookup: (String) -> IdeBlock? = { null }
+    val blockHints = mutableListOf<Pair<IdeRect, IdeBlock>>()
     protected val panels = mutableListOf<IdePanelDraw>()
     protected val text = mutableListOf<IdeTextDraw>()
     protected val fills = mutableListOf<IdeFillDraw>()

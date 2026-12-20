@@ -694,13 +694,39 @@ class IdeScreenControllerTest {
             val before = editor().visibleLines
             assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.B, IdeModifier.CONTROL or IdeModifier.SHIFT)))
             ui.charTyped(IdeCharacterInput("COMPUKTERS:dr"))
-            val rows = ui.frame(0, 0).model.text
+            val catalog = ui.frame(0, 0).model
+            val rows = catalog.text
+            assertTrue(catalog.icons.any { it.itemId == "compukters:drone" && it.bounds.width == 20 })
             assertTrue(rows.any { it.value == "compukters:drone" })
             assertFalse(rows.any { it.value == "minecraft:stone" })
             ui.keyPressed(IdeKeyInput(IdeKeyCode.ENTER))
             assertTrue(editor().visibleLines.any { it.contains("\"compukters:drone\"") })
+            val code = ui.frame(0, 0)
+            assertTrue(code.model.text.any { it.color == IdeColors.BLOCK_ID && it.value.contains("compukters:drone") })
+            val icon = code.model.icons.single { it.itemId == "compukters:drone" }
+            val hover =
+                ui
+                    .frame(
+                        code.viewport.toMinecraftX(icon.bounds.right + 80.0).toInt(),
+                        code.viewport.toMinecraftY(icon.bounds.top + 4.0).toInt(),
+                    ).model
+            assertTrue(hover.icons.any { it.itemId == "compukters:drone" && it.bounds.width == 32 })
+            assertTrue(hover.text.any { it.kind == IdeTextKind.Tooltip && it.value == "compukters:drone" })
             ui.keyPressed(IdeKeyInput(IdeKeyCode.Z, IdeModifier.CONTROL))
             assertEquals(before, editor().visibleLines)
+            ui.charTyped(IdeCharacterInput("// \"minecraft:stone\""))
+            assertFalse(
+                ui
+                    .frame(0, 0)
+                    .model.icons
+                    .any { it.itemId == "minecraft:stone" },
+            )
+            assertFalse(
+                ui
+                    .frame(0, 0)
+                    .model.text
+                    .any { it.color == IdeColors.BLOCK_ID },
+            )
         }
     }
 
@@ -1001,8 +1027,8 @@ class IdeScreenControllerTest {
         private val terminal = IdeTargetTerminalClient { }
         val host = Host(controller::close)
         val ui =
-            IdeScreenController(controller, preferences, terminal, IdeVisibleLatencyTrace.None, host, request, rename, blockIds = {
-                listOf("minecraft:stone", "compukters:drone")
+            IdeScreenController(controller, preferences, terminal, IdeVisibleLatencyTrace.None, host, request, rename, catalog = {
+                listOf("minecraft:stone", "compukters:drone").associateWith { IdeBlock(it, it, { "Block" }, 1f, true) }
             })
 
         init {

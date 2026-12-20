@@ -25,6 +25,8 @@ import ru.lazyhat.compukters.ide.client.state.IdeDiagnostics
 import ru.lazyhat.compukters.ide.client.state.IdeEditorSource
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.editor.EditorRange
+import ru.lazyhat.compukters.ide.highlight.KotlinLexicalKind
+import ru.lazyhat.compukters.ide.highlight.LexicalSpan
 import ru.lazyhat.compukters.impl.ide.IdeDrawLayers.Z_CARET
 import ru.lazyhat.compukters.impl.ide.IdeDrawLayers.Z_CLIP
 import ru.lazyhat.compukters.impl.ide.IdeDrawLayers.Z_CONTENT
@@ -113,6 +115,7 @@ internal class IdeEditorRenderer(
                 IdeColors.LINE_NUMBER,
                 bounds,
             )
+            var gutterFree = diagnostic == null
             editor.gitLineChanges.forEach { change ->
                 val deleted = change.kind == ru.lazyhat.compukters.ide.git.GitLineChangeKind.Deleted
                 val anchor = change.firstLine.coerceAtMost(editor.totalLines - 1)
@@ -124,6 +127,7 @@ internal class IdeEditorRenderer(
                             lineNumber.toLong() < change.firstLine.toLong() + change.lineCount
                     }
                 if (applies) {
+                    gutterFree = false
                     val top = if (deleted && change.firstLine >= editor.totalLines) rowTop + font.cellHeight - 2 else rowTop
                     val marker = IdeRect(codeLeft - 5, top, codeLeft - 2, if (deleted) top + 2 else rowTop + font.cellHeight)
                     val color =
@@ -137,7 +141,8 @@ internal class IdeEditorRenderer(
             }
             occurrenceHighlights(editor, line, lineStart, codeLeft, rowTop)
             selection(editor, line, lineStart, rowTop)
-            styledLine(editor, lineNumber, line, lineStart, y, diagnosticSpans)
+            val blocks = blockLiterals(lineNumber, line)
+            styledLine(editor, lineNumber, line, lineStart, y, diagnosticSpans, blocks)
             diagnosticRenderer.draw(diagnosticSpans, line, lineStart, rowTop)
             while (usageIndex < counts.size && counts[usageIndex].range.startUtf16 < lineStart) usageIndex++
             var usageX = codeLeft + (visualColumns(line) - editor.firstVisibleColumn + 2) * font.cellWidth
@@ -164,6 +169,7 @@ internal class IdeEditorRenderer(
                 }
                 usageX = right + 2 * font.cellWidth
             }
+            if (blocks.isNotEmpty()) blockIcons(blocks, line, rowTop, gutterFree, usageX)
             if (caretVisible && caretBelongsToLine) {
                 val local = (editor.caretUtf16 - lineStart).coerceAtMost(line.length)
                 val edge = source.xAt(line, local)
@@ -204,6 +210,61 @@ internal class IdeEditorRenderer(
             Z_TEXT + 1,
         )
         IdeEditorPopups(output, geometry, source).draw(editor, diagnostics)
+    }
+
+    private fun blockLiterals(
+        lineNumber: Int,
+        line: String,
+    ): Map<LexicalSpan, IdeBlock> {
+        if (':' !in line || '"' !in line) return emptyMap()
+        val spans =
+            editor.lexical.lines
+                .getOrNull(lineNumber)
+                ?.spans ?: return emptyMap()
+        val matches = mutableMapOf<LexicalSpan, IdeBlock>()
+        for (span in spans) {
+            val quotes =
+                when (span.kind) {
+                    KotlinLexicalKind.String -> 1
+                    KotlinLexicalKind.MultilineString -> 3
+                    else -> continue
+                }
+            val start = span.startUtf16
+            val end = span.endUtf16
+            if (end > line.length || end - start <= 2 * quotes || line[start] != '"' || line[end - 1] != '"') continue
+            val id = line.substring(start + quotes, end - quotes)
+            if (':' !in id) continue
+            matches[span] = output.blockLookup(id) ?: continue
+        }
+        return matches
+    }
+
+    private fun blockIcons(
+        blocks: Map<LexicalSpan, IdeBlock>,
+        line: String,
+        top: Int,
+        gutterFree: Boolean,
+        afterLine: Int,
+    ) {
+        val bottom = top + font.cellHeight
+        var next = afterLine
+        var free = gutterFree
+        for ((span, block) in blocks) {
+            val left = source.xAt(line, span.startUtf16)
+            val right = source.xAt(line, span.endUtf16)
+            source.clipCode(IdeRect(left, top, right, bottom))?.let { output.blockHints += it to block }
+            val size = minOf(font.cellHeight, 2 * font.cellWidth)
+            val x = if (free) source.codeLeft - size else maxOf(next, source.codeLeft).also { next = it + size + 2 }
+            if (x + size <= source.codeBounds.right) {
+                val bounds = IdeRect(x, top, x + size, top + size)
+                output.icon(block.icon(bounds, Z_TEXT))
+                output.blockHints += bounds to block
+            }
+            free = false
+        }
+        if (blocks.size == 1 && source.codeLeft < source.codeBounds.right) {
+            output.blockHints += IdeRect(source.codeLeft, top, source.codeBounds.right, bottom) to blocks.values.first()
+        }
     }
 
     private fun selection(
@@ -265,6 +326,7 @@ internal class IdeEditorRenderer(
         lineStart: Int,
         y: Int,
         diagnostics: List<IdeDiagnosticSpan>,
+        blocks: Map<LexicalSpan, IdeBlock>,
     ) {
         if (line.isEmpty()) return
         val lexical = editor.lexical.lines.getOrNull(lineIndex)
@@ -297,7 +359,8 @@ internal class IdeEditorRenderer(
         }
         boundaries.zipWithNext().forEach { (start, end) ->
             if (end <= start) return@forEach
-            val lexicalKind = lexical?.spans?.firstOrNull { start >= it.startUtf16 && start < it.endUtf16 }?.kind
+            val span = lexical?.spans?.firstOrNull { start >= it.startUtf16 && start < it.endUtf16 }
+            val lexicalKind = span?.kind
             val semanticToken =
                 semantic
                     ?.semanticTokens
@@ -329,6 +392,8 @@ internal class IdeEditorRenderer(
                     IdeSourceStyles.diagnosticColor(unresolved.row.diagnostic.severity)
                 } else if (linked) {
                     IdeColors.HYPERLINK
+                } else if (span != null && span in blocks) {
+                    IdeColors.BLOCK_ID
                 } else {
                     IdeSourceStyles.styleColor(resolved)
                 },

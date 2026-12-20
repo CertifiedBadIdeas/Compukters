@@ -235,6 +235,9 @@ fun main() {
 In the IDE, open a writable Kotlin file and press **Ctrl+Shift+B** or click **Blocks…**.
 Search by block name or mod namespace, for example `minecraft:`. Select an entry
 and press Enter or double-click to insert the quoted block ID at the caret.
+Known IDs appear in light pink with an icon. Hover the line to see the localized name,
+ID, base hardness and tool requirement. On lines with multiple IDs, hover the
+specific string or icon. Blocks without an item use a generic icon.
 
 ```kotlin
 import compukter.drone.Drone

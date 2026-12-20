@@ -33,8 +33,10 @@ sealed interface QuickChoice {
     }
 
     data class Block(
-        override val value: String,
-    ) : QuickChoice
+        val entry: IdeBlock,
+    ) : QuickChoice {
+        override val value get() = entry.id
+    }
 }
 
 class IdeQuickOpen : AutoCloseable {
@@ -60,12 +62,12 @@ class IdeQuickOpen : AutoCloseable {
 
     fun openBlocks(
         workspace: IdeWorkspaceView,
-        ids: List<String>,
+        entries: Collection<IdeBlock>,
     ) {
         close()
         project = workspace.project.directoryName
         target = workspace.activeFile
-        blocks = ids.sorted().map { QuickChoice.Block(it) }
+        blocks = entries.map { QuickChoice.Block(it) }
         editor = IdeTextField("", 256)
         search()
     }
