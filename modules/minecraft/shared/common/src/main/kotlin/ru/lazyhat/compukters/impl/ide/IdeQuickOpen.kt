@@ -23,13 +23,28 @@ import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 import ru.lazyhat.compukters.ide.project.tree.ProjectFileSearch
 import ru.lazyhat.compukters.ide.project.tree.ProjectTree
 
-/** Modal file navigation owns only query/selection, not another project filesystem model. */
+sealed interface QuickChoice {
+    val value: String
+
+    data class File(
+        val path: ProjectPath,
+    ) : QuickChoice {
+        override val value get() = path.value
+    }
+
+    data class Block(
+        override val value: String,
+    ) : QuickChoice
+}
+
 class IdeQuickOpen : AutoCloseable {
     private var editor: IdeTextField? = null
     private var project: String? = null
     private var tree: ProjectTree? = null
     private var preferred: List<ProjectPath> = emptyList()
-    private var results: List<ProjectPath> = emptyList()
+    private var blocks: List<QuickChoice.Block>? = null
+    private var target: ProjectPath? = null
+    private var results: List<QuickChoice> = emptyList()
     private var selected = 0
     private var first = 0
     val visible: Boolean get() = editor != null
@@ -43,10 +58,26 @@ class IdeQuickOpen : AutoCloseable {
         search()
     }
 
+    fun openBlocks(
+        workspace: IdeWorkspaceView,
+        ids: List<String>,
+    ) {
+        close()
+        project = workspace.project.directoryName
+        target = workspace.activeFile
+        blocks = ids.sorted().map { QuickChoice.Block(it) }
+        editor = IdeTextField("", 256)
+        search()
+    }
+
     fun synchronize(workspace: IdeWorkspaceView?) {
         if (!visible) return
         if (workspace == null || workspace.project.directoryName != project) {
             close()
+            return
+        }
+        if (blocks != null) {
+            if (workspace.activeFile != target) close()
             return
         }
         if (workspace.tree !== tree) {
@@ -58,7 +89,15 @@ class IdeQuickOpen : AutoCloseable {
     }
 
     private fun search() {
-        results = tree?.let { ProjectFileSearch.search(it.flatten(), editor?.view()?.text ?: "", preferred) } ?: emptyList()
+        val query = editor?.view()?.text.orEmpty()
+        val catalog = blocks
+        results =
+            if (catalog != null) {
+                val filter = query.trim().lowercase()
+                if (filter.isEmpty()) catalog else catalog.filter { filter in it.value }
+            } else {
+                tree?.let { ProjectFileSearch.search(it.flatten(), query, preferred).map { QuickChoice.File(it) } }.orEmpty()
+            }
         selected = 0
         first = 0
     }
@@ -70,7 +109,7 @@ class IdeQuickOpen : AutoCloseable {
         if (selected < first) first = selected
         if (selected >= first + geometry.rows) first = selected - geometry.rows + 1
         first = first.coerceIn(0, (results.size - geometry.rows).coerceAtLeast(0))
-        return IdeQuickOpenView(field.view(), results, selected, first)
+        return IdeQuickOpenView(field.view(), results, selected, first, blocks != null)
     }
 
     fun type(text: String) {
@@ -119,7 +158,7 @@ class IdeQuickOpen : AutoCloseable {
         panel: IdeRect,
         shift: Boolean,
         doubleClick: Boolean,
-    ): ProjectPath? {
+    ): QuickChoice? {
         val geometry = IdeQuickOpenGeometry.compute(panel)
         val field = editor ?: return null
         if (field.press(x, y, geometry.field, shift, doubleClick)) return null
@@ -155,11 +194,13 @@ class IdeQuickOpen : AutoCloseable {
         if (geometry.list.containsPoint(x, y)) selected = (selected + direction * 3).coerceIn(0, (results.size - 1).coerceAtLeast(0))
     }
 
-    fun takeSelected(): ProjectPath? = results.getOrNull(selected)?.also { close() }
+    fun takeSelected(): QuickChoice? = results.getOrNull(selected)?.also { close() }
 
     override fun close() {
         editor?.close()
         editor = null
+        blocks = null
+        target = null
         tree = null
         project = null
         results = emptyList()
@@ -171,9 +212,10 @@ class IdeQuickOpen : AutoCloseable {
 
 data class IdeQuickOpenView(
     val field: IdeTextFieldView,
-    val results: List<ProjectPath>,
+    val results: List<QuickChoice>,
     val selected: Int,
     val first: Int,
+    val blocks: Boolean,
 )
 
 data class IdeQuickOpenGeometry(

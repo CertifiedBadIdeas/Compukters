@@ -653,6 +653,7 @@ class IdeInputAdapter(
             IdeHitAction.OpenProject,
             IdeHitAction.ProjectSwitcher,
             IdeHitAction.QuickOpen,
+            IdeHitAction.BlockCatalog,
             IdeHitAction.StatusDetails,
             IdeHitAction.CreateText,
             IdeHitAction.CreateDirectory,

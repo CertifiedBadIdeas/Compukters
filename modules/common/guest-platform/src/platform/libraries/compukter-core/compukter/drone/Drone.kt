@@ -7,6 +7,7 @@
 package compukter.drone
 
 import compukter.concurrent.Tasks
+import compukter.peripheral.Side
 
 public enum class MoveError { BLOCKED, OCCUPIED, UNLOADED, OUT_OF_WORLD, ATTACHED, UNAVAILABLE }
 
@@ -39,6 +40,20 @@ public object Drone {
 }
 
 public value class DroneController internal constructor(private val index: Int) {
+    public fun detect(side: Side): Boolean = checkedProbe(Probe.detect(side.index)) != ""
+
+    public fun inspect(side: Side): BlockInfo? {
+        val snapshot = checkedProbe(Probe.inspect(side.index))
+        if (snapshot == "") return null
+        val fields = snapshot.split('|')
+        return BlockInfo(fields[0], fields[1].toInt() / 1000.0f, fields[2] == "true", fields[3], fields[4])
+    }
+
+    private fun checkedProbe(value: String): String {
+        if (value.startsWith("!")) throw IllegalStateException("Cannot inspect block: $value")
+        return value
+    }
+
     public fun forward(steps: Int = 1): MoveResult = move(1, steps)
     public fun back(steps: Int = 1): MoveResult = move(2, steps)
     public fun left(steps: Int = 1): MoveResult = move(3, steps)
@@ -73,4 +88,27 @@ public value class DroneController internal constructor(private val index: Int) 
 
 private object Drive {
     external fun command(action: Int): Int
+}
+
+public value class BlockInfo internal constructor(
+    public val id: String,
+    public val hardness: Float,
+    public val requiresCorrectToolForDrops: Boolean,
+    private val states: String,
+    private val tagIds: String,
+) {
+    public val properties: List<String> get() = if (states == "") emptyList() else states.split(',')
+    public val tags: List<String> get() = if (tagIds == "") emptyList() else tagIds.split(',')
+
+    public fun property(name: String): String? {
+        for (entry in properties) {
+            if (entry.substringBefore('=') == name) return entry.substringAfter('=')
+        }
+        return null
+    }
+}
+
+private object Probe {
+    external fun detect(side: Int): String
+    external fun inspect(side: Int): String
 }

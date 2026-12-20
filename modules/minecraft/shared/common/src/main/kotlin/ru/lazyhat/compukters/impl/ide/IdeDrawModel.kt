@@ -114,6 +114,7 @@ enum class IdeHitAction {
     PeripheralLookupType,
     StatusDetails,
     QuickOpen,
+    BlockCatalog,
     ScaleAuto,
     ScaleTwo,
     ScaleThree,

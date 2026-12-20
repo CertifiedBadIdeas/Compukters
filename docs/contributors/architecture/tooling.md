@@ -351,7 +351,9 @@ Control styles share drawing and hit bounds through `IdeControls`. Text fitting 
 code-point budget rather than allocating an entire long status message.
 
 `IdeLocalOverlays` owns prompt, quick-open and status-details precedence and routes their input before workspace
-interaction. Domain dialogs and project transitions retire incompatible local details. `IdeStatusDetails` receives
+interaction. Quick-open shares query editing, selection and scrolling between file navigation and the block catalog.
+The catalog reads client block registry keys when opened and inserts the selected quoted ID as one editor edit.
+Changing the active file dismisses a pending block choice. Domain dialogs and project transitions retire incompatible local details. `IdeStatusDetails` receives
 the current status bar activity and full messages on each synchronization. It owns scrolling and closure and
 copies the complete live text. Its renderer disables underlying controls while the window is open.
 

@@ -22,6 +22,17 @@ transports and checkpoint formats stay unchanged. The drive handles requests
 before dispatch to position-bound process hosts. The server validates the
 current housing and enforces the cooldown across moves.
 
+## Built-in drone block probe
+
+`compukters:block-probe` 1.0 uses two suspending (I32) → STRING calls on the
+existing host transport. Both take the cargo Side index 0–5. Empty means air.
+Operation 0 returns `1` for non-air. Operation 1 reads one block state and returns
+`id|hardnessMilli|requiresCorrectToolForDrops|properties|tags`. Property pairs
+(`key=value`) and tag IDs are sorted, comma-separated lists. Registry IDs and
+serialized state tokens exclude the list and field delimiters. No block entity
+payload crosses the boundary. The guest raises on `!unavailable`, `!out_of_world`,
+`!unloaded` or `!too_large` (over 16384 characters).
+
 ## Built-in drone cargo
 
 `compukters:cargo` 1.0 uses the existing suspending host transport. All inputs

@@ -1537,13 +1537,20 @@ object IdeRenderer {
             val picker = IdeQuickOpenGeometry.compute(geometry.panel)
             val bounds = picker.bounds
             panel(IdePanelKind.Dialog, bounds, IdeColors.DIALOG, Z_DIALOG)
-            ui(IdeTextKind.Dialog, "Open file", bounds.left + 12, bounds.top + 12, clip = bounds, z = Z_DIALOG_TEXT)
+            ui(
+                IdeTextKind.Dialog,
+                if (view.blocks) "Block catalog" else "Open file",
+                bounds.left + 12,
+                bounds.top + 12,
+                clip = bounds,
+                z = Z_DIALOG_TEXT,
+            )
             val field = IdeTextFields.draw(view.field, picker.field, Z_DIALOG + 1, font)
             fills += field.fills
             text += field.text
             ui(
                 IdeTextKind.Dialog,
-                "${view.results.size} files shown · filter by name or path",
+                if (view.blocks) "${view.results.size} blocks · filter by mod or ID" else "${view.results.size} files shown · filter by name or path",
                 bounds.left + 12,
                 bounds.top + 62,
                 IdeColors.MUTED,
@@ -1553,7 +1560,7 @@ object IdeRenderer {
             if (view.results.isEmpty()) {
                 ui(
                     IdeTextKind.Dialog,
-                    "No matching files",
+                    if (view.blocks) "No matching blocks" else "No matching files",
                     picker.list.left + 8,
                     picker.list.top + 10,
                     IdeColors.MUTED,
@@ -1561,7 +1568,7 @@ object IdeRenderer {
                     Z_DIALOG_TEXT,
                 )
             }
-            view.results.drop(view.first).take(picker.rows).forEachIndexed { index, path ->
+            view.results.asSequence().drop(view.first).take(picker.rows).forEachIndexed { index, path ->
                 val top = picker.list.top + index * IdeQuickOpenGeometry.ROW_HEIGHT
                 val row = IdeRect(picker.list.left, top, picker.list.right, top + IdeQuickOpenGeometry.ROW_HEIGHT)
                 if (view.first + index == view.selected) {
@@ -1576,7 +1583,7 @@ object IdeRenderer {
                 }
                 ui(
                     IdeTextKind.Dialog,
-                    path.value.substringAfterLast('/'),
+                    if (view.blocks) path.value.substringAfter(':') else path.value.substringAfterLast('/'),
                     row.left + 8,
                     font.centeredCellTop(row, rows = 2),
                     clip = row,
@@ -1594,7 +1601,7 @@ object IdeRenderer {
             }
             ui(
                 IdeTextKind.Dialog,
-                "↑↓ select   Enter open   Esc cancel",
+                if (view.blocks) "↑↓ select   Enter insert ID   Esc cancel" else "↑↓ select   Enter open   Esc cancel",
                 bounds.left + 12,
                 bounds.bottom - 17,
                 IdeColors.MUTED,

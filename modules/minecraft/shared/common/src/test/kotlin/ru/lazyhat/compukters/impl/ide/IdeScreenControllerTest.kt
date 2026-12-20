@@ -679,6 +679,32 @@ class IdeScreenControllerTest {
     }
 
     @Test
+    fun `block catalog filters by namespace and inserts a quoted ID as one edit`() {
+        Fixture().use { fixture ->
+            fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
+            fixture.awaitWorkspace()
+            val main =
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/main.kt")
+            fixture.controller.dispatch(IdeCommand.OpenFile(main))
+            fixture.awaitFile(main)
+            val ui = fixture.ui
+
+            fun editor() = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
+            val before = editor().visibleLines
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.B, IdeModifier.CONTROL or IdeModifier.SHIFT)))
+            ui.charTyped(IdeCharacterInput("COMPUKTERS:dr"))
+            val rows = ui.frame(0, 0).model.text
+            assertTrue(rows.any { it.value == "compukters:drone" })
+            assertFalse(rows.any { it.value == "minecraft:stone" })
+            ui.keyPressed(IdeKeyInput(IdeKeyCode.ENTER))
+            assertTrue(editor().visibleLines.any { it.contains("\"compukters:drone\"") })
+            ui.keyPressed(IdeKeyInput(IdeKeyCode.Z, IdeModifier.CONTROL))
+            assertEquals(before, editor().visibleLines)
+        }
+    }
+
+    @Test
     fun `quick open searches collapsed files consumes modal input and activates the selected path`() {
         Fixture().use { fixture ->
             val main =
@@ -974,7 +1000,10 @@ class IdeScreenControllerTest {
             )
         private val terminal = IdeTargetTerminalClient { }
         val host = Host(controller::close)
-        val ui = IdeScreenController(controller, preferences, terminal, IdeVisibleLatencyTrace.None, host, request, rename)
+        val ui =
+            IdeScreenController(controller, preferences, terminal, IdeVisibleLatencyTrace.None, host, request, rename, blockIds = {
+                listOf("minecraft:stone", "compukters:drone")
+            })
 
         init {
             controller.start()

@@ -89,10 +89,15 @@ class IdeScreenController(
         String,
     ) -> CompletableFuture<IdeTargetReply>? = { _, _, _, _ -> null },
     private val peripheralInspection: (IdeTargetReference) -> CompletableFuture<IdeTargetReply>? = { null },
+    private val blockIds: () -> List<String> = {
+        net.minecraft.core.registries.BuiltInRegistries.BLOCK
+            .keySet()
+            .map { it.toString() }
+    },
 ) {
     private val overlays =
         IdeLocalOverlays(
-            ::openQuickFile,
+            ::acceptChoice,
             ::confirmPrompt,
             { event, doubleClick, geometry ->
                 input.pointerClicked(event.x(), event.y(), event.modifiers(), pointerContext(geometry), doubleClick)
@@ -481,11 +486,11 @@ class IdeScreenController(
             if ((controller.viewState().page as? IdePageState.Workspace)?.value?.git?.menu == null) focusArea = IdeFocusArea.Editor
             return handled
         }
-        if (event.key == IdeKeyCode.N &&
+        if ((event.key == IdeKeyCode.N || event.key == IdeKeyCode.B) &&
             event.modifiers and (IdeModifier.CONTROL or IdeModifier.SHIFT) == (IdeModifier.CONTROL or IdeModifier.SHIFT) &&
             event.modifiers and IdeModifier.ALT == 0 && focusArea != IdeFocusArea.Terminal
         ) {
-            return openQuickOpen()
+            return openQuickOpen(blocks = event.key == IdeKeyCode.B)
         }
         if (event.key == IdeKeyCode.ESCAPE && focusMode && !projectSwitcherOpen && !terminalOverlay.visible &&
             (controller.viewState().page as? IdePageState.Workspace)?.value?.editor.let {
@@ -932,6 +937,10 @@ class IdeScreenController(
                 return true
             }
 
+            IdeHitAction.BlockCatalog -> {
+                return openQuickOpen(blocks = true)
+            }
+
             IdeHitAction.QuickOpen -> {
                 return openQuickOpen()
             }
@@ -1112,22 +1121,29 @@ class IdeScreenController(
         overlays.synchronize(state)
     }
 
-    private fun openQuickOpen(): Boolean {
+    private fun openQuickOpen(blocks: Boolean = false): Boolean {
         val state = controller.viewState()
         val workspace = (state.page as? IdePageState.Workspace)?.value ?: return false
+        if (blocks) {
+            val editor = workspace.editor as? IdeEditorView.Text ?: return false
+            if (editor.readOnly || editor.path?.value?.endsWith(".kt") != true) return false
+        }
         if (prompt.state != null || state.dialog != null || state.busy.isNotEmpty() || splitters.captured) return false
         projectSwitcherOpen = false
         input.cancelExplorerDrag()
         input.pointerActivity()
         terminalOverlay.focusLost()
         controller.dispatch(IdeCommand.EditorFocusLost)
-        quickOpen.open(workspace)
+        if (blocks) quickOpen.openBlocks(workspace, blockIds()) else quickOpen.open(workspace)
         host.clearFocus()
         return true
     }
 
-    private fun openQuickFile(path: ProjectPath) {
-        controller.dispatch(IdeCommand.OpenFile(path))
+    private fun acceptChoice(choice: QuickChoice) {
+        when (choice) {
+            is QuickChoice.File -> controller.dispatch(IdeCommand.OpenFile(choice.path))
+            is QuickChoice.Block -> controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("\"${choice.value}\"")))
+        }
         focusArea = IdeFocusArea.Editor
         host.clearFocus()
     }

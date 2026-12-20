@@ -230,6 +230,35 @@ fun main() {
 - For programs also reading local IPC, pass the same `Sockets` instance to
   `MessageClient(sockets, 0)` and use its methods throughout. Pass 1 for the second cable or 2 for direct radio.
 
+## Inspect blocks from a drone
+
+In the IDE, open a writable Kotlin file and press **Ctrl+Shift+B** or click **Blocks…**.
+Search by block name or mod namespace, for example `minecraft:`. Select an entry
+and press Enter or double-click to insert the quoted block ID at the caret.
+
+```kotlin
+import compukter.drone.Drone
+import compukter.peripheral.Side
+
+fun main() {
+    val drone = Drone.current
+    if (drone.detect(Side.front)) println("Block ahead")
+    val below = drone.inspect(Side.bottom) ?: return
+    println(below.id)
+    if (below.id == "minecraft:furnace") println(below.property("lit"))
+}
+```
+
+Use `Side.front`, `back`, `left`, `right`, `top` or `bottom` relative to the current
+facing. Air returns `false` from `detect` and `null` from `inspect`. Fluids count as blocks.
+An unavailable drone, an unloaded neighbour or a position beyond the world limits raises
+`IllegalStateException`. A probe never requests a chunk load.
+
+The snapshot keeps its original `id`, `hardness`, `requiresCorrectToolForDrops`,
+`properties` (strings like `lit=false`) and `tags` (IDs like `minecraft:mineable/pickaxe`)
+after the drone moves. `property(name)` returns null for a missing key.
+A clear block check alone does not guarantee a successful move. Entities can still occupy the space.
+
 ## Fly a drone
 
 Place a **Drone** from the creative tab. Its blue eyes face forward. Open its

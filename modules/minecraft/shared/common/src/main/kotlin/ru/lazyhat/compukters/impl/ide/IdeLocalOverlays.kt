@@ -20,11 +20,10 @@ package ru.lazyhat.compukters.impl.ide
 
 import ru.lazyhat.compukters.ide.client.state.IdePageState
 import ru.lazyhat.compukters.ide.client.state.IdeViewState
-import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 
 /** Owns local modal precedence and input isolation independently of Minecraft screen adapters. */
 internal class IdeLocalOverlays(
-    private val openFile: (ProjectPath) -> Unit,
+    private val acceptChoice: (QuickChoice) -> Unit,
     private val confirmPrompt: () -> Boolean,
     private val promptClick: (IdePointerInput, Boolean, IdeRenderGeometry) -> Unit,
     private val readClipboard: () -> String,
@@ -64,7 +63,7 @@ internal class IdeLocalOverlays(
         val shift = event.modifiers() and IdeModifier.SHIFT != 0
         when {
             details.visible -> details.press(event.x(), event.y(), geometry.panel, writeClipboard)
-            quickOpen.visible -> quickOpen.press(event.x(), event.y(), geometry.panel, shift, doubleClick)?.let(openFile)
+            quickOpen.visible -> quickOpen.press(event.x(), event.y(), geometry.panel, shift, doubleClick)?.let(acceptChoice)
             prompt.press(event.x(), event.y(), geometry.panel, shift, doubleClick) -> Unit
             else -> promptClick(event, doubleClick, geometry)
         }
@@ -122,7 +121,7 @@ internal class IdeLocalOverlays(
             quickOpen.visible -> {
                 when (event.key) {
                     IdeKeyCode.ESCAPE -> quickOpen.close()
-                    IdeKeyCode.ENTER -> quickOpen.takeSelected()?.let(openFile)
+                    IdeKeyCode.ENTER -> quickOpen.takeSelected()?.let(acceptChoice)
                     else -> quickOpen.key(event, readClipboard, writeClipboard, panel)
                 }
             }

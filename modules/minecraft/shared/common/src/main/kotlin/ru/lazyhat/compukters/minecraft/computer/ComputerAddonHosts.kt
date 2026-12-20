@@ -33,14 +33,15 @@ import ru.lazyhat.compukters.core.device.runtime.peripheral.PeripheralProgramHos
 import ru.lazyhat.compukters.core.device.runtime.program.programAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.programScopedAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.withCommandBatches
+import ru.lazyhat.compukters.core.drone.BlockProbeHost
 import ru.lazyhat.compukters.core.drone.CargoHost
 import ru.lazyhat.compukters.core.drone.DriveHost
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
-import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordField
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordSchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostValueType
+import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralContract
 import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralRuntime
@@ -210,11 +211,17 @@ object ComputerAddonHosts {
         // Capture registrations for this computer; each program owns fresh host state for the same context.
         val factories = registrations.toList()
         val delegate =
-            programScopedAddonHostOf(listOf(DriveHost(DroneDrive(binding)::execute), CargoHost {
-                check(level.server.isSameThread)
-                val body = level.getBlockEntity(binding.position) as? ComputerBlockEntity
-                body?.computer?.takeIf { it.binding === binding }?.cargo
-            })) {
+            programScopedAddonHostOf(
+                listOf(
+                    DriveHost(DroneDrive(binding)::execute),
+                    BlockProbeHost(DroneProbe(binding)::read),
+                    CargoHost {
+                        check(level.server.isSameThread)
+                        val body = level.getBlockEntity(binding.position) as? ComputerBlockEntity
+                        body?.computer?.takeIf { it.binding === binding }?.cargo
+                    },
+                ),
+            ) {
                 val position = binding.position
                 val state = binding.state
                 val peripherals =

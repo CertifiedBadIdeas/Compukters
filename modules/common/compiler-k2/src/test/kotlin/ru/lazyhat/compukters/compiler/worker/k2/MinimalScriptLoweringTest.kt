@@ -3039,6 +3039,13 @@ class MinimalScriptLoweringTest {
                         import compukter.peripheral.Side
                         fun main() {
                             val drone = Drone.current
+                            require(!drone.detect(Side.front) && drone.inspect(Side.front) == null)
+                            require(!drone.detect(Side.left) && !drone.detect(Side.right) && !drone.detect(Side.top))
+                            require(drone.detect(Side.bottom))
+                            val furnace = drone.inspect(Side.back) ?: error("No furnace")
+                            require(furnace.id == "minecraft:furnace" && furnace.property("lit") == "false")
+                            require(furnace.hardness > 0f && furnace.requiresCorrectToolForDrops)
+                            require("minecraft:mineable/pickaxe" in furnace.tags)
                             val cargo = Inventory.current
                             require(cargo.size == 16 && cargo.count(1) == 0)
                             val loaded = cargo.pull(Side.bottom, 1, 12)
@@ -3050,8 +3057,10 @@ class MinimalScriptLoweringTest {
                             require(drone.forward(0).getOrThrow() == 0)
                             require(drone.down().error == MoveError.BLOCKED)
                             require(drone.turnRight().isSuccess)
+                            require(drone.inspect(Side.right)?.id == "minecraft:furnace" && !drone.detect(Side.back))
                             require(drone.turnLeft().isSuccess)
                             require(drone.up().isSuccess)
+                            require(!drone.detect(Side.bottom) && furnace.property("lit") == "false")
                             require(drone.left().isSuccess)
                             require(drone.right().isSuccess)
                             require(drone.back().isSuccess)
