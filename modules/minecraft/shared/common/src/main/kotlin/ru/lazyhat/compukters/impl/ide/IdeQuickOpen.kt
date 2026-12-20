@@ -39,7 +39,9 @@ sealed interface QuickChoice {
     }
 }
 
-class IdeQuickOpen : AutoCloseable {
+class IdeQuickOpen(
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+) : AutoCloseable {
     private var editor: IdeTextField? = null
     private var project: String? = null
     private var tree: ProjectTree? = null
@@ -48,6 +50,8 @@ class IdeQuickOpen : AutoCloseable {
     private var index: IdeResourceIndex? = null
     private var tab = ResourceTab.Blocks
     private var detailFirst = 0
+    private var copied: IdeCatalogCopy? = null
+    private var copiedAt = 0L
     private var preview: IdeBlock? = null
 
     private fun current() = preview ?: (results.getOrNull(selected) as? QuickChoice.Block)?.entry
@@ -105,6 +109,7 @@ class IdeQuickOpen : AutoCloseable {
     }
 
     private fun search() {
+        copied = null
         val query = editor?.view()?.text.orEmpty()
         val resources = index
         results =
@@ -138,6 +143,7 @@ class IdeQuickOpen : AutoCloseable {
             active,
             current(),
             detailFirst,
+            copied?.takeIf { nowMillis() - copiedAt < 1_500L },
         )
     }
 
@@ -223,6 +229,14 @@ class IdeQuickOpen : AutoCloseable {
         preview = entry
     }
 
+    private fun copied(
+        entry: IdeBlock,
+        detail: Int? = null,
+    ) {
+        copied = IdeCatalogCopy(entry, detail)
+        copiedAt = nowMillis()
+    }
+
     fun press(
         x: Double,
         y: Double,
@@ -253,6 +267,7 @@ class IdeQuickOpen : AutoCloseable {
                         } ?: return null
                     if (right) {
                         copy(choice.id)
+                        copied(entry, at)
                     } else if (control || choice.members == null) {
                         return QuickChoice.Block(choice).also { close() }
                     } else {
@@ -266,7 +281,10 @@ class IdeQuickOpen : AutoCloseable {
         val row = rowAt(x, y, geometry) ?: return null
         val result = results[row]
         if (right) {
-            if (result is QuickChoice.Block) copy(result.value)
+            if (result is QuickChoice.Block) {
+                copy(result.value)
+                copied(result.entry)
+            }
             return null
         }
         selected = row
@@ -318,6 +336,7 @@ class IdeQuickOpen : AutoCloseable {
     override fun close() {
         editor?.close()
         editor = null
+        copied = null
         catalog = null
         index = null
         target = null
@@ -332,6 +351,12 @@ class IdeQuickOpen : AutoCloseable {
     }
 }
 
+/** Keep identical selectors in different registries and panels visually distinct. */
+data class IdeCatalogCopy(
+    val entry: IdeBlock,
+    val detail: Int?,
+)
+
 data class IdeQuickOpenView(
     val field: IdeTextFieldView,
     val results: List<QuickChoice>,
@@ -341,6 +366,7 @@ data class IdeQuickOpenView(
     val tab: ResourceTab = ResourceTab.Blocks,
     val preview: IdeBlock? = null,
     val detailFirst: Int = 0,
+    val copied: IdeCatalogCopy? = null,
 )
 
 data class IdeQuickOpenGeometry(

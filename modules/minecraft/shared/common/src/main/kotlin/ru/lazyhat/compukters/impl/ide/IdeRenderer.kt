@@ -1558,6 +1558,12 @@ object IdeRenderer {
             buttonLabel(IdeTextKind.Dialog, "Cancel", dismiss, IdeColors.TEXT, Z_DIALOG_TEXT)
         }
 
+        private fun copyFeedback(row: IdeRect): IdeRect {
+            val left = row.right - uiWidth("Copied") - 6
+            centeredUi(IdeTextKind.Dialog, "Copied", left, row, IdeColors.RUN_TEXT, Z_DIALOG_TEXT)
+            return row.copy(right = left - 6)
+        }
+
         private fun resourceDetails(
             picker: IdeQuickOpenGeometry,
             view: IdeQuickOpenView,
@@ -1583,7 +1589,10 @@ object IdeRenderer {
             val count = members?.size ?: entry.tags.size
             val label = if (members == null) "Tags" else entry.registry.name
             val more = if (count > picker.detailRows) " · scroll" else ""
-            ui(IdeTextKind.Dialog, "$label ($count)$more", area.left + 8, area.top + 54, IdeColors.MUTED, area, Z_DIALOG_TEXT)
+            val heading = "$label ($count)$more"
+            val hint = "$heading · Right-click to copy"
+            val title = if (count > 0 && uiWidth(hint) <= area.width - 8) hint else heading
+            ui(IdeTextKind.Dialog, title, area.left + 8, area.top + 54, IdeColors.MUTED, area, Z_DIALOG_TEXT)
             for (offset in 0 until picker.detailRows) {
                 val at = view.detailFirst + offset
                 val member = members?.getOrNull(at)
@@ -1591,20 +1600,10 @@ object IdeRenderer {
                 val row = picker.detailRow(offset)
                 val x = row.left + if (member == null) 8 else 28
                 if (member != null) icon(member.icon(IdeRect(row.left + 6, row.top + 2, row.left + 22, row.top + 18), Z_DIALOG_TEXT))
-                centeredUi(
-                    IdeTextKind.Dialog,
-                    fitUi(value, row.right - x),
-                    x,
-                    row,
-                    if (member ==
-                        null
-                    ) {
-                        IdeColors.RESOURCE_TAG
-                    } else {
-                        IdeColors.BLOCK_ID
-                    },
-                    Z_DIALOG_TEXT,
-                )
+                val copied = view.copied?.entry === entry && view.copied.detail == at
+                val clip = if (copied) copyFeedback(row) else row
+                val color = if (member == null) IdeColors.RESOURCE_TAG else IdeColors.BLOCK_ID
+                centeredUi(IdeTextKind.Dialog, fitUi(value, clip.right - x), x, clip, color, Z_DIALOG_TEXT)
             }
         }
 
@@ -1663,6 +1662,8 @@ object IdeRenderer {
                             Z_DIALOG + 3,
                         )
                 }
+                val copied = path is QuickChoice.Block && view.copied?.entry === path.entry && view.copied.detail == null
+                val clip = if (copied) copyFeedback(row) else row
                 val labelX =
                     if (path is QuickChoice.Block) {
                         icon(path.entry.icon(IdeRect(row.left + 6, top + 5, row.left + 26, top + 25), Z_DIALOG_TEXT))
@@ -1684,7 +1685,7 @@ object IdeRenderer {
                     },
                     labelX,
                     font.centeredCellTop(row, rows = 2),
-                    clip = row,
+                    clip = clip,
                     z = Z_DIALOG_TEXT,
                 )
                 ui(
@@ -1697,7 +1698,7 @@ object IdeRenderer {
                         path.value.startsWith('#') -> IdeColors.RESOURCE_TAG
                         else -> IdeColors.BLOCK_ID
                     },
-                    row,
+                    clip,
                     Z_DIALOG_TEXT,
                 )
             }

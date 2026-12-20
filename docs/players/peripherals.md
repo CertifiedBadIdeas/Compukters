@@ -240,7 +240,8 @@ alone to list tags. The same tag name can have different members in each registr
 
 Hover a result for details. Click a tag to browse its members or scroll the
 details to see more entries. Ctrl-click to insert a quoted selector and right-click
-to copy it without quotes. Enter inserts the selected result. A double-click
+to copy it without quotes. A brief **Copied** label marks the exact row in the
+list or details panel. Enter inserts the selected result. A double-click
 also inserts a block or item. Hover a quoted tag in source for registry counts
 and example icons. A tag missing on this server can still be used in source.
 
