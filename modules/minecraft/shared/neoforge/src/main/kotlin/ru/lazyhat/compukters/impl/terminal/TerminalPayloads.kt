@@ -39,8 +39,10 @@ data class TerminalFullPayload(
     val position: BlockPos,
     val machineId: Long,
     val state: TerminalState,
-    val openScreen: Boolean,
+    val openingDeviceId: Int?,
 ) : CustomPacketPayload {
+    val openScreen: Boolean get() = openingDeviceId != null
+
     override fun type(): CustomPacketPayload.Type<TerminalFullPayload> = TYPE
 
     companion object {
@@ -51,10 +53,11 @@ data class TerminalFullPayload(
                     TerminalProtocol.writeIdentity(buffer, payload.position, payload.machineId)
                     TerminalProtocol.writeState(buffer, payload.state)
                     buffer.writeBoolean(payload.openScreen)
+                    payload.openingDeviceId?.let { buffer.writeInt(it) }
                 },
                 { buffer ->
                     val identity = TerminalProtocol.readIdentity(buffer)
-                    TerminalFullPayload(identity.position, identity.machineId, TerminalProtocol.readState(buffer), buffer.readBoolean())
+                    TerminalFullPayload(identity.position, identity.machineId, TerminalProtocol.readState(buffer), if (buffer.readBoolean()) buffer.readInt() else null)
                 },
             )
     }

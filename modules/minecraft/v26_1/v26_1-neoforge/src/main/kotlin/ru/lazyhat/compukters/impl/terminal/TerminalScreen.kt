@@ -41,8 +41,9 @@ internal class TerminalScreen(
     initial: TerminalFullPayload,
     private val transport: TerminalScreenTransport = ProductionTerminalScreenTransport,
     private val cargo: DroneMenu? = null,
-) : Screen(Component.literal("Compukters terminal")),
+) : Screen(Component.literal((if (cargo == null) "Compukter-" else "Drone-") + requireNotNull(initial.openingDeviceId).toUInt())),
     ChildScreenParent {
+    private val deviceNumber = requireNotNull(initial.openingDeviceId).toUInt().toString()
     val position = initial.position
 
     internal var machineId: Long = initial.machineId
@@ -94,19 +95,26 @@ internal class TerminalScreen(
     ): Boolean {
         val viewport = viewport()
         if (!viewport.supported) return true
+        val header = geometry(viewport)
+        val pointerX = viewport.toVirtualX(event.x()).toInt()
+        val pointerY = viewport.toVirtualY(event.y()).toInt()
+        if (event.button() == 0 && pointerX in header.titleX until header.titleX + font.width(title) &&
+            pointerY in header.titleY until header.titleY + font.lineHeight
+        ) {
+            net.minecraft.client.Minecraft.getInstance().keyboardHandler.clipboard = deviceNumber
+            return true
+        }
         if (cargo != null) {
             val client = net.minecraft.client.Minecraft.getInstance()
             val player = client.player ?: return true
-            val panel = CargoPanel(cargo, geometry(viewport))
-            val x = viewport.toVirtualX(event.x()).toInt()
-            val y = viewport.toVirtualY(event.y()).toInt()
-            val slot = panel.hit(x, y)
+            val panel = CargoPanel(cargo, header)
+            val slot = panel.hit(pointerX, pointerY)
             if (slot != null && player.containerMenu === cargo && event.button() in 0..1) {
                 val kind = if (client.hasShiftDown()) net.minecraft.world.inventory.ContainerInput.QUICK_MOVE else net.minecraft.world.inventory.ContainerInput.PICKUP
                 client.gameMode?.handleContainerInput(cargo.containerId, slot.index, event.button(), kind, player)
                 return true
             }
-            if (x >= panel.left || !cargo.carried.isEmpty) return true
+            if (pointerX >= panel.left || !cargo.carried.isEmpty) return true
         }
         val grid = geometry(viewport).gridGeometry
         if (replica.viewport.press(grid, viewport.toVirtualX(event.x()), viewport.toVirtualY(event.y()), event.button())) {

@@ -594,6 +594,8 @@ internal object ComputerNetworkGameTestScenario {
                     NeoForge.EVENT_BUS.unregister(observe)
                 }
                 helper.assertTrue(actors.size == 2 && actors[0] === actors[1], "repeated clicks should share a player")
+                val expectedName = "Drone-${id.hashCode().toUInt()}"
+                helper.assertTrue(actors[0].name.string == expectedName && expectedName.length <= 16, "unstable drone name")
                 helper.assertTrue(actors[0].inventory.isEmpty && !actors[0].isShiftKeyDown, "stale hand or shift state")
                 val menu = DroneMenu(1, player.inventory, hold)
                 helper.assertTrue(menu.slots.size == 56, "16 cargo slots, four modules and 36 player slots")

@@ -42,7 +42,7 @@ class TerminalPayloadsTest {
     @Test
     fun `history snapshots and append replacements round trip with bounded complete rows`() {
         val history = List(512 * 51) { cell(0x1f600) }
-        val full = TerminalFullPayload(POSITION, 7, terminalState(2).copy(historyStart = 20, historyCells = history), true)
+        val full = TerminalFullPayload(POSITION, 7, terminalState(2).copy(historyStart = 20, historyCells = history), -1)
         assertEquals(full, roundTrip(TerminalFullPayload.STREAM_CODEC, full))
         val delta =
             TerminalDeltaPayload(
@@ -65,7 +65,11 @@ class TerminalPayloadsTest {
 
     @Test
     fun `bounded full and ordered delta payloads round trip`() {
-        val full = TerminalFullPayload(POSITION, 9, terminalState(3), openScreen = true)
+        val full = TerminalFullPayload(POSITION, 9, terminalState(3), openingDeviceId = 0)
+        assertTrue(full.openScreen)
+        val refresh = full.copy(openingDeviceId = null)
+        assertFalse(refresh.openScreen)
+        assertEquals(refresh, roundTrip(TerminalFullPayload.STREAM_CODEC, refresh))
         assertEquals(full, roundTrip(TerminalFullPayload.STREAM_CODEC, full))
 
         val delta =
@@ -119,11 +123,11 @@ class TerminalPayloadsTest {
     fun `invalid scalar palette rectangle and count are rejected before publication`() {
         val invalidScalar = terminalState(0).copy(cells = List(CELL_COUNT) { cell(0xd800) })
         assertFailsWith<IllegalArgumentException> {
-            roundTrip(TerminalFullPayload.STREAM_CODEC, TerminalFullPayload(POSITION, 1, invalidScalar, false))
+            roundTrip(TerminalFullPayload.STREAM_CODEC, TerminalFullPayload(POSITION, 1, invalidScalar, null))
         }
         val invalidPalette = terminalState(0).copy(cells = List(CELL_COUNT) { TerminalCell(' '.code, 16, 0) })
         assertFailsWith<IllegalArgumentException> {
-            roundTrip(TerminalFullPayload.STREAM_CODEC, TerminalFullPayload(POSITION, 1, invalidPalette, false))
+            roundTrip(TerminalFullPayload.STREAM_CODEC, TerminalFullPayload(POSITION, 1, invalidPalette, null))
         }
         val invalidRectangle =
             TerminalDeltaPayload(
@@ -136,7 +140,7 @@ class TerminalPayloadsTest {
         }
         val invalidCount = terminalState(0).copy(cells = emptyList())
         assertFailsWith<IllegalArgumentException> {
-            roundTrip(TerminalFullPayload.STREAM_CODEC, TerminalFullPayload(POSITION, 1, invalidCount, false))
+            roundTrip(TerminalFullPayload.STREAM_CODEC, TerminalFullPayload(POSITION, 1, invalidCount, null))
         }
         assertFailsWith<IllegalArgumentException> {
             TerminalResourceGauges(10_001, 0, 1, 0, 1, TerminalResourceActivity.ACTIVE, false)

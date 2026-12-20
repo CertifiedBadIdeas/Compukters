@@ -364,8 +364,14 @@ describes the click, so inspect the block to check its new state.
 
 Only single block clicks are supported. There is no sustained mining, entity
 combat or held item use. The drone acts through a survival-mode fake player
-with its own identity. Protection mods can deny interactions. The drone does
-not inherit an operator's permissions.
+named `Drone-<device ID>`. Its profile UUID stays stable across movement.
+Protection mods can deny interactions. The drone does not inherit an operator’s
+permissions.
+
+Open a drone or computer terminal to see its unsigned decimal device ID.
+Click the title to copy the number. The drone title matches the actor name
+shown in interaction logs. The number is a short label derived from the permanent
+identity. Use the full profile UUID for permissions since short labels can collide.
 
 ### Transfer cargo
 

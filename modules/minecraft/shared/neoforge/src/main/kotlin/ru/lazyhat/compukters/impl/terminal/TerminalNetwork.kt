@@ -65,7 +65,7 @@ object TerminalNetwork {
     private val polls = ServerOperationScope(maximumPending = 256, maximumPendingPerPlayer = 1)
 
     fun register(event: RegisterPayloadHandlersEvent) {
-        val registrar = event.registrar("3")
+        val registrar = event.registrar("4")
         registrar.playToClient(TerminalFullPayload.TYPE, TerminalFullPayload.STREAM_CODEC, TerminalClientNetwork::handleFull)
         registrar.playToClient(TerminalDeltaPayload.TYPE, TerminalDeltaPayload.STREAM_CODEC, TerminalClientNetwork::handleDelta)
         registrar.playToClient(TerminalResourcePayload.TYPE, TerminalResourcePayload.STREAM_CODEC, TerminalClientNetwork::handleResource)
@@ -104,7 +104,8 @@ object TerminalNetwork {
                 }
             }
             viewers[player.uuid] = Viewer(target, machineId, state.revision)
-            PacketDistributor.sendToPlayer(player, TerminalFullPayload(target.address, machineId, state, openScreen))
+            val deviceId = if (openScreen) entity.computerId().hashCode() else null
+            PacketDistributor.sendToPlayer(player, TerminalFullPayload(target.address, machineId, state, deviceId))
         } ?: pendingOpens.remove(player.uuid, marker)
     }
 
@@ -201,7 +202,7 @@ object TerminalNetwork {
                 if (viewer.machineId != machineId) viewer.resourceWindow.reset()
                 viewer.machineId = machineId
                 viewer.revision = update.state.revision
-                PacketDistributor.sendToPlayer(player, TerminalFullPayload(position, machineId, update.state, false))
+                PacketDistributor.sendToPlayer(player, TerminalFullPayload(position, machineId, update.state, null))
             }
 
             is TerminalUpdate.Unchanged, null -> {

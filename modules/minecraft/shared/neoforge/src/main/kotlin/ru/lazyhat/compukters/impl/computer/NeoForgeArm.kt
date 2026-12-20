@@ -53,7 +53,7 @@ internal class NeoForgeArm(
         cached = null
         if (player != null && player.level() === level && player.isAlive) return player
         val uuid = UUID.nameUUIDFromBytes(("compukters:arm:" + id.highBits + ":" + id.lowBits).toByteArray())
-        return FakePlayer(level, GameProfile(uuid, "[Drone]"))
+        return FakePlayer(level, GameProfile(uuid, "Drone-${id.hashCode().toUInt()}"))
     }
 
     override fun click(
