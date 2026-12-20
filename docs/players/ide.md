@@ -95,6 +95,9 @@ Modified buffers are saved before a project transition. A failed create/open/clo
 
 ## Open-file tabs
 
+Use **Ctrl+Shift+B** to browse blocks, items and tags in the [resource catalog](peripherals.md).
+IDs appear in pink and tags in gold. Hover a tag to see its members and registry counts.
+
 Press **Ctrl+Shift+N** to search the current project by filename or path. Wider windows also show an **Open file…**
 button in the toolbar.
 Search includes files in collapsed folders and shows full paths to distinguish duplicate names. It ignores case;

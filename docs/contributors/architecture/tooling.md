@@ -351,7 +351,10 @@ Control styles share drawing and hit bounds through `IdeControls`. Text fitting 
 code-point budget rather than allocating an entire long status message.
 
 `IdeLocalOverlays` owns prompt, quick-open and status-details precedence and routes their input before workspace
-interaction. Quick-open shares query editing, selection and scrolling between file navigation and the block catalog.
+interaction. Quick-open shares query editing, selection and scrolling between file navigation and the resource catalog.
+The client builds its block and item membership index on demand. NeoForge tag updates
+invalidate that index, including during a server change. An open picker refreshes against
+the replacement snapshot and retains its query. Only selector strings enter the document.
 The catalog reads client block registry keys when opened and inserts the selected quoted ID as one editor edit.
 Changing the active file dismisses a pending block choice. Domain dialogs and project transitions retire incompatible local details. `IdeStatusDetails` receives
 the current status bar activity and full messages on each synchronization. It owns scrolling and closure and

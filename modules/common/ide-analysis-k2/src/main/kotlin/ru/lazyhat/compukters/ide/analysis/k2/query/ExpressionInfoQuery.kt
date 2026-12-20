@@ -52,7 +52,7 @@ import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisLimits
 import ru.lazyhat.compukters.ide.editor.EditorRange
 
 internal object ExpressionInfoQuery {
-    private val resourcePattern = Regex("[a-z0-9_.-]+:[a-z0-9_./-]+")
+    private val resourcePattern = Regex("#?[a-z0-9_.-]+:[a-z0-9_./-]+")
 
     // Use the resolved declaration, never an arbitrary literal on the same line.
     @OptIn(KaExperimentalApi::class)

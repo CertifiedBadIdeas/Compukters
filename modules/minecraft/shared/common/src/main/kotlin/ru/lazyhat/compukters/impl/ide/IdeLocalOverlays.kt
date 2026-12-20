@@ -59,13 +59,34 @@ internal class IdeLocalOverlays(
         geometry: IdeRenderGeometry,
     ): Boolean {
         if (!active) return false
-        if (event.button() != 0) return true
+        if (event.button() != 0 && !(quickOpen.visible && event.button() == 1)) return true
         val shift = event.modifiers() and IdeModifier.SHIFT != 0
         when {
-            details.visible -> details.press(event.x(), event.y(), geometry.panel, writeClipboard)
-            quickOpen.visible -> quickOpen.press(event.x(), event.y(), geometry.panel, shift, doubleClick)?.let(acceptChoice)
-            prompt.press(event.x(), event.y(), geometry.panel, shift, doubleClick) -> Unit
-            else -> promptClick(event, doubleClick, geometry)
+            details.visible -> {
+                details.press(event.x(), event.y(), geometry.panel, writeClipboard)
+            }
+
+            quickOpen.visible -> {
+                quickOpen
+                    .press(
+                        event.x(),
+                        event.y(),
+                        geometry.panel,
+                        shift,
+                        doubleClick,
+                        event.modifiers() and IdeModifier.CONTROL != 0,
+                        event.button() == 1,
+                        writeClipboard,
+                    )?.let(acceptChoice)
+            }
+
+            prompt.press(event.x(), event.y(), geometry.panel, shift, doubleClick) -> {
+                Unit
+            }
+
+            else -> {
+                promptClick(event, doubleClick, geometry)
+            }
         }
         return true
     }

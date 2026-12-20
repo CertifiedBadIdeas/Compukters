@@ -1082,7 +1082,7 @@ class IdeScreenControllerTest {
                 host,
                 request,
                 rename,
-                catalog = { blocks },
+                catalog = { IdeResourceIndex(blocks) },
                 resourceLookup = blocks::get,
             )
 

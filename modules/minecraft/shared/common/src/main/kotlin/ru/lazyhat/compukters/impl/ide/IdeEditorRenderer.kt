@@ -393,7 +393,7 @@ internal class IdeEditorRenderer(
                 } else if (linked) {
                     IdeColors.HYPERLINK
                 } else if (span != null && span in blocks) {
-                    IdeColors.BLOCK_ID
+                    if (blocks.getValue(span).id.startsWith('#')) IdeColors.RESOURCE_TAG else IdeColors.BLOCK_ID
                 } else {
                     IdeSourceStyles.styleColor(resolved)
                 },

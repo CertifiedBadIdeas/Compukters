@@ -72,6 +72,7 @@ object IdeColors {
     const val KEYWORD = 0xFFF09465.toInt()
     const val STRING = 0xFF95BE79.toInt()
     const val BLOCK_ID = 0xFFFFABE4.toInt()
+    const val RESOURCE_TAG = 0xFFFFD580.toInt()
     const val STRING_ESCAPE = KEYWORD
     const val NUMBER = 0xFF51C1BD.toInt()
     const val COMMENT = 0xFF8490A3.toInt()

@@ -1558,26 +1558,81 @@ object IdeRenderer {
             buttonLabel(IdeTextKind.Dialog, "Cancel", dismiss, IdeColors.TEXT, Z_DIALOG_TEXT)
         }
 
+        private fun resourceDetails(
+            picker: IdeQuickOpenGeometry,
+            view: IdeQuickOpenView,
+        ) {
+            for (tab in ResourceTab.entries) {
+                val area = picker.tab(tab)
+                target(
+                    IdeHitAction.BlockCatalog,
+                    area,
+                    true,
+                    focusGroup = IdeFocusGroup.Dialog,
+                    z = Z_DIALOG_TARGET,
+                    selected =
+                        tab == view.tab,
+                )
+                buttonLabel(IdeTextKind.Dialog, tab.name, area, if (tab == view.tab) IdeColors.ACCENT else IdeColors.TEXT, Z_DIALOG_TEXT)
+            }
+            val entry = view.preview ?: return
+            val area = picker.detail
+            val card = IdeResourceCard(entry, this, font, false)
+            card.draw(IdeRect(area.left, area.top, area.right, area.top + 52), Z_DIALOG_TEXT)
+            val members = entry.members
+            val count = members?.size ?: entry.tags.size
+            val label = if (members == null) "Tags" else entry.registry.name
+            val more = if (count > picker.detailRows) " · scroll" else ""
+            ui(IdeTextKind.Dialog, "$label ($count)$more", area.left + 8, area.top + 54, IdeColors.MUTED, area, Z_DIALOG_TEXT)
+            for (offset in 0 until picker.detailRows) {
+                val at = view.detailFirst + offset
+                val member = members?.getOrNull(at)
+                val value = member?.id ?: entry.tags.elementAtOrNull(at) ?: break
+                val row = picker.detailRow(offset)
+                val x = row.left + if (member == null) 8 else 28
+                if (member != null) icon(member.icon(IdeRect(row.left + 6, row.top + 2, row.left + 22, row.top + 18), Z_DIALOG_TEXT))
+                centeredUi(
+                    IdeTextKind.Dialog,
+                    fitUi(value, row.right - x),
+                    x,
+                    row,
+                    if (member ==
+                        null
+                    ) {
+                        IdeColors.RESOURCE_TAG
+                    } else {
+                        IdeColors.BLOCK_ID
+                    },
+                    Z_DIALOG_TEXT,
+                )
+            }
+        }
+
         fun quickOpen(view: IdeQuickOpenView) {
             for (index in hitTargets.indices) hitTargets[index] = hitTargets[index].copy(enabled = false)
             fills += IdeFillDraw(IdeFillKind.DialogScrim, geometry.panel, IdeColors.DIM, Z_DIALOG_SCRIM)
-            val picker = IdeQuickOpenGeometry.compute(geometry.panel)
+            val picker = IdeQuickOpenGeometry.compute(geometry.panel, view.blocks)
             val bounds = picker.bounds
             panel(IdePanelKind.Dialog, bounds, IdeColors.DIALOG, Z_DIALOG)
             ui(
                 IdeTextKind.Dialog,
-                if (view.blocks) "Block catalog" else "Open file",
+                if (view.blocks) "Resources" else "Open file",
                 bounds.left + 12,
                 bounds.top + 12,
                 clip = bounds,
                 z = Z_DIALOG_TEXT,
             )
+            if (view.blocks) resourceDetails(picker, view)
             val field = IdeTextFields.draw(view.field, picker.field, Z_DIALOG + 1, font)
             fills += field.fills
             text += field.text
             ui(
                 IdeTextKind.Dialog,
-                if (view.blocks) "${view.results.size} blocks · filter by mod or ID" else "${view.results.size} files shown · filter by name or path",
+                if (view.blocks) {
+                    "${view.results.size} results · ID, mod or #tag"
+                } else {
+                    "${view.results.size} files shown · filter by name or path"
+                },
                 bounds.left + 12,
                 bounds.top + 62,
                 IdeColors.MUTED,
@@ -1587,7 +1642,7 @@ object IdeRenderer {
             if (view.results.isEmpty()) {
                 ui(
                     IdeTextKind.Dialog,
-                    if (view.blocks) "No matching blocks" else "No matching files",
+                    if (view.blocks) "No matching resources" else "No matching files",
                     picker.list.left + 8,
                     picker.list.top + 10,
                     IdeColors.MUTED,
@@ -1611,14 +1666,22 @@ object IdeRenderer {
                 val labelX =
                     if (path is QuickChoice.Block) {
                         icon(path.entry.icon(IdeRect(row.left + 6, top + 5, row.left + 26, top + 25), Z_DIALOG_TEXT))
-                        blockHints += row to path.entry
+
                         row.left + 32
                     } else {
                         row.left + 8
                     }
                 ui(
                     IdeTextKind.Dialog,
-                    if (view.blocks) path.value.substringAfter(':') else path.value.substringAfterLast('/'),
+                    if (path is QuickChoice.Block &&
+                        path.entry.members != null
+                    ) {
+                        path.entry.name()
+                    } else if (view.blocks) {
+                        path.value.substringAfter(':')
+                    } else {
+                        path.value.substringAfterLast('/')
+                    },
                     labelX,
                     font.centeredCellTop(row, rows = 2),
                     clip = row,
@@ -1629,14 +1692,22 @@ object IdeRenderer {
                     path.value,
                     labelX,
                     font.centeredCellTop(row, rows = 2) + font.cellHeight,
-                    IdeColors.MUTED,
+                    when {
+                        path !is QuickChoice.Block -> IdeColors.MUTED
+                        path.value.startsWith('#') -> IdeColors.RESOURCE_TAG
+                        else -> IdeColors.BLOCK_ID
+                    },
                     row,
                     Z_DIALOG_TEXT,
                 )
             }
             ui(
                 IdeTextKind.Dialog,
-                if (view.blocks) "↑↓ select   Enter insert ID   Esc cancel" else "↑↓ select   Enter open   Esc cancel",
+                if (view.blocks) {
+                    fitUi("Enter insert · Click tag to browse · Ctrl+click insert · Right-click copy", bounds.width - 24)
+                } else {
+                    "↑↓ select   Enter open   Esc cancel"
+                },
                 bounds.left + 12,
                 bounds.bottom - 17,
                 IdeColors.MUTED,

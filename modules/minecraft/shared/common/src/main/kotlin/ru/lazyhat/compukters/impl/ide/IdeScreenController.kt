@@ -89,7 +89,7 @@ class IdeScreenController(
         String,
     ) -> CompletableFuture<IdeTargetReply>? = { _, _, _, _ -> null },
     private val peripheralInspection: (IdeTargetReference) -> CompletableFuture<IdeTargetReply>? = { null },
-    private val catalog: () -> Map<String, IdeBlock> = { IdeBlockCatalog.entries },
+    private val catalog: () -> IdeResourceIndex = IdeBlockCatalog::index,
     private val resourceLookup: (String) -> IdeBlock? = IdeBlockCatalog::lookup,
 ) {
     private val overlays =
@@ -452,6 +452,7 @@ class IdeScreenController(
             val uiY = viewport.toVirtualY(mouseY)
             pointerX = uiX
             pointerY = uiY
+            if (quickOpen.visible) quickOpen.hover(uiX, uiY, geometry().panel)
             if (overlays.active || scrollbarInteraction.active) return
             if (presentation().model.hoverBounds?.contains(uiX, uiY) == true) return
             val modifiers = if (controlDown) IdeModifier.CONTROL else 0
@@ -1130,7 +1131,7 @@ class IdeScreenController(
         input.pointerActivity()
         terminalOverlay.focusLost()
         controller.dispatch(IdeCommand.EditorFocusLost)
-        if (blocks) quickOpen.openBlocks(workspace, catalog().values) else quickOpen.open(workspace)
+        if (blocks) quickOpen.openBlocks(workspace, catalog) else quickOpen.open(workspace)
         host.clearFocus()
         return true
     }

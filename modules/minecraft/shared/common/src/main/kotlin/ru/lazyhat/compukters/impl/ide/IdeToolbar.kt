@@ -153,11 +153,11 @@ internal object IdeToolbar {
             }
             left = bounds.right + 8
         }
-        if (actionsLeft - left >= 74) {
-            val bounds = IdeRect(left, geometry.toolbar.top + 3, left + 66, geometry.toolbar.bottom - 3)
+        if (actionsLeft - left >= 96) {
+            val bounds = IdeRect(left, geometry.toolbar.top + 3, left + 88, geometry.toolbar.bottom - 3)
             val enabled = writableKotlin && busy.isEmpty()
-            target(IdeHitAction.BlockCatalog, bounds, enabled, "Insert block ID (Ctrl+Shift+B)", style = IdeControlStyle.Ghost)
-            buttonLabel(IdeTextKind.Toolbar, "Blocks…", bounds, IdeControlStyle.Ghost.label(enabled))
+            target(IdeHitAction.BlockCatalog, bounds, enabled, "Insert resource ID or tag (Ctrl+Shift+B)", style = IdeControlStyle.Ghost)
+            buttonLabel(IdeTextKind.Toolbar, "Resources…", bounds, IdeControlStyle.Ghost.label(enabled))
             left = bounds.right + 8
         }
         if (actionsLeft - left >= 38) {

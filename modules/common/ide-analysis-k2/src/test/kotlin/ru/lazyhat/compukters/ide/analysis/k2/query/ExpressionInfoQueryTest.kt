@@ -55,17 +55,18 @@ class ExpressionInfoQueryTest {
         val source =
             """
             const val STICK = "minecraft:stick"
+            const val ORES = "#c:ores"
             object Ids {
                 const val FURNACE = "minecraft:" + "furnace"
             }
-            fun main() { println(Ids.FURNACE); println(STICK) }
+            fun main() { println(Ids.FURNACE); println(STICK); println(ORES) }
             """.trimIndent()
         K2QueryFixture.source("main.kt" to source).use { fixture ->
             fun at(offset: Int): String? {
                 val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), offset)
                 return assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value).resourceId
             }
-            for ((name, id) in listOf("FURNACE" to "minecraft:furnace", "STICK" to "minecraft:stick")) {
+            for ((name, id) in listOf("FURNACE" to "minecraft:furnace", "STICK" to "minecraft:stick", "ORES" to "#c:ores")) {
                 assertEquals(id, at(source.indexOf(name)))
                 assertEquals(id, at(source.lastIndexOf(name)))
             }

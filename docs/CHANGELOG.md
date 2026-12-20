@@ -14,7 +14,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 ## 0.7.0 — In development
 
 - Inspect neighbouring blocks with `Drone.current.inspect(side)` and `detect(side)`.
-  In the IDE, press Ctrl+Shift+B to search installed blocks and insert an ID into Kotlin.
+  In the IDE, press Ctrl+Shift+B to browse blocks, items and tags and insert selectors into Kotlin.
   Hover a light pink block ID to see its Kotlin type, icon, hardness and tool requirement together.
   Hover a `val` or `const val` initialized with a block or item ID to see its preview alongside the Kotlin signature.
 - Drag text selections across diagnostic markers without jumping to the error. Hover a function name or call to see its type.

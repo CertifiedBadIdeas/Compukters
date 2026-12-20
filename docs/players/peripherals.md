@@ -232,10 +232,19 @@ fun main() {
 
 ## Inspect blocks from a drone
 
-In the IDE, open a writable Kotlin file and press **Ctrl+Shift+B** or click **Blocks…**.
-Search by block name or mod namespace, for example `minecraft:`. Select an entry
-and press Enter or double-click to insert the quoted block ID at the caret.
-Known IDs appear in light pink with an icon. Hover the line to see the localized name,
+In a writable Kotlin file press **Ctrl+Shift+B** or click **Resources…**.
+Switch between **Blocks**, **Items** and **Tags** by clicking a tab or pressing Tab.
+Search by ID or namespace. On the first two tabs, combine an exact tag with
+other terms, such as `#minecraft:logs oak` or `create: #c:ingots`. Type `#`
+alone to list tags. The same tag name can have different members in each registry.
+
+Hover a result for details. Click a tag to browse its members or scroll the
+details to see more entries. Ctrl-click to insert a quoted selector and right-click
+to copy it without quotes. Enter inserts the selected result. A double-click
+also inserts a block or item. Hover a quoted tag in source for registry counts
+and example icons. A tag missing on this server can still be used in source.
+
+IDs appear in light pink and tags in gold, both with a preview icon. Hover the line to see the localized name,
 ID, base hardness and tool requirement. On lines with multiple IDs, hover the
 specific string or icon. Hover the literal itself to see its Kotlin type and the
 preview in one panel. Blocks without an item use a generic icon.

@@ -44,7 +44,14 @@ class IdeQuickOpen : AutoCloseable {
     private var project: String? = null
     private var tree: ProjectTree? = null
     private var preferred: List<ProjectPath> = emptyList()
-    private var blocks: List<QuickChoice.Block>? = null
+    private var catalog: (() -> IdeResourceIndex)? = null
+    private var index: IdeResourceIndex? = null
+    private var tab = ResourceTab.Blocks
+    private var detailFirst = 0
+    private var preview: IdeBlock? = null
+
+    private fun current() = preview ?: (results.getOrNull(selected) as? QuickChoice.Block)?.entry
+
     private var target: ProjectPath? = null
     private var results: List<QuickChoice> = emptyList()
     private var selected = 0
@@ -62,12 +69,14 @@ class IdeQuickOpen : AutoCloseable {
 
     fun openBlocks(
         workspace: IdeWorkspaceView,
-        entries: Collection<IdeBlock>,
+        source: () -> IdeResourceIndex,
     ) {
         close()
         project = workspace.project.directoryName
         target = workspace.activeFile
-        blocks = entries.map { QuickChoice.Block(it) }
+        catalog = source
+        index = source()
+        tab = ResourceTab.Blocks
         editor = IdeTextField("", 256)
         search()
     }
@@ -78,7 +87,12 @@ class IdeQuickOpen : AutoCloseable {
             close()
             return
         }
-        if (blocks != null) {
+        if (catalog != null) {
+            val fresh = catalog?.invoke()
+            if (index !== fresh) {
+                index = fresh
+                search()
+            }
             if (workspace.activeFile != target) close()
             return
         }
@@ -92,26 +106,39 @@ class IdeQuickOpen : AutoCloseable {
 
     private fun search() {
         val query = editor?.view()?.text.orEmpty()
-        val catalog = blocks
+        val resources = index
         results =
-            if (catalog != null) {
-                val filter = query.trim().lowercase()
-                if (filter.isEmpty()) catalog else catalog.filter { filter in it.value }
+            if (resources != null) {
+                val active = if (query.trim() == "#") ResourceTab.Tags else tab
+                resources.search(active, query)
             } else {
                 tree?.let { ProjectFileSearch.search(it.flatten(), query, preferred).map { QuickChoice.File(it) } }.orEmpty()
             }
+        preview = null
+        detailFirst = 0
         selected = 0
         first = 0
     }
 
     fun view(panel: IdeRect): IdeQuickOpenView? {
         val field = editor ?: return null
-        val geometry = IdeQuickOpenGeometry.compute(panel)
+        val geometry = layout(panel)
         field.layout(geometry.field)
         if (selected < first) first = selected
         if (selected >= first + geometry.rows) first = selected - geometry.rows + 1
         first = first.coerceIn(0, (results.size - geometry.rows).coerceAtLeast(0))
-        return IdeQuickOpenView(field.view(), results, selected, first, blocks != null)
+        val input = field.view()
+        val active = if (input.text.trim() == "#") ResourceTab.Tags else tab
+        return IdeQuickOpenView(
+            input,
+            results,
+            selected,
+            first,
+            index != null,
+            active,
+            current(),
+            detailFirst,
+        )
     }
 
     fun type(text: String) {
@@ -127,7 +154,13 @@ class IdeQuickOpen : AutoCloseable {
         copy: (String) -> Unit,
         panel: IdeRect,
     ) {
+        preview = null
+        detailFirst = 0
         when (event.key) {
+            IdeKeyCode.TAB -> {
+                if (index != null) switch(ResourceTab.entries[(tab.ordinal + 1) % 3])
+            }
+
             IdeKeyCode.UP -> {
                 selected = (selected - 1).coerceAtLeast(0)
             }
@@ -137,12 +170,12 @@ class IdeQuickOpen : AutoCloseable {
             }
 
             IdeKeyCode.PAGE_UP -> {
-                selected = (selected - IdeQuickOpenGeometry.compute(panel).rows).coerceAtLeast(0)
+                selected = (selected - layout(panel).rows).coerceAtLeast(0)
             }
 
             IdeKeyCode.PAGE_DOWN -> {
                 selected =
-                    (selected + IdeQuickOpenGeometry.compute(panel).rows).coerceAtMost((results.size - 1).coerceAtLeast(0))
+                    (selected + layout(panel).rows).coerceAtMost((results.size - 1).coerceAtLeast(0))
             }
 
             else -> {
@@ -154,31 +187,106 @@ class IdeQuickOpen : AutoCloseable {
         }
     }
 
+    private fun layout(panel: IdeRect) = IdeQuickOpenGeometry.compute(panel, index != null)
+
+    private fun switch(
+        next: ResourceTab,
+        query: String = editor?.view()?.text.orEmpty(),
+    ) {
+        tab = next
+        val text = if (next != ResourceTab.Tags && query.trim() == "#") "" else query
+        if (editor?.view()?.text != text) {
+            editor?.close()
+            editor = IdeTextField(text, 256)
+        }
+        search()
+    }
+
+    private fun rowAt(
+        x: Double,
+        y: Double,
+        layout: IdeQuickOpenGeometry,
+    ): Int? {
+        if (!layout.list.containsPoint(x, y)) return null
+        return (first + ((y - layout.list.top) / IdeQuickOpenGeometry.ROW_HEIGHT).toInt()).takeIf { it in results.indices }
+    }
+
+    fun hover(
+        x: Double,
+        y: Double,
+        panel: IdeRect,
+    ) {
+        if (index == null) return
+        val row = rowAt(x, y, layout(panel)) ?: return
+        val entry = (results[row] as QuickChoice.Block).entry
+        if (entry !== current()) detailFirst = 0
+        preview = entry
+    }
+
     fun press(
         x: Double,
         y: Double,
         panel: IdeRect,
         shift: Boolean,
         doubleClick: Boolean,
+        control: Boolean = false,
+        right: Boolean = false,
+        copy: (String) -> Unit = {},
     ): QuickChoice? {
-        val geometry = IdeQuickOpenGeometry.compute(panel)
+        val geometry = layout(panel)
         val field = editor ?: return null
-        if (field.press(x, y, geometry.field, shift, doubleClick)) return null
-        if (geometry.list.containsPoint(x, y)) {
-            val row = first + ((y - geometry.list.top) / IdeQuickOpenGeometry.ROW_HEIGHT).toInt()
-            if (row in results.indices) {
-                selected = row
-                if (doubleClick) return takeSelected()
+        if (index != null) {
+            for (next in ResourceTab.entries) {
+                if (geometry.tab(next).containsPoint(x, y)) {
+                    if (!right) switch(next)
+                    return null
+                }
+            }
+            val entry = current()
+            if (entry != null) {
+                for (offset in 0 until geometry.detailRows) {
+                    if (!geometry.detailRow(offset).containsPoint(x, y)) continue
+                    val at = detailFirst + offset
+                    val choice =
+                        entry.members?.getOrNull(at) ?: entry.tags.elementAtOrNull(at)?.let { tag ->
+                            index?.lookup(tag)
+                        } ?: return null
+                    if (right) {
+                        copy(choice.id)
+                    } else if (control || choice.members == null) {
+                        return QuickChoice.Block(choice).also { close() }
+                    } else {
+                        switch(entry.registry, choice.id)
+                    }
+                    return null
+                }
             }
         }
-        return null
+        if (!right && field.press(x, y, geometry.field, shift, doubleClick)) return null
+        val row = rowAt(x, y, geometry) ?: return null
+        val result = results[row]
+        if (right) {
+            if (result is QuickChoice.Block) copy(result.value)
+            return null
+        }
+        selected = row
+        preview = null
+        detailFirst = 0
+        if (result is QuickChoice.Block) {
+            if (control) return takeSelected()
+            if (result.entry.members != null) {
+                switch(result.entry.registry, result.value)
+                return null
+            }
+        }
+        return if (doubleClick) takeSelected() else null
     }
 
     fun drag(
         x: Double,
         panel: IdeRect,
     ) {
-        editor?.drag(x, IdeQuickOpenGeometry.compute(panel).field)
+        editor?.drag(x, layout(panel).field)
     }
 
     fun release() {
@@ -191,8 +299,17 @@ class IdeQuickOpen : AutoCloseable {
         direction: Int,
         panel: IdeRect,
     ) {
-        val geometry = IdeQuickOpenGeometry.compute(panel)
+        val geometry = layout(panel)
         if (geometry.field.containsPoint(x, y)) editor?.scroll(direction * 3)
+        if (index != null && geometry.detail.containsPoint(x, y)) {
+            val resource = current() ?: return
+            val count = resource.members?.size ?: resource.tags.size
+            detailFirst = (detailFirst + direction * 3).coerceIn(0, (count - geometry.detailRows).coerceAtLeast(0))
+        }
+        if (geometry.list.containsPoint(x, y)) {
+            preview = null
+            detailFirst = 0
+        }
         if (geometry.list.containsPoint(x, y)) selected = (selected + direction * 3).coerceIn(0, (results.size - 1).coerceAtLeast(0))
     }
 
@@ -201,12 +318,15 @@ class IdeQuickOpen : AutoCloseable {
     override fun close() {
         editor?.close()
         editor = null
-        blocks = null
+        catalog = null
+        index = null
         target = null
         tree = null
         project = null
         results = emptyList()
         preferred = emptyList()
+        preview = null
+        detailFirst = 0
         selected = 0
         first = 0
     }
@@ -218,6 +338,9 @@ data class IdeQuickOpenView(
     val selected: Int,
     val first: Int,
     val blocks: Boolean,
+    val tab: ResourceTab = ResourceTab.Blocks,
+    val preview: IdeBlock? = null,
+    val detailFirst: Int = 0,
 )
 
 data class IdeQuickOpenGeometry(
@@ -226,18 +349,35 @@ data class IdeQuickOpenGeometry(
     val list: IdeRect,
     val rows: Int,
 ) {
+    val detail get() = IdeRect(list.right + 8, list.top, bounds.right - 12, list.bottom)
+    val detailRows get() = ((list.height - 70) / 20).coerceAtLeast(0)
+
+    fun detailRow(offset: Int): IdeRect {
+        val top = detail.top + 70 + offset * 20
+        return IdeRect(detail.left, top, detail.right, top + 20)
+    }
+
+    fun tab(tab: ResourceTab): IdeRect {
+        val width = minOf(88, field.width / 3)
+        val left = field.right - (3 - tab.ordinal) * width
+        return IdeRect(left + 2, bounds.top + 4, left + width, bounds.top + 26)
+    }
+
     companion object {
         const val ROW_HEIGHT = 30
 
-        fun compute(panel: IdeRect): IdeQuickOpenGeometry {
-            val width = minOf(480, panel.width - 32)
-            val height = minOf(316, panel.height - 40)
+        fun compute(
+            panel: IdeRect,
+            catalog: Boolean = false,
+        ): IdeQuickOpenGeometry {
+            val width = minOf(if (catalog) 760 else 480, panel.width - 32)
+            val height = minOf(if (catalog) 420 else 316, panel.height - 40)
             val left = panel.left + (panel.width - width) / 2
             val top = panel.top + (panel.height - height) / 3
             val bounds = IdeRect(left, top, left + width, top + height)
             val field = IdeRect(left + 12, top + 30, bounds.right - 12, top + 54)
             val rows = ((height - 104) / ROW_HEIGHT).coerceAtLeast(1)
-            val list = IdeRect(left + 12, top + 78, bounds.right - 12, top + 78 + rows * ROW_HEIGHT)
+            val list = IdeRect(left + 12, top + 78, if (catalog) left + width / 2 else bounds.right - 12, top + 78 + rows * ROW_HEIGHT)
             return IdeQuickOpenGeometry(bounds, field, list, rows)
         }
     }

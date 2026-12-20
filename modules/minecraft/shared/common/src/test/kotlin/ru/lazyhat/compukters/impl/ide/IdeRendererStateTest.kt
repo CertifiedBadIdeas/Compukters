@@ -1203,6 +1203,34 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `tag literals use a separate color and show bounded grid in the Kotlin hover`() {
+        val id = "#minecraft:logs"
+        val source = "\"$id\""
+        val range = EditorRange(0, source.length)
+        val editor =
+            semanticEditor(source) { identity, path ->
+                IdeSemanticInteraction.Hover(
+                    IdeSemanticAnchor(identity, path, 0, 3, range),
+                    EditorExpressionInfo(path, range, "String", null, null, resourceId = id),
+                )
+            }
+        val items =
+            (1..18).associate { n ->
+                val item = "m:log$n"
+                item to IdeBlock(item, item, { item }, null, false, setOf(id))
+            }
+        val catalog = IdeResourceIndex(emptyMap(), items)
+        val model = IdeRenderer.extract(workspaceState(editor, IdeBuildState.Idle), geometry(), blockLookup = catalog::lookup)
+        val bounds = requireNotNull(model.hoverBounds)
+        assertTrue(model.text.any { it.kind == IdeTextKind.Source && it.color == IdeColors.RESOURCE_TAG && id in it.value })
+        assertTrue(model.text.any { it.value == "Items · 18" })
+        val samples = model.icons.filter { it.bounds.width == 20 && it.itemId in items.keys }
+        assertEquals(12, samples.size)
+        assertTrue(samples.all { bounds.contains(it.bounds) })
+        assertFalse(IdeColors.RESOURCE_TAG in setOf(IdeColors.BLOCK_ID, IdeColors.STRING, IdeColors.KEYWORD))
+    }
+
+    @Test
     fun `literal type and preview share one hover panel`() {
         val id = "compukters:drone"
         val source = "\"$id\""
