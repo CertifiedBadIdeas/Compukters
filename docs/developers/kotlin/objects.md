@@ -404,9 +404,8 @@ types and member completion. Scalar regression evidence: `testKotlinValueClassBo
 `value class boxes preserve nominal types nullable collections and iteration` and `value class boxes share
 canonical identity across precompiled addon functions`. `testKotlinSubsetVmConformance` also verifies that
 string interpolation of `Redstone.left` renders the nominal `RedstoneSide(index=2)` value rather than its
-underlying scalar. Existing Guest boundaries still apply: secondary
-constructors, runtime generic instantiation and value-class methods declaring their own type parameters are outside the
-subset. `@JvmInline` is deliberately rejected as JVM syntax.
+underlying scalar. Value classes support [direct generic methods](functions.md#direct-generic-methods).
+Secondary constructors and runtime generic instantiation remain outside the subset. `@JvmInline` is deliberately rejected as JVM syntax.
 
 **Related work:** [#701](https://github.com/CertifiedBadIdeas/Compukters/issues/701).
 

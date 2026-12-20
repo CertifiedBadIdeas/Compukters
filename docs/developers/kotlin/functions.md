@@ -295,7 +295,7 @@ IDE test `lazy sequences resolve with source and metadata inputs` checks both pl
 
 ### Direct generic methods
 
-Ordinary Guest classes and objects may declare final, non-suspending methods with their own non-reified
+Guest classes, value classes and objects may declare final, non-suspending methods with their own non-reified
 type parameters. Direct and inherited calls specialize inferred or explicit concrete method arguments together with the
 concrete declaring class's arguments. Primitive parameters and results remain unboxed; nullable, reference,
 callable and MFVC values retain their existing representations.
@@ -321,8 +321,10 @@ recursive calls, live receiver captures and explicit `super` calls follow the sa
 
 Generic virtual/interface methods, overrides, generic method references,
 member extensions and reified/suspending forms remain outside this stage. Binary generic method templates
-are unavailable; the executable body must be admitted source. Methods on value-class receivers with their
-own type parameters remain outside this support claim.
+are unavailable; the executable body must be admitted source. A value-class method can declare a result type
+independent of the receiver's type arguments, for example
+`fun <R> read(block: Point.() -> R): R = block()`. The compiler specializes
+each concrete call under the same variant limit.
 
 **Evidence:** `generic methods preserve concrete owner and method captures` and
 `generic methods keep direct primitive calls unboxed`, executed by `testKotlinGenericMethodsVmConformance`
@@ -346,8 +348,7 @@ their nominal identity.
 
 **Evidence:** `multi field value classes preserve direct layouts nested calls and managed boundaries` and
 `multi field value classes share canonical layouts across precompiled addon boundaries`, executed by
-`testKotlinMfvcVmConformance`. Contravariance, reified parameters and value-class methods declaring their own type
-parameters remain outside the subset. Direct `Any` values use the [supported primitive boxes](primitives.md).
+`testKotlinMfvcVmConformance`. Contravariance and reified parameters remain outside the subset. Direct `Any` values use the [supported primitive boxes](primitives.md).
 Expansion is bounded to 256 function and 256 class variants per project compilation. Platform/addon library builds allow 1024 class variants so complete enum caches and read-only collection views can be exported; their function limit remains 256. Binary generic library templates
 and runtime instantiation are absent.
 

@@ -577,12 +577,6 @@ private fun collectGuestFunctionInstances(
 ): List<GuestFunctionInstance> {
     functions
         .firstOrNull {
-            (it.parent as? IrClass)?.isValue == true && !it.isGuestLocalFunction() && it.typeParameters.isNotEmpty()
-        }?.let { function ->
-            throw UnsupportedKotlinIr(function, "generic value class methods are not supported")
-        }
-    functions
-        .firstOrNull {
             it.parent is IrClass && !it.isGuestLocalFunction() && it.typeParameters.isNotEmpty() &&
                 ((it.parent as IrClass).kind == ClassKind.INTERFACE || it.modality != Modality.FINAL || it.overriddenSymbols.isNotEmpty())
         }?.let { function ->

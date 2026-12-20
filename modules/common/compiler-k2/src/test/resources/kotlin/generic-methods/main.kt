@@ -4,7 +4,13 @@
  * Licensed under the Apache License, Version 2.0.
  */
 
-value class Point(val x: Int, val y: Long)
+value class Point(val x: Int, val y: Long) {
+    fun <R> read(block: Point.() -> R): R = block()
+}
+
+value class Wrapped<T>(val value: T) {
+    fun <R> map(transform: (T) -> R): R = transform(value)
+}
 class Box<T>(var value: T) {
     fun <R> map(transform: (T) -> R): Box<R> = Box(transform(value))
     fun <R> cell(seed: R, next: R): () -> R {
@@ -126,6 +132,11 @@ fun inheritedMethods() {
     check(Leaf("nested", listOf(listOf(1L))).map { _, values -> values[0][0] } == 1L)
 }
 fun main() {
+    val sample = Point(4, 9L)
+    check(sample.read { x } == 4)
+    check(sample.read<Long> { y } == 9L)
+    check(Wrapped(sample).map { it.read { x + 1 } } == 5)
+    check(Wrapped(3).map { "value=$it" } == "value=3")
     inheritedMethods()
     Order.value = 0
     val id = Identity()

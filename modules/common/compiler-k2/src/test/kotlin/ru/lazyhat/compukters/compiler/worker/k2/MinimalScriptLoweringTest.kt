@@ -384,8 +384,8 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val cases =
                 listOf(
-                    "value class Factory(val value: Int) { fun <T> keep(value: T): T = value }\nfun main() {}" to
-                        "generic value class methods",
+                    "value class Factory(val x: Int) { fun <T> grow(v: T) { grow(listOf(v)) } }\nfun main() { Factory(1).grow(1) }" to
+                        "specialization",
                     "interface Factory { fun <T> keep(value: T): T }\nfun main() {}" to "generic virtual",
                     "open class Factory { open fun <T> keep(value: T): T = value }\nfun main() {}" to "generic virtual",
                     """
