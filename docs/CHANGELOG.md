@@ -14,7 +14,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 ## 0.7.0 — In development
 
 - Fly a Drone with `Drone.current.forward(10)` and inspect partial progress. The running program and `wlan0` travel with the block.
-- Sneak and right-click a drone for 16 cargo slots. Transfer items with `Inventory.current.pull` and `push`.
+- Right-click a drone to see its 16 cargo slots beside the terminal. Transfer items with `Inventory.current.pull` and `push`.
 - Complete commands, arguments and paths with Tab in the shell and approved remote sessions.
   Press Tab again to list matches. Guest services can provide live choices over IPC.
 - Radio reception now depends on transmit power and receiver sensitivity in each direction.

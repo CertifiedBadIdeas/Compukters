@@ -1,6 +1,6 @@
 {
   "block.compukters.drone": "Drone",
-  "container.compukters.drone.locked": "Unavailable slot",
+  "container.compukters.drone": "Drone cargo",
   "block.compukters.compukter": "Compukter",
   "block.compukters.display": "Display",
   "key.category.compukters.ethernet": "Compukters Ethernet",

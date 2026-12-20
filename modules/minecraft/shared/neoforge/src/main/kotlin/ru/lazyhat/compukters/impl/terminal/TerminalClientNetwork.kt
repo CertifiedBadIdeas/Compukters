@@ -32,6 +32,9 @@ object TerminalClientNetwork {
         val current = currentTerminal()
         if (current is TerminalScreen && current.position == payload.position) {
             current.update(payload)
+        } else if (payload.openScreen && minecraft.screen is DroneOpeningScreen) {
+            val menu = (minecraft.screen as DroneOpeningScreen).menu
+            if (minecraft.player?.containerMenu === menu) minecraft.setScreen(TerminalScreen(payload, cargo = menu))
         } else if (shouldOpenStandaloneTerminal(minecraft.screen != null, payload.openScreen)) {
             minecraft.setScreen(TerminalScreen(payload))
         }

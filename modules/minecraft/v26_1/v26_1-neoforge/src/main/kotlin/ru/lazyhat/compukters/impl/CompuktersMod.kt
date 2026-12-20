@@ -87,6 +87,7 @@ class CompuktersMod(
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.input.KeyboardControlLifecycle::stop)
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             IdeClientBootstrap.register(eventBus)
+            eventBus.addListener(ru.lazyhat.compukters.impl.terminal.DroneOpeningScreen::register)
             ru.lazyhat.compukters.impl.network.WireClient
                 .register(eventBus)
             DisplayClientBootstrap.register(eventBus)

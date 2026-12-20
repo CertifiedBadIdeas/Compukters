@@ -21,6 +21,8 @@ package ru.lazyhat.compukters.impl.terminal
 import net.minecraft.core.BlockPos
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.SimpleMenuProvider
+import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.Level
 import net.neoforged.bus.api.SubscribeEvent
@@ -74,6 +76,14 @@ object TerminalNetwork {
             val machineId = entity.terminalMachineId ?: return@whenComplete
             val level = player.level() as? ServerLevel ?: return@whenComplete
             if (!player.isValidViewer(level, entity.blockPos)) return@whenComplete
+            if (openScreen) {
+                val cargo = entity.cargoInventory()
+                if (cargo != null) {
+                    if (level.getBlockEntity(entity.blockPos) !== entity || player.containerMenu !== player.inventoryMenu) return@whenComplete
+                    val provider = SimpleMenuProvider({ id, inventory, _ -> DroneMenu(id, inventory, cargo) }, Component.translatable("block.compukters.drone"))
+                    if (player.openMenu(provider).isEmpty) return@whenComplete
+                }
+            }
             viewers[player.uuid] = Viewer(level.dimension(), entity.blockPos, machineId, state.revision)
             PacketDistributor.sendToPlayer(player, TerminalFullPayload(entity.blockPos, machineId, state, openScreen))
         } ?: pendingOpens.remove(player.uuid, marker)

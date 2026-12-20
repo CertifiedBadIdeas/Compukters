@@ -35,6 +35,7 @@ import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
+import ru.lazyhat.compukters.impl.terminal.DroneMenu
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -562,6 +563,13 @@ internal object ComputerNetworkGameTestScenario {
                 val level = helper.level
                 val at = helper.absolutePos(fourth)
                 val body = requireNotNull(level.getBlockEntity(at))
+                val player = helper.makeMockServerPlayerInLevel()
+                val hold = requireNotNull(d.cargoInventory())
+                val menu = DroneMenu(1, player.inventory, hold)
+                helper.assertTrue(menu.slots.size == 52, "16 cargo slots and 36 player slots")
+                helper.assertTrue(menu.quickMoveStack(player, 0).count == 3 && hold.isEmpty, "shift-click unload")
+                val loaded = menu.slots.indexOfFirst { it.item.item == Items.STONE }
+                helper.assertTrue(loaded >= 16 && menu.quickMoveStack(player, loaded).count == 3, "shift-click load")
                 val registries = level.registryAccess()
                 val saved = body.saveWithFullMetadata(registries)
                 val restored = requireNotNull(BlockEntity.loadStatic(at, body.blockState, saved, registries))

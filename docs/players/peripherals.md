@@ -271,8 +271,8 @@ Replace the earlier `Drone.current()` with `Drone.current` and comparisons to
 
 ### Carry items
 
-Right-click for the terminal or sneak and right-click with an empty hand for
-cargo. The last two cells are reserved. Slots 1 through 16 travel with the drone,
+Right-click a drone to open the terminal alongside its 4×4 cargo grid and your
+inventory. Shift-click to move a stack between them. Slots 1 through 16 travel with the drone,
 survive saves and drop their contents when the drone is broken.
 
 Place a barrel of stone below the drone and an empty barrel one block ahead at

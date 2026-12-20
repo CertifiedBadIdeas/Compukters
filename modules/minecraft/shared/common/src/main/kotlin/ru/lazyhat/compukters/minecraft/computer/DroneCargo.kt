@@ -6,21 +6,13 @@
 
 package ru.lazyhat.compukters.minecraft.computer
 
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
 import net.minecraft.world.SimpleContainer
-import net.minecraft.world.SimpleMenuProvider
 import net.minecraft.world.WorldlyContainer
 import net.minecraft.world.entity.player.Player
-import net.minecraft.world.inventory.ChestMenu
-import net.minecraft.world.inventory.MenuType
-import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.Items
 import ru.lazyhat.compukters.core.drone.CargoHost
 import ru.lazyhat.compukters.core.drone.CargoPort
 import ru.lazyhat.compukters.core.drone.CargoStatus
@@ -42,28 +34,6 @@ internal class DroneCargo(private val housing: () -> ComputerHousingBlockEntity)
         return if (stack.isEmpty) "" else BuiltInRegistries.ITEM.getKey(stack.item).toString()
     }
 
-    fun open(player: ServerPlayer) {
-        player.openMenu(SimpleMenuProvider({ id, inventory, _ ->
-            val view = object : Container by this {
-                override fun getContainerSize() = 18
-            }
-            // The vanilla two-row screen has two more cells than the physical hold.
-            object : ChestMenu(MenuType.GENERIC_9x2, id, inventory, view, 2) {
-                override fun addSlot(slot: Slot): Slot {
-                    if (slots.size !in 16..17) return super.addSlot(slot)
-                    val pane = ItemStack(Items.GRAY_STAINED_GLASS_PANE).apply {
-                        set(DataComponents.MAX_STACK_SIZE, 1)
-                        set(DataComponents.CUSTOM_NAME, Component.translatable("container.compukters.drone.locked"))
-                    }
-                    val mask = SimpleContainer(pane)
-                    return super.addSlot(object : Slot(mask, 0, slot.x, slot.y) {
-                        override fun mayPlace(stack: ItemStack) = false
-                        override fun mayPickup(player: Player) = false
-                    })
-                }
-            }
-        }, Component.translatable("block.compukters.drone")))
-    }
 
     override fun transfer(push: Boolean, side: Int, slot: Int, count: Int): CargoTransfer {
         val body = housing()

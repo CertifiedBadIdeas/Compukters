@@ -104,10 +104,6 @@ class ComputerBlock(
         if (level.isClientSide) return InteractionResult.SUCCESS
         val serverPlayer = player as? ServerPlayer ?: return InteractionResult.PASS
         val entity = level.getBlockEntity(position) as? ComputerBlockEntity ?: return InteractionResult.PASS
-        if (mobile && player.isShiftKeyDown) {
-            entity.computer.cargo?.open(serverPlayer)
-            return InteractionResult.SUCCESS
-        }
         terminalOpener(serverPlayer, entity)
         return InteractionResult.SUCCESS
     }

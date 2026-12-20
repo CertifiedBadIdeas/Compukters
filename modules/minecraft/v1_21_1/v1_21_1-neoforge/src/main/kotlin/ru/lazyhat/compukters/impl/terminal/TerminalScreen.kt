@@ -38,6 +38,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 internal class TerminalScreen(
     initial: TerminalFullPayload,
     private val transport: TerminalScreenTransport = ProductionTerminalScreenTransport,
+    private val cargo: DroneMenu? = null,
 ) : Screen(Component.literal("Compukters terminal")),
     ChildScreenParent {
     val position = initial.position
@@ -58,11 +59,19 @@ internal class TerminalScreen(
             ::requestResync,
         )
 
+    private fun geometry(viewport: CompuktersUiViewport) =
+        TerminalRenderGeometry(viewport.width - (if (cargo == null) 0 else CargoPanel.SPACE), viewport.height)
+
+    override fun onClose() {
+        val player = net.minecraft.client.Minecraft.getInstance().player
+        if (cargo != null && player != null && player.containerMenu === cargo) player.closeContainer() else super.onClose()
+    }
+
     override fun init() {
         super.init()
         val viewport = viewport()
         if (!viewport.supported) return
-        val geometry = TerminalRenderGeometry(viewport.width, viewport.height)
+        val geometry = geometry(viewport)
         val ideBounds = geometry.ideButton
         ideButton =
             addRenderableWidget(
@@ -82,7 +91,21 @@ internal class TerminalScreen(
     ): Boolean {
         val viewport = viewport()
         if (!viewport.supported) return true
-        val grid = TerminalRenderGeometry(viewport.width, viewport.height).gridGeometry
+        if (cargo != null) {
+            val client = net.minecraft.client.Minecraft.getInstance()
+            val player = client.player ?: return true
+            val panel = CargoPanel(cargo, geometry(viewport))
+            val x = viewport.toVirtualX(mouseX).toInt()
+            val y = viewport.toVirtualY(mouseY).toInt()
+            val slot = panel.hit(x, y)
+            if (slot != null && player.containerMenu === cargo && button in 0..1) {
+                val kind = if (Screen.hasShiftDown()) net.minecraft.world.inventory.ClickType.QUICK_MOVE else net.minecraft.world.inventory.ClickType.PICKUP
+                client.gameMode?.handleInventoryMouseClick(cargo.containerId, slot.index, button, kind, player)
+                return true
+            }
+            if (x >= panel.left || !cargo.carried.isEmpty) return true
+        }
+        val grid = geometry(viewport).gridGeometry
         if (replica.viewport.press(grid, viewport.toVirtualX(mouseX), viewport.toVirtualY(mouseY), button)) {
             clearFocus()
             return true
@@ -102,7 +125,7 @@ internal class TerminalScreen(
         val viewport = viewport()
         if (!viewport.supported) return true
         return replica.viewport.drag(
-            TerminalRenderGeometry(viewport.width, viewport.height).gridGeometry,
+            geometry(viewport).gridGeometry,
             viewport.toVirtualX(mouseX),
             viewport.toVirtualY(mouseY),
         ) ||
@@ -129,7 +152,7 @@ internal class TerminalScreen(
     ): Boolean {
         val viewport = viewport()
         if (!viewport.supported) return true
-        val grid = TerminalRenderGeometry(viewport.width, viewport.height).gridGeometry
+        val grid = geometry(viewport).gridGeometry
         if (!TerminalViewport.inside(grid.bounds, viewport.toVirtualX(mouseX), viewport.toVirtualY(mouseY))) return false
         replica.viewport.wheel(scrollY)
         return true
@@ -232,7 +255,7 @@ internal class TerminalScreen(
                 graphics.drawString(font, TerminalScreenStyle.UNSUPPORTED_MESSAGE, 4, 4, TerminalScreenStyle.TITLE_COLOR, false)
                 return@withTransform
             }
-            val geometry = TerminalRenderGeometry(viewport.width, viewport.height)
+            val geometry = geometry(viewport)
             graphics.fill(
                 geometry.panel.left - 1,
                 geometry.panel.top - 1,
@@ -278,6 +301,9 @@ internal class TerminalScreen(
                 geometry.footer.top + TerminalFontProfile.glyphDrawOffsetY,
                 TerminalScreenStyle.RESOURCE_COLOR,
             )
+            if (cargo != null) {
+                drawCargo(graphics, CargoPanel(cargo, geometry), viewport.toVirtualX(mouseX.toDouble()).toInt(), viewport.toVirtualY(mouseY.toDouble()).toInt())
+            }
             super.render(
                 graphics,
                 viewport.toVirtualX(mouseX.toDouble()).toInt(),
@@ -295,6 +321,35 @@ internal class TerminalScreen(
     ) = Unit
 
     override fun isPauseScreen(): Boolean = false
+
+    private fun drawCargo(graphics: GuiGraphics, panel: CargoPanel, x: Int, y: Int) {
+        val left = panel.left
+        val top = panel.top
+        val right = left + CargoPanel.WIDTH
+        graphics.fill(left - 1, top - 1, right + 1, panel.bottom + 1, TerminalScreenStyle.PANEL_BORDER_COLOR)
+        graphics.fill(left, top, right, panel.bottom, TerminalScreenStyle.PANEL_COLOR)
+        graphics.drawString(font, Component.translatable("container.compukters.drone"), left + 10, top + 10, TerminalScreenStyle.TITLE_COLOR, false)
+        graphics.fill(left + 10, top + 139, right - 10, top + 140, TerminalScreenStyle.PANEL_BORDER_COLOR)
+        graphics.drawString(font, Component.translatable("container.inventory"), left + 10, top + 151, TerminalScreenStyle.TITLE_COLOR, false)
+        val hover = panel.hit(x, y)
+        for (slot in panel.menu.slots) {
+            val sx = left + slot.x
+            val sy = top + slot.y
+            val color = if (slot === hover) 0xff54748a.toInt() else 0xff303840.toInt()
+            graphics.fill(sx - 1, sy - 1, sx + 17, sy + 17, color)
+            if (slot.hasItem()) {
+                graphics.renderItem(slot.item, sx, sy)
+                graphics.renderItemDecorations(font, slot.item, sx, sy)
+            }
+        }
+        val cursor = panel.menu.carried
+        if (!cursor.isEmpty) {
+            graphics.renderItem(cursor, x - 8, y - 8)
+            graphics.renderItemDecorations(font, cursor, x - 8, y - 8)
+        } else if (hover != null && hover.hasItem()) {
+            graphics.renderTooltip(font, hover.item, x, y)
+        }
+    }
 
     private fun openIde() {
         IdeClientBootstrap.open(requireNotNull(minecraft) { "terminal screen is not attached to a Minecraft client" })

@@ -53,6 +53,8 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     internal fun peripheralResourcesAvailable() = computer.peripheralResourcesAvailable()
 
+    fun cargoInventory(): net.minecraft.world.Container? = computer.cargo
+
     fun computerId() = computer.identity.id()
 
     /** Called by movement code after placing a fresh housing and before removing the source. */
