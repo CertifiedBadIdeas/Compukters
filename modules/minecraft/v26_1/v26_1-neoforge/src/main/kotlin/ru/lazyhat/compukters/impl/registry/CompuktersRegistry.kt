@@ -78,7 +78,7 @@ object CompuktersRegistry {
                     mobile = true,
                 )
             },
-            UnaryOperator { properties -> properties.strength(2.0f) },
+            UnaryOperator { properties -> properties.strength(2.0f).noOcclusion() },
         )
 
     val DRONE_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(DRONE)

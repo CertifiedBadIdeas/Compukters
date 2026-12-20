@@ -61,6 +61,17 @@ internal object ComputerNetworkGameTestScenario {
         val origin = BlockPos(8, 2, 3)
         helper.setBlock(origin, CompuktersRegistry.DRONE.get().defaultBlockState().setValue(ComputerBlock.FACING, Direction.NORTH))
         helper.setBlock(origin.below(), Blocks.STONE)
+        val droneState = helper.getBlockState(origin)
+        helper.assertTrue(!droneState.canOcclude(), "drone must leave adjacent faces visible")
+        helper.assertTrue(helper.getBlockState(first).canOcclude(), "stationary computer still covers its neighbours")
+        val position = helper.absolutePos(origin)
+        for (facing in listOf(Direction.NORTH, Direction.EAST)) {
+            val shape = droneState.setValue(ComputerBlock.FACING, facing).getShape(helper.level, position)
+            val bounds = shape.bounds()
+            helper.assertTrue(bounds.maxY < 1.0 && bounds.minY == 0.0, "drone height and runners")
+            helper.assertTrue((bounds.minX == 0.0) == (facing == Direction.EAST), "drone outline follows facing")
+            helper.assertTrue(shape.toAabbs().none { it.contains(0.5, 0.05, 0.5) }, "gap between runners")
+        }
         var d = helper.compuktersComputerBlockEntity(origin)
         val computers = mutableListOf(a, b, c, d)
         computers.forEach { it.prepareTerminalAsync() }

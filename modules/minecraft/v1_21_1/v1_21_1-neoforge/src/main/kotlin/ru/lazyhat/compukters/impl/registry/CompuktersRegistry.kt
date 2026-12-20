@@ -72,7 +72,7 @@ object CompuktersRegistry {
             "drone",
             Supplier {
                 ComputerBlock(
-                    BlockBehaviour.Properties.of().strength(2.0f),
+                    BlockBehaviour.Properties.of().strength(2.0f).noOcclusion(),
                     ::NeoForgeComputerBlockEntity,
                     Supplier { COMPUTER_BLOCK_ENTITY.get() },
                     TerminalNetwork::open,

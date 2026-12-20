@@ -40,6 +40,8 @@ import net.minecraft.world.level.block.state.StateDefinition
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.redstone.Orientation
 import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.shapes.CollisionContext
+import net.minecraft.world.phys.shapes.VoxelShape
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
 import java.util.function.Supplier
 
@@ -55,6 +57,14 @@ class ComputerBlock(
     init {
         registerDefaultState(stateDefinition.any().setValue(FACING, COMPUTER_DEFAULT_FACING))
     }
+
+    override fun getShape(
+        state: BlockState,
+        level: BlockGetter,
+        position: BlockPos,
+        context: CollisionContext,
+    ): VoxelShape =
+        if (mobile) DroneShape.forFacing(state.getValue(FACING)) else super.getShape(state, level, position, context)
 
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
         builder.add(FACING)
