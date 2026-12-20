@@ -21,6 +21,7 @@
 package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.ContainerHelper
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.world.level.block.entity.BlockEntityType
@@ -57,6 +58,10 @@ open class ComputerBlockEntity internal constructor(
         registries: HolderLookup.Provider,
     ) {
         super.loadAdditional(tag, registries)
+        computer.cargo?.let {
+            it.items.clear()
+            ContainerHelper.loadAllItems(tag, it.items, registries)
+        }
         computer.closeCarrier()
         val payload = tag.takeIf { it.contains(ROOT_KEY) }?.getCompound(ROOT_KEY)
         computer.identity.load(payload)
@@ -75,6 +80,7 @@ open class ComputerBlockEntity internal constructor(
         registries: HolderLookup.Provider,
     ) {
         super.saveAdditional(tag, registries)
+        computer.cargo?.let { ContainerHelper.saveAllItems(tag, it.items, registries) }
         val payload = CompoundTag()
         computer.identity.save(payload)
         payload.putInt(REDSTONE_OUTPUT_KEY, computer.committedRedstoneOutput)

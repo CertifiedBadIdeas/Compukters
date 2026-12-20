@@ -238,15 +238,14 @@ run `net radio on 17`, then `ping --watch scout`. Run this program on the drone.
 
 ```kotlin
 import compukter.drone.Drone
-import compukter.drone.MoveResult
 
 fun main() {
-    val drone = Drone.current()
-    repeat(10) {
-        if (drone.forward() != MoveResult.SUCCESS) return
-    }
-    drone.turnRight()
-    drone.up()
+    val drone = Drone.current
+    val flight = drone.forward(10)
+    flight.onFailure { println("Stopped after ${flight.completed} steps ($it)") }
+    if (flight.isFailure) return
+    drone.turnRight().getOrThrow()
+    drone.up().getOrThrow()
 }
 ```
 
@@ -259,8 +258,48 @@ Check the result before continuing. Clear solid blocks or fluids (`BLOCKED`)
 and colliding entities (`OCCUPIED`). The drive will not load chunks (`UNLOADED`)
 or cross the world border or height limit (`OUT_OF_WORLD`). Disconnect cables
 and end position-bound peripheral sessions before flight (`ATTACHED`).
-`UNAVAILABLE` includes a busy drive. Calling `Drone.current()` on a stationary
+`UNAVAILABLE` includes a busy drive. Calling `Drone.current` on a stationary
 computer throws `IllegalStateException`.
+
+Each command accepts a nonnegative step count (default 1). The first failure
+stops the command. Read `completed`, `remaining` and `error` to decide whether
+to reroute or retry later. Two drones facing one another will both return
+control to their programs. `getOrThrow()` returns the completed count on success.
+Use `Drone.currentOrNull` or `Inventory.currentOrNull` to probe for hardware.
+Replace the earlier `Drone.current()` with `Drone.current` and comparisons to
+`MoveResult.SUCCESS` with `.isSuccess`.
+
+### Carry items
+
+Right-click for the terminal or sneak and right-click with an empty hand for
+cargo. The last two cells are reserved. Slots 1 through 16 travel with the drone,
+survive saves and drop their contents when the drone is broken.
+
+Place a barrel of stone below the drone and an empty barrel one block ahead at
+the same level as the first barrel. Leave the flight path clear.
+
+```kotlin
+import compukter.drone.Drone
+import compukter.drone.Inventory
+import compukter.peripheral.Side
+
+fun main() {
+    val hold = Inventory.current
+    if (hold.count(1) != 0) return
+    val loaded = hold.pull(Side.bottom, 1, 16)
+    if (loaded.completed == 0) return
+    println(hold.item(1))
+    Drone.current.forward().getOrThrow()
+    hold.push(Side.bottom, 1, loaded.completed).getOrThrow()
+}
+```
+
+`pull` fills the specified drone slot from an adjacent block inventory.
+`push` unloads that slot. Sides rotate with the drone. The accessed face
+controls which items can pass. Request 1–99 items (default 1). Partial transfers
+keep their progress. Inspect `completed`, `remaining` and `error` before retrying.
+Failures include `EMPTY`, `FULL`, `NO_CONTAINER`, `UNLOADED` and `UNAVAILABLE`.
+`item(slot)` returns a registry name or an empty string.
 
 ## Direct radio
 

@@ -22,6 +22,17 @@ transports and checkpoint formats stay unchanged. The drive handles requests
 before dispatch to position-bound process hosts. The server validates the
 current housing and enforces the cooldown across moves.
 
+## Built-in drone cargo
+
+`compukters:cargo` 1.0 uses the existing suspending host transport. All inputs
+are I32. Operation 0 returns the item count for slots 1–16 or the slot count
+for probe 0 (zero on stationary computers). Operation 1 returns the registry
+name as a string, empty for an empty slot. Operation 2 takes mode (0 pull,
+1 push), relative Side index (0–5), drone slot and quantity (1–99). Its I32
+result packs `100 * status + moved`. Status codes 0–5 mean success, no
+container, empty, full, unloaded and unavailable. The host resolves the
+current housing for each call. Stacks persist in the block's vanilla Items list.
+
 ## Native fleet frame network
 
 The source-matched extension `compukter_experimental_fleet_network_v1(handle, packet, length)`

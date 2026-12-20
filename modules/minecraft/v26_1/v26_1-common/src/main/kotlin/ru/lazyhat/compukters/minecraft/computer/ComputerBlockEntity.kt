@@ -19,6 +19,8 @@
 package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.ContainerHelper
+import net.minecraft.world.Containers
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.storage.ValueInput
@@ -61,8 +63,18 @@ open class ComputerBlockEntity internal constructor(
         (level as? net.minecraft.server.level.ServerLevel)?.neighborChanged(blockPos.relative(direction), blockState.block, null)
     }
 
+    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
+        val world = level
+        if (world is net.minecraft.server.level.ServerLevel) computer.cargo?.let { Containers.dropContents(world, pos, it) }
+        super.preRemoveSideEffects(pos, state)
+    }
+
     override fun loadAdditional(input: ValueInput) {
         super.loadAdditional(input)
+        computer.cargo?.let {
+            it.items.clear()
+            ContainerHelper.loadAllItems(input, it.items)
+        }
         computer.closeCarrier()
         val payload = input.child(ROOT_KEY).orElse(null)
         computer.identity.load(payload)
@@ -77,6 +89,7 @@ open class ComputerBlockEntity internal constructor(
 
     override fun saveAdditional(output: ValueOutput) {
         super.saveAdditional(output)
+        computer.cargo?.let { ContainerHelper.saveAllItems(output, it.items) }
         val payload = output.child(ROOT_KEY)
         computer.identity.save(payload)
         payload.putInt(REDSTONE_OUTPUT_KEY, computer.committedRedstoneOutput)

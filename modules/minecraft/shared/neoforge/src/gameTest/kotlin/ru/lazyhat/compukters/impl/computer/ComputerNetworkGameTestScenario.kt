@@ -21,6 +21,12 @@ package ru.lazyhat.compukters.impl.computer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.world.Container
+import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
@@ -60,7 +66,11 @@ internal object ComputerNetworkGameTestScenario {
         val fourth = BlockPos(8, 2, 2)
         val origin = BlockPos(8, 2, 3)
         helper.setBlock(origin, CompuktersRegistry.DRONE.get().defaultBlockState().setValue(ComputerBlock.FACING, Direction.NORTH))
-        helper.setBlock(origin.below(), Blocks.STONE)
+        helper.setBlock(origin.below(), Blocks.BARREL)
+        helper.setBlock(fourth.below(), Blocks.BARREL)
+        helper.setBlock(origin.south(), Blocks.FURNACE)
+        fun barrel(pos: BlockPos) = helper.level.getBlockEntity(helper.absolutePos(pos.below())) as Container
+        barrel(origin).setItem(0, ItemStack(Items.STONE, 9))
         val droneState = helper.getBlockState(origin)
         helper.assertTrue(!droneState.canOcclude(), "drone must leave adjacent faces visible")
         helper.assertTrue(helper.getBlockState(first).canOcclude(), "stationary computer still covers its neighbours")
@@ -231,6 +241,7 @@ internal object ComputerNetworkGameTestScenario {
                 prompts = ShellPromptProbe(helper, *computers.toTypedArray())
             }.thenWaitUntil {
                 expect(3, "FLIGHT-OK")
+                helper.assertTrue(barrel(origin).isEmpty && barrel(fourth).getItem(0).count == 6, "cargo delivery")
                 helper.assertTrue(prompts.ready(), "landing")
             }.thenExecute {
                 setup = command(a, "net discover")
@@ -546,7 +557,19 @@ internal object ComputerNetworkGameTestScenario {
                 )
                 val state = helper.getBlockState(switch)
                 helper.assertTrue(NetworkSwitchBlock.PORTS.count { state.getValue(it) != 0 } == 3, "switch links lost")
-            }.thenExecute { links.forEach(book::remove) }
+            }.thenExecute {
+                links.forEach(book::remove)
+                val level = helper.level
+                val at = helper.absolutePos(fourth)
+                val body = requireNotNull(level.getBlockEntity(at))
+                val registries = level.registryAccess()
+                val saved = body.saveWithFullMetadata(registries)
+                val restored = requireNotNull(BlockEntity.loadStatic(at, body.blockState, saved, registries))
+                helper.assertTrue(saved.contains("Items") && saved.get("Items") == restored.saveWithoutMetadata(registries).get("Items"), "cargo reload")
+                helper.setBlock(fourth, Blocks.AIR)
+                val drops = level.getEntitiesOfClass(ItemEntity::class.java, AABB(at).inflate(3.0))
+                helper.assertTrue(drops.filter { it.item.item == Items.STONE }.sumOf { it.item.count } == 3, "cargo dropped exactly once")
+            }
             .thenSucceed()
     }
 

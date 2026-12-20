@@ -3027,29 +3027,42 @@ class MinimalScriptLoweringTest {
                 mapOf(
                     "drone-tether" to
                         """
-                        import compukter.drone.Drone
-                        import compukter.drone.MoveResult
+                        import compukter.drone.*
                         fun main() {
-                            require(Drone.current().forward() == MoveResult.ATTACHED)
+                            require(Drone.current.forward().error == MoveError.ATTACHED)
                             println("TETHER-OK")
                         }
                         """.trimIndent(),
                     "drone-flight" to
                         """
-                        import compukter.drone.Drone
-                        import compukter.drone.MoveResult
+                        import compukter.drone.*
+                        import compukter.peripheral.Side
                         fun main() {
-                            val drone = Drone.current()
-                            require(drone.down() == MoveResult.BLOCKED)
-                            require(drone.turnRight() == MoveResult.SUCCESS)
-                            require(drone.turnLeft() == MoveResult.SUCCESS)
-                            require(drone.up() == MoveResult.SUCCESS)
-                            require(drone.left() == MoveResult.SUCCESS)
-                            require(drone.right() == MoveResult.SUCCESS)
-                            require(drone.back() == MoveResult.SUCCESS)
-                            require(drone.forward() == MoveResult.SUCCESS)
-                            require(drone.down() == MoveResult.SUCCESS)
-                            require(drone.forward() == MoveResult.SUCCESS)
+                            val drone = Drone.current
+                            val cargo = Inventory.current
+                            require(cargo.size == 16 && cargo.count(1) == 0)
+                            val loaded = cargo.pull(Side.bottom, 1, 12)
+                            require(loaded.completed == 9 && loaded.remaining == 3 && loaded.error == TransferError.EMPTY)
+                            require(cargo.item(1) == "minecraft:stone")
+                            require(cargo.push(Side.back, 1).error == TransferError.FULL)
+                            require(cargo.pull(Side.top, 16).error == TransferError.NO_CONTAINER)
+                            require(cargo.count(16) == 0)
+                            require(drone.forward(0).getOrThrow() == 0)
+                            require(drone.down().error == MoveError.BLOCKED)
+                            require(drone.turnRight().isSuccess)
+                            require(drone.turnLeft().isSuccess)
+                            require(drone.up().isSuccess)
+                            require(drone.left().isSuccess)
+                            require(drone.right().isSuccess)
+                            require(drone.back().isSuccess)
+                            require(drone.forward().isSuccess)
+                            val descent = drone.down(2)
+                            require(descent.isFailure && descent.completed == 1 && descent.remaining == 1)
+                            descent.onFailure { require(it == MoveError.BLOCKED) }
+                            require(drone.forward().isSuccess)
+                            require(cargo.count(1) == 9)
+                            require(cargo.push(Side.bottom, 1, 6).getOrThrow() == 6)
+                            require(cargo.count(1) == 3)
                             println("FLIGHT-OK")
                         }
                         """.trimIndent(),

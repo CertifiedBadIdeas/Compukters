@@ -45,6 +45,7 @@ internal class ComputerRuntime(
     private val blockPos get() = body.blockPos
     private val blockState get() = body.blockState
     private fun setChanged() = body.setChanged()
+    val cargo = if ((blockState.block as? ComputerBlock)?.mobile == true) DroneCargo { this.body } else null
 
     var binding: ComputerWorldBinding? = null
         private set
