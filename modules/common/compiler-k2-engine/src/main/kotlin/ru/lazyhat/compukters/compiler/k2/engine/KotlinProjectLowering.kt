@@ -1667,7 +1667,9 @@ internal object KotlinProjectLowering {
             ).distinctBy { it.symbol }
                 .filter { function ->
                     val owner = function.parent as? IrClass
-                    inlineValueClasses.getter(function.symbol) == null && function.origin != IrDeclarationOrigin.LOCAL_FUNCTION &&
+                    inlineValueClasses.getter(function.symbol) == null &&
+                        inlineValueClasses.constant(function.symbol) == null &&
+                        function.origin != IrDeclarationOrigin.LOCAL_FUNCTION &&
                         (
                             includeTrustedPlatformBodies ||
                                 function.parent is IrFile ||
