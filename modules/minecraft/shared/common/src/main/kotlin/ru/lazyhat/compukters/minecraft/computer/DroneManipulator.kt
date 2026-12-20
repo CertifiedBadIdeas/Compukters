@@ -37,8 +37,9 @@ internal class DroneManipulator(
         if (body.computer.binding !== binding || !DroneEquipment.hasManipulator(cargo)) return ArmStatus.UNAVAILABLE
         if (action == null) return ArmStatus.SUCCESS
         val facing = body.blockState.getValue(ComputerBlock.FACING)
-        val direction = worldDirection(facing, LocalRedstoneSide.entries[action.side])
-        val target = from.relative(direction)
+        val surrounding = action.pickup != null && action.side == -1
+        val direction = if (surrounding) facing else worldDirection(facing, LocalRedstoneSide.entries[action.side])
+        val target = if (surrounding) from else from.relative(direction)
         val face = if (action.face < 0) direction.opposite else worldDirection(facing, LocalRedstoneSide.entries[action.face])
         if (level.isOutsideBuildHeight(target) || !level.worldBorder.isWithinBounds(target)) return ArmStatus.OUT_OF_WORLD
         if (!level.hasChunkAt(target)) return ArmStatus.UNLOADED

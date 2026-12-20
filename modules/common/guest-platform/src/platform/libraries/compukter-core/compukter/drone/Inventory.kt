@@ -39,17 +39,31 @@ public value class ItemInfo internal constructor(
     public val tags: List<String> get() = if (tagIds == "") emptyList() else tagIds.split(',')
 
     public fun matches(selector: String): Boolean =
-        if (selector.startsWith("#")) selector.removePrefix("#") in tags else selector == id
+        matchesSelector(id, tagIds, selector)
 }
 
 public object Inventory {
     public val currentOrNull: Cargo?
-        get() = if (CargoBindings.count(0) == 16) Cargo(16) else null
+        get() = if (CargoBindings.count(0) == 16) Cargo(16, CollectPolicy.ALL) else null
     public val current: Cargo
         get() = currentOrNull ?: throw IllegalStateException("This computer has no cargo inventory")
 }
 
-public value class Cargo internal constructor(public val size: Int) {
+public value class Cargo internal constructor(public val size: Int, private val collection: CollectPolicy) {
+    public fun withCollectPolicy(policy: CollectPolicy): Cargo = Cargo(size, policy)
+
+    public fun <T> withCollectPolicy(policy: CollectPolicy, block: Cargo.() -> T): T = withCollectPolicy(policy).block()
+
+    public fun collect(): CollectResult = collect(collection)
+
+    public fun collect(side: Side): CollectResult = collect(side, collection)
+
+    /** Pick up loose items intersecting the 3x3x3 cube centred on the drone. */
+    public fun collect(policy: CollectPolicy): CollectResult = pickup(-1, policy)
+
+    /** Restrict pickup to a single adjacent cell. */
+    public fun collect(side: Side, policy: CollectPolicy): CollectResult = pickup(side.index, policy)
+
     public fun count(slot: Int): Int {
         require(slot in 1..size)
         return CargoBindings.count(slot)
@@ -94,4 +108,25 @@ private object CargoBindings {
     external fun inspect(slot: Int): String
     external fun item(slot: Int): String
     external fun transfer(mode: Int, side: Int, slot: Int, count: Int): Int
+}
+
+// Tags are encoded once by inspect(). Compare whole fields without creating a list per query.
+internal fun matchesSelector(id: String, tagIds: String, selector: String): Boolean {
+    if (!selector.startsWith("#")) return selector == id
+    if (selector.length == 1) return false
+    var matched = 1
+    var i = 0
+    while (i < tagIds.length) {
+        val ch = tagIds[i]
+        if (ch == ',') {
+            if (matched == selector.length) return true
+            matched = 1
+        } else if (matched > 0 && matched < selector.length && selector[matched] == ch) {
+            matched++
+        } else {
+            matched = 0
+        }
+        i++
+    }
+    return matched == selector.length
 }

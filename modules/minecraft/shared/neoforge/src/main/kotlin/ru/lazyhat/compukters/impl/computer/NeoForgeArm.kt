@@ -21,15 +21,18 @@ import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ServerItemCooldowns
 import net.minecraft.world.level.GameType
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.common.CommonHooks
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayer
+import net.neoforged.neoforge.event.EventHooks
 import net.neoforged.neoforge.event.level.BlockDropsEvent
 import ru.lazyhat.compukters.core.drone.ArmClick
 import ru.lazyhat.compukters.core.drone.ArmStatus
 import ru.lazyhat.compukters.core.drone.CargoHost
+import ru.lazyhat.compukters.core.drone.DropFilter
 import ru.lazyhat.compukters.core.drone.MiningWork
 import ru.lazyhat.compukters.minecraft.computer.ArmDriver
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
@@ -113,7 +116,7 @@ internal class NeoForgeArm(
         val state = level.getBlockState(target)
         val index = action.slot - 1
         val stack = if (index < 0) ItemStack.EMPTY else cargo.getItem(index)
-        if (state.isAir && (action.attack || stack.item !is BlockItem)) return ArmStatus.NO_TARGET
+        if (action.pickup == null && state.isAir && (action.attack || stack.isEmpty)) return ArmStatus.NO_TARGET
         val placement = if (state.canBeReplaced()) target else target.relative(face)
         if (!action.attack && stack.item is BlockItem) {
             if (level.isOutsideBuildHeight(placement) || !level.worldBorder.isWithinBounds(placement)) return ArmStatus.OUT_OF_WORLD
@@ -124,13 +127,41 @@ internal class NeoForgeArm(
         if (player.gameMode.gameModeForPlayer != GameType.SURVIVAL) player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL)
         if (player.gameMode.gameModeForPlayer != GameType.SURVIVAL) return ArmStatus.DENIED
         val origin = body.blockPos
-        val direction = Direction.entries.firstOrNull { origin.relative(it) == target } ?: return ArmStatus.NO_TARGET
+        val direction =
+            if (origin == target && action.pickup != null) {
+                body.blockState.getValue(ComputerBlock.FACING)
+            } else {
+                Direction.entries.firstOrNull { origin.relative(it) == target } ?: return ArmStatus.NO_TARGET
+            }
         player.setShiftKeyDown(action.sneaking)
         player.setPos(origin.x + 0.5, origin.y + 0.5 - player.eyeHeight, origin.z + 0.5)
         player.yRot = (if (direction.axis.isVertical) body.blockState.getValue(ComputerBlock.FACING) else direction).toYRot()
         player.xRot = -90f * direction.stepY
         if (!level.mayInteract(player, target) || !player.mayBuild()) return ArmStatus.DENIED
         if (!action.attack && stack.item is BlockItem && !level.mayInteract(player, placement)) return ArmStatus.DENIED
+
+        val pickup = action.pickup
+        if (pickup != null) {
+            return withHand(level, cargo, player, -1) {
+                val area = if (target == origin) AABB(origin).inflate(1.0) else AABB(target)
+                val drops = level.getEntitiesOfClass(ItemEntity::class.java, area)
+                for (drop in drops) {
+                    val pos = drop.blockPosition()
+                    if (!drop.isAlive || !pickup.filter.accepts(drop.item)) continue
+                    if (!level.hasChunkAt(pos) || !level.worldBorder.isWithinBounds(pos) || !level.mayInteract(player, pos)) continue
+                    val permission = EventHooks.fireItemPickupPre(drop, player).canPickup()
+                    if (permission.isFalse || !drop.isAlive || body.isRemoved || body.cargoInventory() !== cargo) continue
+                    if (!permission.isTrue && (drop.hasPickUpDelay() || (drop.target != null && drop.target != player.uuid))) continue
+                    val original = drop.item.copy()
+                    if (!pickup.filter.accepts(original)) continue
+                    val moved = insertDrop(cargo, drop, original)
+                    if (moved == 0) continue
+                    pickup.count += moved
+                    EventHooks.fireItemPickupPost(drop, player, original)
+                }
+                ArmStatus.SUCCESS
+            }
+        }
 
         val mining = action.mining
         if (mining != null) {
@@ -163,8 +194,13 @@ internal class NeoForgeArm(
                 }
                 return ArmStatus.SUCCESS
             }
-            val hit = BlockHitResult(Vec3.atCenterOf(target).relative(face, 0.5), face, target, false)
-            val result = player.gameMode.useItemOn(player, level, player.mainHandItem, hand, hit)
+            val result =
+                if (state.isAir && stack.item !is BlockItem) {
+                    player.gameMode.useItem(player, level, player.mainHandItem, hand)
+                } else {
+                    val hit = BlockHitResult(Vec3.atCenterOf(target).relative(face, 0.5), face, target, false)
+                    player.gameMode.useItemOn(player, level, player.mainHandItem, hand, hit)
+                }
             when {
                 result.consumesAction() -> ArmStatus.SUCCESS
                 result == InteractionResult.FAIL -> ArmStatus.DENIED
@@ -278,12 +314,7 @@ internal class NeoForgeArm(
                 val filter = requireNotNull(action.mining).filter
                 for (drop in drops) {
                     if (drop.isRemoved || !drop.isAddedToLevel || drop.level() !== level) continue
-                    val remaining = drop.item.copy()
-                    val item = BuiltInRegistries.ITEM.getKey(remaining.item).toString()
-                    val holder = remaining.item.builtInRegistryHolder()
-                    if (!filter.accepts(item) { holder.tags().map { it.location().toString() }.iterator() }) continue
-                    returnArmItems(cargo, remaining)
-                    if (remaining.isEmpty) drop.discard() else drop.item = remaining
+                    if (filter.accepts(drop.item)) insertDrop(cargo, drop, drop.item)
                 }
             }
             return ArmStatus.SUCCESS
@@ -293,6 +324,27 @@ internal class NeoForgeArm(
             if (stage >= 0) level.destroyBlockProgress(player.id, target, -1)
             stage = -1
         }
+    }
+
+    private fun DropFilter.accepts(stack: ItemStack): Boolean {
+        val item = BuiltInRegistries.ITEM.getKey(stack.item).toString()
+        val holder = stack.item.builtInRegistryHolder()
+        return accepts(item) { holder.tags().map { it.location().toString() }.iterator() }
+    }
+
+    private fun insertDrop(
+        cargo: Container,
+        drop: ItemEntity,
+        original: ItemStack,
+    ): Int {
+        val remaining = original.copy()
+        returnArmItems(cargo, remaining)
+        val moved = original.count - remaining.count
+        if (moved > 0) {
+            drop.item = remaining
+            if (remaining.isEmpty) drop.discard()
+        }
+        return moved
     }
 
     private fun restore(

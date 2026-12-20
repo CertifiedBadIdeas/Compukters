@@ -46,6 +46,12 @@ class MiningOrder(
     var work: MiningWork? = null
 }
 
+class PickupOrder(
+    val filter: DropFilter,
+) {
+    var count = 0
+}
+
 data class ArmClick(
     val attack: Boolean,
     val side: Int,
@@ -53,6 +59,7 @@ data class ArmClick(
     val slot: Int,
     val sneaking: Boolean,
     val mining: MiningOrder? = null,
+    val pickup: PickupOrder? = null,
 )
 
 class ManipulatorHost(
@@ -71,6 +78,7 @@ class ManipulatorHost(
                 HostOperationSchema(listOf(HostValueType.STRING), HostValueType.I32, true),
                 HostOperationSchema(listOf(HostValueType.I32), HostValueType.I32, true),
                 HostOperationSchema(List(3) { HostValueType.I32 }, HostValueType.I32, true),
+                HostOperationSchema(List(2) { HostValueType.I32 }, HostValueType.I32, true),
             ),
         )
 
@@ -128,6 +136,19 @@ class ManipulatorHost(
             val key = (args.singleOrNull() as? VmValue.I32)?.value ?: return invalid()
             policies.close(request.programId, key)
             return result(ArmStatus.SUCCESS)
+        }
+        if (request.operation == 6) {
+            fun failure(status: ArmStatus) = ProgramAddonDispatch.Completed(HostResponse.IntSuccess(-status.ordinal))
+            if (args.size != 2) return invalid()
+            val (side, key) = args.map { (it as? VmValue.I32)?.value ?: return invalid() }
+            if (side !in -1..5) return invalid()
+            if (pending != null || (owner != null && owner != request.programId)) return failure(ArmStatus.BUSY)
+            val filter = policies.lookup(request.programId, key) ?: return failure(ArmStatus.INVALID_POLICY)
+            val pickup = PickupOrder(filter)
+            val status = execute(ArmClick(false, side, -1, 0, false, pickup = pickup))
+            if (status != ArmStatus.SUCCESS) return failure(status)
+            owner = request.programId
+            return ProgramAddonDispatch.Completed(HostResponse.IntSuccess(pickup.count))
         }
         if (pending != null) return result(ArmStatus.BUSY)
         if (request.operation == 5 && args.size == 3) {

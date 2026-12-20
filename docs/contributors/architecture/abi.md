@@ -35,7 +35,7 @@ payload crosses the boundary. The guest raises on `!unavailable`, `!out_of_world
 
 ## Built-in drone manipulator
 
-`compukters:manipulator` 1.0 exposes six suspending I32 results to the existing host
+`compukters:manipulator` 1.0 exposes seven suspending I32 results to the existing host
 transport. Operation 0 takes no arguments and probes the installed module. Operation
 1 takes five I32 values in order. Action 1 is attack and 2 is use. Side is 0–5
 in cargo order. Face is −1 for the near face or 0–5. Slot is 0 for an empty
@@ -65,6 +65,10 @@ for ALL and NONE. Close (4) takes one handle and only releases an owned entry.
 Mine (5) takes side, slot and handle as I32 values. It can remain pending over
 several ticks. Additional results are 9 invalid policy, 10 interrupted and 11
 unbreakable. The operation retains its immutable filter until completion.
+Collect (6) takes side (−1 for the surrounding 3×3×3 cube or 0–5 for one
+neighbour) and policy handle as I32 values. It returns the number
+of items moved (including zero) or a negative arm status on failure. The
+operation shares the process claim and click budget with use and attack.
 
 Scoped metadata can also contain an empty UTF marker, a UTF device key, a
 big-endian I32 length and resource bytes. The policy payload contains I32

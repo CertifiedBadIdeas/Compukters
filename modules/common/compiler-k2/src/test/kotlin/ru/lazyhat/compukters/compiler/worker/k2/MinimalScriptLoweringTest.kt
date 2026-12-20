@@ -3075,14 +3075,14 @@ class MinimalScriptLoweringTest {
                             require(drone.down().error == MoveError.BLOCKED)
                             require(drone.turnRight().isSuccess)
                             require(drone.inspect(Side.right)?.id == "minecraft:furnace" && !drone.detect(Side.back))
-                            DropPolicy.ALL.close()
-                            DropPolicy.NONE.close()
-                            val policy = DropPolicy.register(
+                            CollectPolicy.ALL.close()
+                            CollectPolicy.NONE.close()
+                            val policy = CollectPolicy.register(
                                 include = setOf("minecraft:furnace", "#minecraft:logs", "minecraft:torch"),
                                 exclude = setOf("minecraft:torch")
                             )
                             arm.select(4)
-                            val miner = arm.withDropPolicy(policy)
+                            val miner = arm.withCollectPolicy(policy)
                             arm.emptyHand()
                             miner.mine(Side.right).getOrThrow()
                             require(!drone.detect(Side.right) && cargo.item(2) == "minecraft:furnace")
@@ -3094,15 +3094,32 @@ class MinimalScriptLoweringTest {
                             val log = cargo.inspect(5) ?: error("Filtered log missing")
                             require(log.count == 1 && log.matches("minecraft:oak_log"))
                             require(log.matches("#minecraft:logs") && !log.matches("#minecraft:mineable/axe"))
+                            require(!log.matches("#minecraft:log") && !log.matches("#"))
+                            require(!log.matches("#minecraft:logs,minecraft:oak_logs"))
+                            require(cargo.collect(Side.bottom).getOrThrow() == 0)
+                            require(arm.collect(CollectPolicy.NONE).getOrThrow() == 0)
+                            val collector = cargo.withCollectPolicy(CollectPolicy.NONE)
+                            require(collector.collect(Side.top).getOrThrow() == 0)
+                            require(collector.withCollectPolicy(policy) { collect(Side.top) }.getOrThrow() == 2)
+                            require(collector.collect().getOrThrow() == 0)
+                            require(miner.withCollectPolicy(CollectPolicy.NONE) { collect() }.getOrThrow() == 0)
+                            require(miner.collect().getOrThrow() == 3 && cargo.count(5) == 6)
+                            require(cargo.collect(Side.top, policy).getOrThrow() == 0)
+                            require(cargo.collect(policy).getOrThrow() == 0)
+                            arm.select(6)
+                            arm.use(Side.top).getOrThrow()
+                            require(cargo.count(6) == 0)
+                            arm.emptyHand()
                             require(cargo.inspect(16) == null)
                             arm.select(3)
                             arm.use(Side.left, Side.top, sneaking = true).getOrThrow()
                             arm.emptyHand()
-                            arm.withDropPolicy(policy) { mine(Side.left) }.getOrThrow()
+                            arm.withCollectPolicy(policy) { mine(Side.left) }.getOrThrow()
                             require(cargo.count(3) == 0 && !drone.detect(Side.left))
                             policy.close()
                             policy.close()
                             require(arm.mine(Side.left, policy).error == ArmError.INVALID_POLICY)
+                            require(cargo.withCollectPolicy(policy) { collect() }.error == ArmError.INVALID_POLICY)
                             require(drone.turnLeft().isSuccess)
                             require(drone.up().isSuccess)
                             require(!drone.detect(Side.bottom) && furnace.property("lit") == "false")
@@ -4525,13 +4542,13 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val source =
                 """
-                import compukter.drone.DropPolicy
+                import compukter.drone.CollectPolicy
 
                 fun main() {
-                    val policy = DropPolicy.register(include = setOf("minecraft:stone"))
+                    val policy = CollectPolicy.register(include = setOf("minecraft:stone"))
                     policy.close()
-                    DropPolicy.ALL.close()
-                    DropPolicy.NONE.close()
+                    CollectPolicy.ALL.close()
+                    CollectPolicy.NONE.close()
                 }
                 """.trimIndent()
             val result = adapter.compile(request(source))

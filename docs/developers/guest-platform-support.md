@@ -21,7 +21,9 @@ This page owns executable platform and device contracts. Kotlin syntax lives in 
 cover selection and relative targeting. `ManipulatorHostTest` verifies argument bounds, process exclusion, release and restoration.
 `MinimalScriptLoweringTest` (binary computer network programs lower for GameTest)
 and `ComputerNetworkGameTestScenario` exercise the missing module, tool selection,
-block placement, a single attack, mining with reusable drop filters and use after moving.
+block placement, a single attack, instant item use in air, mining and collecting
+loose items with reusable drop filters, and use after moving. Both block and
+item `matches` compare complete fields in the tag snapshot directly.
 `DropPoliciesTest` covers handle limits, ownership, cancellation and checkpoint restoration.
 
 ## Built-in platform and addon admission

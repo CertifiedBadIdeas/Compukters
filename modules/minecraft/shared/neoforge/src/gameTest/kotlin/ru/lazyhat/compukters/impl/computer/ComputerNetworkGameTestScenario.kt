@@ -256,6 +256,23 @@ internal object ComputerNetworkGameTestScenario {
                 equipment.setItem(2, ItemStack(Items.TORCH))
                 equipment.setItem(3, ItemStack(Items.IRON_PICKAXE))
                 equipment.setItem(4, ItemStack(Items.OAK_LOG))
+                equipment.setItem(5, ItemStack(Items.SNOWBALL))
+
+                // Centres just beyond the top cell and cube edges, plus a stack completely outside.
+                fun looseLogs(
+                    x: Double,
+                    z: Double,
+                    count: Int,
+                ) {
+                    val logs = ItemEntity(helper.level, position.x + x, position.y + 1.25, position.z + z, ItemStack(Items.OAK_LOG, count))
+                    logs.setNoGravity(true)
+                    logs.setDeltaMovement(0.0, 0.0, 0.0)
+                    logs.setNoPickUpDelay()
+                    helper.level.addFreshEntity(logs)
+                }
+                looseLogs(-0.05, 0.5, 2)
+                looseLogs(2.05, 1.5, 3)
+                looseLogs(2.5, -0.5, 3)
                 equipment.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
                 beforeFlight = observeClick(origin.south(), Direction.NORTH, true)
                 beforeFlight.cooldowns.addCooldown(armTestItem, 100000)
@@ -274,6 +291,7 @@ internal object ComputerNetworkGameTestScenario {
                 expect(3, "FLIGHT-OK")
                 helper.assertTrue(requireNotNull(d.cargoInventory()).getItem(3).damageValue == 1, "iron pickaxe wear")
                 val loot = helper.level.getEntitiesOfClass(ItemEntity::class.java, AABB(position).inflate(4.0))
+                helper.assertTrue(loot.filter { it.item.item == Items.OAK_LOG }.sumOf { it.item.count } == 3, "pickup bounds")
                 helper.assertTrue(loot.none { it.item.item == Items.FURNACE }, "collected furnace left a duplicate")
                 helper.assertTrue(loot.filter { it.item.item == Items.TORCH }.sumOf { it.item.count } == 2, "filtered or prior torch lost")
                 helper.assertTrue(barrel(origin).isEmpty && barrel(fourth).getItem(0).count == 6, "cargo delivery")

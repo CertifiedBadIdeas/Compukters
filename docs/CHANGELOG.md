@@ -24,7 +24,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Fly a Drone with `Drone.current.forward(10)` and inspect partial progress. The running program and `wlan0` travel with the block.
 - Right-click a drone to see its 16 cargo slots beside the terminal. Transfer items with `Inventory.current.pull` and `push`.
   Install a removable Drone Manipulator in one of four module slots beside the cargo grid.
-  Use `arm.mine(side)` for timed mining and `DropPolicy.register` to filter collected drops.
+  Use `arm.mine(side)` for timed mining and `CollectPolicy.register` to filter collected drops.
+  Pick up loose items with `cargo.collect()` in a 3×3×3 cube or `cargo.collect(side)` in one cell.
+  Use `withCollectPolicy` on cargo or arm handles to reuse a filter. Use instant items in air with `arm.use(side)`.
   The folded arm is visible under the drone. Use `Manipulator.current` to select a cargo slot and
   right-click or strike an adjacent block with `use` or `attack`.
   The terminal follows a moving drone, so Ctrl+C can stop a running program after a step.

@@ -374,7 +374,9 @@ handles report `UNAVAILABLE`. The `current` getter throws if the module is absen
 The side selects a neighbour in the drone's current orientation. By default the
 click hits the centre of the face towards the drone. The second side selects an
 explicit face. Use `sneaking = true` for secondary use. Block items can target
-an empty adjacent cell. A single attack can break a torch. Harder blocks only
+an empty adjacent cell. When that cell is air, other items receive a single
+use in the selected direction. For example, select a stack of snowballs and
+call `arm.use(Side.top)` to throw one upwards. A single attack can break a torch. Harder blocks only
 receive the initial hit. Drops appear in the world. The returned `ArmResult`
 describes the click, so inspect the block to check its new state.
 
@@ -389,6 +391,39 @@ Click the title to copy the number. The drone title matches the actor name
 shown in interaction logs. The number is a short label derived from the permanent
 identity. Use the full profile UUID for permissions since short labels can collide.
 
+### Pick up loose items
+
+Install a manipulator. Call `Inventory.current.collect()` to search the 3×3×3
+cube centred on the drone or `collect(Side.front)` to target one adjacent cell.
+A stack counts if its hitbox intersects the search area, even when its centre
+lies outside. Pickup delays, reserved drops and server pickup rules apply.
+
+Both cargo and arm handles accept the same filters. Pass a policy directly,
+keep a configured handle, or use a scoped receiver. An explicit policy overrides
+the handle's filter for that call. The original handle keeps its filter.
+
+```kotlin
+val cargo = Inventory.current
+val policy = CollectPolicy.register(include = setOf("#c:gems", "#c:raw_materials"))
+try {
+    cargo.collect(Side.front, policy).getOrThrow()
+    val collector = cargo.withCollectPolicy(policy)
+    collector.collect().getOrThrow()
+    cargo.withCollectPolicy(policy) {
+        collect(Side.bottom).getOrThrow()
+        collect().getOrThrow()
+    }
+} finally {
+    policy.close()
+    Manipulator.current.release()
+}
+```
+
+The default policy accepts all items. `CollectResult.count` counts individual
+items moved into cargo. Zero means nothing was picked up. A full inventory
+leaves the remainder in place. Check `CollectResult.error` for failures such
+as `BUSY`. All forms share the manipulator's process lock and click budget.
+
 ### Mine blocks and choose which drops to keep
 
 Install a manipulator and put a pickaxe in cargo slot 1. This example mines
@@ -400,12 +435,12 @@ import compukter.peripheral.Side
 
 fun main() {
     val arm = Manipulator.current
-    val policy = DropPolicy.register(
+    val policy = CollectPolicy.register(
         exclude = setOf("minecraft:dirt", "minecraft:cobblestone")
     )
     try {
         arm.select(1)
-        val miner = arm.withDropPolicy(policy)
+        val miner = arm.withCollectPolicy(policy)
         miner.mine(Side.front).getOrThrow()
         arm.mine(Side.top, policy).getOrThrow()
     } finally {
@@ -420,7 +455,7 @@ wear and drops. Check the returned `ArmResult` before moving. A changed target,
 tool or housing can interrupt mining. Removing the arm stops the action.
 Stopping the process releases the arm and clears the breaking animation.
 
-The default `DropPolicy.ALL` collects eligible drops. `DropPolicy.NONE` leaves
+The default `CollectPolicy.ALL` collects eligible drops. `CollectPolicy.NONE` leaves
 every drop in the world. Items that do not fit stay beside the broken block.
 Filters accept item IDs and item tags prefixed with `#`. For example,
 `include = setOf("#c:ores", "#c:raw_materials", "#c:gems", "minecraft:ancient_debris")`
@@ -441,7 +476,7 @@ accepts nothing. Exclusions win if both lists contain the same ID.
 
 Register a policy once and reuse it across tasks in one process. A configured
 arm copies the selected slot. Changing that copy leaves the original selection
-alone. The scoped form `arm.withDropPolicy(policy) { mine(Side.front) }` reuses
+alone. The scoped form `arm.withCollectPolicy(policy) { mine(Side.front) }` reuses
 the same policy and does not close it. Close it once finished. Closing twice
 is safe. New calls with a stale policy return `INVALID_POLICY`. Exit cleans up
 all registrations. Policies survive hibernation for restored processes.

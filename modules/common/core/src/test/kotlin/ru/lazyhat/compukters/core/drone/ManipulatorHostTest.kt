@@ -35,6 +35,9 @@ class ManipulatorHostTest {
             return assertIs<ProgramAddonDispatch.Completed>(host.dispatch(request)).response
         }
 
+        assertIs<HostResponse.Failure>(call(6, 0))
+        assertIs<HostResponse.Failure>(call(6, 6, 0))
+        assertEquals(HostResponse.IntSuccess(-9), call(6, -1, 123))
         assertIs<HostResponse.Failure>(call(0, 0))
         assertIs<HostResponse.Failure>(call(2, 1))
         assertIs<HostResponse.Failure>(call(1, 1, 0))
@@ -65,7 +68,12 @@ class ManipulatorHostTest {
             pid: Long,
             operation: Int = 1,
         ): HostResponse {
-            val args = if (operation == 1) listOf(1, 0, -1, 0, 0).map { VmValue.I32(it) } else emptyList()
+            val args =
+                when (operation) {
+                    1 -> listOf(1, 0, -1, 0, 0).map { VmValue.I32(it) }
+                    6 -> listOf(VmValue.I32(-1), VmValue.I32(0))
+                    else -> emptyList()
+                }
             val request = ProgramAddonRequest(VmHostRequestIdentity(1, 1), arm.schema.identity, operation, args, pid)
             return assertIs<ProgramAddonDispatch.Completed>(host.dispatch(request)).response
         }
@@ -79,6 +87,7 @@ class ManipulatorHostTest {
         assertEquals(ok, call(1))
         assertEquals(busy, call(2))
         assertEquals(busy, call(2, 2))
+        assertEquals(HostResponse.IntSuccess(-7), call(2, 6))
         val checkpoint = host.checkpoint()
         host.reset()
         host.restoreCheckpoint(checkpoint, listOf(0L, 1L, 2L))
