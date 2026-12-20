@@ -19,12 +19,10 @@
 package ru.lazyhat.compukters.impl.terminal
 
 import net.minecraft.core.BlockPos
-import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.world.SimpleMenuProvider
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
-import net.minecraft.world.level.Level
+import net.minecraft.world.SimpleMenuProvider
 import net.neoforged.bus.api.SubscribeEvent
 import net.neoforged.fml.common.EventBusSubscriber
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
@@ -39,7 +37,25 @@ import ru.lazyhat.compukters.impl.network.awaitServerResult
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalUpdate
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 import java.util.UUID
-import java.util.WeakHashMap
+
+/** The wire address stays fixed while the authoritative block and interaction distance move. */
+internal class TerminalTarget(initial: ComputerBlockEntity) {
+    val address = initial.blockPos
+    private val housing = initial.trackHousing()
+
+    fun current(player: ServerPlayer): ComputerBlockEntity? {
+        val body = housing() as? ComputerBlockEntity ?: return null
+        val level = player.level() as? ServerLevel ?: return null
+        val pos = body.blockPos
+        if (body.isRemoved || body.level !== level || !withinReach(player, pos)) return null
+        return body.takeIf { level.getBlockEntity(pos) === it }
+    }
+
+    companion object {
+        fun withinReach(player: ServerPlayer, pos: BlockPos): Boolean =
+            player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) <= 64.0
+    }
+}
 
 @EventBusSubscriber(modid = MOD_ID)
 object TerminalNetwork {
@@ -62,48 +78,44 @@ object TerminalNetwork {
     fun open(
         player: ServerPlayer,
         entity: ComputerBlockEntity,
-    ) = openObservation(player, entity, openScreen = true)
+    ) = openObservation(player, TerminalTarget(entity), openScreen = true)
 
     private fun openObservation(
         player: ServerPlayer,
-        entity: ComputerBlockEntity,
+        target: TerminalTarget,
         openScreen: Boolean,
     ) {
+        val initial = target.current(player) ?: return
         val marker = Any()
         val previousMenu = player.containerMenu
         pendingOpens[player.uuid] = marker
-        operations.submit(player.uuid) { entity.prepareTerminalAsync().awaitServerResult() }?.whenComplete { state, failure ->
+        operations.submit(player.uuid) { initial.prepareTerminalAsync().awaitServerResult() }?.whenComplete { state, failure ->
             if (!pendingOpens.remove(player.uuid, marker) || failure != null || state == null) return@whenComplete
+            val entity = target.current(player) ?: return@whenComplete
             val machineId = entity.terminalMachineId ?: return@whenComplete
-            val level = player.level() as? ServerLevel ?: return@whenComplete
-            if (!player.isValidViewer(level, entity.blockPos)) return@whenComplete
             if (openScreen) {
                 val cargo = entity.cargoInventory()
                 if (cargo != null) {
-                    if (level.getBlockEntity(entity.blockPos) !== entity) return@whenComplete
                     // A fresh click may replace an orphaned drone menu, never a newer or unrelated container.
                     val menu = player.containerMenu
                     if (menu !== player.inventoryMenu && (menu !is DroneMenu || menu !== previousMenu)) return@whenComplete
-                    val provider = SimpleMenuProvider({ id, inventory, _ -> DroneMenu(id, inventory, cargo) }, Component.translatable("block.compukters.drone"))
+                    val provider = SimpleMenuProvider({ id, inventory, _ -> DroneMenu(id, inventory, cargo, target) }, Component.translatable("block.compukters.drone"))
                     if (player.openMenu(provider).isEmpty) return@whenComplete
                 }
             }
-            viewers[player.uuid] = Viewer(level.dimension(), entity.blockPos, machineId, state.revision)
-            PacketDistributor.sendToPlayer(player, TerminalFullPayload(entity.blockPos, machineId, state, openScreen))
+            viewers[player.uuid] = Viewer(target, machineId, state.revision)
+            PacketDistributor.sendToPlayer(player, TerminalFullPayload(target.address, machineId, state, openScreen))
         } ?: pendingOpens.remove(player.uuid, marker)
     }
 
-    internal fun isViewing(
+    internal fun viewedComputer(
         player: ServerPlayer,
         position: BlockPos,
         machineId: Long,
-    ): Boolean {
-        val viewer = viewers[player.uuid] ?: return false
-        val level = player.level() as? ServerLevel ?: return false
-        return viewer.dimension == level.dimension() &&
-            viewer.position == position &&
-            viewer.machineId == machineId &&
-            player.isValidViewer(level, position)
+    ): ComputerBlockEntity? {
+        val viewer = viewers[player.uuid] ?: return null
+        if (viewer.position != position || viewer.machineId != machineId) return null
+        return viewer.target.current(player)?.takeIf { it.terminalMachineId == machineId }
     }
 
     @JvmStatic
@@ -113,12 +125,11 @@ object TerminalNetwork {
         viewers.keys.toList().forEach { playerId ->
             val viewer = viewers[playerId] ?: return@forEach
             val player = event.server.playerList.getPlayer(playerId)
-            val level = event.server.getLevel(viewer.dimension)
-            if (player == null || level == null || !player.isValidViewer(level, viewer.position)) {
+            val entity = player?.let(viewer.target::current)
+            if (player == null || entity == null) {
                 viewers.remove(playerId)
                 return@forEach
             }
-            val entity = level.getBlockEntity(viewer.position) as? ComputerBlockEntity ?: return@forEach
             val machineId = entity.terminalMachineId ?: return@forEach
             val includeResources = viewer.resourceSchedule.isDue(worldTick)
             val pending =
@@ -132,7 +143,7 @@ object TerminalNetwork {
                     val resources =
                         if (includeResources) {
                             try {
-                                entity.resourceSnapshotAsync().awaitServerResult()
+                                viewer.target.current(player)?.resourceSnapshotAsync()?.awaitServerResult()
                             } catch (_: Exception) {
                                 null
                             }
@@ -148,14 +159,14 @@ object TerminalNetwork {
                 viewers[playerId] = viewer
             }
             pending.whenComplete { result, failure ->
-                if (failure != null || viewers[playerId] !== viewer || !player.isValidViewer(level, viewer.position)) return@whenComplete
-                val currentMachine = entity.terminalMachineId ?: return@whenComplete
+                if (failure != null || viewers[playerId] !== viewer || result == null) return@whenComplete
+                val currentMachine = viewer.target.current(player)?.terminalMachineId ?: return@whenComplete
                 if (currentMachine != machineId) return@whenComplete
-                publish(player, entity.blockPos, viewer, currentMachine, result.update)
+                publish(player, viewer.position, viewer, currentMachine, result.update)
                 if (includeResources) {
                     PacketDistributor.sendToPlayer(
                         player,
-                        TerminalResourcePayload(entity.blockPos, currentMachine, viewer.resourceWindow.accept(result.resources)),
+                        TerminalResourcePayload(viewer.position, currentMachine, viewer.resourceWindow.accept(result.resources)),
                     )
                 }
             }
@@ -204,11 +215,20 @@ object TerminalNetwork {
         context: IPayloadContext,
     ) {
         val player = context.player() as? ServerPlayer ?: return
-        val entity = player.computerAt(payload.position) ?: return
         val viewer = viewers[player.uuid]
         when (terminalObservationAction(viewer?.position, payload.position)) {
             TerminalObservationAction.REOPEN -> {
-                openObservation(player, entity, openScreen = false)
+                // Returning from the IDE after the drone has left the original block.
+                val menu = player.containerMenu as? DroneMenu
+                val target = if (menu != null) {
+                    menu.terminal?.takeIf { it.address == payload.position } ?: return
+                } else {
+                    if (!TerminalTarget.withinReach(player, payload.position)) return
+                    val entity = player.level().getBlockEntity(payload.position) as? ComputerBlockEntity ?: return
+                    if (entity.cargoInventory() != null) return
+                    TerminalTarget(entity)
+                }
+                openObservation(player, target, openScreen = false)
                 return
             }
 
@@ -221,6 +241,7 @@ object TerminalNetwork {
             }
         }
         val activeViewer = checkNotNull(viewer)
+        val entity = activeViewer.target.current(player) ?: return
         operations
             .submit(player.uuid) {
                 val machineId = entity.terminalMachineId ?: return@submit null
@@ -233,7 +254,8 @@ object TerminalNetwork {
                 machineId to (update ?: entity.terminalFullStateAsync().awaitServerResult()?.let(TerminalUpdate::Full))
             }?.whenComplete { result, failure ->
                 if (failure != null || result == null || viewers[player.uuid] !== activeViewer) return@whenComplete
-                publish(player, entity.blockPos, activeViewer, result.first, result.second)
+                if (activeViewer.target.current(player)?.terminalMachineId != result.first) return@whenComplete
+                publish(player, activeViewer.position, activeViewer, result.first, result.second)
             }
     }
 
@@ -272,8 +294,7 @@ object TerminalNetwork {
         input: suspend (ComputerBlockEntity) -> Unit,
     ) {
         val player = context.player() as? ServerPlayer ?: return
-        val viewer = viewers[player.uuid] ?: return
-        if (viewer.position != position || viewer.machineId != machineId) return
+        val entity = viewedComputer(player, position, machineId) ?: return
         if (!TerminalInputAdmission.accept(
                 player.uuid,
                 (player.level() as? ServerLevel)?.server?.tickCount?.toLong() ?: return,
@@ -281,31 +302,15 @@ object TerminalNetwork {
         ) {
             return
         }
-        val entity = player.computerAt(position) ?: return
-        if (entity.terminalMachineId != machineId) return
         operations.submit(player.uuid) { input(entity) }
     }
 
-    private fun ServerPlayer.computerAt(position: BlockPos): ComputerBlockEntity? {
-        val level = level() as? ServerLevel ?: return null
-        if (!isValidViewer(level, position)) return null
-        return level.getBlockEntity(position) as? ComputerBlockEntity
-    }
-
-    private fun ServerPlayer.isValidViewer(
-        level: ServerLevel,
-        position: BlockPos,
-    ): Boolean =
-        this.level() === level &&
-            distanceToSqr(position.x + 0.5, position.y + 0.5, position.z + 0.5) <= MAXIMUM_DISTANCE_SQUARED &&
-            level.getBlockEntity(position) is ComputerBlockEntity
-
     private class Viewer(
-        val dimension: ResourceKey<Level>,
-        val position: BlockPos,
+        val target: TerminalTarget,
         var machineId: Long,
         var revision: Long,
     ) {
+        val position get() = target.address
         val resourceSchedule = TerminalResourcePollSchedule()
         val resourceWindow = TerminalResourceGaugeWindow()
     }
@@ -314,8 +319,6 @@ object TerminalNetwork {
         val update: TerminalUpdate?,
         val resources: ProgramResourceSnapshot?,
     )
-
-    private const val MAXIMUM_DISTANCE_SQUARED = 64.0
 }
 
 internal enum class TerminalObservationAction {

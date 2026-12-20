@@ -13,7 +13,6 @@
 package ru.lazyhat.compukters.impl.ide.target
 
 import net.minecraft.server.MinecraftServer
-import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import ru.lazyhat.compukters.ide.client.target.IdeTargetCapabilities
@@ -26,6 +25,7 @@ import ru.lazyhat.compukters.impl.compat.compuktersIdentifier
 import ru.lazyhat.compukters.impl.compiler.NeoForgeCompilerServices
 import ru.lazyhat.compukters.impl.network.awaitServerResult
 import ru.lazyhat.compukters.impl.terminal.TerminalNetwork
+import ru.lazyhat.compukters.impl.terminal.TerminalTarget
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 import java.util.UUID
 
@@ -47,10 +47,15 @@ internal class NeoForgeIdeTargetResolver(
         ) {
             return rejected("Target is in another dimension")
         }
-        val entity =
-            serverPlayer.level().getBlockEntity(origin.position) as? ComputerBlockEntity
-                ?: return rejected("Target computer is unavailable")
-        if (!origin.isAuthorized(serverPlayer, entity)) return rejected("Target computer is not interactable")
+        val entity = when (origin) {
+            is IdeTargetClaimOrigin.Terminal -> TerminalNetwork.viewedComputer(serverPlayer, origin.position, origin.machineId)
+            is IdeTargetClaimOrigin.Crosshair -> {
+                val hit = serverPlayer.pick(serverPlayer.blockInteractionRange(), 1.0f, false) as? BlockHitResult
+                if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != origin.position) return rejected("Target computer is not interactable")
+                serverPlayer.level().getBlockEntity(origin.position) as? ComputerBlockEntity
+            }
+        } ?: return rejected("Target computer is unavailable")
+        val housing = entity.trackHousing()
         // Starts boot without waiting; target operations are ordered behind it in the actor mailbox.
         entity.prepareTerminalAsync()
         val machineId = entity.terminalMachineId ?: return rejected("Target VM is unavailable")
@@ -77,29 +82,31 @@ internal class NeoForgeIdeTargetResolver(
                 displayName = "Computer ${position.x}, ${position.y}, ${position.z}",
                 computerId = entity.computerId().let { java.util.UUID(it.highBits, it.lowBits) },
                 alive = {
-                    !entity.isRemoved &&
-                        serverPlayer.level().getBlockEntity(position) === entity &&
-                        entity.terminalMachineId == machineId
+                    val body = housing()
+                    !body.isRemoved && body.level === serverPlayer.level() &&
+                        (body.cargoInventory() == null || TerminalTarget.withinReach(serverPlayer, body.blockPos)) &&
+                        serverPlayer.level().getBlockEntity(body.blockPos) === body &&
+                        body.terminalMachineId == machineId
                 },
                 deployment =
                     IdeTargetDeploymentOperations(
-                        verifyForDeploy = { entity.verifyForDeployAsync(it).awaitServerResult() },
-                        executableRevision = { entity.executableRevisionAsync(it).awaitServerResult() },
-                        deploy = { path, expected, candidate -> entity.deployAsync(path, expected, candidate).awaitServerResult() },
-                        submitCanonicalLine = { entity.submitCanonicalLineAsync(it).awaitServerResult() },
+                        verifyForDeploy = { housing().verifyForDeployAsync(it).awaitServerResult() },
+                        executableRevision = { housing().executableRevisionAsync(it).awaitServerResult() },
+                        deploy = { path, expected, candidate -> housing().deployAsync(path, expected, candidate).awaitServerResult() },
+                        submitCanonicalLine = { housing().submitCanonicalLineAsync(it).awaitServerResult() },
                     ),
                 terminal =
                     IdeTargetTerminalOperations(
-                        machineId = { entity.terminalMachineId },
-                        fullState = { entity.terminalFullStateAsync().awaitServerResult() },
-                        changesSince = { entity.terminalChangesSinceAsync(it).awaitServerResult() },
-                        submitKey = { key, action, modifiers -> entity.submitTerminalKeyAsync(key, action, modifiers).awaitServerResult() },
-                        submitText = { entity.submitTerminalTextAsync(it).awaitServerResult() },
+                        machineId = { housing().terminalMachineId },
+                        fullState = { housing().terminalFullStateAsync().awaitServerResult() },
+                        changesSince = { housing().terminalChangesSinceAsync(it).awaitServerResult() },
+                        submitKey = { key, action, modifiers -> housing().submitTerminalKeyAsync(key, action, modifiers).awaitServerResult() },
+                        submitText = { housing().submitTerminalTextAsync(it).awaitServerResult() },
                     ),
                 renamePeripheral = { device, expected, requested ->
                     ru.lazyhat.compukters.minecraft.peripheral.IdePeripheralDiscovery.rename(
                         serverPlayer.level() as net.minecraft.server.level.ServerLevel,
-                        position,
+                        housing().blockPos,
                         device,
                         expected,
                         requested,
@@ -108,38 +115,23 @@ internal class NeoForgeIdeTargetResolver(
                 namedPeripherals = { includeUnavailable ->
                     ru.lazyhat.compukters.minecraft.peripheral.IdePeripheralDiscovery.snapshot(
                         serverPlayer.level() as net.minecraft.server.level.ServerLevel,
-                        position,
+                        housing().blockPos,
                         includeUnavailable,
                     )
                 },
                 fileSystem =
                     IdeTargetFileSystemOperations(
-                        stat = { entity.fileStatAsync(it).awaitServerResult() },
+                        stat = { housing().fileStatAsync(it).awaitServerResult() },
                         list = { path, startAfter, maximumEntries ->
-                            entity.fileListAsync(path, startAfter, maximumEntries).awaitServerResult()
+                            housing().fileListAsync(path, startAfter, maximumEntries).awaitServerResult()
                         },
                         read = { path, offset, maximumBytes, generation ->
-                            entity.fileReadAsync(path, offset, maximumBytes, generation).awaitServerResult()
+                            housing().fileReadAsync(path, offset, maximumBytes, generation).awaitServerResult()
                         },
                     ),
             ),
         )
     }
-
-    private fun IdeTargetClaimOrigin.isAuthorized(
-        player: ServerPlayer,
-        entity: ComputerBlockEntity,
-    ): Boolean =
-        when (this) {
-            is IdeTargetClaimOrigin.Terminal -> {
-                entity.terminalMachineId == machineId && TerminalNetwork.isViewing(player, position, machineId)
-            }
-
-            is IdeTargetClaimOrigin.Crosshair -> {
-                val hit = player.pick(player.blockInteractionRange(), 1.0f, false) as? BlockHitResult
-                hit?.type == HitResult.Type.BLOCK && hit.blockPos == position
-            }
-        }
 
     private fun rejected(detail: String) = IdeClaimResolution.Rejected(IdeTargetFailure(IdeTargetFailureKind.Permission, detail))
 }

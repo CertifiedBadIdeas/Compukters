@@ -36,6 +36,7 @@ import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.impl.terminal.DroneMenu
+import ru.lazyhat.compukters.impl.terminal.TerminalTarget
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -199,6 +200,7 @@ internal object ComputerNetworkGameTestScenario {
                 a.submitTerminalKeyAsync(TerminalKey.TAB, TerminalKeyAction.PRESS)
             }.thenAccept { check(it) }
 
+        val terminal = TerminalTarget(d)
         val id = d.computerId()
         val epoch = d.terminalMachineId
         var prompts = ShellPromptProbe(helper, *computers.toTypedArray())
@@ -565,6 +567,12 @@ internal object ComputerNetworkGameTestScenario {
                 val body = requireNotNull(level.getBlockEntity(at))
                 val player = helper.makeMockServerPlayerInLevel()
                 val hold = requireNotNull(d.cargoInventory())
+                player.setPos(at.x + 0.5, at.y + 1.0, at.z + 0.5)
+                helper.assertTrue(terminal.address == helper.absolutePos(origin), "terminal address changed")
+                helper.assertTrue(terminal.current(player) === d, "terminal lost the moving drone")
+                player.setPos(at.x + 10.0, at.y + 1.0, at.z + 0.5)
+                helper.assertTrue(terminal.current(player) == null, "remote drone still accepts terminal input")
+                player.setPos(at.x + 0.5, at.y + 1.0, at.z + 0.5)
                 val menu = DroneMenu(1, player.inventory, hold)
                 helper.assertTrue(menu.slots.size == 52, "16 cargo slots and 36 player slots")
                 helper.assertTrue(menu.quickMoveStack(player, 0).count == 3 && hold.isEmpty, "shift-click unload")

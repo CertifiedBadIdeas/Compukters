@@ -37,6 +37,7 @@ internal class DroneMenu(
     id: Int,
     inventory: Inventory,
     private val cargo: Container,
+    val terminal: TerminalTarget? = null,
 ) : AbstractContainerMenu(type.get(), id) {
     init {
         for (i in 0 until CargoHost.SIZE) addSlot(Slot(cargo, i, 59 + i % 4 * 22, 38 + i / 4 * 22))

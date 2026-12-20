@@ -55,6 +55,9 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     fun cargoInventory(): net.minecraft.world.Container? = computer.cargo
 
+    /** Capture once on the server. The bound runtime follows housing transfers. */
+    fun trackHousing(): () -> ComputerHousingBlockEntity = computer::currentHousing
+
     fun computerId() = computer.identity.id()
 
     /** Called by movement code after placing a fresh housing and before removing the source. */
