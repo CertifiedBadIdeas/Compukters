@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.level.block.Blocks
 import ru.lazyhat.compukters.core.network.CableEnd
@@ -36,6 +37,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
+import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import java.util.concurrent.CompletableFuture
 
 /** A switched subnet routed to a second cable, on both native transports. */
@@ -57,7 +59,8 @@ internal object ComputerNetworkGameTestScenario {
         val c = helper.compuktersComputerBlockEntity(third)
         val fourth = BlockPos(8, 2, 2)
         val origin = BlockPos(8, 2, 3)
-        helper.setBlock(origin, CompuktersRegistry.COMPUTER.get())
+        helper.setBlock(origin, CompuktersRegistry.DRONE.get().defaultBlockState().setValue(ComputerBlock.FACING, Direction.NORTH))
+        helper.setBlock(origin.below(), Blocks.STONE)
         var d = helper.compuktersComputerBlockEntity(origin)
         val computers = mutableListOf(a, b, c, d)
         computers.forEach { it.prepareTerminalAsync() }
@@ -174,6 +177,8 @@ internal object ComputerNetworkGameTestScenario {
                 a.submitTerminalKeyAsync(TerminalKey.TAB, TerminalKeyAction.PRESS)
             }.thenAccept { check(it) }
 
+        val id = d.computerId()
+        val epoch = d.terminalMachineId
         var prompts = ShellPromptProbe(helper, *computers.toTypedArray())
         helper
             .startSequence()
@@ -195,20 +200,28 @@ internal object ComputerNetworkGameTestScenario {
                 val text = output(0)
                 helper.assertTrue("wlan0 channel 17" in text, text)
             }.thenExecute {
-                val epoch = d.terminalMachineId
-                val id = d.computerId()
-                helper.setBlock(fourth, CompuktersRegistry.COMPUTER.get())
-                val target = helper.compuktersComputerBlockEntity(fourth)
                 link(first, 0, origin, 0, false)
-                helper.assertTrue(!d.transferRuntimeTo(target), "wired computer must stay in its housing")
+                setup = launch(d, "drone-tether")
+            }.thenWaitUntil {
+                expect(3, "TETHER-OK")
+                helper.assertTrue(prompts.ready() && !d.isRemoved, "tethered drone moved")
+            }.thenExecute {
                 book.remove(links.removeAt(links.lastIndex))
-                helper.assertTrue(d.transferRuntimeTo(target), "radio peer handoff")
+                setup = launch(d, "drone-flight")
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone, "flight deployment")
+                setup!!.getNow(null)
+                helper.assertTrue(d.isRemoved && helper.getBlockState(fourth).block === CompuktersRegistry.DRONE.get(), "flying to beacon")
+                val target = helper.compuktersComputerBlockEntity(fourth)
                 helper.assertTrue(epoch != null && target.terminalMachineId == epoch && d.terminalMachineId == null, "machine epoch")
-                helper.assertTrue(target.computerId() == id, "radio peer identity")
-                helper.setBlock(origin, Blocks.AIR)
+                helper.assertTrue(target.computerId() == id && helper.getBlockState(origin).isAir, "mobile identity")
                 d = target
                 computers[3] = d
                 prompts = ShellPromptProbe(helper, *computers.toTypedArray())
+            }.thenWaitUntil {
+                expect(3, "FLIGHT-OK")
+                helper.assertTrue(prompts.ready(), "landing")
+            }.thenExecute {
                 setup = command(a, "net discover")
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone && prompts.ready(), "radio discovery")

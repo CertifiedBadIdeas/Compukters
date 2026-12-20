@@ -67,6 +67,21 @@ object CompuktersRegistry {
             },
         )
 
+    val DRONE: DeferredBlock<ComputerBlock> =
+        blocks.register(
+            "drone",
+            Supplier {
+                ComputerBlock(
+                    BlockBehaviour.Properties.of().strength(2.0f),
+                    ::NeoForgeComputerBlockEntity,
+                    Supplier { COMPUTER_BLOCK_ENTITY.get() },
+                    TerminalNetwork::open,
+                    mobile = true,
+                )
+            },
+        )
+
+    val DRONE_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(DRONE)
     val COMPUTER_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(COMPUTER)
 
     val DISPLAY: DeferredBlock<DisplayBlock> =
@@ -143,6 +158,7 @@ object CompuktersRegistry {
                     .icon { ItemStack(COMPUTER_ITEM.get()) }
                     .displayItems { _, output ->
                         output.accept(COMPUTER_ITEM.get())
+                        output.accept(DRONE_ITEM.get())
                         output.accept(DISPLAY_ITEM.get())
                         output.accept(REDSTONE_PORT_ITEM.get())
                         output.accept(REEL.get())
@@ -159,7 +175,7 @@ object CompuktersRegistry {
         blockEntities.register(
             "compukter",
             Supplier {
-                BlockEntityType.Builder.of(::NeoForgeComputerBlockEntity, COMPUTER.get()).build(null)
+                BlockEntityType.Builder.of(::NeoForgeComputerBlockEntity, COMPUTER.get(), DRONE.get()).build(null)
             },
         )
 

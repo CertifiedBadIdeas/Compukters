@@ -46,7 +46,8 @@ internal class ComputerRuntime(
     private val blockState get() = body.blockState
     private fun setChanged() = body.setChanged()
 
-    private var binding: ComputerWorldBinding? = null
+    var binding: ComputerWorldBinding? = null
+        private set
     private var lastTick: Int? = null
     private var retired = false
     private var fresh = true
@@ -190,6 +191,7 @@ internal class ComputerRuntime(
     /** Both bodies are loaded and owned by the server thread. No detach window is observable. */
     fun transferTo(empty: ComputerRuntime): Boolean {
         if (body === empty.body || body.isRemoved || empty.body.isRemoved || level !== empty.level) return false
+        if (blockState.block !== empty.blockState.block) return false
         if (!empty.fresh || empty.retired || carrier == null || !runtimeState.isPoweredOn() || carrier?.restoring == true) return false
         val world = level as? ServerLevel
         if (world != null) {

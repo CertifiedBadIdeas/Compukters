@@ -1,0 +1,24 @@
+{
+  "multipart": [
+    {"when":{"facing":"north"},"apply":{"model":"compukters:block/drone","y":0}},
+    {"when":{"facing":"north","port0":"1"},"apply":{"model":"compukters:block/ethernet_pc0_1","y":0}},
+    {"when":{"facing":"north","port0":"2"},"apply":{"model":"compukters:block/ethernet_pc0_2","y":0}},
+    {"when":{"facing":"north","port1":"1"},"apply":{"model":"compukters:block/ethernet_pc1_1","y":0}},
+    {"when":{"facing":"north","port1":"2"},"apply":{"model":"compukters:block/ethernet_pc1_2","y":0}},
+    {"when":{"facing":"east"},"apply":{"model":"compukters:block/drone","y":90}},
+    {"when":{"facing":"east","port0":"1"},"apply":{"model":"compukters:block/ethernet_pc0_1","y":90}},
+    {"when":{"facing":"east","port0":"2"},"apply":{"model":"compukters:block/ethernet_pc0_2","y":90}},
+    {"when":{"facing":"east","port1":"1"},"apply":{"model":"compukters:block/ethernet_pc1_1","y":90}},
+    {"when":{"facing":"east","port1":"2"},"apply":{"model":"compukters:block/ethernet_pc1_2","y":90}},
+    {"when":{"facing":"south"},"apply":{"model":"compukters:block/drone","y":180}},
+    {"when":{"facing":"south","port0":"1"},"apply":{"model":"compukters:block/ethernet_pc0_1","y":180}},
+    {"when":{"facing":"south","port0":"2"},"apply":{"model":"compukters:block/ethernet_pc0_2","y":180}},
+    {"when":{"facing":"south","port1":"1"},"apply":{"model":"compukters:block/ethernet_pc1_1","y":180}},
+    {"when":{"facing":"south","port1":"2"},"apply":{"model":"compukters:block/ethernet_pc1_2","y":180}},
+    {"when":{"facing":"west"},"apply":{"model":"compukters:block/drone","y":270}},
+    {"when":{"facing":"west","port0":"1"},"apply":{"model":"compukters:block/ethernet_pc0_1","y":270}},
+    {"when":{"facing":"west","port0":"2"},"apply":{"model":"compukters:block/ethernet_pc0_2","y":270}},
+    {"when":{"facing":"west","port1":"1"},"apply":{"model":"compukters:block/ethernet_pc1_1","y":270}},
+    {"when":{"facing":"west","port1":"2"},"apply":{"model":"compukters:block/ethernet_pc1_2","y":270}}
+  ]
+}

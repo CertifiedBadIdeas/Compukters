@@ -23,18 +23,40 @@ import ru.lazyhat.compukters.api.addon.ProgramAddonCompletion
 import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonHost
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
+import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+
+/** Synchronous server-thread device owned by the computer. Its state lives outside process checkpoints. */
+interface BuiltInDevice {
+    val schema: HostCapabilitySchema
+
+    fun dispatch(request: ProgramAddonRequest): ProgramAddonDispatch.Completed
+}
+
+fun programScopedAddonHostOf(
+    devices: List<BuiltInDevice>,
+    factory: () -> ProgramAddonHost,
+): ProgramAddonHost = ScopedProgramAddonHost(factory, devices)
 
 /** One host instance per live process, created lazily; suspended parents keep their resources. */
 fun programScopedAddonHostOf(factory: () -> ProgramAddonHost): ProgramAddonHost = ScopedProgramAddonHost(factory)
 
 private class ScopedProgramAddonHost(
     private val factory: () -> ProgramAddonHost,
+    devices: List<BuiltInDevice> = emptyList(),
 ) : ProgramAddonHost {
     private val hosts = mutableMapOf<Long, ProgramAddonHost?>(0L to factory())
     private var lastProgramId = 0L
-    override val capabilitySchemas = hosts.getValue(0L)!!.capabilitySchemas.toList()
+    private val processSchemas = hosts.getValue(0L)!!.capabilitySchemas.toList()
+    private val builtIns = devices.associateBy { it.schema.identity }
+    override val capabilitySchemas = processSchemas + devices.map { it.schema }
+
+    init {
+        require(builtIns.size == devices.size && processSchemas.none { it.identity in builtIns }) {
+            "duplicate built-in capability"
+        }
+    }
 
     override fun programStarted(programId: Long) {
         require(programId > lastProgramId) { "addon process identity must not be reused" }
@@ -50,10 +72,11 @@ private class ScopedProgramAddonHost(
 
     override fun dispatch(request: ProgramAddonRequest): ProgramAddonDispatch {
         require(hosts.containsKey(request.programId)) { "addon request targets a retired process" }
+        builtIns[request.capability]?.let { return it.dispatch(request) }
         val host =
             hosts[request.programId] ?: factory().also { created ->
                 try {
-                    require(created.capabilitySchemas == capabilitySchemas) { "addon process schemas changed" }
+                    require(created.capabilitySchemas == processSchemas) { "addon process schemas changed" }
                     hosts[request.programId] = created
                 } catch (failure: Throwable) {
                     runCatching(created::close).onFailure(failure::addSuppressed)
@@ -133,7 +156,7 @@ private class ScopedProgramAddonHost(
                 } else {
                     factory().also { host ->
                         try {
-                            require(host.capabilitySchemas == capabilitySchemas)
+                            require(host.capabilitySchemas == processSchemas)
                             host.restoreCheckpoint(payload)
                         } catch (failure: Throwable) {
                             runCatching(host::close).onFailure(failure::addSuppressed)

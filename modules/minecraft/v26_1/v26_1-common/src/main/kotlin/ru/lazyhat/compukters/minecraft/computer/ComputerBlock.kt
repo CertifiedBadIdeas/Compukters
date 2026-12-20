@@ -49,6 +49,7 @@ class ComputerBlock(
     private val factory: (BlockPos, BlockState) -> ComputerBlockEntity,
     private val blockEntityType: Supplier<out BlockEntityType<out ComputerBlockEntity>>,
     private val terminalOpener: (ServerPlayer, ComputerBlockEntity) -> Unit,
+    internal val mobile: Boolean = false,
 ) : Block(properties.isRedstoneConductor { _, _, _ -> false }),
     EntityBlock {
     init {

@@ -11,6 +11,17 @@ permalink: /ARCHITECTURE/abi/
 
 This reference groups versioned representation boundaries by the version that introduced them. Those versions are minimum feature requirements, not a claim that older Runtime distributions implement today’s platform. The source owners below define the active contract. Before changing a wire format, inspect each producer, consumer and verifier. Runtime release pins in `build-scripts/src/main/kotlin/RuntimeBundleSupport.kt` describe published bundles separately from the local VM checkout.
 
+## Built-in drone drive
+
+`compukters:drone` 1.0 adds one suspending operation, index 0, with one I32
+argument and an I32 result. Action IDs 0 through 8 select probe, forward, back,
+left, right, up, down, turn left and turn right. Results 0 through 6 indicate
+success, blocked, occupied, unloaded, outside world, attached and unavailable.
+Malformed calls fail before world access. Existing capability IDs, native
+transports and checkpoint formats stay unchanged. The drive handles requests
+before dispatch to position-bound process hosts. The server validates the
+current housing and enforces the cooldown across moves.
+
 ## Native fleet frame network
 
 The source-matched extension `compukter_experimental_fleet_network_v1(handle, packet, length)`

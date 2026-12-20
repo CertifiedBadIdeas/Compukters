@@ -3025,6 +3025,34 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "drone-tether" to
+                        """
+                        import compukter.drone.Drone
+                        import compukter.drone.MoveResult
+                        fun main() {
+                            require(Drone.current().forward() == MoveResult.ATTACHED)
+                            println("TETHER-OK")
+                        }
+                        """.trimIndent(),
+                    "drone-flight" to
+                        """
+                        import compukter.drone.Drone
+                        import compukter.drone.MoveResult
+                        fun main() {
+                            val drone = Drone.current()
+                            require(drone.down() == MoveResult.BLOCKED)
+                            require(drone.turnRight() == MoveResult.SUCCESS)
+                            require(drone.turnLeft() == MoveResult.SUCCESS)
+                            require(drone.up() == MoveResult.SUCCESS)
+                            require(drone.left() == MoveResult.SUCCESS)
+                            require(drone.right() == MoveResult.SUCCESS)
+                            require(drone.back() == MoveResult.SUCCESS)
+                            require(drone.forward() == MoveResult.SUCCESS)
+                            require(drone.down() == MoveResult.SUCCESS)
+                            require(drone.forward() == MoveResult.SUCCESS)
+                            println("FLIGHT-OK")
+                        }
+                        """.trimIndent(),
                     "net-client" to
                         """
                         import compukter.network.*

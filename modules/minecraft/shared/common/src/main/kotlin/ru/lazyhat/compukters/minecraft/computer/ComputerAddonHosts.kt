@@ -33,6 +33,7 @@ import ru.lazyhat.compukters.core.device.runtime.peripheral.PeripheralProgramHos
 import ru.lazyhat.compukters.core.device.runtime.program.programAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.programScopedAddonHostOf
 import ru.lazyhat.compukters.core.device.runtime.program.withCommandBatches
+import ru.lazyhat.compukters.core.drone.DriveHost
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
@@ -208,7 +209,7 @@ object ComputerAddonHosts {
         // Capture registrations for this computer; each program owns fresh host state for the same context.
         val factories = registrations.toList()
         val delegate =
-            programScopedAddonHostOf {
+            programScopedAddonHostOf(listOf(DriveHost(DroneDrive(binding)::execute))) {
                 val position = binding.position
                 val state = binding.state
                 val peripherals =

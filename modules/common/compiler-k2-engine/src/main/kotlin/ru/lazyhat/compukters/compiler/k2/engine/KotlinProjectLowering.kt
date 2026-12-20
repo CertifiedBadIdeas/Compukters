@@ -11696,6 +11696,7 @@ private fun capabilityShape(
                 "compukter" to "sound" -> 1u
                 "compukters" to "display" -> 23u
                 "compukters" to "network" -> 12u
+                "compukters" to "drone" -> 1u
                 "compukters" to "keyboard" -> 3u
                 "compukter" to "timer" -> 1u
                 "compukters" to "commands" -> 1u

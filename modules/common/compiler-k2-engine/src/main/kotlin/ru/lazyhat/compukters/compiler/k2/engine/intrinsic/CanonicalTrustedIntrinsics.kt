@@ -35,6 +35,7 @@ object CanonicalTrustedIntrinsics {
     val display = PlatformCapabilityId("compukters", "display", 1)
     val redstonePort = PlatformCapabilityId("compukters", "redstone-port", 1)
     val peripheral = PlatformCapabilityId("compukters", "peripheral", 1)
+    val drone = PlatformCapabilityId("compukters", "drone", 1)
     val keyboard = PlatformCapabilityId("compukters", "keyboard", 1)
     val network = PlatformCapabilityId("compukters", "network", 3)
     val commands = PlatformCapabilityId("compukters", "commands", 2)
@@ -53,6 +54,7 @@ object CanonicalTrustedIntrinsics {
             display,
             peripheral,
             network,
+            drone,
             keyboard,
             timer,
             commands,
@@ -423,6 +425,8 @@ object CanonicalTrustedIntrinsics {
             }
 
             capability("compukter", "core", "compukter.commands", "CommandBindings.submit", "fun(ByteArray):ByteArray", commands, 0u, true)
+
+            capability("compukter", "core", "compukter.drone", "Drive.command", "fun(Int):Int", drone, 0u, true)
 
             listOf(
                 Triple("open", "fun(Long):Int", 0u),

@@ -230,6 +230,38 @@ fun main() {
 - For programs also reading local IPC, pass the same `Sockets` instance to
   `MessageClient(sockets, 0)` and use its methods throughout. Pass 1 for the second cable or 2 for direct radio.
 
+## Fly a drone
+
+Place a **Drone** from the creative tab. Its blue eyes face forward. Open its
+terminal and run `net name scout` and `net radio on 17`. On another computer
+run `net radio on 17`, then `ping --watch scout`. Run this program on the drone.
+
+```kotlin
+import compukter.drone.Drone
+import compukter.drone.MoveResult
+
+fun main() {
+    val drone = Drone.current()
+    repeat(10) {
+        if (drone.forward() != MoveResult.SUCCESS) return
+    }
+    drone.turnRight()
+    drone.up()
+}
+```
+
+`forward()`, `back()`, `left()`, `right()`, `up()` and `down()` move one block.
+`turnLeft()` and `turnRight()` rotate a quarter turn in place. A successful
+command waits four ticks. The program and radio keep running after each step.
+Reception still depends on distance and terrain.
+
+Check the result before continuing. Clear solid blocks or fluids (`BLOCKED`)
+and colliding entities (`OCCUPIED`). The drive will not load chunks (`UNLOADED`)
+or cross the world border or height limit (`OUT_OF_WORLD`). Disconnect cables
+and end position-bound peripheral sessions before flight (`ATTACHED`).
+`UNAVAILABLE` includes a busy drive. Calling `Drone.current()` on a stationary
+computer throws `IllegalStateException`.
+
 ## Direct radio
 
 Each computer has a built-in `wlan0` interface. Radio starts off. To connect two
