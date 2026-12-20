@@ -440,6 +440,7 @@ object CanonicalTrustedIntrinsics {
                 capability("compukter", "core", "compukter.drone", "CargoBindings.$name", signature, cargo, operation, true)
             }
             capability("compukter", "core", "compukter.drone", "ArmBindings.probe", "fun():Int", manipulator, 0u, true)
+            capability("compukter", "core", "compukter.drone", "ArmBindings.release", "fun():Int", manipulator, 2u, true)
             capability("compukter", "core", "compukter.drone", "ArmBindings.click", "fun(Int,Int,Int,Int,Int):Int", manipulator, 1u, true)
             capability("compukter", "core", "compukter.drone", "Probe.detect", "fun(Int):String", blockProbe, 0u, true)
             capability("compukter", "core", "compukter.drone", "Probe.inspect", "fun(Int):String", blockProbe, 1u, true)

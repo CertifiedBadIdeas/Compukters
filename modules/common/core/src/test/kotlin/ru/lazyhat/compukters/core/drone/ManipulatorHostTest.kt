@@ -8,6 +8,8 @@ package ru.lazyhat.compukters.core.drone
 
 import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
+import ru.lazyhat.compukters.core.device.runtime.program.programAddonHostOf
+import ru.lazyhat.compukters.core.device.runtime.program.programScopedAddonHostOf
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.VmValue
@@ -34,7 +36,7 @@ class ManipulatorHostTest {
         }
 
         assertIs<HostResponse.Failure>(call(0, 0))
-        assertIs<HostResponse.Failure>(call(2))
+        assertIs<HostResponse.Failure>(call(2, 1))
         assertIs<HostResponse.Failure>(call(1, 1, 0))
         assertIs<HostResponse.Failure>(call(1, 3, 0, -1, 0, 0))
         assertIs<HostResponse.Failure>(call(1, 1, 6, -1, 0, 0))
@@ -47,5 +49,48 @@ class ManipulatorHostTest {
         assertEquals(HostResponse.IntSuccess(8), call(1, 1, 0, -1, 0, 0))
         for (side in 0..5) assertEquals(HostResponse.IntSuccess(8), call(1, 2, side, 5, 16, 1))
         assertEquals(listOf(null, ArmClick(true, 0, -1, 0, false)) + (0..5).map { ArmClick(false, it, 5, 16, true) }, clicks)
+    }
+
+    @Test
+    fun `ownership survives checkpoint and ends on release stop or reset`() {
+        var clicks = 0
+        val arm =
+            ManipulatorHost {
+                if (it != null) clicks++
+                ArmStatus.SUCCESS
+            }
+        val host = programScopedAddonHostOf(listOf(arm)) { programAddonHostOf(emptyList()) }
+
+        fun call(
+            pid: Long,
+            operation: Int = 1,
+        ): HostResponse {
+            val args = if (operation == 1) listOf(1, 0, -1, 0, 0).map { VmValue.I32(it) } else emptyList()
+            val request = ProgramAddonRequest(VmHostRequestIdentity(1, 1), arm.schema.identity, operation, args, pid)
+            return assertIs<ProgramAddonDispatch.Completed>(host.dispatch(request)).response
+        }
+        val ok = HostResponse.IntSuccess(0)
+        val busy = HostResponse.IntSuccess(7)
+        host.reset()
+        host.programStarted(1)
+        host.programStarted(2)
+        assertEquals(ok, call(2, 0))
+        assertEquals(ok, call(1))
+        assertEquals(ok, call(1))
+        assertEquals(busy, call(2))
+        assertEquals(busy, call(2, 2))
+        val checkpoint = host.checkpoint()
+        host.reset()
+        host.restoreCheckpoint(checkpoint, listOf(0L, 1L, 2L))
+        assertEquals(busy, call(2))
+        assertEquals(2, clicks)
+        assertEquals(ok, call(1, 2))
+        assertEquals(ok, call(2))
+        host.programStopped(2)
+        assertEquals(ok, call(1))
+        host.reset()
+        assertEquals(ok, call(0))
+        host.restoreCheckpoint(checkpoint, listOf(0L))
+        assertEquals(ok, call(0))
     }
 }

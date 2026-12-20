@@ -24,6 +24,9 @@ import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonHost
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -32,6 +35,10 @@ interface BuiltInDevice {
     val schema: HostCapabilitySchema
 
     fun dispatch(request: ProgramAddonRequest): ProgramAddonDispatch.Completed
+}
+
+interface ExclusiveBuiltInDevice : BuiltInDevice {
+    var owner: Long?
 }
 
 fun programScopedAddonHostOf(
@@ -50,6 +57,11 @@ private class ScopedProgramAddonHost(
     private var lastProgramId = 0L
     private val processSchemas = hosts.getValue(0L)!!.capabilitySchemas.toList()
     private val builtIns = devices.associateBy { it.schema.identity }
+    private val exclusive =
+        devices.filterIsInstance<ExclusiveBuiltInDevice>().associateBy {
+            val id = it.schema.identity
+            "${id.namespace}:${id.name}:${id.abiMajor}:${id.abiMinor}"
+        }
     override val capabilitySchemas = processSchemas + devices.map { it.schema }
 
     init {
@@ -67,6 +79,7 @@ private class ScopedProgramAddonHost(
 
     override fun programStopped(programId: Long) {
         require(hosts.containsKey(programId)) { "unknown addon process scope" }
+        exclusive.values.forEach { if (it.owner == programId) it.owner = null }
         hosts.remove(programId)?.close()
     }
 
@@ -100,12 +113,17 @@ private class ScopedProgramAddonHost(
     }
 
     override fun checkpoint(): ByteArray {
-        val metadata =
-            ByteBuffer
-                .allocate(8)
-                .order(ByteOrder.LITTLE_ENDIAN)
-                .putLong(lastProgramId)
-                .array()
+        // Keep the original eight-byte metadata when no device is claimed.
+        val metadata = ByteArrayOutputStream()
+        DataOutputStream(metadata).use { output ->
+            output.writeLong(java.lang.Long.reverseBytes(lastProgramId))
+            exclusive.forEach { (key, device) ->
+                device.owner?.let { owner ->
+                    output.writeUTF(key)
+                    output.writeLong(owner)
+                }
+            }
+        }
         val parts =
             hosts.toSortedMap().map { (id, host) ->
                 val payload = host?.checkpoint() ?: byteArrayOf()
@@ -118,7 +136,7 @@ private class ScopedProgramAddonHost(
                     .put(payload)
                     .array()
             }
-        return AddonCheckpointCodec.encode(listOf(metadata) + parts)
+        return AddonCheckpointCodec.encode(listOf(metadata.toByteArray()) + parts)
     }
 
     override fun restoreCheckpoint(
@@ -131,7 +149,7 @@ private class ScopedProgramAddonHost(
         val count = ByteBuffer.wrap(state).order(ByteOrder.LITTLE_ENDIAN).getInt(4)
         require(count in 2..33)
         val parts = AddonCheckpointCodec.decode(state, count)
-        require(parts.first().size == 8)
+        require(parts.first().size >= 8)
         val highWater = ByteBuffer.wrap(parts.first()).order(ByteOrder.LITTLE_ENDIAN).long
         require(highWater >= 0)
         val saved = linkedMapOf<Long, ByteArray?>()
@@ -145,8 +163,17 @@ private class ScopedProgramAddonHost(
             saved[id] = if (present == 0) null else ByteArray(bytes.remaining()).also(bytes::get)
         }
         require(saved.isNotEmpty())
+        val claims = mutableMapOf<ExclusiveBuiltInDevice, Long>()
+        DataInputStream(parts.first().inputStream(8, parts.first().size - 8)).use { input ->
+            while (input.available() > 0) {
+                val device = requireNotNull(exclusive[input.readUTF()])
+                val owner = input.readLong()
+                require(owner in saved && claims.put(device, owner) == null)
+            }
+        }
         reset()
         hosts.clear()
+        claims.forEach { (device, owner) -> if (owner in programScopes) device.owner = owner }
         lastProgramId = maxOf(highWater, programScopes.last())
         programScopes.forEach { id ->
             val payload = saved[id]
@@ -168,6 +195,7 @@ private class ScopedProgramAddonHost(
     }
 
     override fun reset() {
+        exclusive.values.forEach { it.owner = null }
         val previous = hosts.values.filterNotNull().asReversed()
         hosts.clear()
         hosts[0] = null

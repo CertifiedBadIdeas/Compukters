@@ -27,12 +27,34 @@ import ru.lazyhat.compukters.core.drone.ArmStatus
 import ru.lazyhat.compukters.core.drone.CargoHost
 import ru.lazyhat.compukters.minecraft.computer.ArmDriver
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+import ru.lazyhat.compukters.minecraft.computer.DroneBlock
 import java.util.UUID
 
 internal class NeoForgeArm(
     private val body: NeoForgeComputerBlockEntity,
 ) : ArmDriver {
     private val hand = InteractionHand.MAIN_HAND
+
+    private val id = body.computerId()
+    private var cached: FakePlayer? = null
+    private var ticksLeft = 0
+
+    fun tick() {
+        val player = cached ?: return
+        if (--ticksLeft <= 0 || !body.blockState.getValue(DroneBlock.MANIPULATOR)) {
+            cached = null
+        } else {
+            player.cooldowns.tick()
+        }
+    }
+
+    private fun borrow(level: ServerLevel): FakePlayer {
+        val player = cached
+        cached = null
+        if (player != null && player.level() === level && player.isAlive) return player
+        val uuid = UUID.nameUUIDFromBytes(("compukters:arm:" + id.highBits + ":" + id.lowBits).toByteArray())
+        return FakePlayer(level, GameProfile(uuid, "[Drone]"))
+    }
 
     override fun click(
         target: BlockPos,
@@ -51,9 +73,7 @@ internal class NeoForgeArm(
             if (!level.hasChunkAt(placement)) return ArmStatus.UNLOADED
         }
 
-        val id = body.computerId()
-        val uuid = UUID.nameUUIDFromBytes(("compukters:arm:" + id.highBits + ":" + id.lowBits).toByteArray())
-        val player = FakePlayer(level, GameProfile(uuid, "[Drone]"))
+        val player = borrow(level)
         if (player.gameMode.gameModeForPlayer != GameType.SURVIVAL) player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL)
         if (player.gameMode.gameModeForPlayer != GameType.SURVIVAL) return ArmStatus.DENIED
         val origin = body.blockPos
@@ -92,12 +112,18 @@ internal class NeoForgeArm(
             }
         } finally {
             player.stopUsingItem()
+            player.setShiftKeyDown(false)
+            if (player.containerMenu !== player.inventoryMenu) player.closeContainer()
             val held = player.mainHandItem
             player.setItemInHand(hand, ItemStack.EMPTY)
             restore(level, cargo, held, index)
             for (slot in 0 until player.inventory.containerSize) {
                 val extra = player.inventory.removeItemNoUpdate(slot)
                 if (!extra.isEmpty) restore(level, cargo, extra, -1)
+            }
+            if (!body.isRemoved && player.isAlive && player.activeEffects.isEmpty() && player.inventory.isEmpty) {
+                cached = player
+                ticksLeft = 100
             }
         }
     }

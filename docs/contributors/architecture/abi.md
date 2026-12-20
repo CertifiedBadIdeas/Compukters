@@ -35,16 +35,22 @@ payload crosses the boundary. The guest raises on `!unavailable`, `!out_of_world
 
 ## Built-in drone manipulator
 
-`compukters:manipulator` 1.0 adds two suspending I32 results to the existing host
+`compukters:manipulator` 1.0 adds three suspending I32 results to the existing host
 transport. Operation 0 takes no arguments and probes the installed module. Operation
 1 takes five I32 values in order. Action 1 is attack and 2 is use. Side is 0–5
 in cargo order. Face is −1 for the near face or 0–5. Slot is 0 for an empty
 hand or 1–16 for cargo. Secondary use is 0 or 1. Attack requires face −1 and
-secondary use 0. Invalid requests fail before world access. Status 0–8 means
+secondary use 0. Operation 2 takes no arguments and releases the calling
+process's claim. Invalid requests fail before world access. Status 0–8 means
 success, unavailable, unloaded, out of world, denied, no target, no action,
 busy or empty. A live binding admits one click per game tick. Selection belongs
-to each Guest handle. No inventory handle crosses the boundary. This additive
-capability leaves VM, checkpoint and native transport formats unchanged.
+to each Guest handle. No inventory handle crosses the boundary. The host records
+successful claims using the trusted program ID. A different program gets busy
+on click or release. Process exit and reset clear ownership. Scoped addon
+checkpoint metadata retains its original eight bytes when idle. Active claims
+append a modified UTF capability key and a big-endian owner ID per device.
+Restore keeps only claims with a surviving program scope. The native VM
+transport is unchanged.
 
 ## Built-in drone cargo
 

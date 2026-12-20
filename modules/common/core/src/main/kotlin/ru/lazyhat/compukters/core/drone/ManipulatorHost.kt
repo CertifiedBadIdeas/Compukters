@@ -8,7 +8,7 @@ package ru.lazyhat.compukters.core.drone
 
 import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
-import ru.lazyhat.compukters.core.device.runtime.program.BuiltInDevice
+import ru.lazyhat.compukters.core.device.runtime.program.ExclusiveBuiltInDevice
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostOperationSchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
@@ -29,13 +29,15 @@ data class ArmClick(
 
 class ManipulatorHost(
     private val execute: (ArmClick?) -> ArmStatus,
-) : BuiltInDevice {
+) : ExclusiveBuiltInDevice {
+    override var owner: Long? = null
     override val schema =
         HostCapabilitySchema(
             CapabilityIdentity("compukters", "manipulator", 1, 0),
             listOf(
                 HostOperationSchema(emptyList(), HostValueType.I32, true),
                 HostOperationSchema(List(5) { HostValueType.I32 }, HostValueType.I32, true),
+                HostOperationSchema(emptyList(), HostValueType.I32, true),
             ),
         )
 
@@ -44,11 +46,20 @@ class ManipulatorHost(
         if (request.capability != schema.identity) return invalid()
         val args = request.arguments
         if (request.operation == 0 && args.isEmpty()) return ProgramAddonDispatch.Completed(HostResponse.IntSuccess(execute(null).ordinal))
+        fun result(status: ArmStatus) = ProgramAddonDispatch.Completed(HostResponse.IntSuccess(status.ordinal))
+        if (request.operation == 2 && args.isEmpty()) {
+            if (owner != null && owner != request.programId) return result(ArmStatus.BUSY)
+            owner = null
+            return result(ArmStatus.SUCCESS)
+        }
         if (request.operation != 1 || args.size != 5) return invalid()
         val (action, side, face, slot, sneak) = args.map { (it as? VmValue.I32)?.value ?: return invalid() }
         if (action !in 1..2 || side !in 0..5 || face !in -1..5 || slot !in 0..CargoHost.SIZE || sneak !in 0..1) return invalid()
         if (action == 1 && (face != -1 || sneak != 0)) return invalid()
         val click = ArmClick(action == 1, side, face, slot, sneak == 1)
-        return ProgramAddonDispatch.Completed(HostResponse.IntSuccess(execute(click).ordinal))
+        if (owner != null && owner != request.programId) return result(ArmStatus.BUSY)
+        val status = execute(click)
+        if (status == ArmStatus.SUCCESS) owner = request.programId
+        return result(status)
     }
 }

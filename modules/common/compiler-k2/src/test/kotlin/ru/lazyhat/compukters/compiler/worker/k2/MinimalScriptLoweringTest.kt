@@ -3089,6 +3089,7 @@ class MinimalScriptLoweringTest {
                             require(cargo.count(1) == 3)
                             arm.use(Side.right).getOrThrow()
                             require(drone.inspect(Side.right)?.property("note") == "1")
+                            arm.release().getOrThrow()
                             println("FLIGHT-OK")
                         }
                         """.trimIndent(),

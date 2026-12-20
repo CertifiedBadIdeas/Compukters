@@ -47,6 +47,9 @@ public class Arm internal constructor() {
         slot = 0
     }
 
+    /** Release the arm for another process. All handles in this process share the claim. */
+    public fun release(): ArmResult = result(ArmBindings.release())
+
     public fun attack(side: Side): ArmResult = click(1, side, -1, false)
 
     public fun use(side: Side): ArmResult = use(side, false)
@@ -60,6 +63,10 @@ public class Arm internal constructor() {
     private fun click(action: Int, side: Side, face: Int, sneaking: Boolean): ArmResult {
         val status = ArmBindings.click(action, side.index, face, slot, if (sneaking) 1 else 0)
         if (status != 7) Tasks.sleepTicks(1)
+        return result(status)
+    }
+
+    private fun result(status: Int): ArmResult {
         val error = when (status) {
             0 -> null
             1 -> ArmError.UNAVAILABLE
@@ -77,5 +84,6 @@ public class Arm internal constructor() {
 
 private object ArmBindings {
     external fun probe(): Int
+    external fun release(): Int
     external fun click(action: Int, side: Int, face: Int, slot: Int, sneaking: Int): Int
 }

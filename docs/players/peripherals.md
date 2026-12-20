@@ -334,6 +334,7 @@ fun main() {
     arm.use(Side.front, Side.top, sneaking = true).getOrThrow()
     arm.emptyHand()
     arm.attack(Side.front).getOrThrow()
+    arm.release().getOrThrow()
 }
 ```
 
@@ -341,7 +342,14 @@ Each call to `Manipulator.current` returns a new empty-handed handle. Keep the
 handle to reuse its selection. Different handles can select different slots
 without affecting each other. The cargo itself is shared, so the item in the
 selected slot can change before a click. A drone accepts one click per tick.
-A competing click can return `BUSY`.
+
+The first successful click claims the physical arm for the calling process.
+Other processes receive `ArmError.BUSY` immediately, even on later ticks.
+Reading `current` or selecting a slot does not claim the arm. All handles in
+the owning process share the claim. Call `arm.release()` before handing work
+to another program. Exiting the program also releases the arm. A release
+does not grant a second click in the same tick.
+
 `select(1)` through `select(16)` refer to the current contents of a cargo slot.
 An empty selected slot reports `EMPTY`. Use `emptyHand()` to press a button or
 toggle a lever with `arm.use(Side.front)`. Removing the module makes existing

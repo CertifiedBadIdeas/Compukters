@@ -142,8 +142,11 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     internal fun sampleRedstoneInputs(sample: (Direction) -> Int) = computer.sampleRedstoneInputs(sample)
 
+    protected open fun tickArm() {}
+
     internal fun serverTick() {
         computer.cargo?.syncEquipment()
+        if (computer.cargo != null) tickArm()
         computer.serverTick()
     }
 

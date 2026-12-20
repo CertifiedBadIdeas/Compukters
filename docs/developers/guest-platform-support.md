@@ -18,7 +18,7 @@ This page owns executable platform and device contracts. Kotlin syntax lives in 
 
 `compukter.drone.Manipulator` exposes the optional installed arm. The
 [example and click semantics]({{ '/PERIPHERALS/' | relative_url }}#click-a-block-with-the-manipulator)
-cover selection and relative targeting. `ManipulatorHostTest` verifies argument bounds.
+cover selection and relative targeting. `ManipulatorHostTest` verifies argument bounds, process exclusion, release and restoration.
 `MinimalScriptLoweringTest` (binary computer network programs lower for GameTest)
 and `ComputerNetworkGameTestScenario` exercise the missing module, tool selection,
 block placement, a single attack and use after moving.

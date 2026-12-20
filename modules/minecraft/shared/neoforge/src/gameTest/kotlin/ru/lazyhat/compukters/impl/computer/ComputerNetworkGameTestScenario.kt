@@ -28,6 +28,9 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.neoforged.neoforge.common.NeoForge
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
+import ru.lazyhat.compukters.core.drone.ArmClick
 import ru.lazyhat.compukters.core.network.CableEnd
 import ru.lazyhat.compukters.core.network.CablePoint
 import ru.lazyhat.compukters.core.network.CableSpan
@@ -49,6 +52,7 @@ import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.computer.DroneBlock
 import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
 import java.util.concurrent.CompletableFuture
+import java.util.function.Consumer
 
 /** A switched subnet routed to a second cable, on both native transports. */
 internal object ComputerNetworkGameTestScenario {
@@ -579,6 +583,18 @@ internal object ComputerNetworkGameTestScenario {
                 player.setPos(at.x + 10.0, at.y + 1.0, at.z + 0.5)
                 helper.assertTrue(terminal.current(player) == null, "remote drone still accepts terminal input")
                 player.setPos(at.x + 0.5, at.y + 1.0, at.z + 0.5)
+                val actors = mutableListOf<net.minecraft.world.entity.player.Player>()
+                val observe = Consumer<PlayerInteractEvent.RightClickBlock> { actors.add(it.entity) }
+                NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock::class.java, observe)
+                try {
+                    val driver = requireNotNull(d.armDriver)
+                    driver.click(at.east(), Direction.WEST, ArmClick(false, 0, -1, 0, true))
+                    driver.click(at.east(), Direction.WEST, ArmClick(false, 0, -1, 0, false))
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(observe)
+                }
+                helper.assertTrue(actors.size == 2 && actors[0] === actors[1], "repeated clicks should share a player")
+                helper.assertTrue(actors[0].inventory.isEmpty && !actors[0].isShiftKeyDown, "stale hand or shift state")
                 val menu = DroneMenu(1, player.inventory, hold)
                 helper.assertTrue(menu.slots.size == 56, "16 cargo slots, four modules and 36 player slots")
                 val arm = CompuktersRegistry.MANIPULATOR.get()
