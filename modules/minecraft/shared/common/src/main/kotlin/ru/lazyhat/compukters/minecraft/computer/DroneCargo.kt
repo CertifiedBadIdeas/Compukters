@@ -6,6 +6,7 @@
 
 package ru.lazyhat.compukters.minecraft.computer
 
+import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
@@ -50,7 +51,11 @@ internal class DroneCargo(private val housing: () -> ComputerHousingBlockEntity)
             object : ChestMenu(MenuType.GENERIC_9x2, id, inventory, view, 2) {
                 override fun addSlot(slot: Slot): Slot {
                     if (slots.size !in 16..17) return super.addSlot(slot)
-                    val mask = SimpleContainer(ItemStack(Items.GRAY_STAINED_GLASS_PANE, 64))
+                    val pane = ItemStack(Items.GRAY_STAINED_GLASS_PANE).apply {
+                        set(DataComponents.MAX_STACK_SIZE, 1)
+                        set(DataComponents.CUSTOM_NAME, Component.translatable("container.compukters.drone.locked"))
+                    }
+                    val mask = SimpleContainer(pane)
                     return super.addSlot(object : Slot(mask, 0, slot.x, slot.y) {
                         override fun mayPlace(stack: ItemStack) = false
                         override fun mayPickup(player: Player) = false
