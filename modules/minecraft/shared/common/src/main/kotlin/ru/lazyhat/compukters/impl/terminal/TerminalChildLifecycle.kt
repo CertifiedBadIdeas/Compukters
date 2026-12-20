@@ -23,6 +23,7 @@ class TerminalChildLifecycle(
     private val connected: () -> Boolean,
     private val closeObservation: () -> Unit,
     private val requestFreshObservation: () -> Unit,
+    private val releaseMenu: () -> Unit = {},
 ) {
     var suspended: Boolean = false
         private set
@@ -49,8 +50,10 @@ class TerminalChildLifecycle(
 
     fun abandon() {
         if (!suspended) return
+        val release = sameConnection() && connected()
         suspended = false
         capturedConnection = null
+        if (release) releaseMenu()
     }
 
     fun sameConnection(): Boolean = suspended && capturedConnection != null && capturedConnection === connectionIdentity()

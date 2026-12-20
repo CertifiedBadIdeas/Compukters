@@ -57,6 +57,7 @@ internal class TerminalScreen(
             transport::connected,
             { transport.send(TerminalClosePayload(position, machineId)) },
             ::requestResync,
+            { cargo?.releaseIfCurrent() },
         )
 
     private fun geometry(viewport: CompuktersUiViewport) =
@@ -192,7 +193,10 @@ internal class TerminalScreen(
     }
 
     override fun removed() {
-        if (!childLifecycle.suspended) transport.send(TerminalClosePayload(position, machineId))
+        if (!childLifecycle.suspended) {
+            cargo?.releaseIfCurrent()
+            transport.send(TerminalClosePayload(position, machineId))
+        }
         pressedKeys.clear()
         replica.viewport.release()
         super.removed()

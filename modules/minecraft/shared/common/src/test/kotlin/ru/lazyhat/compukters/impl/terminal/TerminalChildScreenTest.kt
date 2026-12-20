@@ -81,6 +81,24 @@ internal class TerminalChildScreenTest {
         assertEquals(0, freshObservations)
     }
 
+    @Test
+    fun `leaving IDE for the world releases the suspended menu once on its original connection`() {
+        var connection: Any = CONNECTION
+        var releases = 0
+        val lifecycle = TerminalChildLifecycle({ connection }, { true }, {}, {}, { releases++ })
+        lifecycle.suspend()
+        assertTrue(lifecycle.resume())
+        assertEquals(0, releases)
+        lifecycle.suspend()
+        lifecycle.abandon()
+        lifecycle.abandon()
+        assertEquals(1, releases)
+        lifecycle.suspend()
+        connection = Any()
+        assertFalse(lifecycle.resume())
+        assertEquals(1, releases)
+    }
+
     private companion object {
         val CONNECTION = Any()
     }

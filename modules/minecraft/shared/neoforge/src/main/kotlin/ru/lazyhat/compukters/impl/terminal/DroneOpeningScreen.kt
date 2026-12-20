@@ -18,9 +18,11 @@
 
 package ru.lazyhat.compukters.impl.terminal
 
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.MenuAccess
 import net.minecraft.network.chat.Component
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent
 
 /** The vanilla open-menu packet precedes the full terminal snapshot, which can include scrollback. */
@@ -29,7 +31,7 @@ internal class DroneOpeningScreen(private val cargo: DroneMenu, title: Component
     override fun getMenu() = cargo
     override fun isPauseScreen() = false
     override fun onClose() {
-        net.minecraft.client.Minecraft.getInstance().player?.closeContainer()
+        Minecraft.getInstance().player?.closeContainer()
     }
 
     companion object {
@@ -52,4 +54,12 @@ internal class CargoPanel(val menu: DroneMenu, screen: TerminalRenderGeometry) {
         const val WIDTH = 200
         const val SPACE = WIDTH + 10
     }
+}
+
+/** Screen.removed is already inside setScreen. LocalPlayer.closeContainer would re-enter it. */
+internal fun DroneMenu.releaseIfCurrent() {
+    val player = Minecraft.getInstance().player ?: return
+    if (player.containerMenu !== this) return
+    player.connection.send(ServerboundContainerClosePacket(containerId))
+    player.containerMenu = player.inventoryMenu
 }

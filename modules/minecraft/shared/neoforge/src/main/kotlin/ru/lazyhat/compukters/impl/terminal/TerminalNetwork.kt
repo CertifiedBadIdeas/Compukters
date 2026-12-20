@@ -70,6 +70,7 @@ object TerminalNetwork {
         openScreen: Boolean,
     ) {
         val marker = Any()
+        val previousMenu = player.containerMenu
         pendingOpens[player.uuid] = marker
         operations.submit(player.uuid) { entity.prepareTerminalAsync().awaitServerResult() }?.whenComplete { state, failure ->
             if (!pendingOpens.remove(player.uuid, marker) || failure != null || state == null) return@whenComplete
@@ -79,7 +80,10 @@ object TerminalNetwork {
             if (openScreen) {
                 val cargo = entity.cargoInventory()
                 if (cargo != null) {
-                    if (level.getBlockEntity(entity.blockPos) !== entity || player.containerMenu !== player.inventoryMenu) return@whenComplete
+                    if (level.getBlockEntity(entity.blockPos) !== entity) return@whenComplete
+                    // A fresh click may replace an orphaned drone menu, never a newer or unrelated container.
+                    val menu = player.containerMenu
+                    if (menu !== player.inventoryMenu && (menu !is DroneMenu || menu !== previousMenu)) return@whenComplete
                     val provider = SimpleMenuProvider({ id, inventory, _ -> DroneMenu(id, inventory, cargo) }, Component.translatable("block.compukters.drone"))
                     if (player.openMenu(provider).isEmpty) return@whenComplete
                 }
