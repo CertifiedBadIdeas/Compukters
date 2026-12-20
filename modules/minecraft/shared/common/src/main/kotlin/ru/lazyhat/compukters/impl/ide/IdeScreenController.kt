@@ -465,8 +465,10 @@ class IdeScreenController(
     fun keyPressed(event: IdeKeyInput): Boolean {
         shortcutKey = null
         val handled = routeKey(event)
+        // Minecraft may recognize paste from the live keyboard state even when the
+        // platform omitted Ctrl from this key's modifier mask.
         if (handled && event.key in IdeKeyCode.A..IdeKeyCode.Z &&
-            event.modifiers and (IdeModifier.CONTROL or IdeModifier.ALT) == IdeModifier.CONTROL
+            (event.paste || (event.modifiers and (IdeModifier.CONTROL or IdeModifier.ALT) == IdeModifier.CONTROL))
         ) {
             shortcutKey = event.key
         }

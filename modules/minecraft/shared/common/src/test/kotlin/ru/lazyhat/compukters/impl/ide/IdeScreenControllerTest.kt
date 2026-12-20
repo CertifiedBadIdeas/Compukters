@@ -737,7 +737,7 @@ class IdeScreenControllerTest {
             assertTrue(ui.mouseClicked(IdePointerInput(x, y, 1, 0), false))
             assertEquals("compukters:drone", fixture.host.clipboard)
             assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
-            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.V, IdeModifier.CONTROL, paste = true)))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.V, paste = true)))
             val editor = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
             assertTrue(editor.visibleLines.first().startsWith("compukters:drone"))
             assertTrue(ui.charTyped(IdeCharacterInput("v")))
