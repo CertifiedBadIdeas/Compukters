@@ -30,6 +30,14 @@ a pending block transfer or an active position-bound addon host prevents movemen
 New process hosts resolve the current housing when first used. Chunk unload and
 construction transfers still follow the checkpoint path.
 
+The running computer owns its arm driver. The driver resolves the current housing
+for each interaction. A same-level move preserves the interaction player and item
+cooldowns. The runtime advances cooldowns once per server tick. The player cache
+expires after 100 idle ticks and the end of all active cooldowns. Removing the
+arm clears the cached player on the next equipment tick. Process ownership
+continues until release or process exit. The player is transient and is never
+written into a checkpoint.
+
 ## World-thread effects and devices
 
 The Minecraft carrier owns exactly one actor endpoint and submits ordinary advancement once per server tick. Eligible host continuations may reuse the remaining frame credit, deadline and cumulative quotas described in [runtime ownership](runtime.md). Rust starts

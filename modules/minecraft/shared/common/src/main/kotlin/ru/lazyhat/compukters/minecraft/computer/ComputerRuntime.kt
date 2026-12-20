@@ -51,6 +51,7 @@ internal class ComputerRuntime(
 
     var binding: ComputerWorldBinding? = null
         private set
+    var armDriver: ArmDriver? = null
     private var lastTick: Int? = null
     private var retired = false
     private var fresh = true
@@ -124,6 +125,7 @@ internal class ComputerRuntime(
         val tick = (level as? ServerLevel)?.server?.tickCount
         if (tick != null && lastTick == tick) return
         lastTick = tick
+        armDriver?.tick()
         if (carrier == null && carrierRetryTicks > 0) {
             carrierRetryTicks--
             return
@@ -335,6 +337,7 @@ internal class ComputerRuntime(
     }
 
     fun closeCarrier(hibernate: Boolean = true): CompletableFuture<Void> {
+        armDriver = null
         if (carrier == null && filesystemLease == null) return carrierClosed
         val current = carrier
         val close = { closeRuntime(current, hibernate) }
@@ -352,6 +355,7 @@ internal class ComputerRuntime(
     private fun drainCarrier(current: ComputerCarrier): CompletableFuture<Long?>? {
         val closed = closeRuntime(current, hibernate = true)
         if (carrier !== current) return closed
+        armDriver = null
         carrier = null
         binding = null
         carrierRetryTicks = 0

@@ -11,7 +11,9 @@ import net.minecraft.core.Direction
 import ru.lazyhat.compukters.core.drone.ArmClick
 import ru.lazyhat.compukters.core.drone.ArmStatus
 
-fun interface ArmDriver {
+interface ArmDriver {
+    fun tick()
+
     fun click(
         target: BlockPos,
         face: Direction,

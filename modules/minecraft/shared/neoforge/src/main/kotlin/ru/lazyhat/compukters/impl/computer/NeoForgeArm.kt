@@ -17,6 +17,7 @@ import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ServerItemCooldowns
 import net.minecraft.world.level.GameType
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
@@ -27,33 +28,55 @@ import ru.lazyhat.compukters.core.drone.ArmStatus
 import ru.lazyhat.compukters.core.drone.CargoHost
 import ru.lazyhat.compukters.minecraft.computer.ArmDriver
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+import ru.lazyhat.compukters.minecraft.computer.ComputerHousingBlockEntity
 import ru.lazyhat.compukters.minecraft.computer.DroneBlock
 import java.util.UUID
 
+// Keep vanilla cooldown handling, including shared groups and early cancellation.
+private class ArmCooldowns(player: FakePlayer) : ServerItemCooldowns(player) {
+    private val active = mutableSetOf<ArmCooldownKey>()
+    val idle get() = active.isEmpty()
+
+    override fun onCooldownStarted(key: ArmCooldownKey, ticks: Int) {
+        active.add(key)
+        super.onCooldownStarted(key, ticks)
+    }
+
+    override fun onCooldownEnded(key: ArmCooldownKey) {
+        active.remove(key)
+        super.onCooldownEnded(key)
+    }
+}
+
+private class ArmPlayer(level: ServerLevel, profile: GameProfile) : FakePlayer(level, profile) {
+    override fun createItemCooldowns() = ArmCooldowns(this)
+}
+
 internal class NeoForgeArm(
-    private val body: NeoForgeComputerBlockEntity,
+    private val housing: () -> ComputerHousingBlockEntity,
 ) : ArmDriver {
     private val hand = InteractionHand.MAIN_HAND
 
+    private val body get() = housing()
     private val id = body.computerId()
     private var cached: FakePlayer? = null
     private var ticksLeft = 0
 
-    fun tick() {
+    override fun tick() {
         val player = cached ?: return
-        if (--ticksLeft <= 0 || !body.blockState.getValue(DroneBlock.MANIPULATOR)) {
+        val cooldowns = player.cooldowns as ArmCooldowns
+        cooldowns.tick()
+        if (ticksLeft > 0) ticksLeft--
+        if (!body.blockState.getValue(DroneBlock.MANIPULATOR) || (ticksLeft == 0 && cooldowns.idle)) {
             cached = null
-        } else {
-            player.cooldowns.tick()
         }
     }
 
     private fun borrow(level: ServerLevel): FakePlayer {
         val player = cached
-        cached = null
         if (player != null && player.level() === level && player.isAlive) return player
         val uuid = UUID.nameUUIDFromBytes(("compukters:arm:" + id.highBits + ":" + id.lowBits).toByteArray())
-        return FakePlayer(level, GameProfile(uuid, "Drone-${id.hashCode().toUInt()}"))
+        return ArmPlayer(level, GameProfile(uuid, "Drone-${id.hashCode().toUInt()}"))
     }
 
     override fun click(
@@ -86,6 +109,7 @@ internal class NeoForgeArm(
         if (!action.attack && stack.item is BlockItem && !level.mayInteract(player, placement)) return ArmStatus.DENIED
 
         // Transfer ownership only for this synchronous server call. Never leave a stack in the fake player.
+        cached = null
         if (index >= 0) player.setItemInHand(hand, cargo.removeItemNoUpdate(index))
         try {
             if (action.attack) {

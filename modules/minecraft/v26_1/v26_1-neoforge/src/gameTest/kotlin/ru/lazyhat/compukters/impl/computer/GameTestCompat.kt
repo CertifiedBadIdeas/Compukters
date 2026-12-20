@@ -23,3 +23,5 @@ import net.minecraft.gametest.framework.GameTestHelper
 
 internal fun GameTestHelper.compuktersComputerBlockEntity(position: BlockPos): NeoForgeComputerBlockEntity =
     getBlockEntity(position, NeoForgeComputerBlockEntity::class.java)
+
+internal val armTestItem get() = net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE)

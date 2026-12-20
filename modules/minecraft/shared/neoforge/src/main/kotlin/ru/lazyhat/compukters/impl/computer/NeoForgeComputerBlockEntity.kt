@@ -34,16 +34,5 @@ class NeoForgeComputerBlockEntity(
         blockState,
         NeoForgeWorldFileSystemStores.contextSource,
     ) {
-    private var arm: NeoForgeArm? = null
-    override val armDriver: ArmDriver
-        get() = arm ?: NeoForgeArm(this).also { arm = it }
-
-    override fun tickArm() {
-        arm?.tick()
-    }
-
-    override fun setRemoved() {
-        arm = null
-        super.setRemoved()
-    }
+    override fun createArmDriver(): ArmDriver = NeoForgeArm(trackHousing())
 }

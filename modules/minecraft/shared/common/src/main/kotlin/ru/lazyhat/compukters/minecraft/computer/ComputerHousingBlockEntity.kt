@@ -53,7 +53,10 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     internal fun peripheralResourcesAvailable() = computer.peripheralResourcesAvailable()
 
-    open val armDriver: ArmDriver? get() = null
+    protected open fun createArmDriver(): ArmDriver? = null
+
+    val armDriver: ArmDriver?
+        get() = computer.armDriver ?: createArmDriver()?.also { computer.armDriver = it }
 
     fun cargoInventory(): net.minecraft.world.Container? = computer.cargo
 
@@ -142,11 +145,8 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     internal fun sampleRedstoneInputs(sample: (Direction) -> Int) = computer.sampleRedstoneInputs(sample)
 
-    protected open fun tickArm() {}
-
     internal fun serverTick() {
         computer.cargo?.syncEquipment()
-        if (computer.cargo != null) tickArm()
         computer.serverTick()
     }
 

@@ -23,6 +23,7 @@ import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.Container
 import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.item.ItemStack
@@ -207,6 +208,18 @@ internal object ComputerNetworkGameTestScenario {
             }.thenAccept { check(it) }
 
         val terminal = TerminalTarget(d)
+        fun observeClick(target: BlockPos, face: Direction, sneak: Boolean): Player {
+            var actor: Player? = null
+            val observe = Consumer<PlayerInteractEvent.RightClickBlock> { actor = it.entity }
+            NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock::class.java, observe)
+            try {
+                requireNotNull(d.armDriver).click(helper.absolutePos(target), face, ArmClick(false, 0, -1, 0, sneak))
+            } finally {
+                NeoForge.EVENT_BUS.unregister(observe)
+            }
+            return requireNotNull(actor)
+        }
+        lateinit var beforeFlight: Player
         val id = d.computerId()
         val epoch = d.terminalMachineId
         var prompts = ShellPromptProbe(helper, *computers.toTypedArray())
@@ -241,6 +254,8 @@ internal object ComputerNetworkGameTestScenario {
                 helper.setBlock(fourth.east(), Blocks.NOTE_BLOCK)
                 equipment.setItem(1, ItemStack(Items.TORCH))
                 equipment.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
+                beforeFlight = observeClick(origin.south(), Direction.NORTH, true)
+                beforeFlight.cooldowns.addCooldown(armTestItem, 100000)
                 setup = launch(d, "drone-flight")
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone, "flight deployment")
@@ -583,20 +598,21 @@ internal object ComputerNetworkGameTestScenario {
                 player.setPos(at.x + 10.0, at.y + 1.0, at.z + 0.5)
                 helper.assertTrue(terminal.current(player) == null, "remote drone still accepts terminal input")
                 player.setPos(at.x + 0.5, at.y + 1.0, at.z + 0.5)
-                val actors = mutableListOf<net.minecraft.world.entity.player.Player>()
-                val observe = Consumer<PlayerInteractEvent.RightClickBlock> { actors.add(it.entity) }
-                NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock::class.java, observe)
-                try {
-                    val driver = requireNotNull(d.armDriver)
-                    driver.click(at.east(), Direction.WEST, ArmClick(false, 0, -1, 0, true))
-                    driver.click(at.east(), Direction.WEST, ArmClick(false, 0, -1, 0, false))
-                } finally {
-                    NeoForge.EVENT_BUS.unregister(observe)
-                }
-                helper.assertTrue(actors.size == 2 && actors[0] === actors[1], "repeated clicks should share a player")
+                val actor = observeClick(fourth.east(), Direction.WEST, true)
+                helper.assertTrue(actor === beforeFlight, "flight or idle timeout lost the active arm cooldown")
+                helper.assertTrue(actor.cooldowns.isOnCooldown(armTestItem), "cooldown lost during flight")
+                helper.assertTrue(actor === observeClick(fourth.east(), Direction.WEST, false), "repeated clicks should share a player")
                 val expectedName = "Drone-${id.hashCode().toUInt()}"
-                helper.assertTrue(actors[0].name.string == expectedName && expectedName.length <= 16, "unstable drone name")
-                helper.assertTrue(actors[0].inventory.isEmpty && !actors[0].isShiftKeyDown, "stale hand or shift state")
+                helper.assertTrue(actor.name.string == expectedName && expectedName.length <= 16, "unstable drone name")
+                helper.assertTrue(actor.inventory.isEmpty && !actor.isShiftKeyDown, "stale hand or shift state")
+                val driver = requireNotNull(d.armDriver)
+                actor.cooldowns.addCooldown(armTestItem, 102)
+                repeat(101) { driver.tick() }
+                helper.assertTrue(actor.cooldowns.isOnCooldown(armTestItem), "cooldown ended early")
+                driver.tick()
+                helper.assertTrue(!actor.cooldowns.isOnCooldown(armTestItem), "idle player stopped ticking")
+                val fresh = observeClick(fourth.east(), Direction.WEST, false)
+                helper.assertTrue(fresh !== actor && fresh.uuid == actor.uuid, "idle player was not released")
                 val menu = DroneMenu(1, player.inventory, hold)
                 helper.assertTrue(menu.slots.size == 56, "16 cargo slots, four modules and 36 player slots")
                 val arm = CompuktersRegistry.MANIPULATOR.get()
