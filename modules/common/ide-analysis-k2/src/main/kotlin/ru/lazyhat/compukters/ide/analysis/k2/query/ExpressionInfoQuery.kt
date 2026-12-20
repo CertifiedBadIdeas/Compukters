@@ -67,8 +67,11 @@ internal object ExpressionInfoQuery {
             val value = (initializer.evaluate() as? KaConstantValue.StringValue)?.value ?: return null
             return value.takeIf { it.length <= limit && resourcePattern.matches(it) }
         }
-        val literal = initializer as? KtStringTemplateExpression ?: return null
-        val entry = literal.entries.singleOrNull() as? KtLiteralStringTemplateEntry ?: return null
+        return (initializer as? KtStringTemplateExpression)?.literalResourceId(limit)
+    }
+
+    private fun KtStringTemplateExpression.literalResourceId(limit: Int): String? {
+        val entry = entries.singleOrNull() as? KtLiteralStringTemplateEntry ?: return null
         if (entry.textLength > limit) return null
         return entry.text.takeIf(resourcePattern::matches)
     }
@@ -166,7 +169,12 @@ internal object ExpressionInfoQuery {
                         rendered,
                         signature = signature,
                         origin = origin,
-                        resourceId = resourceId(symbol?.psi, limits.detailTextBytes),
+                        resourceId =
+                            if (expression is KtStringTemplateExpression) {
+                                expression.literalResourceId(limits.detailTextBytes)
+                            } else {
+                                resourceId(symbol?.psi, limits.detailTextBytes)
+                            },
                         documentation = symbol?.let { SymbolDocumentation.run { documentation(it, snapshot, limits.detailTextBytes) } },
                     )
                 }

@@ -1203,6 +1203,34 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `literal type and preview share one hover panel`() {
+        val id = "compukters:drone"
+        val source = "\"$id\""
+        val range = EditorRange(0, source.length)
+        val editor =
+            semanticEditor(source) { identity, path ->
+                IdeSemanticInteraction.Hover(
+                    IdeSemanticAnchor(identity, path, 0, 3, range),
+                    EditorExpressionInfo(path, range, "String", null, null, resourceId = id),
+                )
+            }
+        val g = geometry()
+        val model =
+            IdeRenderer.extract(
+                workspaceState(editor, IdeBuildState.Idle),
+                g,
+                pointerX = g.editor.left + 7 * g.font.cellWidth,
+                pointerY = g.editor.top + 2,
+                blockLookup = { IdeBlock(it, it, { "Drone" }, 2f, false) },
+            )
+        val bounds = requireNotNull(model.hoverBounds)
+        assertEquals(1, model.panels.count { it.kind == IdePanelKind.Tooltip })
+        assertEquals("Type  String", model.text.filter { it.kind == IdeTextKind.Hover }.joinToString("") { it.value })
+        assertEquals(1, model.text.count { it.kind == IdeTextKind.Tooltip && it.value == id })
+        assertTrue(bounds.contains(model.icons.single { it.itemId == id && it.bounds.width == 32 }.bounds))
+    }
+
+    @Test
     fun `inferred type hover fits its content without a fixed minimum width`() {
         val range = EditorRange(0, 1)
         val editor =

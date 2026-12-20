@@ -237,7 +237,8 @@ Search by block name or mod namespace, for example `minecraft:`. Select an entry
 and press Enter or double-click to insert the quoted block ID at the caret.
 Known IDs appear in light pink with an icon. Hover the line to see the localized name,
 ID, base hardness and tool requirement. On lines with multiple IDs, hover the
-specific string or icon. Blocks without an item use a generic icon.
+specific string or icon. Hover the literal itself to see its Kotlin type and the
+preview in one panel. Blocks without an item use a generic icon.
 For a declaration like `val furnace = "minecraft:furnace"`, hovering the variable
 at its declaration or a use shows the block under the Kotlin signature. This also
 works for item IDs like `"minecraft:stick"` and for `const val` IDs that Kotlin can

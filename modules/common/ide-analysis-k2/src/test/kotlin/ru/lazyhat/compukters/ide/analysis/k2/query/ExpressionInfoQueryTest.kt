@@ -34,6 +34,23 @@ import kotlin.test.assertTrue
 
 class ExpressionInfoQueryTest {
     @Test
+    fun `literal hover keeps the string type and selects only the ID under the pointer`() {
+        val source = "fun main() { listOf(\"compukters:drone\", \"minecraft:stick\", \"hello\", \"minecraft:\$name\") }"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            fun at(text: String): EditorExpressionInfo {
+                val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), source.indexOf(text))
+                return assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value)
+            }
+            val drone = at("drone")
+            assertEquals("String", drone.renderedType)
+            assertEquals("compukters:drone", drone.resourceId)
+            assertEquals("minecraft:stick", at("stick").resourceId)
+            assertEquals(null, at("hello").resourceId)
+            assertEquals(null, at("minecraft:\$name").resourceId)
+        }
+    }
+
+    @Test
     fun `constant IDs retain their value on declaration and qualified reference`() {
         val source =
             """
