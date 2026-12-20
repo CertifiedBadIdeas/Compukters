@@ -211,6 +211,18 @@ class IdeQuickOpen(
         search()
     }
 
+    private fun browse(
+        choice: IdeBlock,
+        registry: ResourceTab,
+    ) {
+        switch(if (choice.members == null) registry else ResourceTab.Tags, choice.id)
+        // The same tag ID can have different members in the two registries.
+        selected =
+            results
+                .indexOfFirst { it is QuickChoice.Block && it.entry.registry == registry && it.value == choice.id }
+                .coerceAtLeast(0)
+    }
+
     private fun rowAt(
         x: Double,
         y: Double,
@@ -271,10 +283,10 @@ class IdeQuickOpen(
                     if (right) {
                         copy(choice.id)
                         copied(entry, at)
-                    } else if (control || choice.members == null) {
+                    } else if (control) {
                         return QuickChoice.Block(choice).also { close() }
                     } else {
-                        switch(entry.registry, choice.id)
+                        browse(choice, entry.registry)
                     }
                     return null
                 }
@@ -296,7 +308,7 @@ class IdeQuickOpen(
         if (result is QuickChoice.Block) {
             if (control) return takeSelected()
             if (result.entry.members != null) {
-                switch(result.entry.registry, result.value)
+                browse(result.entry, result.entry.registry)
                 return null
             }
         }
@@ -325,13 +337,15 @@ class IdeQuickOpen(
         if (index != null && geometry.detail.containsPoint(x, y)) {
             val resource = current() ?: return
             val count = resource.members?.size ?: resource.tags.size
-            detailFirst = (detailFirst + direction * 3).coerceIn(0, (count - geometry.detailRows).coerceAtLeast(0))
+            detailFirst = (detailFirst + direction).coerceIn(0, (count - geometry.detailRows).coerceAtLeast(0))
         }
-        if (geometry.list.containsPoint(x, y)) {
+        if (geometry.list.containsPoint(x, y) && results.isNotEmpty()) {
+            first = (first + direction).coerceIn(0, (results.size - geometry.rows).coerceAtLeast(0))
+            selected = (selected + direction).coerceIn(results.indices)
             preview = null
             detailFirst = 0
+            hover(x, y, panel)
         }
-        if (geometry.list.containsPoint(x, y)) selected = (selected + direction * 3).coerceIn(0, (results.size - 1).coerceAtLeast(0))
     }
 
     fun takeSelected(): QuickChoice? = results.getOrNull(selected)?.also { close() }

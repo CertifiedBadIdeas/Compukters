@@ -241,8 +241,9 @@ the original ID or tag. On the first two tabs, combine an exact tag with
 other terms, such as `#minecraft:logs oak` or `create: #c:ingots`. Type `#`
 alone to list tags. The same tag name can have different members in each registry.
 
-Hover a result for details. Click a tag to browse its members or scroll the
-details to see more entries. Ctrl-click to insert a quoted selector and right-click
+Hover a result for details. Click a tag to search for it in **Tags**. Click
+a member in the details panel to search for its ID in **Blocks** or **Items**.
+The wheel scrolls either list one row at a time. Ctrl-click to insert a quoted selector and right-click
 to copy it without quotes. A brief **Copied** label marks the exact row in the
 list or details panel. Press Esc to return to the editor and Ctrl+V to paste.
 Enter inserts the selected result. A double-click
