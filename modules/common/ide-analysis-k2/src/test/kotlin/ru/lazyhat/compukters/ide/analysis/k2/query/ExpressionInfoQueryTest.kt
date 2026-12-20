@@ -158,6 +158,34 @@ class ExpressionInfoQueryTest {
     }
 
     @Test
+    fun `hover on type names stays within the selected type instead of the enclosing function`() {
+        val source =
+            """
+            class CollectPolicy
+            fun dig(policy: CollectPolicy) {}
+            fun wrap(f: (CollectPolicy) -> Boolean): List<CollectPolicy> = emptyList()
+            fun missing(value: Unknown) {}
+            """.trimIndent()
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            fun hover(offset: Int) =
+                (
+                    fixture.execute(
+                        AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), offset),
+                    ) as AnalysisResult.ExpressionInfo
+                ).value
+
+            for (match in Regex("CollectPolicy|Boolean").findAll(source).drop(1)) {
+                val start = match.range.first
+                val info = assertNotNull(hover(start + 2))
+                assertEquals(match.value, info.renderedType)
+                assertEquals(EditorRange(start, start + match.value.length), info.range)
+            }
+            assertEquals(null, hover(source.indexOf("Unknown")))
+            assertEquals("Unit", assertNotNull(hover(source.indexOf("dig"))).renderedType)
+        }
+    }
+
+    @Test
     fun `hover skips the fun keyword and trivia but preserves Unit declarations and calls`() {
         val source =
             """

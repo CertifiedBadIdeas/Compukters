@@ -1910,6 +1910,34 @@ class IdeClientControllerTest {
     }
 
     @Test
+    fun `resource hover spans separators and survives Control on the same token`() {
+        val module = AnalysisModuleIdentity("std.core", Hash256.of(ByteArray(32) { 9 }))
+        val path = VirtualSourcePath.kotlin("lib/Ids.kt")
+        val text = "val ores = \"#c:ores/iron-rich\""
+        val range = EditorRange(text.indexOf('"'), text.length)
+        val catalog = IdeAttachedSourceCatalog.of(mapOf(module to mapOf(path to text)), 1, 1, 64, 128)
+        val requests = ControllerRecordingAnalysisRequests()
+        val fixture = navigationFixture(requests, catalog)
+        activateNavigation(fixture, requests)
+        fixture.controller.dispatch(IdeCommand.GoToDeclaration(4))
+        requests.completeNavigation(
+            listOf(DeclarationLocation.Source(DeclarationOrigin.Platform(module), path, EditorRange(4, 8))),
+            bundleLengths = mapOf(module to mapOf(path to text.length)),
+        )
+        fixture.controller.tick()
+        requests.publishFreshPresentation()
+        fixture.controller.tick()
+        requests.hover = EditorExpressionInfo(path, range, "String", null, null)
+        for (char in ":#o/-") {
+            for (control in listOf(false, true)) {
+                fixture.controller.dispatch(IdeCommand.SourcePointer(text.indexOf(char, range.startUtf16), control))
+                val active = assertIs<IdeAnalysisState.Active>(fixture.textEditor().analysis)
+                assertEquals(range, assertIs<IdeSemanticInteraction.Hover>(active.interaction).anchor.tokenRange)
+            }
+        }
+    }
+
+    @Test
     fun `attached analysis isolates matching paths tracks library origin and restores project diagnostics on back`() {
         val module = AnalysisModuleIdentity("std.core", Hash256.of(ByteArray(32) { 9 }))
         val path = VirtualSourcePath.kotlin("src/main.kt")
@@ -2055,13 +2083,19 @@ class IdeClientControllerTest {
         val requests = ControllerRecordingAnalysisRequests()
         val fixture = navigationFixture(requests)
         activateNavigation(fixture, requests)
-        val token = fixture.textEditor().visibleLines.joinToString("\n").indexOf("main")
+        val token =
+            fixture
+                .textEditor()
+                .visibleLines
+                .joinToString("\n")
+                .indexOf("main")
         assertTrue(token > 0)
-        val target = DeclarationLocation.Source(
-            DeclarationOrigin.Project,
-            VirtualSourcePath.kotlin("src/main.kt"),
-            EditorRange(token, token + 4),
-        )
+        val target =
+            DeclarationLocation.Source(
+                DeclarationOrigin.Project,
+                VirtualSourcePath.kotlin("src/main.kt"),
+                EditorRange(token, token + 4),
+            )
         val origin = fixture.textEditor()
         val line = origin.visibleLines.first { "main" in it }
         val endColumn = line.indexOf("main") + 4

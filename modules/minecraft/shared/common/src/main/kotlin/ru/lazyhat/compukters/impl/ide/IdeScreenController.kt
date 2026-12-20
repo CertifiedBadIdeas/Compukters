@@ -597,7 +597,9 @@ class IdeScreenController(
         ) {
             val x = pointerX
             val y = pointerY
-            if (x != null && y != null) input.pointerMoved(x, y, IdeModifier.CONTROL, pointerContext(geometry()))
+            if (x != null && y != null && presentation().model.hoverBounds?.contains(x, y) != true) {
+                input.pointerMoved(x, y, IdeModifier.CONTROL, pointerContext(geometry()))
+            }
         }
         return input.keyPressed(event, focusState())
     }

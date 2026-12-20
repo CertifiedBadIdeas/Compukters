@@ -31,6 +31,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeCompletionInsertion
 import ru.lazyhat.compukters.ide.client.analysis.IdeCompletionSelection
 import ru.lazyhat.compukters.ide.client.analysis.IdeDeclarationOutcome
 import ru.lazyhat.compukters.ide.client.analysis.IdeDeclarationTarget
+import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
 import ru.lazyhat.compukters.ide.client.analysis.IdeUsages
 import ru.lazyhat.compukters.ide.client.analysis.IdeUsagesOutcome
 import ru.lazyhat.compukters.ide.client.analysis.IdeVisibleLatencyTrace
@@ -53,6 +54,7 @@ import ru.lazyhat.compukters.ide.client.preferences.IdePreferencesStore
 import ru.lazyhat.compukters.ide.client.preferences.IdeProjectEditorState
 import ru.lazyhat.compukters.ide.client.search.IdeFindSession
 import ru.lazyhat.compukters.ide.client.search.IdeSelectionOccurrences
+import ru.lazyhat.compukters.ide.client.search.lexicalTokenAt
 import ru.lazyhat.compukters.ide.client.state.BoundedIdeEventQueue
 import ru.lazyhat.compukters.ide.client.state.IdeBuildAction
 import ru.lazyhat.compukters.ide.client.state.IdeBuildPhase
@@ -101,6 +103,7 @@ import ru.lazyhat.compukters.ide.git.GitCancellation
 import ru.lazyhat.compukters.ide.git.GitCredentials
 import ru.lazyhat.compukters.ide.git.GitOperation
 import ru.lazyhat.compukters.ide.highlight.IncrementalKotlinHighlighter
+import ru.lazyhat.compukters.ide.highlight.KotlinLexicalKind
 import ru.lazyhat.compukters.ide.highlight.KotlinLexicalSnapshot
 import ru.lazyhat.compukters.ide.project.ProjectDependencyReceipt
 import ru.lazyhat.compukters.ide.project.ProjectDependencyRollback
@@ -1261,7 +1264,10 @@ class IdeClientController(
 
     private fun currentDocument(): EditorDocument? = currentSource()?.document
 
-    fun updateEditorViewport(columns: Int, rows: Int) {
+    fun updateEditorViewport(
+        columns: Int,
+        rows: Int,
+    ) {
         checkOwner()
         editorRows = rows
         updateEditorColumns(columns)
@@ -3457,8 +3463,20 @@ class IdeClientController(
         offsetUtf16: Int?,
         controlDown: Boolean,
     ) {
-        val source = if (offsetUtf16 != null) semanticDocument()?.materialize() else null
-        val token = if (source != null && offsetUtf16 != null) KotlinSourceTokenRange.find(source, offsetUtf16) else null
+        val document = semanticDocument()
+        val token =
+            if (document != null && offsetUtf16 != null) {
+                val lexical = (attachedSourcePreview?.highlighter ?: editor?.highlighter)?.snapshot()
+                val span = lexical?.let { lexicalTokenAt(document, it, offsetUtf16) }
+                when (span?.second) {
+                    KotlinLexicalKind.String, KotlinLexicalKind.MultilineString -> span.first
+                    else -> KotlinSourceTokenRange.find(document.materialize(), offsetUtf16)
+                }
+            } else {
+                null
+            }
+        val interaction = (observedAnalysisState as? IdeAnalysisState.Active)?.interaction
+        if (controlDown && interaction is IdeSemanticInteraction.Hover && interaction.anchor.tokenRange == token) return
         analysisCoordinator?.pointerMoved(token, offsetUtf16, controlDown)
         refreshAnalysisState()
         publishWorkspace()
@@ -4016,12 +4034,11 @@ class IdeClientController(
         )
         val opening = active.document.caretOffset - 1
         if (insertedText?.lastOrNull() in listOf('(', ',') && opening >= 0 && active.document.charAt(opening) in listOf('(', ',') &&
-            ru.lazyhat.compukters.ide.client.search
-                .lexicalTokenAt(
-                    active.document,
-                    active.highlighter.snapshot(),
-                    opening,
-                )?.second == ru.lazyhat.compukters.ide.highlight.KotlinLexicalKind.Operator
+            lexicalTokenAt(
+                active.document,
+                active.highlighter.snapshot(),
+                opening,
+            )?.second == KotlinLexicalKind.Operator
         ) {
             analysisCoordinator?.showParameterInfo()
         }
@@ -4501,7 +4518,11 @@ class IdeClientController(
         private var lastCaret = -1
         private var lastRevision = -1L
 
-        fun isVisible(range: EditorRange, columns: Int, rows: Int): Boolean {
+        fun isVisible(
+            range: EditorRange,
+            columns: Int,
+            rows: Int,
+        ): Boolean {
             if (range.endUtf16 > document.length || rows <= 0 || columns <= 0) return false
             return document.lineContaining(range.startUtf16) - firstVisibleLine in 0 until rows &&
                 document.visualColumn(range.startUtf16) >= firstVisibleColumn &&

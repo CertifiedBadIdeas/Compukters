@@ -29,12 +29,14 @@ import org.jetbrains.kotlin.analysis.api.components.evaluate
 import org.jetbrains.kotlin.analysis.api.components.expressionType
 import org.jetbrains.kotlin.analysis.api.components.render
 import org.jetbrains.kotlin.analysis.api.components.resolveSymbol
+import org.jetbrains.kotlin.analysis.api.components.resolveToSymbols
 import org.jetbrains.kotlin.analysis.api.renderer.declarations.KaCallableReturnTypeFilter
 import org.jetbrains.kotlin.analysis.api.renderer.declarations.impl.KaDeclarationRendererForSource
 import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaDeclarationSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
+import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
@@ -42,6 +44,7 @@ import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtUserType
 import org.jetbrains.kotlin.types.Variance
 import ru.lazyhat.compukters.ide.analysis.AnalysisQuery
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
@@ -112,9 +115,15 @@ internal object ExpressionInfoQuery {
         val info =
             element?.let {
                 analyze(file) {
-                    val declarationSymbol = declaration?.symbol
-                    if (declarationSymbol != null) {
-                        val nameRange = requireNotNull(declaration.nameIdentifier).textRange
+                    // A type reference has no expression type. Walking past it would pick
+                    // the enclosing function's return type, often Unit.
+                    val typeName = (element.parent as? KtNameReferenceExpression)?.takeIf { it.parent is KtUserType }
+                    if (declaration != null || typeName != null) {
+                        val declarationSymbol =
+                            declaration?.symbol
+                                ?: typeName?.mainReference?.resolveToSymbols()?.singleOrNull() as? KaDeclarationSymbol
+                                ?: return@analyze null
+                        val nameRange = requireNotNull(declaration?.nameIdentifier ?: typeName).textRange
                         return@analyze EditorExpressionInfo(
                             query.path,
                             EditorRange(nameRange.startOffset, nameRange.endOffset),
@@ -123,7 +132,7 @@ internal object ExpressionInfoQuery {
                                     KaTypeRendererForSource.WITH_SHORT_NAMES,
                                     Variance.INVARIANT,
                                 )
-                                    ?: requireNotNull(declaration.name),
+                                    ?: requireNotNull(declaration?.name ?: typeName?.getReferencedName()),
                                 limits.detailTextBytes,
                                 "rendered type",
                             ),

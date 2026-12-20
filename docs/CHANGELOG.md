@@ -93,7 +93,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   The project picker aligns actions across rows. The editor keeps the start of the line visible
   until the caret or search result extends past the right edge of the code area.
   Hover cards highlight Kotlin signatures, separate documentation and origin, and fit short types.
-  Comments no longer show the enclosing function’s return type.
+  Type names in signatures show their own declarations. Comments no longer show the enclosing function’s return type.
+  Hover cards stay open over resource ID separators and when pressing Ctrl on the same token or inside the card.
   Read-only library sources support semantic colors, hover and declaration navigation.
   Library diagnostics stay hidden.
   Status details follow the current activity while open. Analysis warnings clear on recovery.
