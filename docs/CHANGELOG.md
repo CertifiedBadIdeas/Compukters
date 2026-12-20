@@ -17,6 +17,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   In the IDE, press Ctrl+Shift+B to search installed blocks and insert an ID into Kotlin.
   Hover a light pink block ID to see its Kotlin type, icon, hardness and tool requirement together.
   Hover a `val` or `const val` initialized with a block or item ID to see its preview alongside the Kotlin signature.
+- Drag text selections across diagnostic markers without jumping to the error. Hover a function name or call to see its type.
 - Ctrl-click types in signatures, enum entries and constructor properties such as `remaining` in the IDE.
   A declaration already in view keeps the editor in place.
 - Fly a Drone with `Drone.current.forward(10)` and inspect partial progress. The running program and `wlan0` travel with the block.

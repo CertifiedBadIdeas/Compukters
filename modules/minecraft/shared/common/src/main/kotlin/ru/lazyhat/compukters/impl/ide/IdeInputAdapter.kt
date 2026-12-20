@@ -132,6 +132,7 @@ class IdeInputAdapter(
         private set
     var treeFirstRow: Int = 0
         private set
+    private var selectingText = false
     private var explorerCapture: ExplorerCapture? = null
     val explorerDragActive: Boolean get() = explorerCapture?.active == true
     val explorerDragVisual: IdeExplorerDragVisual?
@@ -373,6 +374,23 @@ class IdeInputAdapter(
         return row.entry.path.takeIf { row.entry.kind is ProjectFileKind.Directory }
     }
 
+    fun endTextSelection() {
+        selectingText = false
+    }
+
+    fun dragTextSelection(
+        x: Double,
+        y: Double,
+        context: IdePointerContext,
+    ): Boolean {
+        if (!selectingText) return false
+        val editor = context.editor ?: return false
+        val offset = editorOffset(x, y, editor, context.geometry) ?: return true
+        sink.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(offset, true)))
+        pointerActivity()
+        return true
+    }
+
     fun pointerClicked(
         x: Double,
         y: Double,
@@ -492,7 +510,8 @@ class IdeInputAdapter(
                 val offset = editorOffset(x, y, editor, geometry) ?: return true
                 val control = modifiers and IdeModifier.CONTROL != 0
                 val shift = modifiers and IdeModifier.SHIFT != 0
-                if (control && !shift) {
+                selectingText = !control || shift
+                if (!selectingText) {
                     sink.dispatch(IdeCommand.GoToDeclaration(offset))
                 } else if (doubleClick && !shift) {
                     sink.dispatch(IdeCommand.Edit(IdeEditorInput.SelectToken(offset)))

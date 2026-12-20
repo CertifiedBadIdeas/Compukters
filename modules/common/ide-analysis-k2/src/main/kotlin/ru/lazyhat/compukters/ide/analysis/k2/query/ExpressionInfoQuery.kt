@@ -94,7 +94,8 @@ internal object ExpressionInfoQuery {
         // Kotlin may attach a leading comment to a named function, which itself has a type.
         val element =
             file.findElementAt(query.offsetUtf16)?.takeUnless { leaf ->
-                leaf is PsiWhiteSpace || generateSequence(leaf) { it.parent }.any { it is PsiComment }
+                leaf is PsiWhiteSpace || leaf.node.elementType == KtTokens.FUN_KEYWORD ||
+                    generateSequence(leaf) { it.parent }.any { it is PsiComment }
             }
         val expressions =
             generateSequence(element) { it.parent }

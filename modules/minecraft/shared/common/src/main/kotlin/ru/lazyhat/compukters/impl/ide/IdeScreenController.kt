@@ -140,6 +140,7 @@ class IdeScreenController(
         event: IdePointerInput,
         doubleClick: Boolean,
     ): Boolean {
+        input.endTextSelection()
         val viewport = viewport()
         val uiEvent = event.map(viewport)
         if (uiEvent.button() == 0 &&
@@ -354,17 +355,13 @@ class IdeScreenController(
         if (splitters.drag(uiEvent.x().toInt(), uiEvent.y().toInt(), geometry)) return true
         if (input.explorerDragged(uiEvent.x(), uiEvent.y(), pointerContext(geometry))) return true
         if (focusArea == IdeFocusArea.Editor) {
-            return input.pointerClicked(
-                uiEvent.x(),
-                uiEvent.y(),
-                uiEvent.modifiers() or IdeModifier.SHIFT,
-                pointerContext(geometry),
-            )
+            return input.dragTextSelection(uiEvent.x(), uiEvent.y(), pointerContext(geometry))
         }
         return false
     }
 
     fun mouseReleased(event: IdePointerInput): Boolean {
+        input.endTextSelection()
         if (resizingDevices) {
             resizingDevices = false
             return true
@@ -557,6 +554,7 @@ class IdeScreenController(
     }
 
     fun removed() {
+        input.endTextSelection()
         overlays.close()
         input.cancelExplorerDrag()
         splitters.focusLost()

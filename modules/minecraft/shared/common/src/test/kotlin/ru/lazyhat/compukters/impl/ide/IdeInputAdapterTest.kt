@@ -16,6 +16,8 @@ import ru.lazyhat.compukters.compiler.worker.protocol.Hash256
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
 import ru.lazyhat.compukters.ide.analysis.AnalysisProfileIdentity
 import ru.lazyhat.compukters.ide.analysis.AnalysisSnapshotIdentity
+import ru.lazyhat.compukters.ide.analysis.EditorDiagnostic
+import ru.lazyhat.compukters.ide.analysis.EditorDiagnosticSeverity
 import ru.lazyhat.compukters.ide.analysis.SourceSnapshotId
 import ru.lazyhat.compukters.ide.client.IdeClientLimits
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisPresentation
@@ -25,6 +27,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticAnchor
 import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
 import ru.lazyhat.compukters.ide.client.files.IdeComputerNode
 import ru.lazyhat.compukters.ide.client.state.IdeCommand
+import ru.lazyhat.compukters.ide.client.state.IdeDiagnosticRow
 import ru.lazyhat.compukters.ide.client.state.IdeDialogState
 import ru.lazyhat.compukters.ide.client.state.IdeEditorInput
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
@@ -575,6 +578,42 @@ class IdeInputAdapterTest {
 
         assertEquals(IdeCommand.GoToDeclaration(1), fixture.commands.first())
         assertFalse(fixture.commands.any { it is IdeCommand.Edit })
+    }
+
+    @Test
+    fun `dragging across a diagnostic selects to the line boundary but clicking it still navigates`() {
+        val fixture = fixture()
+        val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)
+        val source = "broken"
+        val editor = textEditor(source)
+        val path = VirtualSourcePath.kotlin("src/main.kt")
+        val row = IdeDiagnosticRow(EditorDiagnostic(EditorDiagnosticSeverity.Error, "Problem", path, EditorRange(0, 6)), source)
+        val left = IdeSourceGeometry(editor, geometry).codeLeft
+        val top = geometry.editor.top
+        val marker =
+            IdeHitTarget(
+                IdeHitAction.DiagnosticChoice,
+                IdeRect(left - 8, top, left, top + 12),
+                true,
+                "Problem",
+                IdeFocusGroup.Page,
+                1,
+                diagnostic = row,
+            )
+        val context = IdePointerContext(geometry, editor, hitTargets = listOf(marker))
+        val x = left - 2.0
+        val y = top + 1.0
+        fixture.adapter.pointerClicked(left + 6.0 * geometry.font.cellWidth, y, 0, context)
+        assertTrue(fixture.adapter.dragTextSelection(x, y, context))
+        assertEquals(
+            listOf(IdeEditorInput.SetCaret(6, false), IdeEditorInput.SetCaret(0, true)),
+            fixture.commands.filterIsInstance<IdeCommand.Edit>().map { it.input },
+        )
+        assertFalse(fixture.commands.any { it is IdeCommand.OpenDiagnostic })
+        fixture.adapter.endTextSelection()
+        assertFalse(fixture.adapter.dragTextSelection(x, y, context))
+        fixture.adapter.pointerClicked(x, y, 0, context)
+        assertEquals(IdeCommand.OpenDiagnostic(row), fixture.commands.filterIsInstance<IdeCommand.OpenDiagnostic>().single())
     }
 
     @Test

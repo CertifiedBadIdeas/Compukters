@@ -157,7 +157,7 @@ class ExpressionInfoQueryTest {
     }
 
     @Test
-    fun `hover ignores comments and whitespace but preserves Unit declarations and calls`() {
+    fun `hover skips the fun keyword and trivia but preserves Unit declarations and calls`() {
         val source =
             """
             /** Entry documentation. */
@@ -180,6 +180,8 @@ class ExpressionInfoQueryTest {
             for (text in listOf("executing", "this program", "outer", "nested", "Entry documentation", "    start()")) {
                 assertEquals(null, hover(source.indexOf(text)), text)
             }
+            assertEquals(null, hover(source.indexOf("fun start")))
+            assertEquals(null, hover(source.indexOf("fun main") + 2))
             assertEquals("Unit", assertNotNull(hover(source.indexOf("main()"))).renderedType)
             assertEquals("Unit", assertNotNull(hover(source.lastIndexOf("start()"))).renderedType)
         }

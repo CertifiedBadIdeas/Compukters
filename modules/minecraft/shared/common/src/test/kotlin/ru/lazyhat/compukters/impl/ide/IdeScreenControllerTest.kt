@@ -443,6 +443,52 @@ class IdeScreenControllerTest {
     }
 
     @Test
+    fun `selection reaches the line end and dragging beyond it cannot click controls`() {
+        Fixture().use { fixture ->
+            fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
+            fixture.awaitWorkspace()
+            val path =
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/selection.kt")
+            val line = "val value = missing"
+            fixture.createFile(path, line)
+            fixture.controller.dispatch(IdeCommand.OpenFile(path))
+            fixture.awaitFile(path)
+
+            fun editor() = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
+            val viewport = fixture.host.viewport()
+
+            fun pointer(
+                x: Int,
+                y: Int,
+            ) = IdePointerInput(viewport.toMinecraftX(x + 1.0), viewport.toMinecraftY(y + 1.0), 0, 0)
+            val ui = fixture.ui
+            val frame = ui.frame(0, 0)
+            val geometry = frame.geometry
+            val left = IdeSourceGeometry(editor(), geometry).codeLeft
+            val top = geometry.editor.top
+            assertTrue(ui.mouseClicked(pointer(left, top), false))
+            assertTrue(ui.mouseDragged(pointer(geometry.editor.right - 20, top)))
+            val button =
+                frame.model.hitTargets
+                    .single { it.action == IdeHitAction.FocusMode }
+                    .bounds
+            val outside = pointer(button.left, button.top)
+            ui.mouseDragged(outside)
+            ui.mouseReleased(outside)
+            val after = ui.frame(0, 0)
+            assertFalse(
+                after.model.hitTargets
+                    .single { it.action == IdeHitAction.FocusMode }
+                    .selected,
+            )
+            assertEquals(0, editor().selectionStartUtf16)
+            assertEquals(line.length, editor().selectionEndUtf16)
+            assertEquals(0, editor().firstVisibleLine)
+        }
+    }
+
+    @Test
     fun `scaled editor scrollbar dragging changes viewport without moving caret or selection`() {
         Fixture().use { fixture ->
             fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
