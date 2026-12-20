@@ -129,6 +129,7 @@ class IdeScreenController(
     private var returningToParent = false
     private var sessionClosed = false
     private var controlDown = false
+    private var shortcutKey: Int? = null
     private var pointerX: Double? = null
     private var pointerY: Double? = null
     private var projectSwitcherOpen = false
@@ -462,6 +463,17 @@ class IdeScreenController(
     }
 
     fun keyPressed(event: IdeKeyInput): Boolean {
+        shortcutKey = null
+        val handled = routeKey(event)
+        if (handled && event.key in IdeKeyCode.A..IdeKeyCode.Z &&
+            event.modifiers and (IdeModifier.CONTROL or IdeModifier.ALT) == IdeModifier.CONTROL
+        ) {
+            shortcutKey = event.key
+        }
+        return handled
+    }
+
+    private fun routeKey(event: IdeKeyInput): Boolean {
         if (
             event.key == IdeKeyCode.LEFT_CONTROL || event.key == IdeKeyCode.RIGHT_CONTROL ||
             event.modifiers and IdeModifier.CONTROL != 0
@@ -528,6 +540,7 @@ class IdeScreenController(
     }
 
     fun keyReleased(event: IdeKeyInput): Boolean {
+        if (event.key == shortcutKey) shortcutKey = null
         if (event.key == IdeKeyCode.LEFT_CONTROL || event.key == IdeKeyCode.RIGHT_CONTROL) controlDown = false
         if (!viewport().supported) return true
         if (overlays.active) return true
@@ -537,6 +550,16 @@ class IdeScreenController(
     }
 
     fun charTyped(event: IdeCharacterInput): Boolean {
+        // Some input backends emit a text event for the letter of a handled shortcut.
+        val shortcut = shortcutKey
+        shortcutKey = null
+        if (shortcut != null && event.text
+                .singleOrNull()
+                ?.uppercaseChar()
+                ?.code == shortcut
+        ) {
+            return true
+        }
         if (!viewport().supported) return true
         synchronizeQuickOpen()
         if (overlays.type(event.text) || projectSwitcherOpen) return true
