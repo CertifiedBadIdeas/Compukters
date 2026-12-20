@@ -725,6 +725,47 @@ class IdeScreenControllerTest {
     }
 
     @Test
+    fun `escape after copying a resource allows immediate paste at the editor caret`() {
+        Fixture().use { fixture ->
+            fixture.openMain()
+            val ui = fixture.ui
+            fixture.click(IdeHitAction.BlockCatalog)
+            val frame = ui.frame(0, 0)
+            val icon = frame.model.icons.first { it.itemId == "compukters:drone" && it.bounds.width == 20 }
+            val x = frame.viewport.toMinecraftX(icon.bounds.left + 2.0)
+            val y = frame.viewport.toMinecraftY(icon.bounds.top + 2.0)
+            assertTrue(ui.mouseClicked(IdePointerInput(x, y, 1, 0), false))
+            assertEquals("compukters:drone", fixture.host.clipboard)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.V, IdeModifier.CONTROL, paste = true)))
+            val editor = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
+            assertTrue(editor.visibleLines.first().startsWith("compukters:drone"))
+        }
+    }
+
+    @Test
+    fun `temporary windows and closing tools leave the editor ready for typing`() {
+        Fixture().use { fixture ->
+            fixture.openMain()
+            val ui = fixture.ui
+            for (action in listOf(IdeHitAction.QuickOpen, IdeHitAction.ProjectSwitcher, IdeHitAction.CreateText)) {
+                fixture.click(action)
+                assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)), action.name)
+                assertEquals(IdeFocusArea.Editor, ui.focusArea, action.name)
+            }
+            fixture.click(IdeHitAction.GitToggle)
+            assertEquals(IdeFocusArea.Git, ui.focusArea)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertEquals(IdeFocusArea.Editor, ui.focusArea)
+            for (action in listOf(IdeHitAction.ProjectTool, IdeHitAction.GitToggle, IdeHitAction.Peripherals)) {
+                fixture.click(action)
+                fixture.click(action)
+                assertEquals(IdeFocusArea.Editor, ui.focusArea, action.name)
+            }
+        }
+    }
+
+    @Test
     fun `block catalog filters by namespace and inserts a quoted ID as one edit`() {
         Fixture().use { fixture ->
             fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
@@ -1094,6 +1135,16 @@ class IdeScreenControllerTest {
                 Thread.sleep(1)
             }
             assertTrue(controller.viewState().page is IdePageState.Start)
+        }
+
+        fun openMain() {
+            controller.dispatch(IdeCommand.CreateProject("demo"))
+            awaitWorkspace()
+            val main =
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/main.kt")
+            controller.dispatch(IdeCommand.OpenFile(main))
+            awaitFile(main)
         }
 
         fun createFile(

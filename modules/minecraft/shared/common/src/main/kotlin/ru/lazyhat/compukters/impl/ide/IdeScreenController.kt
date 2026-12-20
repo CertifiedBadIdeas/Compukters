@@ -106,7 +106,14 @@ class IdeScreenController(
     private val quickOpen get() = overlays.quickOpen
     private val input =
         IdeInputAdapter(
-            controller::dispatch,
+            { command ->
+                controller.dispatch(command)
+                when (command) {
+                    is IdeCommand.OpenFile, is IdeCommand.OpenComputerFile -> focusArea = IdeFocusArea.Editor
+                    is IdeCommand.GitVisible -> if (!command.visible) focusArea = IdeFocusArea.Editor
+                    else -> Unit
+                }
+            },
             IdeClipboard { host.clipboard },
             IdeClientLimits(),
             IdeUiActionSink(::activateUiAction),
@@ -215,7 +222,7 @@ class IdeScreenController(
             if (switcherTarget?.action == IdeHitAction.ProjectChoice || controller.viewState().dialog != null) {
                 projectSwitcherOpen = false
             }
-            focusArea = IdeFocusArea.Panel
+            if (switcherTarget.action == IdeHitAction.ProjectChoice) focusArea = IdeFocusArea.Editor
             host.clearFocus()
             terminalOverlay.focusLost()
             return true
@@ -254,7 +261,7 @@ class IdeScreenController(
         if (scrollModel.hoverBounds?.contains(uiEvent.x(), uiEvent.y()) == true) return true
         val pointerContext = pointerContext(geometry)
         if (input.explorerPressed(uiEvent.x(), uiEvent.y(), uiEvent.modifiers(), pointerContext)) {
-            focusArea = IdeFocusArea.Tree
+            focusArea = IdeFocusArea.Editor
             selectedTreePath = null
             host.clearFocus()
             terminalOverlay.focusLost()
@@ -275,16 +282,12 @@ class IdeScreenController(
             }
             focusArea =
                 when {
-                    hitAction in setOf(IdeHitAction.StatusDetails, IdeHitAction.CodeMode, IdeHitAction.FocusMode) -> {
-                        focusArea
-                    }
-
                     hitAction == IdeHitAction.Peripherals && peripheralPicker != null -> {
                         IdeFocusArea.Peripherals
                     }
 
-                    hitAction == IdeHitAction.Terminal && terminalOverlay.visible -> {
-                        IdeFocusArea.Terminal
+                    hitAction == IdeHitAction.GitClose -> {
+                        IdeFocusArea.Editor
                     }
 
                     hitAction in
@@ -307,28 +310,21 @@ class IdeScreenController(
                         IdeFocusArea.Editor
                     }
 
-                    geometry.tree?.contains(uiEvent.x(), uiEvent.y()) == true -> {
-                        if (pointerContext.gitVisible) IdeFocusArea.Git else IdeFocusArea.Tree
+                    pointerContext.gitVisible && geometry.tree?.contains(uiEvent.x(), uiEvent.y()) == true -> {
+                        IdeFocusArea.Git
                     }
 
+                    // Buttons and transient windows do not own text input. Keep the action's focus.
                     else -> {
-                        IdeFocusArea.Panel
+                        focusArea
                     }
                 }
             host.clearFocus()
             if (focusArea == IdeFocusArea.Terminal) terminalOverlay.focus() else terminalOverlay.focusLost()
             return true
         }
-        focusArea =
-            when {
-                geometry.editor.contains(uiEvent.x(), uiEvent.y()) -> IdeFocusArea.Editor
-                geometry.tree?.contains(uiEvent.x(), uiEvent.y()) == true -> IdeFocusArea.Tree
-                geometry.panel.contains(uiEvent.x(), uiEvent.y()) -> IdeFocusArea.Panel
-                else -> IdeFocusArea.None
-            }
-        terminalOverlay.focusLost()
         input.pointerActivity()
-        return focusArea != IdeFocusArea.None
+        return geometry.panel.contains(uiEvent.x(), uiEvent.y())
     }
 
     fun mouseDragged(event: IdePointerInput): Boolean {
@@ -481,6 +477,10 @@ class IdeScreenController(
             if ((controller.viewState().page as? IdePageState.Workspace)?.value?.git?.menu == null) focusArea = IdeFocusArea.Editor
             return handled
         }
+        if (projectSwitcherOpen) {
+            if (event.key == IdeKeyCode.ESCAPE) projectSwitcherOpen = false
+            return true
+        }
         if ((event.key == IdeKeyCode.N || event.key == IdeKeyCode.B) &&
             event.modifiers and (IdeModifier.CONTROL or IdeModifier.SHIFT) == (IdeModifier.CONTROL or IdeModifier.SHIFT) &&
             event.modifiers and IdeModifier.ALT == 0 && focusArea != IdeFocusArea.Terminal
@@ -511,10 +511,6 @@ class IdeScreenController(
             }
             return true
         }
-        if (event.key == IdeKeyCode.ESCAPE && projectSwitcherOpen) {
-            projectSwitcherOpen = false
-            return true
-        }
         if (event.key == IdeKeyCode.ESCAPE && input.cancelExplorerDrag()) return true
         if (splitters.captured) return true
         if (focusArea == IdeFocusArea.Terminal && terminalOverlay.keyPressed(event, host.clipboard) { host.clipboard = it }) {
@@ -543,7 +539,7 @@ class IdeScreenController(
     fun charTyped(event: IdeCharacterInput): Boolean {
         if (!viewport().supported) return true
         synchronizeQuickOpen()
-        if (overlays.type(event.text)) return true
+        if (overlays.type(event.text) || projectSwitcherOpen) return true
         if (focusArea == IdeFocusArea.Peripherals && peripheralPicker != null && !projectSwitcherOpen &&
             !terminalOverlay.visible
         ) {
@@ -580,6 +576,7 @@ class IdeScreenController(
                 .target
                 .terminalReference(),
         )
+        if (!terminalOverlay.visible && focusArea == IdeFocusArea.Terminal) focusArea = IdeFocusArea.Editor
         if (controller.isCloseReady()) restoreParent()
     }
 
@@ -965,7 +962,10 @@ class IdeScreenController(
 
             IdeHitAction.ProjectSwitcher -> {
                 projectSwitcherOpen = !projectSwitcherOpen
-                if (projectSwitcherOpen) terminalOverlay.hide()
+                if (projectSwitcherOpen) {
+                    terminalOverlay.hide()
+                    if (focusArea == IdeFocusArea.Terminal) focusArea = IdeFocusArea.Editor
+                }
             }
 
             IdeHitAction.OpenExisting -> {
@@ -988,14 +988,14 @@ class IdeScreenController(
                 } else {
                     projectTreeVisible = !projectTreeVisible
                 }
-                focusArea = if (projectTreeVisible) IdeFocusArea.Tree else IdeFocusArea.Editor
+                focusArea = IdeFocusArea.Editor
             }
 
             IdeHitAction.GitToggle -> {
                 focusMode = false
                 val page = controller.viewState().page as? IdePageState.Workspace ?: return false
                 controller.dispatch(IdeCommand.GitVisible(!page.value.git.visible))
-                focusArea = IdeFocusArea.Git
+                focusArea = if (page.value.git.visible) IdeFocusArea.Editor else IdeFocusArea.Git
             }
 
             IdeHitAction.GitRemote -> {
@@ -1132,6 +1132,7 @@ class IdeScreenController(
         terminalOverlay.focusLost()
         controller.dispatch(IdeCommand.EditorFocusLost)
         if (blocks) quickOpen.openBlocks(workspace, catalog) else quickOpen.open(workspace)
+        focusArea = IdeFocusArea.Editor
         host.clearFocus()
         return true
     }

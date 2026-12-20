@@ -1628,7 +1628,11 @@ object IdeRenderer {
             ui(
                 IdeTextKind.Dialog,
                 if (view.blocks) {
-                    "${view.results.size} results · ID, mod or #tag"
+                    if ((view.results.firstOrNull() as? QuickChoice.Block)?.approximate == true) {
+                        "${view.results.size} similar results"
+                    } else {
+                        "${view.results.size} results · Name, ID, mod or #tag"
+                    }
                 } else {
                     "${view.results.size} files shown · filter by name or path"
                 },
@@ -1674,15 +1678,7 @@ object IdeRenderer {
                     }
                 ui(
                     IdeTextKind.Dialog,
-                    if (path is QuickChoice.Block &&
-                        path.entry.members != null
-                    ) {
-                        path.entry.name()
-                    } else if (view.blocks) {
-                        path.value.substringAfter(':')
-                    } else {
-                        path.value.substringAfterLast('/')
-                    },
+                    if (path is QuickChoice.Block) path.entry.name() else path.value.substringAfterLast('/'),
                     labelX,
                     font.centeredCellTop(row, rows = 2),
                     clip = clip,

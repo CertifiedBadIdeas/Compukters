@@ -34,6 +34,7 @@ sealed interface QuickChoice {
 
     data class Block(
         val entry: IdeBlock,
+        val approximate: Boolean = false,
     ) : QuickChoice {
         override val value get() = entry.id
     }
@@ -52,6 +53,7 @@ class IdeQuickOpen(
     private var detailFirst = 0
     private var copied: IdeCatalogCopy? = null
     private var copiedAt = 0L
+    private var languageRevision = 0
     private var preview: IdeBlock? = null
 
     private fun current() = preview ?: (results.getOrNull(selected) as? QuickChoice.Block)?.entry
@@ -93,7 +95,7 @@ class IdeQuickOpen(
         }
         if (catalog != null) {
             val fresh = catalog?.invoke()
-            if (index !== fresh) {
+            if (index !== fresh || fresh?.languageRevision != languageRevision) {
                 index = fresh
                 search()
             }
@@ -114,7 +116,8 @@ class IdeQuickOpen(
         val resources = index
         results =
             if (resources != null) {
-                val active = if (query.trim() == "#") ResourceTab.Tags else tab
+                languageRevision = resources.languageRevision
+                val active = resources.activeTab(tab, query)
                 resources.search(active, query)
             } else {
                 tree?.let { ProjectFileSearch.search(it.flatten(), query, preferred).map { QuickChoice.File(it) } }.orEmpty()
@@ -133,7 +136,7 @@ class IdeQuickOpen(
         if (selected >= first + geometry.rows) first = selected - geometry.rows + 1
         first = first.coerceIn(0, (results.size - geometry.rows).coerceAtLeast(0))
         val input = field.view()
-        val active = if (input.text.trim() == "#") ResourceTab.Tags else tab
+        val active = index?.activeTab(tab, input.text) ?: tab
         return IdeQuickOpenView(
             input,
             results,
@@ -200,7 +203,7 @@ class IdeQuickOpen(
         query: String = editor?.view()?.text.orEmpty(),
     ) {
         tab = next
-        val text = if (next != ResourceTab.Tags && query.trim() == "#") "" else query
+        val text = if (next != ResourceTab.Tags && index?.activeTab(next, query) == ResourceTab.Tags) "" else query
         if (editor?.view()?.text != text) {
             editor?.close()
             editor = IdeTextField(text, 256)

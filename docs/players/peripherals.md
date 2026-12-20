@@ -234,14 +234,18 @@ fun main() {
 
 In a writable Kotlin file press **Ctrl+Shift+B** or click **Resources…**.
 Switch between **Blocks**, **Items** and **Tags** by clicking a tab or pressing Tab.
-Search by ID or namespace. On the first two tabs, combine an exact tag with
+Search by ID, namespace or name in the current client language. Use `#ingots`
+to find tags by path or translated name. If nothing matches, the catalog suggests
+similar words for terms of four or more characters. Copy and insert always use
+the original ID or tag. On the first two tabs, combine an exact tag with
 other terms, such as `#minecraft:logs oak` or `create: #c:ingots`. Type `#`
 alone to list tags. The same tag name can have different members in each registry.
 
 Hover a result for details. Click a tag to browse its members or scroll the
 details to see more entries. Ctrl-click to insert a quoted selector and right-click
 to copy it without quotes. A brief **Copied** label marks the exact row in the
-list or details panel. Enter inserts the selected result. A double-click
+list or details panel. Press Esc to return to the editor and Ctrl+V to paste.
+Enter inserts the selected result. A double-click
 also inserts a block or item. Hover a quoted tag in source for registry counts
 and example icons. A tag missing on this server can still be used in source.
 

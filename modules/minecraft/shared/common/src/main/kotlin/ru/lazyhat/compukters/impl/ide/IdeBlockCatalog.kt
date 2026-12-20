@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.impl.ide
 
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.locale.Language
 import net.minecraft.world.item.Items
 
 class IdeBlock(
@@ -30,6 +31,7 @@ class IdeBlock(
     val tags: Set<String> = emptySet(),
     val members: List<IdeBlock>? = null,
     val registry: ResourceTab = if (hardness == null) ResourceTab.Items else ResourceTab.Blocks,
+    internal val searchName: () -> String = name,
 ) {
     fun icon(
         bounds: IdeRect,
@@ -42,6 +44,7 @@ enum class ResourceTab { Blocks, Items, Tags }
 class IdeResourceIndex(
     val blocks: Map<String, IdeBlock>,
     val items: Map<String, IdeBlock> = emptyMap(),
+    private val translation: (String) -> String? = { null },
 ) {
     private fun group(
         resources: Collection<IdeBlock>,
@@ -52,16 +55,22 @@ class IdeResourceIndex(
             for (tag in resource.tags) groups.getOrPut(tag) { mutableListOf() }.add(resource)
         }
         return groups.mapValues { (id, members) ->
+            val registry = if (tab == ResourceTab.Blocks) "block" else "item"
+            val key = "tag.$registry." + id.drop(1).replace(':', '.').replace('/', '.')
             IdeBlock(
                 id,
                 members.firstNotNullOfOrNull {
                     it.itemId
                 },
-                { "${tab.name} · ${members.size}" },
+                {
+                    val prefix = translation(key)?.let { "$it · " }.orEmpty()
+                    "$prefix${tab.name} · ${members.size}"
+                },
                 null,
                 false,
                 members = members,
                 registry = tab,
+                searchName = { translation(key).orEmpty() },
             )
         }
     }
@@ -89,37 +98,61 @@ class IdeResourceIndex(
             ?: if (tagPattern.matches(id)) IdeBlock(id, null, { "Unknown tag" }, null, false, members = emptyList()) else null
     }
 
+    private val searches = mutableMapOf<ResourceTab, IdeResourceSearch>()
+    internal var languageRevision = 0
+        private set
+
+    internal fun languageChanged() {
+        searches.values.forEach { it.languageChanged() }
+        languageRevision++
+    }
+
+    internal fun activeTab(
+        tab: ResourceTab,
+        query: String,
+    ): ResourceTab {
+        val text = query.trim()
+        if (!text.startsWith('#')) return tab
+        if (':' !in text.substringBefore(' ')) return ResourceTab.Tags
+        val registry = if (tab == ResourceTab.Blocks) blockTags else itemTags
+        if (' ' !in text && text.lowercase() !in registry) return ResourceTab.Tags
+        return tab
+    }
+
     fun search(
         tab: ResourceTab,
         query: String,
-    ): List<QuickChoice.Block> {
-        val terms = query.lowercase().split(' ').filter { it.isNotEmpty() }
-        val candidates =
-            when (tab) {
-                ResourceTab.Blocks -> blocks.values
-                ResourceTab.Items -> items.values
-                ResourceTab.Tags -> tags
-            }
-        return candidates
-            .filter { entry ->
-                terms.all { term ->
-                    if (term.startsWith('#') && tab != ResourceTab.Tags) term in entry.tags else term in entry.id
-                }
-            }.map { QuickChoice.Block(it) }
-    }
+    ): List<QuickChoice.Block> =
+        searches
+            .getOrPut(tab) {
+                val entries =
+                    when (tab) {
+                        ResourceTab.Blocks -> blocks.values.toList()
+                        ResourceTab.Items -> items.values.toList()
+                        ResourceTab.Tags -> tags
+                    }
+                IdeResourceSearch(entries, tab == ResourceTab.Tags)
+            }.search(query)
 }
 
 object IdeBlockCatalog {
-    @Volatile private var cached: IdeResourceIndex? = null
+    private var cached: IdeResourceIndex? = null
+
+    private var language: Language? = null
 
     @Synchronized fun invalidate() {
         cached = null
     }
 
-    fun index(): IdeResourceIndex =
-        cached ?: synchronized(this) {
-            cached ?: build().also { cached = it }
+    @Synchronized
+    fun index(): IdeResourceIndex {
+        val current = Language.getInstance()
+        if (language !== current) {
+            language = current
+            cached?.languageChanged()
         }
+        return cached ?: build().also { cached = it }
+    }
 
     fun lookup(id: String): IdeBlock? = index().lookup(id)
 
@@ -159,6 +192,9 @@ object IdeBlockCatalog {
                             tags,
                         )
                 }.toSortedMap()
-        return IdeResourceIndex(blocks, items)
+        return IdeResourceIndex(blocks, items) { key ->
+            val current = Language.getInstance()
+            if (current.has(key)) current.getOrDefault(key) else null
+        }
     }
 }
