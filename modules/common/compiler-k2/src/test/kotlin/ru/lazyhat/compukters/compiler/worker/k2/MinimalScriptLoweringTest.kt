@@ -3029,6 +3029,7 @@ class MinimalScriptLoweringTest {
                         """
                         import compukter.drone.*
                         fun main() {
+                            require(Manipulator.currentOrNull == null)
                             require(Drone.current.forward().error == MoveError.ATTACHED)
                             println("TETHER-OK")
                         }
@@ -3042,6 +3043,20 @@ class MinimalScriptLoweringTest {
                             require(!drone.detect(Side.front) && drone.inspect(Side.front) == null)
                             require(!drone.detect(Side.left) && !drone.detect(Side.right) && !drone.detect(Side.top))
                             require(drone.detect(Side.bottom))
+                            val arm = Manipulator.current
+                            require(arm.attack(Side.front).error == ArmError.NO_TARGET)
+                            arm.select(2)
+                            val other = Manipulator.current
+                            other.select(16)
+                            require(other.use(Side.front).error == ArmError.EMPTY)
+                            arm.use(Side.front, Side.top, sneaking = true).getOrThrow()
+                            val placed = drone.inspect(Side.front)?.id
+                            require(placed == "minecraft:torch" || placed == "minecraft:wall_torch")
+                            require(Inventory.current.count(2) == 0)
+                            require(arm.use(Side.front).error == ArmError.EMPTY)
+                            arm.emptyHand()
+                            arm.attack(Side.front).getOrThrow()
+                            require(!drone.detect(Side.front))
                             val furnace = drone.inspect(Side.back) ?: error("No furnace")
                             require(furnace.id == "minecraft:furnace" && furnace.property("lit") == "false")
                             require(furnace.hardness > 0f && furnace.requiresCorrectToolForDrops)
@@ -3072,6 +3087,8 @@ class MinimalScriptLoweringTest {
                             require(cargo.count(1) == 9)
                             require(cargo.push(Side.bottom, 1, 6).getOrThrow() == 6)
                             require(cargo.count(1) == 3)
+                            arm.use(Side.right).getOrThrow()
+                            require(drone.inspect(Side.right)?.property("note") == "1")
                             println("FLIGHT-OK")
                         }
                         """.trimIndent(),

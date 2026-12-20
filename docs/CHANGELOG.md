@@ -23,7 +23,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Fly a Drone with `Drone.current.forward(10)` and inspect partial progress. The running program and `wlan0` travel with the block.
 - Right-click a drone to see its 16 cargo slots beside the terminal. Transfer items with `Inventory.current.pull` and `push`.
   Install a removable Drone Manipulator in one of four module slots beside the cargo grid.
-  The folded arm is visible under the drone. Tool actions are still pending.
+  The folded arm is visible under the drone. Use `Manipulator.current` to select a cargo slot and
+  right-click or strike an adjacent block with `use` or `attack`.
   The terminal follows a moving drone, so Ctrl+C can stop a running program after a step.
   Reopening a drone after leaving the IDE no longer requires walking out of range.
 - Complete commands, arguments and paths with Tab in the shell and approved remote sessions.

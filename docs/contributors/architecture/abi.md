@@ -33,6 +33,19 @@ serialized state tokens exclude the list and field delimiters. No block entity
 payload crosses the boundary. The guest raises on `!unavailable`, `!out_of_world`,
 `!unloaded` or `!too_large` (over 16384 characters).
 
+## Built-in drone manipulator
+
+`compukters:manipulator` 1.0 adds two suspending I32 results to the existing host
+transport. Operation 0 takes no arguments and probes the installed module. Operation
+1 takes five I32 values in order. Action 1 is attack and 2 is use. Side is 0–5
+in cargo order. Face is −1 for the near face or 0–5. Slot is 0 for an empty
+hand or 1–16 for cargo. Secondary use is 0 or 1. Attack requires face −1 and
+secondary use 0. Invalid requests fail before world access. Status 0–8 means
+success, unavailable, unloaded, out of world, denied, no target, no action,
+busy or empty. A live binding admits one click per game tick. Selection belongs
+to each Guest handle. No inventory handle crosses the boundary. This additive
+capability leaves VM, checkpoint and native transport formats unchanged.
+
 ## Built-in drone cargo
 
 `compukters:cargo` 1.0 uses the existing suspending host transport. All inputs

@@ -36,6 +36,7 @@ import ru.lazyhat.compukters.core.device.runtime.program.withCommandBatches
 import ru.lazyhat.compukters.core.drone.BlockProbeHost
 import ru.lazyhat.compukters.core.drone.CargoHost
 import ru.lazyhat.compukters.core.drone.DriveHost
+import ru.lazyhat.compukters.core.drone.ManipulatorHost
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordField
@@ -215,6 +216,7 @@ object ComputerAddonHosts {
                 listOf(
                     DriveHost(DroneDrive(binding)::execute),
                     BlockProbeHost(DroneProbe(binding)::read),
+                    ManipulatorHost(DroneManipulator(binding)::execute),
                     CargoHost {
                         check(level.server.isSameThread)
                         val body = level.getBlockEntity(binding.position) as? ComputerBlockEntity

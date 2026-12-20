@@ -36,6 +36,7 @@ object CanonicalTrustedIntrinsics {
     val redstonePort = PlatformCapabilityId("compukters", "redstone-port", 1)
     val peripheral = PlatformCapabilityId("compukters", "peripheral", 1)
     val blockProbe = PlatformCapabilityId("compukters", "block-probe", 1)
+    val manipulator = PlatformCapabilityId("compukters", "manipulator", 1)
     val cargo = PlatformCapabilityId("compukters", "cargo", 1)
     val drone = PlatformCapabilityId("compukters", "drone", 1)
     val keyboard = PlatformCapabilityId("compukters", "keyboard", 1)
@@ -58,6 +59,7 @@ object CanonicalTrustedIntrinsics {
             network,
             drone,
             blockProbe,
+            manipulator,
             cargo,
             keyboard,
             timer,
@@ -437,6 +439,8 @@ object CanonicalTrustedIntrinsics {
             ).forEach { (name, signature, operation) ->
                 capability("compukter", "core", "compukter.drone", "CargoBindings.$name", signature, cargo, operation, true)
             }
+            capability("compukter", "core", "compukter.drone", "ArmBindings.probe", "fun():Int", manipulator, 0u, true)
+            capability("compukter", "core", "compukter.drone", "ArmBindings.click", "fun(Int,Int,Int,Int,Int):Int", manipulator, 1u, true)
             capability("compukter", "core", "compukter.drone", "Probe.detect", "fun(Int):String", blockProbe, 0u, true)
             capability("compukter", "core", "compukter.drone", "Probe.inspect", "fun(Int):String", blockProbe, 1u, true)
             capability("compukter", "core", "compukter.drone", "Drive.command", "fun(Int):Int", drone, 0u, true)

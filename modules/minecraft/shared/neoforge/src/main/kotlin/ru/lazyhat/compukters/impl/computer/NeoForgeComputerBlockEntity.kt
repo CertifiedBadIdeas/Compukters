@@ -22,6 +22,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
+import ru.lazyhat.compukters.minecraft.computer.ArmDriver
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 
 class NeoForgeComputerBlockEntity(
@@ -32,4 +33,6 @@ class NeoForgeComputerBlockEntity(
         position,
         blockState,
         NeoForgeWorldFileSystemStores.contextSource,
-    )
+    ) {
+    override val armDriver: ArmDriver by lazy { NeoForgeArm(this) }
+}

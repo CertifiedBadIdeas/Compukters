@@ -234,6 +234,8 @@ internal object ComputerNetworkGameTestScenario {
             }.thenExecute {
                 book.remove(links.removeAt(links.lastIndex))
                 val equipment = requireNotNull(d.cargoInventory())
+                helper.setBlock(fourth.east(), Blocks.NOTE_BLOCK)
+                equipment.setItem(1, ItemStack(Items.TORCH))
                 equipment.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
                 setup = launch(d, "drone-flight")
             }.thenWaitUntil {

@@ -14,6 +14,15 @@ permalink: /GUEST-PLATFORM-SUPPORT/
 
 This page owns executable platform and device contracts. Kotlin syntax lives in [Guest Kotlin support]({{ '/KOTLIN-SUPPORT/' | relative_url }}); callable declarations are indexed in the [API reference]({{ '/API/' | relative_url }}).
 
+## Drone manipulator
+
+`compukter.drone.Manipulator` exposes the optional installed arm. The
+[example and click semantics]({{ '/PERIPHERALS/' | relative_url }}#click-a-block-with-the-manipulator)
+cover selection and relative targeting. `ManipulatorHostTest` verifies argument bounds.
+`MinimalScriptLoweringTest` (binary computer network programs lower for GameTest)
+and `ComputerNetworkGameTestScenario` exercise the missing module, tool selection,
+block placement, a single attack and use after moving.
+
 ## Built-in platform and addon admission
 
 The platform internally uses the following modules to build and verify its Guest Kotlin surface. They form one

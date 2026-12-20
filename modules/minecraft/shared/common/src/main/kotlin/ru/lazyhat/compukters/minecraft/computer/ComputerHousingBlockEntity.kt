@@ -53,6 +53,8 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     internal fun peripheralResourcesAvailable() = computer.peripheralResourcesAvailable()
 
+    open val armDriver: ArmDriver? get() = null
+
     fun cargoInventory(): net.minecraft.world.Container? = computer.cargo
 
     /** Capture once on the server. The bound runtime follows housing transfers. */

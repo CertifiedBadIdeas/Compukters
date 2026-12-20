@@ -317,8 +317,49 @@ The four **Modules** slots beside the cargo grid accept drone hardware. Find the
 Shift-click it in your inventory to install it. A folded gripper appears between the runners.
 Shift-click the installed arm to remove it. Only one arm can be fitted. A second one goes
 into cargo if there is space. Modules travel and drop with the drone. The Guest inventory
-still addresses cargo slots 1 through 16 only. This version supports fitting the arm.
-Tool actions are not available yet.
+still addresses cargo slots 1 through 16 only.
+
+### Click a block with the manipulator
+
+Put a torch in cargo slot 2. Leave the space directly in front of the drone empty,
+with a solid block under that space. Run this program with the manipulator installed.
+
+```kotlin
+import compukter.drone.Manipulator
+import compukter.peripheral.Side
+
+fun main() {
+    val arm = Manipulator.currentOrNull ?: return
+    arm.select(2)
+    arm.use(Side.front, Side.top, sneaking = true).getOrThrow()
+    arm.emptyHand()
+    arm.attack(Side.front).getOrThrow()
+}
+```
+
+Each call to `Manipulator.current` returns a new empty-handed handle. Keep the
+handle to reuse its selection. Different handles can select different slots
+without affecting each other. The cargo itself is shared, so the item in the
+selected slot can change before a click. A drone accepts one click per tick.
+A competing click can return `BUSY`.
+`select(1)` through `select(16)` refer to the current contents of a cargo slot.
+An empty selected slot reports `EMPTY`. Use `emptyHand()` to press a button or
+toggle a lever with `arm.use(Side.front)`. Removing the module makes existing
+handles report `UNAVAILABLE`. The `current` getter throws if the module is absent.
+
+The side selects a neighbour in the drone's current orientation. By default the
+click hits the centre of the face towards the drone. The second side selects an
+explicit face. Use `sneaking = true` for secondary use. Block items can target
+an empty adjacent cell. A single attack can break a torch. Harder blocks only
+receive the initial hit. Drops appear in the world. The returned `ArmResult`
+describes the click, so inspect the block to check its new state.
+
+Only single block clicks are supported. There is no sustained mining, entity
+combat or held item use. The drone acts through a survival-mode fake player
+with its own identity. Protection mods can deny interactions. The drone does
+not inherit an operator's permissions.
+
+### Transfer cargo
 
 Place a barrel of stone below the drone and an empty barrel one block ahead at
 the same level as the first barrel. Leave the flight path clear.

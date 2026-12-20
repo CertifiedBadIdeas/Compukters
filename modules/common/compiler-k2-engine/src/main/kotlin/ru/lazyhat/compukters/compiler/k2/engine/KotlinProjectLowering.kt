@@ -11697,6 +11697,7 @@ private fun capabilityShape(
                 "compukters" to "display" -> 23u
                 "compukters" to "network" -> 12u
                 "compukters" to "block-probe" -> 2u
+                "compukters" to "manipulator" -> 2u
                 "compukters" to "cargo" -> 3u
                 "compukters" to "drone" -> 1u
                 "compukters" to "keyboard" -> 3u
