@@ -88,14 +88,17 @@ internal class IdeResourceSearch(
         names = null
     }
 
-    fun search(query: String): List<QuickChoice.Block> {
+    fun search(
+        query: String,
+        registry: ResourceTab? = null,
+    ): List<QuickChoice.Block> {
         val phrase = query.lowercase().removePrefix("#")
         val parts = query.lowercase().split(' ').filter { it.isNotEmpty() }
         val filters = if (tags) emptyList() else parts.filter { it.startsWith('#') }
         val terms = parts.filterNot { it in filters }.map { it.removePrefix("#") }.filter { it.isNotEmpty() }
         if (terms.isEmpty()) {
             return entries.mapNotNull { entry ->
-                if (filters.all { it in entry.tags }) QuickChoice.Block(entry) else null
+                if ((registry == null || registry == entry.registry) && filters.all { it in entry.tags }) QuickChoice.Block(entry) else null
             }
         }
         val labels =
@@ -122,7 +125,7 @@ internal class IdeResourceSearch(
             while (row >= 0) {
                 val entry = entries[row]
                 val label = labels?.values?.get(row).orEmpty()
-                if (filters.all { it in entry.tags } &&
+                if ((registry == null || registry == entry.registry) && filters.all { it in entry.tags } &&
                     terms.all { term ->
                         term in entry.id || (':' !in term && term in label) ||
                             (fuzzy && near(term, entry.id, label))

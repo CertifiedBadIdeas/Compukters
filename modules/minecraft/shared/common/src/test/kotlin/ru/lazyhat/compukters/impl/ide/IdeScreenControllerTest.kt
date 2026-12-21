@@ -813,6 +813,56 @@ class IdeScreenControllerTest {
     }
 
     @Test
+    fun `literal completion edits the whole ID and respects escapes and comments`() {
+        Fixture().use { fixture ->
+            fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
+            fixture.awaitWorkspace()
+            val main =
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/main.kt")
+            fixture.controller.dispatch(IdeCommand.OpenFile(main))
+            fixture.awaitFile(main)
+            val ui = fixture.ui
+
+            fun editor() = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
+            ui.charTyped(IdeCharacterInput("val id = \"old\""))
+            fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(10, false)))
+            ui.charTyped(IdeCharacterInput("compukters:dr"))
+            val before = editor().visibleLines
+            val frame = ui.frame(0, 0)
+            assertEquals(1, frame.model.resourceRows.size)
+            assertTrue(frame.model.icons.any { it.itemId == "compukters:drone" })
+            ui.keyPressed(IdeKeyInput(IdeKeyCode.TAB))
+            assertTrue(editor().visibleLines.first().startsWith("val id = \"compukters:drone\""))
+            ui.keyPressed(IdeKeyInput(IdeKeyCode.Z, IdeModifier.CONTROL))
+            assertEquals(before, editor().visibleLines)
+            fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(10, false)))
+            ui.keyPressed(IdeKeyInput(IdeKeyCode.SPACE, IdeModifier.CONTROL))
+            assertEquals(
+                2,
+                ui
+                    .frame(0, 0)
+                    .model.resourceRows.size,
+            )
+            ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE))
+            assertTrue(
+                ui
+                    .frame(0, 0)
+                    .model.resourceRows
+                    .isEmpty(),
+            )
+            fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(0, false)))
+            ui.charTyped(IdeCharacterInput("// \"minecraft:"))
+            assertTrue(
+                ui
+                    .frame(0, 0)
+                    .model.resourceRows
+                    .isEmpty(),
+            )
+        }
+    }
+
+    @Test
     fun `block catalog filters by namespace and inserts a quoted ID as one edit`() {
         Fixture().use { fixture ->
             fixture.controller.dispatch(IdeCommand.CreateProject("demo"))

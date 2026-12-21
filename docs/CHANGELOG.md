@@ -16,6 +16,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Declare direct generic methods on Guest Kotlin value classes, including methods that return a callback result.
 - Inspect neighbouring blocks with `Drone.current.inspect(side)` and `detect(side)`.
   In the IDE, press Ctrl+Shift+B to browse blocks, items and tags and insert selectors into Kotlin.
+  Type a namespace followed by `:` or `#` inside a string for resource suggestions. Ctrl+Space also searches translated names.
   Hover a light pink block ID to see its Kotlin type, icon, hardness and tool requirement together.
   Hover a `val` or `const val` initialized with a block or item ID to see its preview alongside the Kotlin signature.
 - Drag text selections across diagnostic markers without jumping to the error. Hover a function name or call to see its type.

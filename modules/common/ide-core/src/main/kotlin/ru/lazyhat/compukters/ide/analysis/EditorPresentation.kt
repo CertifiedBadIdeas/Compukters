@@ -99,6 +99,8 @@ enum class SemanticCategory {
     SmartCastExpression,
     PeripheralProvider,
     NamedArgument,
+    BlockSelector,
+    ItemSelector,
 }
 
 data class SemanticToken(

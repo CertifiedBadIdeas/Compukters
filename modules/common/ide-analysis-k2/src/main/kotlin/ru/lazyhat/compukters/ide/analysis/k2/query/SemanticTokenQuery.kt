@@ -35,6 +35,7 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaValueParameterSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
 import org.jetbrains.kotlin.idea.references.mainReference
+import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtEnumEntry
@@ -46,8 +47,10 @@ import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtSimpleNameExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 import org.jetbrains.kotlin.psi.KtTypeParameter
+import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentName
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
 import ru.lazyhat.compukters.ide.analysis.SemanticCategory
@@ -98,6 +101,34 @@ internal object SemanticTokenQuery {
                         )
                     }
                     super.visitProperty(property)
+                }
+
+                override fun visitStringTemplateExpression(expression: KtStringTemplateExpression) {
+                    // Anchor the registry hint at the opening quote so edits to the prefix do not move it.
+                    val calls =
+                        generateSequence((expression.parent as? KtValueArgument)?.parent?.parent as? KtCallExpression) {
+                            (it.parent as? KtValueArgument)?.parent?.parent as? KtCallExpression
+                        }
+                    for (call in calls) {
+                        val callee = call.calleeExpression as? KtNameReferenceExpression ?: break
+                        if (callee.getReferencedName() in setOf("setOf", "mutableSetOf")) continue
+                        if (callee.getReferencedName() !in setOf("matches", "register")) break
+                        val function = with(session) { callee.resolveSymbol() } as? KaNamedFunctionSymbol ?: break
+                        val category =
+                            when (function.callableId?.asSingleFqName()?.asString()) {
+                                "compukter.drone.BlockInfo.matches" -> SemanticCategory.BlockSelector
+
+                                "compukter.drone.ItemInfo.matches",
+                                "compukter.drone.CollectPolicy.Companion.register",
+                                "compukter.drone.CollectPolicy.register",
+                                -> SemanticCategory.ItemSelector
+
+                                else -> break
+                            }
+                        result.addBounded(path, expression.textOffset, expression.textOffset + 1, category, limits)
+                        break
+                    }
+                    super.visitStringTemplateExpression(expression)
                 }
 
                 override fun visitSimpleNameExpression(expression: KtSimpleNameExpression) {

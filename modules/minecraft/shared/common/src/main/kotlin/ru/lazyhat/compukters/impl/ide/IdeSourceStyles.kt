@@ -84,6 +84,8 @@ internal object IdeSourceStyles {
 
             SemanticCategory.LocalVariable, SemanticCategory.Parameter -> IdeColors.LOCAL_VARIABLE
 
+            SemanticCategory.BlockSelector,
+            SemanticCategory.ItemSelector,
             SemanticCategory.InferredExpression,
             SemanticCategory.SmartCastExpression,
             -> IdeColors.EDITOR_TEXT
@@ -98,4 +100,5 @@ internal object IdeSourceStyles {
 }
 
 internal fun SemanticCategory.contributesTextStyle(): Boolean =
-    this != SemanticCategory.InferredExpression && this != SemanticCategory.SmartCastExpression
+    this != SemanticCategory.InferredExpression && this != SemanticCategory.SmartCastExpression &&
+        this != SemanticCategory.BlockSelector && this != SemanticCategory.ItemSelector

@@ -24,6 +24,7 @@ import ru.lazyhat.compukters.ide.analysis.AnalysisResult
 import ru.lazyhat.compukters.ide.analysis.DeclarationLocation
 import ru.lazyhat.compukters.ide.analysis.DeclarationOrigin
 import ru.lazyhat.compukters.ide.analysis.EditorExpressionInfo
+import ru.lazyhat.compukters.ide.analysis.SemanticCategory
 import ru.lazyhat.compukters.ide.editor.EditorRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -877,6 +878,35 @@ class ExpressionInfoQueryTest {
                 ) as AnalysisResult.ExpressionInfo
 
             assertEquals(DeclarationOrigin.Project, assertNotNull(result.value).origin)
+        }
+    }
+
+    @Test
+    fun `selector strings distinguish resolved drone receivers and collection policies`() {
+        val source =
+            """
+            import compukter.drone.*
+            fun probe(b: BlockInfo, i: ItemInfo) {
+                b.matches("#c:ores")
+                i.matches("minecraft:diamond")
+                CollectPolicy.register(include = setOf("#c:gems", "minecraft:iron_ingot"))
+                "abc".matches(Regex("ignored"))
+            }
+            """.trimIndent()
+        K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
+            val result = assertIs<AnalysisResult.Presentation>(fixture.execute(fixture.presentation()))
+            val state =
+                assertIs<ru.lazyhat.compukters.ide.analysis.SnapshotPresentationAcceptance.Active>(result.value.accept(fixture.identity))
+            val selectors =
+                state.semanticTokens.filter {
+                    it.category == SemanticCategory.BlockSelector ||
+                        it.category == SemanticCategory.ItemSelector
+                }
+            assertEquals(listOf(SemanticCategory.BlockSelector) + List(3) { SemanticCategory.ItemSelector }, selectors.map { it.category })
+            assertEquals(
+                listOf("#c:ores", "minecraft:diamond", "#c:gems", "minecraft:iron_ingot"),
+                selectors.map { source.substring(it.range.endUtf16).substringBefore('"') },
+            )
         }
     }
 

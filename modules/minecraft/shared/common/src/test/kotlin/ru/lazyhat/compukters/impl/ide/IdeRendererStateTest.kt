@@ -3132,6 +3132,34 @@ class IdeRendererStateTest {
         assertTrue(model.fills.any { layout.editor.contains(it.bounds) && it.color == IdeColors.ONLINE })
     }
 
+    @Test
+    fun `resource suggestions respect the semantic registry for localized names and fuzzy tags`() {
+        val stone = IdeBlock("minecraft:stone", null, { "Камень" }, 1f, true, setOf("#c:ingts"))
+        val iron = IdeBlock("minecraft:iron_ingot", null, { "Слиток" }, null, false, setOf("#c:ingots"))
+        val index = IdeResourceIndex(mapOf(stone.id to stone), mapOf(iron.id to iron))
+        val popup = IdeResourceCompletion { index }
+
+        fun results(
+            query: String,
+            kind: SemanticCategory,
+        ): List<String> {
+            val text = "\"$query\""
+            val marker = SemanticToken(VirtualSourcePath.kotlin("src/main.kt"), EditorRange(0, 1), kind)
+            val editor =
+                semanticEditor(text, semanticTokens = listOf(marker), caretUtf16 = text.length - 1) { _, _ -> IdeSemanticInteraction.None }
+            assertTrue(popup.request(editor))
+            return popup
+                .view(editor)
+                ?.entries
+                .orEmpty()
+                .map { it.id }
+        }
+        assertEquals(listOf(stone.id), results("каме", SemanticCategory.BlockSelector))
+        assertTrue(results("каме", SemanticCategory.ItemSelector).isEmpty())
+        assertEquals(listOf("#c:ingots"), results("#c:ingts", SemanticCategory.ItemSelector))
+        assertEquals(listOf("#c:ingts"), results("#c:ingts", SemanticCategory.BlockSelector))
+    }
+
     private fun semanticEditor(
         source: String,
         find: IdeFindView? = null,

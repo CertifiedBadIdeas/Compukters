@@ -51,6 +51,8 @@ internal open class IdeDrawBuilder(
     private val scrollbars = mutableListOf<IdeScrollbar>()
     var hoverBounds: IdeRect? = null
         private set
+    var resources: ResourceSuggestions? = null
+    val resourceRows = mutableMapOf<IdeRect, Int>()
     val hoverActions = mutableMapOf<IdeRect, HoverAction>()
     private var hoverScrollMaximum = 0
 
@@ -238,6 +240,7 @@ internal open class IdeDrawBuilder(
             scrollbars = scrollbars.toList(),
             hoverBounds = hoverBounds,
             hoverActions = hoverActions,
+            resourceRows = resourceRows,
             hoverScrollMaximum = hoverScrollMaximum,
             bottomScrollMaximum = bottomScrollMaximum,
             gitScrollMaximum = gitScrollMaximum,

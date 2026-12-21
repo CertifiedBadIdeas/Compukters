@@ -104,10 +104,32 @@ class IdeScreenController(
         )
     private val prompt get() = overlays.prompt
     private val quickOpen get() = overlays.quickOpen
+    private val resources = IdeResourceCompletion(catalog)
+
+    private fun resourceEditor() = (controller.viewState().page as? IdePageState.Workspace)?.value?.editor as? IdeEditorView.Text
+
+    private fun insertResource(index: Int) {
+        resources.accept(index) { controller.dispatch(IdeCommand.Edit(it)) }
+    }
+
     private val input =
         IdeInputAdapter(
             { command ->
                 controller.dispatch(command)
+                if (command is IdeCommand.Edit) {
+                    when (command.input) {
+                        is IdeEditorInput.Type, is IdeEditorInput.Paste, IdeEditorInput.Backspace, IdeEditorInput.Delete -> {
+                            resources
+                                .request(
+                                    resourceEditor(),
+                                )
+                        }
+
+                        else -> {
+                            resources.dismiss()
+                        }
+                    }
+                }
                 when (command) {
                     is IdeCommand.OpenFile, is IdeCommand.OpenComputerFile -> focusArea = IdeFocusArea.Editor
                     is IdeCommand.GitVisible -> if (!command.visible) focusArea = IdeFocusArea.Editor
@@ -310,6 +332,11 @@ class IdeScreenController(
             return true
         }
         val scrollModel = presentation(geometry).model
+        scrollModel.resourceRows.entries.firstOrNull { it.key.contains(uiEvent.x(), uiEvent.y()) }?.let {
+            if (uiEvent.button() == 0) insertResource(it.value)
+            return true
+        }
+        resources.dismiss()
         val bars =
             if (scrollModel.hoverBounds?.contains(uiEvent.x(), uiEvent.y()) == true) {
                 scrollModel.scrollbars.filter { it.target == IdeScrollTarget.Hover }
@@ -514,6 +541,10 @@ class IdeScreenController(
             }
         }
         val hoverModel = presentation(geometry).model
+        if (scrollY != 0.0 && hoverModel.resourceRows.keys.any { it.contains(uiMouseX, uiMouseY) }) {
+            resources.move(if (scrollY > 0) -1 else 1)
+            return true
+        }
         if (hoverViewport.scroll(hoverModel, uiMouseX, uiMouseY, scrollY)) return true
         if (terminalOverlay.visible && terminalOverlayGeometry(geometry).panel.contains(uiMouseX, uiMouseY)) {
             terminalOverlay.scroll(scrollY)
@@ -543,7 +574,9 @@ class IdeScreenController(
             pointerY = uiY
             if (quickOpen.visible) quickOpen.hover(uiX, uiY, geometry().panel)
             if (overlays.active || scrollbarInteraction.active) return
-            if (presentation().model.hoverBounds?.contains(uiX, uiY) == true) return
+            val model = presentation().model
+            if (model.resourceRows.keys.any { it.contains(uiX, uiY) }) return
+            if (model.hoverBounds?.contains(uiX, uiY) == true) return
             val modifiers = if (controlDown) IdeModifier.CONTROL else 0
             input.pointerMoved(
                 uiX,
@@ -560,7 +593,7 @@ class IdeScreenController(
         val handled = routeKey(event)
         // Minecraft may recognize paste from the live keyboard state even when the
         // platform omitted Ctrl from this key's modifier mask.
-        if (handled && event.key in IdeKeyCode.A..IdeKeyCode.Z &&
+        if (handled && (event.key in IdeKeyCode.A..IdeKeyCode.Z || event.key == IdeKeyCode.SPACE) &&
             (event.paste || (event.modifiers and (IdeModifier.CONTROL or IdeModifier.ALT) == IdeModifier.CONTROL))
         ) {
             shortcutKey = event.key
@@ -585,6 +618,24 @@ class IdeScreenController(
             return handled
         }
         if (searchingProjects()) return projectKey(event)
+        if (focusArea == IdeFocusArea.Editor) {
+            if (event.key == IdeKeyCode.SPACE && event.modifiers == IdeModifier.CONTROL &&
+                resources.request(resourceEditor(), explicit = true)
+            ) {
+                return true
+            }
+            val list = resources.view(resourceEditor())
+            if (list != null && event.modifiers == 0) {
+                when (event.key) {
+                    IdeKeyCode.UP -> resources.move(-1)
+                    IdeKeyCode.DOWN -> resources.move(1)
+                    IdeKeyCode.ENTER, IdeKeyCode.TAB -> insertResource(list.selected)
+                    IdeKeyCode.ESCAPE -> resources.dismiss()
+                    else -> return input.keyPressed(event, focusState())
+                }
+                return true
+            }
+        }
         if ((event.key == IdeKeyCode.N || event.key == IdeKeyCode.B) &&
             event.modifiers and (IdeModifier.CONTROL or IdeModifier.SHIFT) == (IdeModifier.CONTROL or IdeModifier.SHIFT) &&
             event.modifiers and IdeModifier.ALT == 0 && focusArea != IdeFocusArea.Terminal
@@ -823,6 +874,7 @@ class IdeScreenController(
         val workspace = (state.page as? IdePageState.Workspace)?.value
         val analysis = (workspace?.editor as? IdeEditorView.Text)?.analysis as? IdeAnalysisState.Active
         val editor = workspace?.editor as? IdeEditorView.Text
+        if (overlays.active || state.dialog != null || projectSwitcherOpen || focusArea != IdeFocusArea.Editor) resources.dismiss()
         val document = editor?.let { it.source to it.contentRevision }
         if (document != scrollbarDocument) scrollbarInteraction.release()
         scrollbarDocument = document
@@ -832,6 +884,7 @@ class IdeScreenController(
             IdeRenderer.extract(
                 state,
                 geometry,
+                resources = resources.view(editor),
                 blockLookup = resourceLookup,
                 prompt = prompt.state,
                 hoverScroll = hoverViewport.scroll,

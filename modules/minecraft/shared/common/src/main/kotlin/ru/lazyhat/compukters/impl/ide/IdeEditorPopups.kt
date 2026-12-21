@@ -39,6 +39,10 @@ internal class IdeEditorPopups(
         diagnostics: ru.lazyhat.compukters.ide.client.state.IdeDiagnostics,
     ) {
         val active = editor.analysis as? IdeAnalysisState.Active
+        output.resources?.let {
+            resources(it)
+            return
+        }
         val fixes = active?.importFixes
         if (fixes != null) {
             importFixes(fixes)
@@ -298,6 +302,32 @@ internal class IdeEditorPopups(
             columns++
         }
         return result.append('…').toString()
+    }
+
+    private fun resources(list: ResourceSuggestions) {
+        val caret = source.caret() ?: return
+        val height = maxOf(20, font.cellHeight * 2 + 4)
+        val bounds = geometry.completionPopup(caret, 44 * font.cellWidth + 32, minOf(6, list.entries.size) * height + 4).bounds
+        val count = minOf(list.entries.size, (bounds.height - 4) / height)
+        if (count < 1 || bounds.width < 40) return
+        val first = (list.selected - count + 1).coerceAtLeast(0)
+        output.panel(IdePanelKind.Dialog, bounds, IdeColors.PANEL_ALT, Z_POPUP)
+        repeat(count) { row ->
+            val index = first + row
+            val entry = list.entries[index]
+            val top = bounds.top + 2 + row * height
+            val rect = IdeRect(bounds.left + 2, top, bounds.right - 2, top + height)
+            output.resourceRows[rect] = index
+            if (index == list.selected) output.fill(IdeFillDraw(IdeFillKind.Background, rect, IdeColors.SELECTION, Z_POPUP + 1))
+            val iconY = top + (height - 16) / 2
+            if (entry.itemId != null) output.icon(entry.icon(IdeRect(rect.left + 3, iconY, rect.left + 19, iconY + 16), Z_POPUP_TEXT))
+            val x = rect.left + 23
+            val width = rect.right - x - 2
+            val label = if (entry.members == null) entry.name() + " · " + entry.registry.name else entry.name()
+            val color = if (entry.members == null) IdeColors.BLOCK_ID else IdeColors.RESOURCE_TAG
+            output.ui(IdeTextKind.Completion, output.fitUi(label, width), x, top + 2, IdeColors.TEXT, rect, Z_POPUP_TEXT)
+            output.ui(IdeTextKind.Completion, output.fitUi(entry.id, width), x, top + 2 + font.cellHeight, color, rect, Z_POPUP_TEXT)
+        }
     }
 
     private fun completion(editor: IdeEditorView.Text) {

@@ -122,6 +122,7 @@ class IdeResourceIndex(
     fun search(
         tab: ResourceTab,
         query: String,
+        registry: ResourceTab? = null,
     ): List<QuickChoice.Block> =
         searches
             .getOrPut(tab) {
@@ -132,7 +133,7 @@ class IdeResourceIndex(
                         ResourceTab.Tags -> tags
                     }
                 IdeResourceSearch(entries, tab == ResourceTab.Tags)
-            }.search(query)
+            }.search(query, registry)
 }
 
 object IdeBlockCatalog {

@@ -272,6 +272,7 @@ data class IdeDrawModel(
     val icons: List<IdeIconDraw>,
     val scrollbars: List<IdeScrollbar> = emptyList(),
     val hoverBounds: IdeRect? = null,
+    val resourceRows: Map<IdeRect, Int> = emptyMap(),
     val hoverActions: Map<IdeRect, HoverAction> = emptyMap(),
     val hoverScrollMaximum: Int = 0,
     val bottomScrollMaximum: Int = 0,

@@ -232,6 +232,13 @@ fun main() {
 
 ## Inspect blocks from a drone
 
+Inside a Kotlin string, type `minecraft:` or `#` for suggestions. Press **Ctrl+Space** inside
+the quotes to search by ID or by name in your client's language. Use the arrow keys
+and **Tab** or **Enter**, or click a row. **Esc** dismisses the list. Choosing a result
+replaces the entire string content with its canonical ID and preserves the quotes.
+The IDE narrows suggestions to blocks in `BlockInfo.matches` and to items in
+`ItemInfo.matches` and `CollectPolicy.register`, including tags from the corresponding registry.
+
 In a writable Kotlin file press **Ctrl+Shift+B** or click **Resources…**.
 Switch between **Blocks**, **Items** and **Tags** by clicking a tab or pressing Tab.
 Search by ID, namespace or name in the current client language. Use `#ingots`
