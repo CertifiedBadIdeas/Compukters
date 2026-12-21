@@ -1981,10 +1981,19 @@ class IdeClientControllerTest {
         fun active() = assertIs<IdeAnalysisState.Active>(fixture.textEditor().analysis)
         assertEquals(listOf(token), active().presentation.semanticTokens)
         assertTrue(active().presentation.diagnostics.isEmpty())
-        requests.hover = EditorExpressionInfo(path, range, "Sample", "class Sample", DeclarationOrigin.Project)
+        val link =
+            ru.lazyhat.compukters.ide.analysis
+                .HoverTypeLink("Sample", "class Sample", null, DeclarationLocation.Source(DeclarationOrigin.Project, path, range), 6)
+        requests.hover = EditorExpressionInfo(path, range, "Sample", "class Sample", DeclarationOrigin.Project, typeLinks = listOf(link))
         fixture.controller.dispatch(IdeCommand.SourcePointer(7, false))
         val hover = assertIs<IdeSemanticInteraction.Hover>(active().interaction)
         assertEquals(DeclarationOrigin.Platform(module), hover.info.origin)
+        assertEquals(
+            DeclarationOrigin.Platform(module),
+            hover.info.typeLinks
+                .single()
+                .location.origin,
+        )
         val snapshotsBeforeJump = requests.snapshots.size
         fixture.controller.dispatch(IdeCommand.GoToDeclaration(7))
         requests.completeNavigation(listOf(DeclarationLocation.Source(DeclarationOrigin.Project, path, range)))

@@ -1357,8 +1357,19 @@ class IdeAnalysisCoordinator(
             } else {
                 val module = session?.attachedModule
                 val displayed =
-                    if (module != null && info.origin == DeclarationOrigin.Project) {
-                        info.copy(origin = DeclarationOrigin.Platform(module))
+                    if (module != null) {
+                        val platform = DeclarationOrigin.Platform(module)
+                        info.copy(
+                            origin = if (info.origin == DeclarationOrigin.Project) platform else info.origin,
+                            typeLinks =
+                                info.typeLinks.map { link ->
+                                    if (link.location.origin == DeclarationOrigin.Project && link.location.path == info.path) {
+                                        link.copy(location = link.location.copy(origin = platform))
+                                    } else {
+                                        link
+                                    }
+                                },
+                        )
                     } else {
                         info
                     }
