@@ -164,7 +164,7 @@ class ExpressionInfoQueryTest {
             for (offset in listOf(source.indexOf("release"), source.lastIndexOf("release"))) {
                 val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), offset)
                 val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value)
-                val link = assertNotNull(info.returnTypeLink)
+                val link = assertNotNull(info.typeLinks.firstOrNull())
                 assertEquals("ArmResult", link.name)
                 assertEquals(source.indexOf("ArmResult"), link.location.range.startUtf16)
                 assertEquals("Result docs", link.documentation)
@@ -881,13 +881,36 @@ class ExpressionInfoQueryTest {
     }
 
     @Test
+    fun `attached ArmResult declaration links its nullable constructor parameter to ArmError`() {
+        val (path, text) =
+            K2QueryFixture.sourceWithGuestApi(true, "main.kt" to "fun main() {}").use { fixture ->
+                val file =
+                    fixture.snapshot.platformSourceFiles.entries
+                        .single { it.key.value.endsWith("/drone/Manipulator.kt") }
+                file.key to file.value.text
+            }
+        K2QueryFixture.sourceWithGuestApi(true, path.value to text).use { fixture ->
+            val offset = text.indexOf("class ArmResult") + "class ".length
+            val query = AnalysisQuery.ExpressionInfo(fixture.identity, path, offset)
+            val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value)
+            val link = info.typeLinks.single { it.name == "ArmError" }
+            assertEquals(-1, link.owner)
+            assertTrue(assertNotNull(info.signature).startsWith("ArmError?", link.offset))
+            assertEquals("ArmError", text.substring(link.location.range.startUtf16, link.location.range.endUtf16))
+        }
+    }
+
+    @Test
     fun `release links to the attached ArmResult source`() {
         val source = "import compukter.drone.Manipulator\nfun main() { Manipulator.current.release() }"
         K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
             val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), source.indexOf("release"))
             val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value)
-            val link = assertNotNull(info.returnTypeLink, info.toString())
+            val link = assertNotNull(info.typeLinks.firstOrNull(), info.toString())
             assertEquals("ArmResult", link.name)
+            val error = info.typeLinks.single { it.name == "ArmError" }
+            assertEquals(0, error.owner)
+            assertTrue(link.signature.startsWith("ArmError?", error.offset))
             assertEquals("compukter:core", assertIs<DeclarationOrigin.Platform>(link.location.origin).identity.name)
             val file = fixture.snapshot.platformSourceFiles.getValue(link.location.path)
             assertEquals("ArmResult", file.text.substring(link.location.range.startUtf16, link.location.range.endUtf16))

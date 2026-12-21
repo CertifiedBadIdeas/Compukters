@@ -873,12 +873,14 @@ private class MessageSink {
             nullableOrigin(info.origin)
             nullableString(info.documentation)
             nullableString(info.resourceId)
-            u8(if (info.returnTypeLink == null) 0 else 1)
-            info.returnTypeLink?.let { link ->
+            u32(info.typeLinks.size)
+            info.typeLinks.forEach { link ->
                 string(link.name)
                 string(link.signature)
                 nullableString(link.documentation)
                 locations(listOf(link.location))
+                u32(link.offset)
+                u32(link.owner + 1)
             }
         }
     }
@@ -1350,12 +1352,14 @@ private class MessageSource(
                 nullableOrigin(),
                 nullableString(context.limits.detailTextBytes),
                 nullableString(context.limits.detailTextBytes),
-                optional {
+                List(boundedCount(HoverTypeLink.MAX_LINKS, "hover type link")) {
                     HoverTypeLink(
                         string(context.limits.detailTextBytes),
                         string(context.limits.detailTextBytes),
                         nullableString(context.limits.detailTextBytes),
                         requireNotNull(locations(1).singleOrNull() as? DeclarationLocation.Source),
+                        boundedCount(context.limits.detailTextBytes, "type offset"),
+                        boundedCount(HoverTypeLink.MAX_LINKS, "type owner") - 1,
                     )
                 },
             )

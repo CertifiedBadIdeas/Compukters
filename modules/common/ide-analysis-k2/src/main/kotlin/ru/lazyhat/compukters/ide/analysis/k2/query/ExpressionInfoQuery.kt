@@ -25,6 +25,7 @@ import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.base.KaConstantValue
+import org.jetbrains.kotlin.analysis.api.components.declaredMemberScope
 import org.jetbrains.kotlin.analysis.api.components.evaluate
 import org.jetbrains.kotlin.analysis.api.components.expandedSymbol
 import org.jetbrains.kotlin.analysis.api.components.expressionType
@@ -35,7 +36,9 @@ import org.jetbrains.kotlin.analysis.api.renderer.declarations.KaCallableReturnT
 import org.jetbrains.kotlin.analysis.api.renderer.declarations.impl.KaDeclarationRendererForSource
 import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaDeclarationSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
 import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -90,22 +93,59 @@ internal object ExpressionInfoQuery {
         }
 
     @OptIn(KaExperimentalApi::class)
-    private fun KaSession.typeLink(
+    private fun KaSession.typeLinks(
         symbol: KaDeclarationSymbol?,
+        signature: String?,
         snapshot: AdmittedK2Snapshot,
         limit: Int,
-    ): HoverTypeLink? {
-        val type = (symbol as? KaCallableSymbol)?.returnType?.expandedSymbol ?: return null
-        val name = type.name?.asString() ?: return null
-        val mapped = DeclarationOriginMapper.run { map(type, snapshot) } ?: return null
-        val location =
-            when (mapped) {
-                is MappedDeclaration.Location -> mapped.value
-                is MappedDeclaration.PlatformTarget -> DeclarationOriginMapper.resolvePlatformSource(mapped, snapshot)
-            } as? DeclarationLocation.Source ?: return null
-        val signature = type.render(hoverDeclarationRenderer)
-        if (signature.toByteArray().size > limit) return null
-        return HoverTypeLink(name, signature, SymbolDocumentation.run { documentation(type, snapshot, limit) }, location)
+    ): List<HoverTypeLink> {
+        if (symbol == null || signature == null || ':' !in signature) return emptyList()
+        val links = mutableListOf<HoverTypeLink>()
+        val pending = ArrayDeque<Pair<KaDeclarationSymbol, Int>>()
+        pending.addLast(symbol to -1)
+        var remaining = limit
+        while (pending.isNotEmpty() && links.size < HoverTypeLink.MAX_LINKS) {
+            val (owner, index) = pending.removeFirst()
+            val text = if (index == -1) signature else links[index].signature
+            if (':' !in text) continue
+
+            fun link(
+                callable: KaCallableSymbol,
+                offset: Int,
+            ) {
+                if (offset < 2 || links.size >= HoverTypeLink.MAX_LINKS) return
+                val type = callable.returnType.expandedSymbol ?: return
+                val name = type.name?.asString() ?: return
+                if (!text.startsWith(name, offset) || text.getOrNull(offset + name.length)?.isJavaIdentifierPart() == true) return
+                val mapped = DeclarationOriginMapper.run { map(type, snapshot) } ?: return
+                val location =
+                    when (mapped) {
+                        is MappedDeclaration.Location -> mapped.value
+                        is MappedDeclaration.PlatformTarget -> DeclarationOriginMapper.resolvePlatformSource(mapped, snapshot)
+                    } as? DeclarationLocation.Source ?: return
+                val rendered = type.render(hoverDeclarationRenderer)
+                val docs = SymbolDocumentation.run { documentation(type, snapshot, limit) }
+                val bytes = rendered.toByteArray().size + (docs?.toByteArray()?.size ?: 0) + name.toByteArray().size
+                if (bytes > remaining) return
+                remaining -= bytes
+                if (links.none { it.location == location }) pending.addLast(type to links.size)
+                links += HoverTypeLink(name, rendered, docs, location, offset, index)
+            }
+
+            if (owner is KaCallableSymbol) link(owner, text.lastIndexOf(": ") + 2)
+            val function =
+                when (owner) {
+                    is KaFunctionSymbol -> owner
+                    is KaClassSymbol -> owner.declaredMemberScope.constructors.firstOrNull { it.isPrimary }
+                    else -> null
+                }
+            for (parameter in function?.valueParameters.orEmpty()) {
+                val marker = parameter.name.asString() + ": "
+                val start = text.indexOf(marker)
+                if (start >= 0 && text.getOrNull(start - 1)?.isJavaIdentifierPart() != true) link(parameter, start + marker.length)
+            }
+        }
+        return links
     }
 
     @OptIn(KaExperimentalApi::class)
@@ -147,6 +187,12 @@ internal object ExpressionInfoQuery {
                                 ?: typeName?.mainReference?.resolveToSymbols()?.singleOrNull() as? KaDeclarationSymbol
                                 ?: return@analyze null
                         val nameRange = requireNotNull(declaration?.nameIdentifier ?: typeName).textRange
+                        val signature =
+                            requiredBoundedUtf8(
+                                declarationSymbol.render(hoverDeclarationRenderer),
+                                limits.detailTextBytes,
+                                "callable signature",
+                            )
                         return@analyze EditorExpressionInfo(
                             query.path,
                             EditorRange(nameRange.startOffset, nameRange.endOffset),
@@ -159,16 +205,13 @@ internal object ExpressionInfoQuery {
                                 limits.detailTextBytes,
                                 "rendered type",
                             ),
-                            signature =
-                                declarationSymbol
-                                    .render(hoverDeclarationRenderer)
-                                    .let { value -> requiredBoundedUtf8(value, limits.detailTextBytes, "callable signature") },
+                            signature = signature,
                             origin =
                                 DeclarationOriginMapper
                                     .run { map(declarationSymbol, snapshot) }
                                     ?.let { mapped -> DeclarationOriginMapper.run { mapped.origin() } },
                             resourceId = resourceId(declaration, limits.detailTextBytes),
-                            returnTypeLink = typeLink(declarationSymbol, snapshot, limits.detailTextBytes),
+                            typeLinks = typeLinks(declarationSymbol, signature, snapshot, limits.detailTextBytes),
                             documentation = SymbolDocumentation.run { documentation(declarationSymbol, snapshot, limits.detailTextBytes) },
                         )
                     }
@@ -202,7 +245,7 @@ internal object ExpressionInfoQuery {
                         EditorRange(expression.textRange.startOffset, expression.textRange.endOffset),
                         rendered,
                         signature = signature,
-                        returnTypeLink = typeLink(symbol, snapshot, limits.detailTextBytes),
+                        typeLinks = typeLinks(symbol, signature, snapshot, limits.detailTextBytes),
                         origin = origin,
                         resourceId =
                             if (expression is KtStringTemplateExpression) {
@@ -220,10 +263,12 @@ internal object ExpressionInfoQuery {
             snapshot.sourceLengthsUtf16,
             AnalysisResultLimits(maxDetailUtf8Bytes = limits.detailTextBytes),
             platformSourceLengthsUtf16 =
-                (info?.returnTypeLink?.location?.origin as? DeclarationOrigin.Platform)
-                    ?.let { origin ->
-                        mapOf(origin.identity to snapshot.platformSourceFiles.mapValues { it.value.textLength })
-                    }.orEmpty(),
+                info
+                    ?.typeLinks
+                    .orEmpty()
+                    .mapNotNull { (it.location.origin as? DeclarationOrigin.Platform)?.identity }
+                    .distinct()
+                    .associateWith { snapshot.platformSourceFiles.mapValues { it.value.textLength } },
         )
     }
 }

@@ -780,16 +780,16 @@ class IdeAnalysisCoordinatorTest {
         val token = EditorRange(4, 10)
         val link =
             ru.lazyhat.compukters.ide.analysis
-                .HoverTypeLink("Int", "class Int", null, projectLocation(4, 10))
+                .HoverTypeLink("Int", "class Int", null, projectLocation(4, 10), 12)
         fixture.coordinator.pointerMoved(token, 6, false)
-        val info = EditorExpressionInfo(path(), token, "Int", "val answer: Int", DeclarationOrigin.Project, returnTypeLink = link)
+        val info = EditorExpressionInfo(path(), token, "Int", "val answer: Int", DeclarationOrigin.Project, typeLinks = listOf(link))
         fixture.requests.completeHover(
             AnalysisClientResult.Success(AnalysisResult.ExpressionInfo.create(active.identity, info, mapOf(path() to 64))),
         )
         val hover = assertIs<IdeSemanticInteraction.Hover>(activeState(fixture).interaction)
-        assertEquals(IdeDeclarationTarget.Project(ProjectPath.file("src/main.kt"), token), fixture.coordinator.hoverTypeTarget(hover))
+        assertEquals(IdeDeclarationTarget.Project(ProjectPath.file("src/main.kt"), token), fixture.coordinator.hoverTypeTarget(hover, 0))
         fixture.coordinator.pointerMoved(null, null, false)
-        assertEquals(null, fixture.coordinator.hoverTypeTarget(hover))
+        assertEquals(null, fixture.coordinator.hoverTypeTarget(hover, 0))
     }
 
     @Test

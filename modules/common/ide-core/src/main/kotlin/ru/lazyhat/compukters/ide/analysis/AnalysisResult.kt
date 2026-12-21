@@ -45,7 +45,13 @@ data class HoverTypeLink(
     val signature: String,
     val documentation: String?,
     val location: DeclarationLocation.Source,
-)
+    val offset: Int,
+    val owner: Int = -1,
+) {
+    companion object {
+        const val MAX_LINKS = 16
+    }
+}
 
 data class EditorExpressionInfo(
     val path: VirtualSourcePath,
@@ -55,7 +61,7 @@ data class EditorExpressionInfo(
     val origin: DeclarationOrigin?,
     val documentation: String? = null,
     val resourceId: String? = null,
-    val returnTypeLink: HoverTypeLink? = null,
+    val typeLinks: List<HoverTypeLink> = emptyList(),
 ) {
     init {
         VirtualSourcePath.kotlin(path.value)
@@ -180,7 +186,11 @@ sealed interface AnalysisResult {
                     info.signature?.let { signature ->
                         require(strictUtf8Size(signature) <= limits.maxDetailUtf8Bytes) { "expression signature exceeds limit" }
                     }
-                    info.returnTypeLink?.let { link ->
+                    require(info.typeLinks.size <= HoverTypeLink.MAX_LINKS)
+                    info.typeLinks.forEachIndexed { index, link ->
+                        require(link.owner in -1 until index)
+                        val owner = if (link.owner < 0) info.signature else info.typeLinks[link.owner].signature
+                        require(owner != null && link.offset >= 0 && owner.startsWith(link.name, link.offset))
                         require(link.name.isNotBlank() && link.signature.isNotBlank())
                         require(
                             listOfNotNull(link.name, link.signature, link.documentation).all {
@@ -188,7 +198,14 @@ sealed interface AnalysisResult {
                                     limits.maxDetailUtf8Bytes
                             },
                         )
-                        validateLocations(listOf(link.location), sourceLengths, platformSourceLengthsUtf16, allowUnavailable = false)
+                    }
+                    if (info.typeLinks.isNotEmpty()) {
+                        validateLocations(
+                            info.typeLinks.map { it.location },
+                            sourceLengths,
+                            platformSourceLengthsUtf16,
+                            allowUnavailable = false,
+                        )
                     }
                     info.resourceId?.let {
                         require(strictUtf8Size(it) <= limits.maxDetailUtf8Bytes) { "resource ID exceeds limit" }

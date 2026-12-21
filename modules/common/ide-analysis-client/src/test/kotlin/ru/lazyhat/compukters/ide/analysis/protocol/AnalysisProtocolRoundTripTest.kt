@@ -417,12 +417,15 @@ class AnalysisProtocolRoundTripTest {
                             origin,
                             "The answer.\n@return 😀",
                             resourceId = "minecraft:furnace",
-                            returnTypeLink =
-                                ru.lazyhat.compukters.ide.analysis.HoverTypeLink(
-                                    "Int",
-                                    "class Int",
-                                    "Integer",
-                                    DeclarationLocation.Source(DeclarationOrigin.Project, path(), EditorRange(4, 10)),
+                            typeLinks =
+                                listOf(
+                                    ru.lazyhat.compukters.ide.analysis.HoverTypeLink(
+                                        "Int",
+                                        "class Int",
+                                        "Integer",
+                                        DeclarationLocation.Source(DeclarationOrigin.Project, path(), EditorRange(4, 10)),
+                                        19,
+                                    ),
                                 ),
                         ),
                         sourceLengths(),

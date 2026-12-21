@@ -24,7 +24,7 @@ import ru.lazyhat.compukters.ide.analysis.EditorExpressionInfo
 /** One screen owns one documentation layout; repeated frames do not reparse long KDoc. */
 class IdeHoverDocumentation(
     val info: EditorExpressionInfo,
-    internal val showingType: Boolean = false,
+    internal val index: Int = -1,
 ) {
     internal var widthColumns = 0
         private set
@@ -35,8 +35,7 @@ class IdeHoverDocumentation(
         if (cachedColumns == columns) return cachedLines
         val content =
             buildList {
-                val link = info.returnTypeLink
-                val type = link?.takeIf { showingType }
+                val type = info.typeLinks.getOrNull(index)
                 if (type != null) {
                     add(IdeDocumentationLine(listOf(IdeDocumentationSpan("< Back", IdeColors.ACCENT, HoverAction.Back))))
                 }
@@ -51,21 +50,20 @@ class IdeHoverDocumentation(
                         ),
                     )
                 } else {
-                    val target = link?.name
-                    val start = if (type == null) signature.lastIndexOf(": ") + 2 else 0
+                    val actions = mutableMapOf<Int, HoverAction.Type>()
+                    info.typeLinks.forEachIndexed { target, link ->
+                        if (link.owner == index) actions[link.offset] = HoverAction.Type(target)
+                    }
+                    if (type != null) actions[signature.indexOf(type.name)] = HoverAction.Type(index)
                     var offset = 0
-                    var linked = false
                     for (line in signature.lines()) {
                         val code = IdeKDocPresentation.codeLine(line)
                         val spans =
                             code.spans.map { span ->
-                                val matches =
-                                    !linked && span.text == target &&
-                                        (type != null || (start > 1 && offset == start))
+                                val action = actions[offset]
                                 offset += span.text.length
-                                if (matches) {
-                                    linked = true
-                                    span.copy(color = IdeColors.ACCENT, action = HoverAction.Type)
+                                if (action != null && span.text == info.typeLinks[action.index].name) {
+                                    span.copy(action = action)
                                 } else {
                                     span
                                 }

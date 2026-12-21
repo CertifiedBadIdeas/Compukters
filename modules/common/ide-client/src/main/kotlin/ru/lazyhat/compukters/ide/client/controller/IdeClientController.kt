@@ -885,7 +885,7 @@ class IdeClientController(
             }
 
             is IdeCommand.OpenHoverType -> {
-                analysisCoordinator?.hoverTypeTarget(command.hover)?.let { target ->
+                analysisCoordinator?.hoverTypeTarget(command.hover, command.index)?.let { target ->
                     latestDeclarationOperation = nextOperationId++
                     navigateToDeclaration(target)
                     refreshAnalysisState()

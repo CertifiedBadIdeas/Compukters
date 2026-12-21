@@ -85,6 +85,7 @@ object IdeRenderer {
         peripheralPicker: IdePeripheralPickerView? = null,
         hoverScroll: Int = 0,
         hoverDocumentation: IdeHoverDocumentation? = null,
+        hoverControlDown: Boolean = false,
         blockLookup: (String) -> IdeBlock? = { null },
     ): IdeDrawModel {
         val output =
@@ -105,6 +106,8 @@ object IdeRenderer {
                 hoverScroll,
                 hoverDocumentation,
             )
+        if (pointerX != null && pointerY != null) output.hoverPointer = pointerX to pointerY
+        output.hoverControlDown = hoverControlDown
         output.blockLookup = blockLookup
         if (state.page == IdePageState.Opening) {
             output.background()

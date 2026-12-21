@@ -1193,9 +1193,10 @@ class IdeRendererStateTest {
                 val link =
                     ru.lazyhat.compukters.ide.analysis.HoverTypeLink(
                         "ArmResult",
-                        "class ArmResult",
+                        "class ArmResult(error: ArmError?)",
                         "Action result.",
                         DeclarationLocation.Source(DeclarationOrigin.Project, path, range),
+                        "fun release(old: ArmResult): ".length,
                     )
                 IdeSemanticInteraction
                     .Hover(
@@ -1206,31 +1207,59 @@ class IdeRendererStateTest {
                             "ArmResult",
                             "fun release(old: ArmResult): ArmResult",
                             null,
-                            returnTypeLink = link,
+                            typeLinks =
+                                listOf(
+                                    link,
+                                    link.copy(
+                                        name = "ArmError",
+                                        signature = "enum class ArmError",
+                                        offset = link.signature.indexOf("ArmError"),
+                                        owner = 0,
+                                    ),
+                                ),
                         ),
                     ).also(viewport::admit)
             }
 
-        fun render() =
-            IdeRenderer.extract(
-                workspaceState(editor, IdeBuildState.Idle),
-                geometry(),
-                hoverDocumentation = viewport.documentation,
-            )
+        fun render(
+            pointer: IdeRect? = null,
+            control: Boolean = false,
+        ) = IdeRenderer.extract(
+            workspaceState(editor, IdeBuildState.Idle),
+            geometry(),
+            hoverDocumentation = viewport.documentation,
+            pointerX = pointer?.left,
+            pointerY = pointer?.top,
+            hoverControlDown = control,
+        )
         val method = render()
         val target = method.hoverActions.keys.single()
         assertEquals(method.text.last { it.value == "ArmResult" }.x, target.left)
-        assertNotNull(viewport.activate(HoverAction.Type, true))
+        val underline = target.copy(top = target.bottom - 1)
+        val plain = method.text.last { it.value == "ArmResult" }.color
+        assertTrue(plain != IdeColors.ACCENT)
+        assertFalse(method.fills.any { it.bounds == underline })
+        val pointed = render(target)
+        assertTrue(pointed.fills.any { it.bounds == underline })
+        assertEquals(plain, pointed.text.last { it.value == "ArmResult" }.color)
+        assertEquals(IdeColors.ACCENT, render(target, true).text.last { it.value == "ArmResult" }.color)
+        assertNotNull(viewport.activate(HoverAction.Type(0), true))
         viewport.move(2)
-        viewport.activate(HoverAction.Type, false)
+        viewport.activate(HoverAction.Type(0), false)
         val type = render()
         assertTrue(HoverAction.Back in type.hoverActions.values)
         assertTrue(type.text.any { it.value == "Action result." })
+        assertTrue(HoverAction.Type(1) in type.hoverActions.values)
+        assertNotNull(viewport.activate(HoverAction.Type(1), true))
+        viewport.activate(HoverAction.Type(1), false)
+        assertTrue(render().text.any { it.value == "ArmError" })
+        viewport.activate(HoverAction.Back, false)
+        assertEquals(type.hoverActions, render().hoverActions)
         viewport.activate(HoverAction.Back, false)
         assertEquals(2, viewport.scroll)
         assertEquals(method.hoverActions, render().hoverActions)
         viewport.admit(null)
-        assertEquals(null, viewport.activate(HoverAction.Type, true))
+        assertEquals(null, viewport.activate(HoverAction.Type(0), true))
     }
 
     @Test

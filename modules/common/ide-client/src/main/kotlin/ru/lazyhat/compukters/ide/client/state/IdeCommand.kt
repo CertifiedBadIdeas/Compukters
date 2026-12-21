@@ -285,6 +285,7 @@ sealed interface IdeCommand {
 
     data class OpenHoverType(
         val hover: ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction.Hover,
+        val index: Int,
     ) : IdeCommand
 
     data object ControlReleased : IdeCommand

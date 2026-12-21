@@ -336,7 +336,7 @@ class IdeScreenController(
                 }
             if (action != null) {
                 hoverViewport.activate(action, controlDown || uiEvent.modifiers() and IdeModifier.CONTROL != 0)?.let {
-                    controller.dispatch(IdeCommand.OpenHoverType(it))
+                    if (action is HoverAction.Type) controller.dispatch(IdeCommand.OpenHoverType(it, action.index))
                 }
             }
             return true
@@ -835,6 +835,7 @@ class IdeScreenController(
                 blockLookup = resourceLookup,
                 prompt = prompt.state,
                 hoverScroll = hoverViewport.scroll,
+                hoverControlDown = controlDown,
                 hoverDocumentation = hoverViewport.documentation,
                 statusDetails = if (viewport.supported && geometry.supported) overlays.details.view(geometry.panel) else null,
                 quickOpen = if (viewport.supported && geometry.supported) quickOpen.view(geometry.panel) else null,

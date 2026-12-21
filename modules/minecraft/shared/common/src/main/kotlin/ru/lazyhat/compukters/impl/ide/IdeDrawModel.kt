@@ -255,7 +255,13 @@ data class IdeHitTarget(
     val isProjectSwitcherControl: Boolean get() = focusGroup == IdeFocusGroup.ProjectSwitcher || action == IdeHitAction.ProjectSwitcher
 }
 
-enum class HoverAction { Type, Back }
+sealed interface HoverAction {
+    data class Type(
+        val index: Int,
+    ) : HoverAction
+
+    data object Back : HoverAction
+}
 
 data class IdeDrawModel(
     val panels: List<IdePanelDraw>,

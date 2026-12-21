@@ -284,8 +284,10 @@ editing or deleting one copy does not change another computer or a running progr
 | Ctrl+Alt+L | Reformat the active Kotlin source |
 | Alt+Left / Alt+Right | Navigate backward / forward |
 
-Hover a call such as `arm.release()` and click the underlined return type to read its documentation.
-Use **Back** inside the card to return to the method. Ctrl-click the type to open its declaration.
+Hover a call such as `arm.release()` and move the pointer over a parameter or return type.
+An underline marks the type under the pointer. Click to inspect it, then follow constructor parameters
+such as `ArmResult` → `ArmError`. **Back** restores the previous card and scroll position.
+Holding Ctrl turns the hovered link blue. Ctrl-click to open its declaration.
 Links appear when the analyzer can locate the source in the project or an attached library.
 
 ## Current boundaries
