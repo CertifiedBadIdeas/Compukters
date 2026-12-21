@@ -3160,6 +3160,27 @@ class IdeRendererStateTest {
         assertEquals(listOf("#c:ingts"), results("#c:ingts", SemanticCategory.BlockSelector))
     }
 
+    @Test
+    fun `partial tag preview does not cover the completion list`() {
+        val text = "val id = \"#c:gem\""
+        val editor = semanticEditor(text, caretUtf16 = text.length - 1) { _, _ -> IdeSemanticInteraction.None }
+        val state = workspaceState(editor, IdeBuildState.Idle)
+        val index = IdeResourceIndex(emptyMap())
+        val icon =
+            IdeRenderer
+                .extract(state, geometry(), blockLookup = index::lookup)
+                .icons
+                .first { it.kind == IdeIconKind.Resolve }
+                .bounds
+
+        fun frame(list: ResourceSuggestions?) =
+            IdeRenderer.extract(state, geometry(), pointerX = icon.left, pointerY = icon.top, resources = list, blockLookup = index::lookup)
+        assertTrue(frame(null).text.any { it.value == "Unknown tag" })
+        val result = frame(ResourceSuggestions(listOf(IdeBlock("#c:gems", null, { "Gems" }, null, false)), 0))
+        assertTrue(result.resourceRows.isNotEmpty())
+        assertFalse(result.text.any { it.value == "Unknown tag" })
+    }
+
     private fun semanticEditor(
         source: String,
         find: IdeFindView? = null,

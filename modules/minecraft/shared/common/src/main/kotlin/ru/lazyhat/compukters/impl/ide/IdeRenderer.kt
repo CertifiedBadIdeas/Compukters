@@ -1001,6 +1001,7 @@ object IdeRenderer {
             pointerX: Int,
             pointerY: Int,
         ) {
+            if (resourceRows.isNotEmpty()) return
             val minimumLayer =
                 when {
                     panels.any { it.zIndex == IdeDrawLayers.Z_TOOL_WINDOW } -> IdeDrawLayers.Z_TOOL_WINDOW
