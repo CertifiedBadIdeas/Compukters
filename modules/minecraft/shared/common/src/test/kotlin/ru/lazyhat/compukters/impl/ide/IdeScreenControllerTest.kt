@@ -676,6 +676,7 @@ class IdeScreenControllerTest {
             fixture.ui.tick()
             fixture.ui.tick()
             fixture.ui.removed()
+            fixture.ui.mouseMoved(120.0, 100.0)
             fixture.ui.tick()
             assertEquals(1, fixture.host.restored)
             assertEquals(1, fixture.host.closed)
@@ -689,6 +690,7 @@ class IdeScreenControllerTest {
             fixture.controller.close()
             repeat(3) { fixture.ui.tick() }
             fixture.ui.removed()
+            fixture.ui.mouseMoved(120.0, 100.0)
             assertEquals(0, fixture.host.restored)
             assertEquals(1, fixture.host.closed)
             assertEquals(1, fixture.host.abandoned)
@@ -699,6 +701,7 @@ class IdeScreenControllerTest {
     fun `removed screen ignores later ticks without restoring its parent`() {
         Fixture().use { fixture ->
             fixture.ui.removed()
+            fixture.ui.mouseMoved(120.0, 100.0)
             repeat(3) { fixture.ui.tick() }
             assertEquals(0, fixture.host.restored)
             assertEquals(1, fixture.host.closed)

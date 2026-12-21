@@ -200,6 +200,7 @@ class IdeScreenController(
         event: IdePointerInput,
         doubleClick: Boolean,
     ): Boolean {
+        if (sessionClosed || controller.isClosed()) return false
         input.endTextSelection()
         val viewport = viewport()
         val uiEvent = event.map(viewport)
@@ -386,6 +387,7 @@ class IdeScreenController(
     }
 
     fun mouseDragged(event: IdePointerInput): Boolean {
+        if (sessionClosed || controller.isClosed()) return false
         val viewport = viewport()
         if (!viewport.supported) return true
         val uiEvent = event.map(viewport)
@@ -415,6 +417,7 @@ class IdeScreenController(
     }
 
     fun mouseReleased(event: IdePointerInput): Boolean {
+        if (sessionClosed || controller.isClosed()) return false
         projectSearch.release()
         input.endTextSelection()
         if (resizingDevices) {
@@ -462,6 +465,7 @@ class IdeScreenController(
         scrollX: Double,
         scrollY: Double,
     ): Boolean {
+        if (sessionClosed || controller.isClosed()) return false
         val viewport = viewport()
         if (!viewport.supported) return true
         val uiMouseX = viewport.toVirtualX(mouseX)
@@ -507,6 +511,7 @@ class IdeScreenController(
         mouseX: Double,
         mouseY: Double,
     ) {
+        if (sessionClosed || controller.isClosed()) return
         val viewport = viewport()
         if (viewport.supported) {
             val uiX = viewport.toVirtualX(mouseX)
@@ -527,6 +532,7 @@ class IdeScreenController(
     }
 
     fun keyPressed(event: IdeKeyInput): Boolean {
+        if (sessionClosed || controller.isClosed()) return false
         shortcutKey = null
         val handled = routeKey(event)
         // Minecraft may recognize paste from the live keyboard state even when the
@@ -605,6 +611,7 @@ class IdeScreenController(
     }
 
     fun keyReleased(event: IdeKeyInput): Boolean {
+        if (sessionClosed || controller.isClosed()) return false
         if (event.key == shortcutKey) shortcutKey = null
         if (event.key == IdeKeyCode.LEFT_CONTROL || event.key == IdeKeyCode.RIGHT_CONTROL) controlDown = false
         if (!viewport().supported) return true
@@ -615,6 +622,7 @@ class IdeScreenController(
     }
 
     fun charTyped(event: IdeCharacterInput): Boolean {
+        if (sessionClosed || controller.isClosed()) return false
         // Some input backends emit a text event for the letter of a handled shortcut.
         val shortcut = shortcutKey
         shortcutKey = null
