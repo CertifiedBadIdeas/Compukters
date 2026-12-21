@@ -121,6 +121,7 @@ internal class IdeEditorPopups(
         val available = availableHeight - 2 * IdeMetrics.TOOLTIP_Y
         val preview =
             hover.info.resourceId
+                ?.takeUnless { output.hoverDocumentation?.showingType == true }
                 ?.let(output.blockLookup)
                 ?.let { IdeResourceCard(it, output, font) }
                 ?.takeIf { geometry.editor.width >= 96 && it.height + 2 * font.cellHeight <= available }
@@ -194,7 +195,20 @@ internal class IdeEditorPopups(
             }
             for (span in line.spans) {
                 output.code(IdeTextKind.Hover, span.text, x, y, span.color, popup.bounds, z = Z_POPUP_TEXT)
-                x += visualColumns(span.text) * font.cellWidth
+                val end = x + visualColumns(span.text) * font.cellWidth
+                span.action?.let { action ->
+                    val top = y - font.glyphDrawOffsetY
+                    output.hoverActions[IdeRect(x, top, end, top + font.cellHeight)] = action
+                    output.fill(
+                        IdeFillDraw(
+                            IdeFillKind.Border,
+                            IdeRect(x, top + font.cellHeight - 1, end, top + font.cellHeight),
+                            span.color,
+                            Z_POPUP_TEXT,
+                        ),
+                    )
+                }
+                x = end
             }
         }
         if (scrolling) {

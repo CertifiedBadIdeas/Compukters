@@ -783,6 +783,15 @@ class IdeAnalysisCoordinator(
         future.whenComplete { result, failure -> acceptPointer(request, result, failure) }
     }
 
+    fun hoverTypeTarget(hover: IdeSemanticInteraction.Hover): IdeDeclarationTarget? =
+        synchronized(lock) {
+            val active = publishedState.get() as? IdeAnalysisState.Active ?: return null
+            if (closed || active.interaction != hover || !sameAnchor(active, hover.anchor)) return null
+            val location = hover.info.returnTypeLink?.location ?: return null
+            val outcome = declarationOutcome(hover.anchor, listOf(location), publishChooser = false)
+            (outcome as? IdeDeclarationOutcome.Targets)?.values?.singleOrNull()
+        }
+
     fun controlReleased() {
         val current = synchronized(lock) { pointer?.takeIf(PointerInteraction::controlDown) } ?: return
         pointerMoved(current.anchor.tokenRange, current.anchor.offsetUtf16, controlDown = false)

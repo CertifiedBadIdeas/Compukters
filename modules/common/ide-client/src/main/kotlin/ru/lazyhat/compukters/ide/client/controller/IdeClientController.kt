@@ -884,6 +884,15 @@ class IdeClientController(
                 goToDeclaration(command.offsetUtf16)
             }
 
+            is IdeCommand.OpenHoverType -> {
+                analysisCoordinator?.hoverTypeTarget(command.hover)?.let { target ->
+                    latestDeclarationOperation = nextOperationId++
+                    navigateToDeclaration(target)
+                    refreshAnalysisState()
+                    publishWorkspace()
+                }
+            }
+
             IdeCommand.ControlReleased -> {
                 analysisCoordinator?.controlReleased()
                 refreshAnalysisState()

@@ -23,6 +23,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
 /** Hover navigation is local presentation state, reset with the analyzed declaration. */
 internal class IdeHoverViewport {
     private var hover: IdeSemanticInteraction.Hover? = null
+    private var originalScroll = 0
     var scroll = 0
         private set
     var documentation: IdeHoverDocumentation? = null
@@ -33,6 +34,27 @@ internal class IdeHoverViewport {
         hover = value
         scroll = 0
         documentation = value?.let { IdeHoverDocumentation(it.info) }
+    }
+
+    fun activate(
+        action: HoverAction,
+        control: Boolean,
+    ): IdeSemanticInteraction.Hover? {
+        val current = hover ?: return null
+        val doc = documentation ?: return null
+        if (current.info.returnTypeLink == null) return null
+        if (action == HoverAction.Type && (control || doc.showingType)) return current
+        if (action == HoverAction.Back) {
+            if (doc.showingType) {
+                documentation = IdeHoverDocumentation(current.info)
+                scroll = originalScroll
+            }
+        } else {
+            originalScroll = scroll
+            scroll = 0
+            documentation = IdeHoverDocumentation(current.info, showingType = true)
+        }
+        return null
     }
 
     fun move(position: Int) {

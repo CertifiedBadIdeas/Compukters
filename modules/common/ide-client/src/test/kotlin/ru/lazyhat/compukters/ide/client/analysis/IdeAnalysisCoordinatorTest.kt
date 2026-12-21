@@ -774,6 +774,25 @@ class IdeAnalysisCoordinatorTest {
     }
 
     @Test
+    fun `hover type navigation refuses a dismissed or replaced card`() {
+        val fixture = fixture("val answer = 42")
+        val active = fixture.open()
+        val token = EditorRange(4, 10)
+        val link =
+            ru.lazyhat.compukters.ide.analysis
+                .HoverTypeLink("Int", "class Int", null, projectLocation(4, 10))
+        fixture.coordinator.pointerMoved(token, 6, false)
+        val info = EditorExpressionInfo(path(), token, "Int", "val answer: Int", DeclarationOrigin.Project, returnTypeLink = link)
+        fixture.requests.completeHover(
+            AnalysisClientResult.Success(AnalysisResult.ExpressionInfo.create(active.identity, info, mapOf(path() to 64))),
+        )
+        val hover = assertIs<IdeSemanticInteraction.Hover>(activeState(fixture).interaction)
+        assertEquals(IdeDeclarationTarget.Project(ProjectPath.file("src/main.kt"), token), fixture.coordinator.hoverTypeTarget(hover))
+        fixture.coordinator.pointerMoved(null, null, false)
+        assertEquals(null, fixture.coordinator.hoverTypeTarget(hover))
+    }
+
+    @Test
     fun `confirmed Ctrl probe is reused for declaration navigation`() {
         val fixture = fixture("val answer = 42")
         val active = fixture.open()

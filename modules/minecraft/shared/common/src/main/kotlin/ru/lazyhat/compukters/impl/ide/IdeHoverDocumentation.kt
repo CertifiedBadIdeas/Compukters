@@ -24,6 +24,7 @@ import ru.lazyhat.compukters.ide.analysis.EditorExpressionInfo
 /** One screen owns one documentation layout; repeated frames do not reparse long KDoc. */
 class IdeHoverDocumentation(
     val info: EditorExpressionInfo,
+    internal val showingType: Boolean = false,
 ) {
     internal var widthColumns = 0
         private set
@@ -34,7 +35,12 @@ class IdeHoverDocumentation(
         if (cachedColumns == columns) return cachedLines
         val content =
             buildList {
-                val signature = info.signature
+                val link = info.returnTypeLink
+                val type = link?.takeIf { showingType }
+                if (type != null) {
+                    add(IdeDocumentationLine(listOf(IdeDocumentationSpan("< Back", IdeColors.ACCENT, HoverAction.Back))))
+                }
+                val signature = type?.signature ?: info.signature
                 if (signature == null) {
                     add(
                         IdeDocumentationLine(
@@ -45,13 +51,34 @@ class IdeHoverDocumentation(
                         ),
                     )
                 } else {
-                    signature.lines().forEach { add(IdeKDocPresentation.codeLine(it).copy(code = false)) }
+                    val target = link?.name
+                    val start = if (type == null) signature.lastIndexOf(": ") + 2 else 0
+                    var offset = 0
+                    var linked = false
+                    for (line in signature.lines()) {
+                        val code = IdeKDocPresentation.codeLine(line)
+                        val spans =
+                            code.spans.map { span ->
+                                val matches =
+                                    !linked && span.text == target &&
+                                        (type != null || (start > 1 && offset == start))
+                                offset += span.text.length
+                                if (matches) {
+                                    linked = true
+                                    span.copy(color = IdeColors.ACCENT, action = HoverAction.Type)
+                                } else {
+                                    span
+                                }
+                            }
+                        add(code.copy(spans = spans, code = false))
+                        offset++
+                    }
                 }
-                info.documentation?.takeIf { it.isNotBlank() }?.let {
+                (if (type != null) type.documentation else info.documentation)?.takeIf { it.isNotBlank() }?.let {
                     add(IdeDocumentationLine(emptyList(), divider = true))
                     addAll(IdeKDocPresentation.lines(it))
                 }
-                info.origin?.let { origin ->
+                (type?.location?.origin ?: info.origin)?.let { origin ->
                     val label =
                         when (origin) {
                             DeclarationOrigin.Project -> "Project source"

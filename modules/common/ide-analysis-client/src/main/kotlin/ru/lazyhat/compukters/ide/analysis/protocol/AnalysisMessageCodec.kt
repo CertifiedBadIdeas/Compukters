@@ -46,6 +46,7 @@ import ru.lazyhat.compukters.ide.analysis.EditorDiagnosticSeverity
 import ru.lazyhat.compukters.ide.analysis.EditorExpressionInfo
 import ru.lazyhat.compukters.ide.analysis.EditorParameterInfo
 import ru.lazyhat.compukters.ide.analysis.EditorPresentationLimits
+import ru.lazyhat.compukters.ide.analysis.HoverTypeLink
 import ru.lazyhat.compukters.ide.analysis.ImportQuickFix
 import ru.lazyhat.compukters.ide.analysis.MAX_RENAME_NAME_BYTES
 import ru.lazyhat.compukters.ide.analysis.MethodUsageCount
@@ -517,7 +518,13 @@ private fun validateResult(
 
         is AnalysisResult.ExpressionInfo -> {
             require(query is AnalysisQuery.ExpressionInfo) { "analysis result kind does not match its query" }
-            AnalysisResult.ExpressionInfo.create(result.identity, result.value, sourceLengths, limits.resultLimits())
+            AnalysisResult.ExpressionInfo.create(
+                result.identity,
+                result.value,
+                sourceLengths,
+                limits.resultLimits(),
+                context.platformSourceLengthsUtf16,
+            )
         }
 
         is AnalysisResult.ParameterInfo -> {
@@ -866,6 +873,13 @@ private class MessageSink {
             nullableOrigin(info.origin)
             nullableString(info.documentation)
             nullableString(info.resourceId)
+            u8(if (info.returnTypeLink == null) 0 else 1)
+            info.returnTypeLink?.let { link ->
+                string(link.name)
+                string(link.signature)
+                nullableString(link.documentation)
+                locations(listOf(link.location))
+            }
         }
     }
 
@@ -1215,7 +1229,13 @@ private class MessageSource(
             }
 
             ResultKind.ExpressionInfo -> {
-                AnalysisResult.ExpressionInfo.create(identity, nullableExpressionInfo(), sourceLengths, context.limits.resultLimits())
+                AnalysisResult.ExpressionInfo.create(
+                    identity,
+                    nullableExpressionInfo(),
+                    sourceLengths,
+                    context.limits.resultLimits(),
+                    context.platformSourceLengthsUtf16,
+                )
             }
 
             ResultKind.ParameterInfo -> {
@@ -1330,6 +1350,14 @@ private class MessageSource(
                 nullableOrigin(),
                 nullableString(context.limits.detailTextBytes),
                 nullableString(context.limits.detailTextBytes),
+                optional {
+                    HoverTypeLink(
+                        string(context.limits.detailTextBytes),
+                        string(context.limits.detailTextBytes),
+                        nullableString(context.limits.detailTextBytes),
+                        requireNotNull(locations(1).singleOrNull() as? DeclarationLocation.Source),
+                    )
+                },
             )
         }
 

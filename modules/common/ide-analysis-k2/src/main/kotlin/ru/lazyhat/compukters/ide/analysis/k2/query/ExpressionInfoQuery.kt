@@ -26,6 +26,7 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.base.KaConstantValue
 import org.jetbrains.kotlin.analysis.api.components.evaluate
+import org.jetbrains.kotlin.analysis.api.components.expandedSymbol
 import org.jetbrains.kotlin.analysis.api.components.expressionType
 import org.jetbrains.kotlin.analysis.api.components.render
 import org.jetbrains.kotlin.analysis.api.components.resolveSymbol
@@ -49,7 +50,10 @@ import org.jetbrains.kotlin.types.Variance
 import ru.lazyhat.compukters.ide.analysis.AnalysisQuery
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
 import ru.lazyhat.compukters.ide.analysis.AnalysisResultLimits
+import ru.lazyhat.compukters.ide.analysis.DeclarationLocation
+import ru.lazyhat.compukters.ide.analysis.DeclarationOrigin
 import ru.lazyhat.compukters.ide.analysis.EditorExpressionInfo
+import ru.lazyhat.compukters.ide.analysis.HoverTypeLink
 import ru.lazyhat.compukters.ide.analysis.k2.standalone.AdmittedK2Snapshot
 import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisLimits
 import ru.lazyhat.compukters.ide.editor.EditorRange
@@ -84,6 +88,25 @@ internal object ExpressionInfoQuery {
         KaDeclarationRendererForSource.WITH_SHORT_NAMES.with {
             returnTypeFilter = KaCallableReturnTypeFilter.ALWAYS
         }
+
+    @OptIn(KaExperimentalApi::class)
+    private fun KaSession.typeLink(
+        symbol: KaDeclarationSymbol?,
+        snapshot: AdmittedK2Snapshot,
+        limit: Int,
+    ): HoverTypeLink? {
+        val type = (symbol as? KaCallableSymbol)?.returnType?.expandedSymbol ?: return null
+        val name = type.name?.asString() ?: return null
+        val mapped = DeclarationOriginMapper.run { map(type, snapshot) } ?: return null
+        val location =
+            when (mapped) {
+                is MappedDeclaration.Location -> mapped.value
+                is MappedDeclaration.PlatformTarget -> DeclarationOriginMapper.resolvePlatformSource(mapped, snapshot)
+            } as? DeclarationLocation.Source ?: return null
+        val signature = type.render(hoverDeclarationRenderer)
+        if (signature.toByteArray().size > limit) return null
+        return HoverTypeLink(name, signature, SymbolDocumentation.run { documentation(type, snapshot, limit) }, location)
+    }
 
     @OptIn(KaExperimentalApi::class)
     fun execute(
@@ -145,6 +168,7 @@ internal object ExpressionInfoQuery {
                                     .run { map(declarationSymbol, snapshot) }
                                     ?.let { mapped -> DeclarationOriginMapper.run { mapped.origin() } },
                             resourceId = resourceId(declaration, limits.detailTextBytes),
+                            returnTypeLink = typeLink(declarationSymbol, snapshot, limits.detailTextBytes),
                             documentation = SymbolDocumentation.run { documentation(declarationSymbol, snapshot, limits.detailTextBytes) },
                         )
                     }
@@ -178,6 +202,7 @@ internal object ExpressionInfoQuery {
                         EditorRange(expression.textRange.startOffset, expression.textRange.endOffset),
                         rendered,
                         signature = signature,
+                        returnTypeLink = typeLink(symbol, snapshot, limits.detailTextBytes),
                         origin = origin,
                         resourceId =
                             if (expression is KtStringTemplateExpression) {
@@ -194,6 +219,11 @@ internal object ExpressionInfoQuery {
             info,
             snapshot.sourceLengthsUtf16,
             AnalysisResultLimits(maxDetailUtf8Bytes = limits.detailTextBytes),
+            platformSourceLengthsUtf16 =
+                (info?.returnTypeLink?.location?.origin as? DeclarationOrigin.Platform)
+                    ?.let { origin ->
+                        mapOf(origin.identity to snapshot.platformSourceFiles.mapValues { it.value.textLength })
+                    }.orEmpty(),
         )
     }
 }

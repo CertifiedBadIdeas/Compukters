@@ -255,6 +255,8 @@ data class IdeHitTarget(
     val isProjectSwitcherControl: Boolean get() = focusGroup == IdeFocusGroup.ProjectSwitcher || action == IdeHitAction.ProjectSwitcher
 }
 
+enum class HoverAction { Type, Back }
+
 data class IdeDrawModel(
     val panels: List<IdePanelDraw>,
     val text: List<IdeTextDraw>,
@@ -264,6 +266,7 @@ data class IdeDrawModel(
     val icons: List<IdeIconDraw>,
     val scrollbars: List<IdeScrollbar> = emptyList(),
     val hoverBounds: IdeRect? = null,
+    val hoverActions: Map<IdeRect, HoverAction> = emptyMap(),
     val hoverScrollMaximum: Int = 0,
     val bottomScrollMaximum: Int = 0,
     val gitScrollMaximum: Int? = null,

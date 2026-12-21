@@ -158,6 +158,21 @@ class ExpressionInfoQueryTest {
     }
 
     @Test
+    fun `call and declaration link to the exact return type`() {
+        val source = "/** Result docs */ class ArmResult\nfun release(): ArmResult = ArmResult()\nfun main() { release() }"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            for (offset in listOf(source.indexOf("release"), source.lastIndexOf("release"))) {
+                val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), offset)
+                val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value)
+                val link = assertNotNull(info.returnTypeLink)
+                assertEquals("ArmResult", link.name)
+                assertEquals(source.indexOf("ArmResult"), link.location.range.startUtf16)
+                assertEquals("Result docs", link.documentation)
+            }
+        }
+    }
+
+    @Test
     fun `hover on type names stays within the selected type instead of the enclosing function`() {
         val source =
             """
@@ -862,6 +877,20 @@ class ExpressionInfoQueryTest {
                 ) as AnalysisResult.ExpressionInfo
 
             assertEquals(DeclarationOrigin.Project, assertNotNull(result.value).origin)
+        }
+    }
+
+    @Test
+    fun `release links to the attached ArmResult source`() {
+        val source = "import compukter.drone.Manipulator\nfun main() { Manipulator.current.release() }"
+        K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
+            val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), source.indexOf("release"))
+            val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value)
+            val link = assertNotNull(info.returnTypeLink, info.toString())
+            assertEquals("ArmResult", link.name)
+            assertEquals("compukter:core", assertIs<DeclarationOrigin.Platform>(link.location.origin).identity.name)
+            val file = fixture.snapshot.platformSourceFiles.getValue(link.location.path)
+            assertEquals("ArmResult", file.text.substring(link.location.range.startUtf16, link.location.range.endUtf16))
         }
     }
 

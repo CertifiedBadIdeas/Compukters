@@ -317,7 +317,30 @@ class IdeScreenController(
                 scrollModel.scrollbars
             }
         if (uiEvent.button() == 0 && scrollbarInteraction.press(bars, uiEvent.x(), uiEvent.y(), ::moveScrollbar)) return true
-        if (scrollModel.hoverBounds?.contains(uiEvent.x(), uiEvent.y()) == true) return true
+        if (scrollModel.hoverBounds?.contains(uiEvent.x(), uiEvent.y()) == true) {
+            val action =
+                when (uiEvent.button()) {
+                    0 -> {
+                        scrollModel.hoverActions.entries
+                            .firstOrNull { it.key.contains(uiEvent.x(), uiEvent.y()) }
+                            ?.value
+                    }
+
+                    3 -> {
+                        HoverAction.Back
+                    }
+
+                    else -> {
+                        null
+                    }
+                }
+            if (action != null) {
+                hoverViewport.activate(action, controlDown || uiEvent.modifiers() and IdeModifier.CONTROL != 0)?.let {
+                    controller.dispatch(IdeCommand.OpenHoverType(it))
+                }
+            }
+            return true
+        }
         val pointerContext = pointerContext(geometry)
         if (input.explorerPressed(uiEvent.x(), uiEvent.y(), uiEvent.modifiers(), pointerContext)) {
             focusArea = IdeFocusArea.Editor

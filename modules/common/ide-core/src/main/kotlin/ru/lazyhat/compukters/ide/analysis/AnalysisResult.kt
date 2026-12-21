@@ -40,6 +40,13 @@ data class AnalysisResultLimits(
     }
 }
 
+data class HoverTypeLink(
+    val name: String,
+    val signature: String,
+    val documentation: String?,
+    val location: DeclarationLocation.Source,
+)
+
 data class EditorExpressionInfo(
     val path: VirtualSourcePath,
     val range: EditorRange,
@@ -48,6 +55,7 @@ data class EditorExpressionInfo(
     val origin: DeclarationOrigin?,
     val documentation: String? = null,
     val resourceId: String? = null,
+    val returnTypeLink: HoverTypeLink? = null,
 ) {
     init {
         VirtualSourcePath.kotlin(path.value)
@@ -163,6 +171,7 @@ sealed interface AnalysisResult {
                 value: EditorExpressionInfo?,
                 sourceLengthsUtf16: Map<VirtualSourcePath, Int>,
                 limits: AnalysisResultLimits = AnalysisResultLimits(),
+                platformSourceLengthsUtf16: Map<AnalysisModuleIdentity, Map<VirtualSourcePath, Int>> = emptyMap(),
             ): ExpressionInfo {
                 val sourceLengths = validateSourceLengths(sourceLengthsUtf16)
                 value?.let { info ->
@@ -170,6 +179,16 @@ sealed interface AnalysisResult {
                     require(strictUtf8Size(info.renderedType) <= limits.maxDetailUtf8Bytes) { "rendered type exceeds limit" }
                     info.signature?.let { signature ->
                         require(strictUtf8Size(signature) <= limits.maxDetailUtf8Bytes) { "expression signature exceeds limit" }
+                    }
+                    info.returnTypeLink?.let { link ->
+                        require(link.name.isNotBlank() && link.signature.isNotBlank())
+                        require(
+                            listOfNotNull(link.name, link.signature, link.documentation).all {
+                                strictUtf8Size(it) <=
+                                    limits.maxDetailUtf8Bytes
+                            },
+                        )
+                        validateLocations(listOf(link.location), sourceLengths, platformSourceLengthsUtf16, allowUnavailable = false)
                     }
                     info.resourceId?.let {
                         require(strictUtf8Size(it) <= limits.maxDetailUtf8Bytes) { "resource ID exceeds limit" }

@@ -95,6 +95,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   Hover cards highlight Kotlin signatures, separate documentation and origin, and fit short types.
   Type names in signatures show their own declarations. Comments no longer show the enclosing function’s return type.
   Hover cards stay open over resource ID separators and when pressing Ctrl on the same token or inside the card.
+  Click an underlined return type to inspect its documentation, use Back to restore the previous card,
+  or Ctrl-click to open the declaration. Closing the IDE safely ignores late mouse and keyboard events.
   Read-only library sources support semantic colors, hover and declaration navigation.
   Library diagnostics stay hidden.
   Status details follow the current activity while open. Analysis warnings clear on recovery.

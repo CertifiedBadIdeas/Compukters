@@ -24,6 +24,7 @@ import ru.lazyhat.compukters.ide.documentation.KDocTagKind
 internal data class IdeDocumentationSpan(
     val text: String,
     val color: Int = IdeColors.TEXT,
+    val action: HoverAction? = null,
 )
 
 internal data class IdeDocumentationLine(
@@ -83,7 +84,7 @@ internal object IdeKDocPresentation {
                     val expanded = span.text.replace("\t", "    ")
                     val start = maxOf(range.startUtf16, offset)
                     val end = minOf(range.endUtf16, offset + expanded.length)
-                    if (start < end) spans += IdeDocumentationSpan(expanded.substring(start - offset, end - offset), span.color)
+                    if (start < end) spans += span.copy(text = expanded.substring(start - offset, end - offset))
                     offset += expanded.length
                 }
                 line.copy(spans = spans)

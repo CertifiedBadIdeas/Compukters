@@ -1185,6 +1185,55 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `return type link opens its own card and back restores the original hover`() {
+        val range = EditorRange(0, 7)
+        val viewport = IdeHoverViewport()
+        val editor =
+            semanticEditor("release()") { identity, path ->
+                val link =
+                    ru.lazyhat.compukters.ide.analysis.HoverTypeLink(
+                        "ArmResult",
+                        "class ArmResult",
+                        "Action result.",
+                        DeclarationLocation.Source(DeclarationOrigin.Project, path, range),
+                    )
+                IdeSemanticInteraction
+                    .Hover(
+                        IdeSemanticAnchor(identity, path, 0, 0, range),
+                        EditorExpressionInfo(
+                            path,
+                            range,
+                            "ArmResult",
+                            "fun release(old: ArmResult): ArmResult",
+                            null,
+                            returnTypeLink = link,
+                        ),
+                    ).also(viewport::admit)
+            }
+
+        fun render() =
+            IdeRenderer.extract(
+                workspaceState(editor, IdeBuildState.Idle),
+                geometry(),
+                hoverDocumentation = viewport.documentation,
+            )
+        val method = render()
+        val target = method.hoverActions.keys.single()
+        assertEquals(method.text.last { it.value == "ArmResult" }.x, target.left)
+        assertNotNull(viewport.activate(HoverAction.Type, true))
+        viewport.move(2)
+        viewport.activate(HoverAction.Type, false)
+        val type = render()
+        assertTrue(HoverAction.Back in type.hoverActions.values)
+        assertTrue(type.text.any { it.value == "Action result." })
+        viewport.activate(HoverAction.Back, false)
+        assertEquals(2, viewport.scroll)
+        assertEquals(method.hoverActions, render().hoverActions)
+        viewport.admit(null)
+        assertEquals(null, viewport.activate(HoverAction.Type, true))
+    }
+
+    @Test
     fun `variable preview shares the Kotlin panel and suppresses unrelated line hints`() {
         val id = "minecraft:furnace"
         val range = EditorRange(4, 11)

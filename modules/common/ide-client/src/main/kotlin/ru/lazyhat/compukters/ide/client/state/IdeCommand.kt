@@ -283,6 +283,10 @@ sealed interface IdeCommand {
         val offsetUtf16: Int? = null,
     ) : IdeCommand
 
+    data class OpenHoverType(
+        val hover: ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction.Hover,
+    ) : IdeCommand
+
     data object ControlReleased : IdeCommand
 
     data class MoveDeclarationChoice(
