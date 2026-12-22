@@ -335,9 +335,9 @@ class VmSession private constructor(
         store.saveCheckpoint(requireHandle(), bridge, id, hostState.copyOf())
     }
 
-    /** Transfer a quiescent session to an experimental fleet. This invalidates this session on success. */
+    /** Transfer a quiescent session to a fleet. This invalidates this session on success. */
     @Synchronized
-    fun transferToFleet(fleet: ExperimentalFleetSessionOwner): Long {
+    fun transferToFleet(fleet: FleetSessionOwner): Long {
         require(terminalTransport is FleetTransferableTerminalWireTransport) { "fleet transfer requires a transferable terminal transport" }
         val active = requireHandle()
         val machine = fleet.adopt(bridge, active)
@@ -349,9 +349,9 @@ class VmSession private constructor(
     /** Transfers a restored session together with its pending timer state. */
     @Synchronized
     fun transferToFleet(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         tick: Long,
-        timers: List<ExperimentalFleetTimer>,
+        timers: List<FleetTimer>,
     ): Long {
         require(terminalTransport is FleetTransferableTerminalWireTransport) { "fleet transfer requires a transferable terminal transport" }
         val active = requireHandle()
@@ -387,7 +387,7 @@ class VmSession private constructor(
         private const val CLOSED = 0L
 
         fun restoreFromFleet(
-            fleet: ExperimentalFleetSessionOwner,
+            fleet: FleetSessionOwner,
             machine: Long,
         ): VmSession {
             val restored = fleet.recover(machine)

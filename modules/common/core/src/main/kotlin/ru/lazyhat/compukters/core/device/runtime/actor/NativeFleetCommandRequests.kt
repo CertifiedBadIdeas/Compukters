@@ -8,7 +8,7 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
 import ru.lazyhat.compukters.api.commands.CommandBatchCodec
 import ru.lazyhat.compukters.core.device.runtime.program.CommandBatchProgramHost
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalRequestInspection
+import ru.lazyhat.compukters.lang.runtime.vm.FleetRequestInspection
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.VmValue
 import java.util.ArrayDeque
@@ -164,6 +164,6 @@ internal class NativeFleetCommandRequests(
 
     companion object {
         val INSPECTION =
-            ExperimentalRequestInspection(CommandBatchProgramHost.SCHEMA.identity, 0, "Command group exceeds per-tick host budget")
+            FleetRequestInspection(CommandBatchProgramHost.SCHEMA.identity, 0, "Command group exceeds per-tick host budget")
     }
 }

@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-class FfmExperimentalFleetIntegrationTest {
+class FfmFleetIntegrationTest {
     @Test
     fun `autonomous frame resumes inspection and host reply without another grant`() = resumeHostReply(false)
 
@@ -37,8 +37,8 @@ class FfmExperimentalFleetIntegrationTest {
         val schema = HostCapabilitySchema(capability, listOf(HostOperationSchema(emptyList(), HostValueType.UNIT, true)))
         val bridge = FfmBridge.open(library)
         val fleet =
-            bridge.openExperimentalFleet(
-                ExperimentalFleetConfig(
+            bridge.openFleet(
+                FleetConfig(
                     1,
                     32,
                     32,
@@ -46,7 +46,7 @@ class FfmExperimentalFleetIntegrationTest {
                     64,
                     64,
                     32,
-                    ExperimentalRequestInspection(capability, 0, "request exceeds budget"),
+                    FleetRequestInspection(capability, 0, "request exceeds budget"),
                     executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES,
                 ),
             )
@@ -54,7 +54,7 @@ class FfmExperimentalFleetIntegrationTest {
         val machine = session.transferToFleet(fleet)
         val deadline = System.nanoTime() + 5_000_000_000L
 
-        fun nextEvent(): ExperimentalFleetEvent {
+        fun nextEvent(): FleetEvent {
             while (System.nanoTime() < deadline) {
                 fleet.poll()?.let { return it }
                 Thread.yield()
@@ -64,31 +64,31 @@ class FfmExperimentalFleetIntegrationTest {
         try {
             assertEquals(FleetExecutionMode.AUTONOMOUS_FRAMES, fleet.executionMode)
             if (clock) {
-                val packet = ExperimentalFleetClockPacket(1)
+                val packet = FleetClockPacket(1)
                 packet.beginRoster()
                 packet.member(machine, demand = true, receipt = true, gated = true)
-                val transport = fleet as ExperimentalFleetClockTransport
+                val transport = fleet as FleetClockTransport
                 assertTrue(packet.publish(transport, 1, 256, 1024, 1_000_000_000L, deadline - System.nanoTime(), fuel = 512))
                 packet.release(transport, machine, 1)
             } else {
                 fleet.grantFrame(machine, 1, 256, 1_000_000_000L, deadline)
             }
-            val inspection = nextEvent() as ExperimentalFleetEvent.Inspection
+            val inspection = nextEvent() as FleetEvent.Inspection
             // Waiting reports are observations; consuming them does not revoke credit.
-            val waiting = nextEvent() as ExperimentalFleetEvent.Quiescent
+            val waiting = nextEvent() as FleetEvent.Quiescent
             assertEquals(FleetWaitReason.INSPECTION, waiting.frame?.reason)
             assertTrue(requireNotNull(waiting.frame).instructionsLeft > 0)
             fleet.resolveCost(machine, inspection.request.identity, 1)
             var event = nextEvent()
-            while (event is ExperimentalFleetEvent.Quiescent) event = nextEvent()
-            assertTrue((event as ExperimentalFleetEvent.Outcome).outcome is VmOutcome.HostRequestBatch)
+            while (event is FleetEvent.Quiescent) event = nextEvent()
+            assertTrue((event as FleetEvent.Outcome).outcome is VmOutcome.HostRequestBatch)
             fleet.reply(machine, inspection.request.identity, HostResponse.UnitSuccess)
             event = nextEvent()
-            while (event is ExperimentalFleetEvent.Quiescent) event = nextEvent()
-            assertEquals(VmOutcome.Halted(null), (event as ExperimentalFleetEvent.Outcome).outcome)
+            while (event is FleetEvent.Quiescent) event = nextEvent()
+            assertEquals(VmOutcome.Halted(null), (event as FleetEvent.Outcome).outcome)
         } finally {
             fleet.stop(machine)
-            while (nextEvent() !is ExperimentalFleetEvent.Stopped) { }
+            while (nextEvent() !is FleetEvent.Stopped) { }
             session.close()
             fleet.close()
         }
@@ -98,18 +98,18 @@ class FfmExperimentalFleetIntegrationTest {
     fun `scalar batch reports each admission and rejects malformed suffix before any command`() {
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.timer.fixture"))).readBytes()
         FfmBridge.open(Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))).use { bridge ->
-            bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true)).use { fleet ->
-                val transport = fleet as ExperimentalFleetCommandTransport
+            bridge.openFleet(FleetConfig(1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true)).use { fleet ->
+                val transport = fleet as FleetCommandTransport
                 val first = VmSession.open(artifact, bridge)
                 val second = VmSession.open(artifact, bridge)
                 val one = first.transferToFleet(fleet)
                 val two = second.transferToFleet(fleet)
-                val batch = ExperimentalFleetCommandBatch()
+                val batch = FleetCommandBatch()
                 batch.redstoneInput(one, 1)
                 batch.redstoneInput(two, 2)
                 batch.transportBuffer.putInt(8 + 40 + 8, 99)
                 kotlin.test.assertFailsWith<VmBridgeException> { transport.submitCommands(batch) }
-                assertEquals(ExperimentalFleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
+                assertEquals(FleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
                 batch.clear()
                 batch.grant(one, 1, 128, Long.MAX_VALUE)
                 batch.grant(Long.MAX_VALUE, 1, 128, Long.MAX_VALUE)
@@ -122,7 +122,7 @@ class FfmExperimentalFleetIntegrationTest {
                 val deadline = System.nanoTime() + 10_000_000_000L
                 while (quiescent.size < 2 && System.nanoTime() < deadline) {
                     val event = fleet.poll()
-                    if (event is ExperimentalFleetEvent.Quiescent) quiescent += event.machine
+                    if (event is FleetEvent.Quiescent) quiescent += event.machine
                     if (event == null) Thread.yield()
                 }
                 assertEquals(setOf(one, two), quiescent)
@@ -130,14 +130,14 @@ class FfmExperimentalFleetIntegrationTest {
                 batch.redstoneInput(one, 1)
                 batch.redstoneInput(one, 2)
                 kotlin.test.assertFailsWith<VmBridgeException> { transport.submitCommands(batch) }
-                assertEquals(ExperimentalFleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
+                assertEquals(FleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
                 fleet.stop(one, independent = true)
                 fleet.stop(two, independent = true)
                 val stopped = mutableSetOf<Long>()
                 while (stopped.size < 2 && System.nanoTime() < deadline) {
                     for (machine in listOf(one, two)) {
                         if (machine !in stopped &&
-                            fleet.pollLifecycle(machine) is ExperimentalFleetEvent.Stopped
+                            fleet.pollLifecycle(machine) is FleetEvent.Stopped
                         ) {
                             stopped += machine
                         }
@@ -160,8 +160,8 @@ class FfmExperimentalFleetIntegrationTest {
         for (inspect in listOf(false, true)) {
             FfmBridge.open(Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))).use { bridge ->
                 bridge
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(
+                    .openFleet(
+                        FleetConfig(
                             1,
                             32,
                             1,
@@ -169,7 +169,7 @@ class FfmExperimentalFleetIntegrationTest {
                             64,
                             64,
                             32,
-                            if (inspect) ExperimentalRequestInspection(capability, 0, "over budget") else null,
+                            if (inspect) FleetRequestInspection(capability, 0, "over budget") else null,
                             coordinatedTurns = true,
                         ),
                     ).use { fleet ->
@@ -179,7 +179,7 @@ class FfmExperimentalFleetIntegrationTest {
                         val other = observer.transferToFleet(fleet)
                         val deadline = System.nanoTime() + 10_000_000_000L
 
-                        fun next(lifecycle: Long? = null): ExperimentalFleetEvent {
+                        fun next(lifecycle: Long? = null): FleetEvent {
                             while (System.nanoTime() < deadline) {
                                 (if (lifecycle == null) fleet.poll() else fleet.pollLifecycle(lifecycle))?.let { return it }
                                 Thread.yield()
@@ -191,21 +191,21 @@ class FfmExperimentalFleetIntegrationTest {
                         val request = next()
                         assertTrue(
                             if (inspect) {
-                                request is ExperimentalFleetEvent.Inspection
+                                request is FleetEvent.Inspection
                             } else {
-                                request is ExperimentalFleetEvent.Outcome &&
+                                request is FleetEvent.Outcome &&
                                     request.outcome is VmOutcome.HostRequestBatch
                             },
                         )
-                        val before = next() as ExperimentalFleetEvent.Quiescent
+                        val before = next() as FleetEvent.Quiescent
                         val generation = fleet.eventGeneration()
                         fleet.resourceSnapshot(other, 42)
                         assertTrue(fleet.waitEvents(generation, 5_000))
                         fleet.detachForCheckpoint(machine, 1)
                         var event = next(machine)
-                        while (event !is ExperimentalFleetEvent.Detached) event = next(machine)
+                        while (event !is FleetEvent.Detached) event = next(machine)
                         assertTrue(event.timers.isEmpty())
-                        assertEquals(ExperimentalFleetDetachedState(listOf(0), 0), event.state)
+                        assertEquals(FleetDetachedState(listOf(0), 0), event.state)
                         VmSession.restoreFromFleet(fleet, machine).use { restored ->
                             assertEquals(before.retired, restored.resourceSnapshot().executedInstructions)
                             var outcome = restored.advance(512, 512, 64)
@@ -214,11 +214,11 @@ class FfmExperimentalFleetIntegrationTest {
                             }
                             assertTrue(outcome is VmOutcome.UncaughtException)
                         }
-                        val preserved = next() as ExperimentalFleetEvent.Resources
+                        val preserved = next() as FleetEvent.Resources
                         assertEquals(other, preserved.machine)
                         assertEquals(42L, preserved.request)
                         fleet.stop(other, independent = true)
-                        while (next(other) !is ExperimentalFleetEvent.Stopped) { }
+                        while (next(other) !is FleetEvent.Stopped) { }
                         observer.close()
                         session.close()
                     }
@@ -244,7 +244,7 @@ class FfmExperimentalFleetIntegrationTest {
         try {
             FfmBridge.open(library).use { bridge ->
                 WorldFileSystemStore.open(root, bridge).use { store ->
-                    bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 1, 128, 64, 64, 32)).use { fleet ->
+                    bridge.openFleet(FleetConfig(1, 32, 1, 128, 64, 64, 32)).use { fleet ->
                         assertTrue(!fleet.coordinatedTurns)
                         val id = ComputerId.fromLongs(171, 172)
                         val session = VmSession.openInStore(artifact, store, id, image)
@@ -254,7 +254,7 @@ class FfmExperimentalFleetIntegrationTest {
                         val other = observer.transferToFleet(fleet)
                         val deadline = System.nanoTime() + 10_000_000_000L
 
-                        fun next(machine: Long? = null): ExperimentalFleetEvent {
+                        fun next(machine: Long? = null): FleetEvent {
                             while (System.nanoTime() < deadline) {
                                 (if (machine == null) fleet.poll() else fleet.pollLifecycle(machine))?.let { return it }
                                 Thread.yield()
@@ -263,23 +263,23 @@ class FfmExperimentalFleetIntegrationTest {
                         }
                         fleet.prepareDeployment(machine, 1, artifact)
                         val candidate =
-                            ((next() as ExperimentalFleetEvent.Deployment).result as ExperimentalFleetDeploymentResult.Prepared)
+                            ((next() as FleetEvent.Deployment).result as FleetDeploymentResult.Prepared)
                                 .candidate
                         val published = fleet.eventGeneration()
                         fleet.resourceSnapshot(other, 2)
                         assertTrue(fleet.waitEvents(published, 5_000))
                         fleet.installDeployment(machine, 3, VmVirtualPath.of("/home/demo"), candidate, VmExecutableRevision.Absent)
                         fleet.stop(machine, independent = true)
-                        val stopped = next(machine) as ExperimentalFleetEvent.Stopped
+                        val stopped = next(machine) as FleetEvent.Stopped
                         assertEquals(machine, stopped.machine)
                         assertEquals(before + 1, stopped.filesystemGeneration)
                         store.flush(id, stopped.filesystemGeneration)
                         assertEquals(stopped.filesystemGeneration, store.durableGeneration(id))
-                        val queued = next() as ExperimentalFleetEvent.Resources
+                        val queued = next() as FleetEvent.Resources
                         assertEquals(other, queued.machine)
                         assertEquals(2L, queued.request)
                         fleet.stop(other, independent = true)
-                        assertTrue(next(other) is ExperimentalFleetEvent.Stopped)
+                        assertTrue(next(other) is FleetEvent.Stopped)
                         session.close()
                         observer.close()
                     }
@@ -294,13 +294,13 @@ class FfmExperimentalFleetIntegrationTest {
     fun `independent timer detach preserves remaining ticks through readoption`() {
         val bridge = FfmBridge.open(Path.of(requireNotNull(System.getProperty("compukter.ffi.library"))))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.timer.fixture"))).readBytes()
-        val fleet = bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 1, 128, 64, 64, 32, coordinatedTurns = true))
+        val fleet = bridge.openFleet(FleetConfig(1, 32, 1, 128, 64, 64, 32, coordinatedTurns = true))
         assertTrue(fleet.coordinatedTurns)
         val session = VmSession.open(artifact, bridge)
         val machine = session.transferToFleet(fleet)
         val deadline = System.nanoTime() + 10_000_000_000L
 
-        fun next(lifecycle: Long? = null): ExperimentalFleetEvent {
+        fun next(lifecycle: Long? = null): FleetEvent {
             while (System.nanoTime() < deadline) {
                 (if (lifecycle == null) fleet.poll() else fleet.pollLifecycle(lifecycle))?.let { return it }
                 Thread.yield()
@@ -308,18 +308,18 @@ class FfmExperimentalFleetIntegrationTest {
             error("timed out waiting for timer lifecycle")
         }
         fleet.grant(machine, 1, 512)
-        assertTrue((next() as ExperimentalFleetEvent.Quiescent).timersPending)
+        assertTrue((next() as FleetEvent.Quiescent).timersPending)
         fleet.detachWithTimers(machine, 2, independent = true)
-        val detached = next(machine) as ExperimentalFleetEvent.Detached
+        val detached = next(machine) as FleetEvent.Detached
         assertEquals(1L, detached.timers.single().remaining)
         val restored = VmSession.restoreFromFleet(fleet, machine)
         val adopted = restored.transferToFleet(fleet, 100, detached.timers)
         fleet.grant(adopted, 100, 512)
-        assertTrue((next() as ExperimentalFleetEvent.Quiescent).timersPending)
+        assertTrue((next() as FleetEvent.Quiescent).timersPending)
         fleet.grant(adopted, 101, 512)
-        assertTrue((next() as ExperimentalFleetEvent.Outcome).outcome is VmOutcome.Halted)
+        assertTrue((next() as FleetEvent.Outcome).outcome is VmOutcome.Halted)
         fleet.stop(adopted, independent = true)
-        while (next(adopted) !is ExperimentalFleetEvent.Stopped) { }
+        while (next(adopted) !is FleetEvent.Stopped) { }
         restored.close()
         session.close()
         fleet.close()
@@ -331,7 +331,7 @@ class FfmExperimentalFleetIntegrationTest {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.terminal.fixture"))).readBytes()
         val bridge = FfmBridge.open(library)
-        val fleet = bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 4, 1, 128, 64, 64, 32))
+        val fleet = bridge.openFleet(FleetConfig(1, 4, 1, 128, 64, 64, 32))
         val first = VmSession.open(artifact, bridge)
         val second = VmSession.open(artifact, bridge)
         val a = first.transferToFleet(fleet)
@@ -361,13 +361,13 @@ class FfmExperimentalFleetIntegrationTest {
                     Thread.yield()
                 }
 
-                is ExperimentalFleetEvent.Resources -> {
+                is FleetEvent.Resources -> {
                     assertEquals(b, event.machine)
                     assertEquals(200L, event.request)
                     observedQuery = true
                 }
 
-                is ExperimentalFleetEvent.Detached -> {
+                is FleetEvent.Detached -> {
                     assertEquals(b, event.machine)
                     detached = true
                 }
@@ -380,11 +380,11 @@ class FfmExperimentalFleetIntegrationTest {
         assertTrue(observedQuery, "accepted query was lost on detach")
         VmSession.restoreFromFleet(fleet, b).close()
         fleet.stop(a, independent = true)
-        while (fleet.pollLifecycle(a) !is ExperimentalFleetEvent.Stopped) {
+        while (fleet.pollLifecycle(a) !is FleetEvent.Stopped) {
             check(System.nanoTime() < deadline) { "stop depended on ordinary polling" }
             Thread.yield()
         }
-        assertEquals(100L, (fleet.poll() as ExperimentalFleetEvent.Resources).request)
+        assertEquals(100L, (fleet.poll() as FleetEvent.Resources).request)
         first.close()
         second.close()
         fleet.close()
@@ -396,7 +396,7 @@ class FfmExperimentalFleetIntegrationTest {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.terminal.fixture"))).readBytes()
         val bridge = FfmBridge.open(library)
-        val fleet = bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 1, 1, 128, 64, 64, 32))
+        val fleet = bridge.openFleet(FleetConfig(1, 1, 1, 128, 64, 64, 32))
         val session = VmSession.open(artifact, bridge)
         var machine: Long? = null
         val deadline =
@@ -435,7 +435,7 @@ class FfmExperimentalFleetIntegrationTest {
                 }
             }
             val event = fleet.poll()
-            if (event is ExperimentalFleetEvent.Resources && event.request == 10_000L) observed = true
+            if (event is FleetEvent.Resources && event.request == 10_000L) observed = true
             if (event == null) Thread.yield()
         }
         var stopping = false
@@ -449,7 +449,7 @@ class FfmExperimentalFleetIntegrationTest {
                 } catch (_: VmFleetBusyException) {
                 }
             }
-            stopped = fleet.poll() is ExperimentalFleetEvent.Stopped
+            stopped = fleet.poll() is FleetEvent.Stopped
             if (!stopped) Thread.yield()
         }
         session.close()
@@ -461,7 +461,7 @@ class FfmExperimentalFleetIntegrationTest {
     fun `closing an empty fleet releases an event waiter`() {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val bridge = FfmBridge.open(library)
-        val fleet = bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32))
+        val fleet = bridge.openFleet(FleetConfig(1, 32, 32, 128, 64, 64, 32))
         val generation = fleet.eventGeneration()
         val wait =
             java.util.concurrent.CompletableFuture
@@ -477,7 +477,7 @@ class FfmExperimentalFleetIntegrationTest {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.terminal.fixture"))).readBytes()
         val bridge = FfmBridge.open(library)
-        val fleet = bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32))
+        val fleet = bridge.openFleet(FleetConfig(1, 32, 32, 128, 64, 64, 32))
         val session = VmSession.open(artifact, bridge)
         val machine = session.transferToFleet(fleet)
         val generation = fleet.eventGeneration()
@@ -488,12 +488,12 @@ class FfmExperimentalFleetIntegrationTest {
         kotlin.test.assertFailsWith<java.util.concurrent.TimeoutException> { wait.get(100, java.util.concurrent.TimeUnit.MILLISECONDS) }
         fleet.resourceSnapshot(machine, 42)
         assertTrue(wait.get(5, java.util.concurrent.TimeUnit.SECONDS))
-        assertEquals(42L, (fleet.poll() as ExperimentalFleetEvent.Resources).request)
+        assertEquals(42L, (fleet.poll() as FleetEvent.Resources).request)
         val nextGeneration = fleet.eventGeneration()
         assertTrue(!fleet.waitEvents(nextGeneration, 0))
         fleet.stop(machine)
         val deadline = System.nanoTime() + 5_000_000_000L
-        while (fleet.poll() !is ExperimentalFleetEvent.Stopped) {
+        while (fleet.poll() !is FleetEvent.Stopped) {
             check(System.nanoTime() < deadline)
             Thread.yield()
         }
@@ -507,14 +507,14 @@ class FfmExperimentalFleetIntegrationTest {
         fun fixture(name: String) = Path.of(requireNotNull(System.getProperty(name))).readBytes()
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         FfmBridge.open(library).use { bridge ->
-            bridge.openExperimentalFleet(ExperimentalFleetConfig(2, 32, 32, 128, 64, 64, 32)).use { fleet ->
+            bridge.openFleet(FleetConfig(2, 32, 32, 128, 64, 64, 32)).use { fleet ->
                 val input = VmSession.open(fixture("compukters.fleet.redstone.input.fixture"), bridge)
                 val output = VmSession.open(fixture("compukters.fleet.redstone.output.fixture"), bridge)
                 val a = input.transferToFleet(fleet)
                 val b = output.transferToFleet(fleet)
                 val deadline = System.nanoTime() + 10_000_000_000L
 
-                fun next(): ExperimentalFleetEvent {
+                fun next(): FleetEvent {
                     while (System.nanoTime() < deadline) {
                         fleet.poll()?.let { return it }
                         Thread.yield()
@@ -528,7 +528,7 @@ class FfmExperimentalFleetIntegrationTest {
                 fleet.grant(b, 1, 512)
                 val outcomes =
                     (0..1).associate {
-                        val event = next() as ExperimentalFleetEvent.Outcome
+                        val event = next() as FleetEvent.Outcome
                         event.machine to event.outcome
                     }
                 assertEquals(VmOutcome.Halted(VmValue.I32(11)), outcomes[a])
@@ -536,7 +536,7 @@ class FfmExperimentalFleetIntegrationTest {
                 fleet.stop(a)
                 fleet.stop(b)
                 var stopped = 0
-                while (stopped < 2) if (next() is ExperimentalFleetEvent.Stopped) stopped++
+                while (stopped < 2) if (next() is FleetEvent.Stopped) stopped++
                 input.close()
                 output.close()
             }
@@ -548,12 +548,12 @@ class FfmExperimentalFleetIntegrationTest {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.terminal.fixture"))).readBytes()
         FfmBridge.open(library).use { bridge ->
-            bridge.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 32, 1024, 64, 64, 32)).use { fleet ->
+            bridge.openFleet(FleetConfig(1, 32, 32, 1024, 64, 64, 32)).use { fleet ->
                 val session = VmSession.open(artifact, bridge)
                 val machine = session.transferToFleet(fleet)
                 val deadline = System.nanoTime() + 10_000_000_000L
 
-                fun next(): ExperimentalFleetEvent {
+                fun next(): FleetEvent {
                     while (System.nanoTime() < deadline) {
                         fleet.poll()?.let { return it }
                         Thread.yield()
@@ -561,23 +561,23 @@ class FfmExperimentalFleetIntegrationTest {
                     error("timed out waiting for fleet event")
                 }
                 fleet.grant(machine, 1, 512)
-                assertEquals(VmOutcome.WaitingForTerminalEvent, (next() as ExperimentalFleetEvent.Outcome).outcome)
+                assertEquals(VmOutcome.WaitingForTerminalEvent, (next() as FleetEvent.Outcome).outcome)
                 fleet.canonicalLine(machine, "hello".toCharArray(), 7)
-                assertEquals(ExperimentalFleetEvent.InputResult(machine, 7, ExperimentalFleetInputResult.Accepted), next())
+                assertEquals(FleetEvent.InputResult(machine, 7, FleetInputResult.Accepted), next())
                 var outcome: VmOutcome? = null
                 for (tick in 2L..300L) {
                     fleet.grant(machine, tick, 512)
                     Thread.sleep(1)
                     val event = fleet.poll()
-                    if (event is ExperimentalFleetEvent.Outcome && event.outcome is VmOutcome.Halted) {
+                    if (event is FleetEvent.Outcome && event.outcome is VmOutcome.Halted) {
                         outcome = event.outcome
                         break
                     }
-                    if (event is ExperimentalFleetEvent.Error) error(event.message)
+                    if (event is FleetEvent.Error) error(event.message)
                 }
                 assertEquals(VmOutcome.Halted(VmValue.I32("hello".hashCode())), outcome)
                 fleet.stop(machine)
-                while (next() !is ExperimentalFleetEvent.Stopped) { }
+                while (next() !is FleetEvent.Stopped) { }
                 session.close()
             }
         }
@@ -588,12 +588,12 @@ class FfmExperimentalFleetIntegrationTest {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.terminal.fixture"))).readBytes()
         FfmBridge.open(library).use { bridge ->
-            ExperimentalFfmFleet.open(bridge, 1, 32, 32, 1024, 64, 64, 32).use { fleet ->
+            FfmFleet.open(bridge, 1, 32, 32, 1024, 64, 64, 32).use { fleet ->
                 val session = VmSession.open(artifact, bridge)
                 val machine = session.transferToFleet(fleet)
                 val deadline = System.nanoTime() + 10_000_000_000L
 
-                fun next(): ExperimentalFleetEvent {
+                fun next(): FleetEvent {
                     while (System.nanoTime() < deadline) {
                         fleet.poll()?.let { return it }
                         Thread.yield()
@@ -601,27 +601,27 @@ class FfmExperimentalFleetIntegrationTest {
                     error("timed out waiting for fleet event")
                 }
                 fleet.resourceSnapshot(machine, 11)
-                assertEquals(11L, (next() as ExperimentalFleetEvent.Resources).request)
+                assertEquals(11L, (next() as FleetEvent.Resources).request)
                 fleet.filesystemGeneration(machine, 12)
-                assertEquals(12L, (next() as ExperimentalFleetEvent.FilesystemGeneration).request)
+                assertEquals(12L, (next() as FleetEvent.FilesystemGeneration).request)
                 fleet.grant(machine, 1, 512)
-                assertEquals(VmOutcome.WaitingForTerminalEvent, (next() as ExperimentalFleetEvent.Outcome).outcome)
+                assertEquals(VmOutcome.WaitingForTerminalEvent, (next() as FleetEvent.Outcome).outcome)
                 fleet.terminalText(machine, "hello", request = 13)
-                assertEquals(ExperimentalFleetEvent.InputResult(machine, 13, ExperimentalFleetInputResult.Accepted), next())
+                assertEquals(FleetEvent.InputResult(machine, 13, FleetInputResult.Accepted), next())
                 fleet.terminalKey(machine, TerminalKey.ENTER, TerminalKeyAction.PRESS, emptySet())
                 var outcome: VmOutcome? = null
                 for (tick in 2L..300L) {
                     fleet.grant(machine, tick, 512)
                     Thread.sleep(1)
                     when (val event = fleet.poll()) {
-                        is ExperimentalFleetEvent.Outcome -> {
+                        is FleetEvent.Outcome -> {
                             if (event.outcome is VmOutcome.Halted) {
                                 outcome = event.outcome
                                 break
                             }
                         }
 
-                        is ExperimentalFleetEvent.Error -> {
+                        is FleetEvent.Error -> {
                             error(event.message)
                         }
 
@@ -632,9 +632,9 @@ class FfmExperimentalFleetIntegrationTest {
                 }
                 assertEquals(VmOutcome.Halted(VmValue.I32("hello".hashCode())), outcome)
                 fleet.terminalUpdate(machine, 14, Long.MAX_VALUE)
-                assertEquals(14L, (next() as ExperimentalFleetEvent.Terminal).request)
+                assertEquals(14L, (next() as FleetEvent.Terminal).request)
                 fleet.stop(machine)
-                while (next() !is ExperimentalFleetEvent.Stopped) { }
+                while (next() !is FleetEvent.Stopped) { }
                 session.close()
             }
         }
@@ -666,12 +666,12 @@ class FfmExperimentalFleetIntegrationTest {
                         } while (outcome == VmOutcome.SliceExhausted)
                         assertTrue(outcome is VmOutcome.Halted)
                     }
-                    ExperimentalFfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32).use { fleet ->
+                    FfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32).use { fleet ->
                         val session = VmSession.openInStore(fixture("compukters.fleet.compiler.fixture"), store, id, image)
                         val machine = session.transferToFleet(fleet)
                         val deadline = System.nanoTime() + 10_000_000_000L
 
-                        fun next(): ExperimentalFleetEvent {
+                        fun next(): FleetEvent {
                             while (System.nanoTime() < deadline) {
                                 fleet.poll()?.let { return it }
                                 Thread.yield()
@@ -679,7 +679,7 @@ class FfmExperimentalFleetIntegrationTest {
                             error("timed out waiting for fleet event")
                         }
                         fleet.grant(machine, 1, 1024)
-                        val request = next() as ExperimentalFleetEvent.Compilation
+                        val request = next() as FleetEvent.Compilation
                         assertEquals(
                             "fun main() = 42",
                             request.request.sources
@@ -689,28 +689,28 @@ class FfmExperimentalFleetIntegrationTest {
                         )
                         val source = VmVirtualPath.of("/home/main.kt")
                         fleet.fileStat(machine, 21, source)
-                        val stat = next() as ExperimentalFleetEvent.FileStat
+                        val stat = next() as FleetEvent.FileStat
                         fleet.fileList(machine, 22, VmVirtualPath.of("/home"))
-                        assertTrue((next() as ExperimentalFleetEvent.FileList).listing.entries.any { it.name == "main.kt" })
+                        assertTrue((next() as FleetEvent.FileList).listing.entries.any { it.name == "main.kt" })
                         fleet.fileRead(machine, 23, source, 0, 1024, stat.stat.metadata.generation)
-                        assertEquals("fun main() = 42", (next() as ExperimentalFleetEvent.FileRead).chunk.bytes.decodeToString())
+                        assertEquals("fun main() = 42", (next() as FleetEvent.FileRead).chunk.bytes.decodeToString())
                         val artifact = fixture("compukters.shell.artifact")
                         val target = VmVirtualPath.of("/home/demo")
                         fleet.prepareDeployment(machine, 24, artifact)
                         val candidate =
-                            ((next() as ExperimentalFleetEvent.Deployment).result as ExperimentalFleetDeploymentResult.Prepared)
+                            ((next() as FleetEvent.Deployment).result as FleetDeploymentResult.Prepared)
                                 .candidate
                         fleet.deploymentRevision(machine, 25, target)
                         assertEquals(
                             VmExecutableRevision.Absent,
-                            ((next() as ExperimentalFleetEvent.Deployment).result as ExperimentalFleetDeploymentResult.Revision).revision,
+                            ((next() as FleetEvent.Deployment).result as FleetDeploymentResult.Revision).revision,
                         )
                         fleet.installDeployment(machine, 26, target, candidate, VmExecutableRevision.Absent)
-                        assertTrue((next() as ExperimentalFleetEvent.Deployment).result is ExperimentalFleetDeploymentResult.Installed)
+                        assertTrue((next() as FleetEvent.Deployment).result is FleetDeploymentResult.Installed)
                         fleet.completeCompilationArtifact(machine, request.request.token, fixture("compukters.shell.artifact"))
-                        assertEquals(VmOutcome.Halted(VmValue.I32(0)), (next() as ExperimentalFleetEvent.Outcome).outcome)
+                        assertEquals(VmOutcome.Halted(VmValue.I32(0)), (next() as FleetEvent.Outcome).outcome)
                         fleet.detach(machine)
-                        assertEquals(ExperimentalFleetEvent.Detached(machine, state = ExperimentalFleetDetachedState(listOf(0), 0)), next())
+                        assertEquals(FleetEvent.Detached(machine, state = FleetDetachedState(listOf(0), 0)), next())
                         VmSession.restoreFromFleet(fleet, machine).use { recovered ->
                             assertTrue(recovered.fileStat(VmVirtualPath.of("/home/main")).metadata.executable)
                         }
@@ -731,8 +731,8 @@ class FfmExperimentalFleetIntegrationTest {
         val schema = HostCapabilitySchema(capability, listOf(HostOperationSchema(emptyList(), HostValueType.UNIT, true)))
         FfmBridge.open(library).use { bridge ->
             bridge
-                .openExperimentalFleet(
-                    ExperimentalFleetConfig(
+                .openFleet(
+                    FleetConfig(
                         1,
                         32,
                         32,
@@ -740,14 +740,14 @@ class FfmExperimentalFleetIntegrationTest {
                         64,
                         64,
                         32,
-                        inspection = ExperimentalRequestInspection(capability, 0, "request exceeds budget"),
+                        inspection = FleetRequestInspection(capability, 0, "request exceeds budget"),
                     ),
                 ).use { fleet ->
                     val session = VmSession.open(artifact, listOf(schema), bridge)
                     val machine = session.transferToFleet(fleet)
                     val deadline = System.nanoTime() + 10_000_000_000L
 
-                    fun next(): ExperimentalFleetEvent {
+                    fun next(): FleetEvent {
                         while (System.nanoTime() < deadline) {
                             fleet.poll()?.let { return it }
                             Thread.yield()
@@ -755,15 +755,15 @@ class FfmExperimentalFleetIntegrationTest {
                         error("timed out waiting for fleet event")
                     }
                     fleet.grant(machine, 1, 256)
-                    val inspection = next() as ExperimentalFleetEvent.Inspection
+                    val inspection = next() as FleetEvent.Inspection
                     assertEquals(capability, inspection.request.capability)
                     fleet.resolveCost(machine, inspection.request.identity, 1)
-                    val request = ((next() as ExperimentalFleetEvent.Outcome).outcome as VmOutcome.HostRequestBatch).requests.single()
+                    val request = ((next() as FleetEvent.Outcome).outcome as VmOutcome.HostRequestBatch).requests.single()
                     assertEquals(inspection.request.identity, request.identity)
                     fleet.reply(machine, request.identity, HostResponse.UnitSuccess)
-                    assertEquals(VmOutcome.Halted(null), (next() as ExperimentalFleetEvent.Outcome).outcome)
+                    assertEquals(VmOutcome.Halted(null), (next() as FleetEvent.Outcome).outcome)
                     fleet.stop(machine)
-                    while (next() !is ExperimentalFleetEvent.Stopped) { }
+                    while (next() !is FleetEvent.Stopped) { }
                     session.close()
                 }
         }
@@ -779,12 +779,12 @@ class FfmExperimentalFleetIntegrationTest {
                 listOf(HostOperationSchema(emptyList(), HostValueType.UNIT, true)),
             )
         FfmBridge.open(library).use { bridge ->
-            ExperimentalFfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true).use { fleet ->
+            FfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true).use { fleet ->
                 val session = VmSession.open(artifact, listOf(schema), bridge)
                 val machine = session.transferToFleet(fleet)
                 val deadline = System.nanoTime() + 10_000_000_000L
 
-                fun next(): ExperimentalFleetEvent {
+                fun next(): FleetEvent {
                     while (System.nanoTime() < deadline) {
                         fleet.poll()?.let { return it }
                         Thread.yield()
@@ -792,14 +792,14 @@ class FfmExperimentalFleetIntegrationTest {
                     error("timed out waiting for fleet event")
                 }
                 fleet.grant(machine, 4, 256)
-                val request = ((next() as ExperimentalFleetEvent.Outcome).outcome as VmOutcome.HostRequestBatch).requests.single()
-                assertTrue(next() is ExperimentalFleetEvent.Quiescent)
+                val request = ((next() as FleetEvent.Outcome).outcome as VmOutcome.HostRequestBatch).requests.single()
+                assertTrue(next() is FleetEvent.Quiescent)
                 fleet.reply(machine, request.identity, HostResponse.UnitSuccess)
                 fleet.grant(machine, 4, 256)
-                assertEquals(VmOutcome.Halted(null), (next() as ExperimentalFleetEvent.Outcome).outcome)
-                assertTrue(next() is ExperimentalFleetEvent.Quiescent)
+                assertEquals(VmOutcome.Halted(null), (next() as FleetEvent.Outcome).outcome)
+                assertTrue(next() is FleetEvent.Quiescent)
                 fleet.stop(machine)
-                while (next() !is ExperimentalFleetEvent.Stopped) { }
+                while (next() !is FleetEvent.Stopped) { }
                 session.close()
             }
         }
@@ -823,13 +823,13 @@ class FfmExperimentalFleetIntegrationTest {
         try {
             FfmBridge.open(library).use { bridge ->
                 WorldFileSystemStore.open(root, bridge).use { store ->
-                    ExperimentalFfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true).use { fleet ->
+                    FfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true).use { fleet ->
                         val id = ComputerId.fromLongs(99, 100)
                         val initial = VmSession.openInStore(artifact, store, id, image)
                         val machine = initial.transferToFleet(fleet)
                         val deadline = System.nanoTime() + 10_000_000_000L
 
-                        fun next(): ExperimentalFleetEvent {
+                        fun next(): FleetEvent {
                             while (System.nanoTime() < deadline) {
                                 fleet.poll()?.let { return it }
                                 Thread.yield()
@@ -837,9 +837,9 @@ class FfmExperimentalFleetIntegrationTest {
                             error("timed out waiting for fleet event")
                         }
                         fleet.grant(machine, 1, 512)
-                        assertTrue(next() is ExperimentalFleetEvent.Quiescent)
+                        assertTrue(next() is FleetEvent.Quiescent)
                         fleet.detachWithTimers(machine, 2)
-                        val timer = (next() as ExperimentalFleetEvent.Detached).timers.single()
+                        val timer = (next() as FleetEvent.Detached).timers.single()
                         val host =
                             ByteBuffer
                                 .allocate(32)
@@ -854,16 +854,16 @@ class FfmExperimentalFleetIntegrationTest {
                         val restored = requireNotNull(VmSession.restoreInStore(store, id, image))
                         val bytes = ByteBuffer.wrap(restored.hostStateBytes()).order(ByteOrder.LITTLE_ENDIAN)
                         val persisted =
-                            ExperimentalFleetTimer(VmHostRequestIdentity(bytes.int, bytes.long), bytes.long, bytes.int, bytes.long)
+                            FleetTimer(VmHostRequestIdentity(bytes.int, bytes.long), bytes.long, bytes.int, bytes.long)
                         assertEquals(timer, persisted)
                         store.discardCheckpoint(id)
                         val restarted = restored.session.transferToFleet(fleet, 100, listOf(persisted))
                         fleet.grant(restarted, 100, 512)
-                        assertTrue(next() is ExperimentalFleetEvent.Quiescent)
+                        assertTrue(next() is FleetEvent.Quiescent)
                         fleet.grant(restarted, 101, 512)
-                        assertTrue((next() as ExperimentalFleetEvent.Outcome).outcome is VmOutcome.Halted)
+                        assertTrue((next() as FleetEvent.Outcome).outcome is VmOutcome.Halted)
                         fleet.stop(restarted)
-                        while (next() !is ExperimentalFleetEvent.Stopped) { }
+                        while (next() !is FleetEvent.Stopped) { }
                         restored.session.close()
                         initial.close()
                     }
@@ -879,14 +879,14 @@ class FfmExperimentalFleetIntegrationTest {
         val library = Path.of(requireNotNull(System.getProperty("compukter.ffi.library")))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.timer.fixture"))).readBytes()
         FfmBridge.open(library).use { bridge ->
-            ExperimentalFfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true).use { fleet ->
+            FfmFleet.open(bridge, 1, 32, 32, 128, 64, 64, 32, coordinatedTurns = true).use { fleet ->
                 assertFailsWith<IllegalStateException> { bridge.close() }
                 val session = VmSession.open(artifact, bridge)
                 val machine = session.transferToFleet(fleet)
                 assertFailsWith<IllegalStateException> { session.advance(128, 64, 64) }
                 val deadline = System.nanoTime() + 10_000_000_000L
 
-                fun next(): ExperimentalFleetEvent {
+                fun next(): FleetEvent {
                     while (System.nanoTime() < deadline) {
                         fleet.poll()?.let { return it }
                         Thread.yield()
@@ -894,20 +894,20 @@ class FfmExperimentalFleetIntegrationTest {
                     error("timed out waiting for fleet event")
                 }
                 fleet.grant(machine, 1, 512)
-                assertTrue((next() as ExperimentalFleetEvent.Quiescent).timersPending)
+                assertTrue((next() as FleetEvent.Quiescent).timersPending)
                 fleet.detachWithTimers(machine, 2)
-                val detached = next() as ExperimentalFleetEvent.Detached
+                val detached = next() as FleetEvent.Detached
                 assertEquals(1L, detached.timers.single().remaining)
                 val recovered = VmSession.restoreFromFleet(fleet, machine)
                 val invalid = detached.timers.single().copy(duration = detached.timers.single().duration + 1)
                 assertFailsWith<VmBridgeException> { recovered.transferToFleet(fleet, 100, listOf(invalid)) }
                 val restarted = recovered.transferToFleet(fleet, 100, detached.timers)
                 fleet.grant(restarted, 100, 512)
-                assertTrue(next() is ExperimentalFleetEvent.Quiescent)
+                assertTrue(next() is FleetEvent.Quiescent)
                 fleet.grant(restarted, 101, 512)
-                assertTrue((next() as ExperimentalFleetEvent.Outcome).outcome is VmOutcome.Halted)
+                assertTrue((next() as FleetEvent.Outcome).outcome is VmOutcome.Halted)
                 fleet.stop(restarted)
-                while (next() !is ExperimentalFleetEvent.Stopped) { }
+                while (next() !is FleetEvent.Stopped) { }
                 recovered.close()
                 session.close()
             }

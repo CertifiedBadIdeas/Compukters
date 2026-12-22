@@ -7,7 +7,7 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 
 import ru.lazyhat.compukters.core.device.runtime.compiler.ComputerCompilationOutcome
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
 import ru.lazyhat.compukters.lang.runtime.vm.VmCompilationRequest
 import java.util.ArrayDeque
 
@@ -106,7 +106,7 @@ internal class NativeFleetCompilations(
                 }
 
         override fun send(
-            fleet: ExperimentalFleet,
+            fleet: Fleet,
             machine: Long,
         ) {
             if (!entry.live) return // May run on the close worker after the owner fenced this entry.

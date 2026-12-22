@@ -7,7 +7,7 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
 import ru.lazyhat.compukters.api.commands.CommandBatchCodec
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.VmValue
@@ -151,7 +151,7 @@ class NativeFleetCommandRequestsTest {
         var busy = false
         val costs = mutableListOf<Triple<Long, VmHostRequestIdentity, Int>>()
         private val fleet =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, method, args ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, method, args ->
                 when (method.name) {
                     "resolveCost" -> {
                         if (busy) throw VmFleetBusyException("full")
@@ -167,7 +167,7 @@ class NativeFleetCommandRequestsTest {
                         error("unexpected call: ${method.name}")
                     }
                 }
-            } as ExperimentalFleet
+            } as Fleet
         val outbox = NativeFleetOutbox(fleet, entries, entries, {}, byteLimits = NativeFleetOutboxLimits(bytes, bytes))
         val requests = NativeFleetCommandRequests(outbox, entries, perMachine, NativeFleetOutboxLimits(bytes, bytes)) { 0 }
 

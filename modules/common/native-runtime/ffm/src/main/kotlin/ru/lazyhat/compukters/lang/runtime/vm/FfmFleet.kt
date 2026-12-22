@@ -16,15 +16,15 @@ import java.lang.invoke.MethodHandle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Experimental FFM lifecycle transport. The bridge must outlive this fleet. */
-class ExperimentalFfmFleet private constructor(
+/** FFM lifecycle transport. The bridge must outlive this fleet. */
+class FfmFleet private constructor(
     private val bridge: FfmBridge,
     private val arena: Arena,
     private var handle: Long,
     private val calls: Calls,
     override val executionMode: FleetExecutionMode,
-) : ExperimentalFleetClockTransport,
-    ExperimentalFleetNetworkTransport {
+) : FleetClockTransport,
+    FleetNetworkTransport {
     override val coordinatedTurns: Boolean get() = executionMode == FleetExecutionMode.COORDINATED_TURNS
     private val output = arena.allocate(1_048_576)
     private val eventInput = output.asByteBuffer()
@@ -47,7 +47,7 @@ class ExperimentalFfmFleet private constructor(
         bridge: LowLevelVmBridge,
         session: Long,
         tick: Long,
-        timers: List<ExperimentalFleetTimer>,
+        timers: List<FleetTimer>,
     ): Long {
         require(bridge === this.bridge) { "fleet and session must share the same FFM bridge" }
         require(tick >= 0 && timers.size <= 256)
@@ -75,16 +75,16 @@ class ExperimentalFfmFleet private constructor(
     }
 
     @Synchronized
-    override fun recover(machine: Long): ExperimentalRestoredSession {
+    override fun recover(machine: Long): FleetRestoredSession {
         require(machine in owned) { "unknown fleet session" }
         success("recover", calls.recover.invokeExact(active(), machine, result) as Int)
         owned.remove(machine)
-        return ExperimentalRestoredSession(bridge, result.get(ValueLayout.JAVA_LONG, 0))
+        return FleetRestoredSession(bridge, result.get(ValueLayout.JAVA_LONG, 0))
     }
 
     @Synchronized
     override fun exchangeClock(
-        packet: ExperimentalFleetClockPacket,
+        packet: FleetClockPacket,
         length: Int,
     ): Boolean {
         require(length in 24..packet.storage.capacity())
@@ -96,7 +96,7 @@ class ExperimentalFfmFleet private constructor(
 
     @Synchronized
     override fun exchangeNetwork(
-        packet: ExperimentalFleetNetwork,
+        packet: FleetNetwork,
         length: Int,
     ) {
         require(length in 72..packet.storage.capacity())
@@ -106,13 +106,13 @@ class ExperimentalFfmFleet private constructor(
     }
 
     @Synchronized
-    override fun submitCommands(batch: ExperimentalFleetCommandBatch) {
+    override fun submitCommands(batch: FleetCommandBatch) {
         val handle = active()
         val data = MemorySegment.ofBuffer(batch.transportBuffer.clear())
         val results =
             data.asSlice(
-                ExperimentalFleetCommandBatch.INPUT_BYTES.toLong(),
-                ExperimentalFleetCommandBatch.MAXIMUM_COMMANDS.toLong(),
+                FleetCommandBatch.INPUT_BYTES.toLong(),
+                FleetCommandBatch.MAXIMUM_COMMANDS.toLong(),
             )
         batch.prepare()
         success(
@@ -122,7 +122,7 @@ class ExperimentalFfmFleet private constructor(
                 data,
                 batch.inputLength.toLong(),
                 results,
-                ExperimentalFleetCommandBatch.MAXIMUM_COMMANDS.toLong(),
+                FleetCommandBatch.MAXIMUM_COMMANDS.toLong(),
             ) as Int,
         )
     }
@@ -161,8 +161,8 @@ class ExperimentalFfmFleet private constructor(
         require(machine >= 0)
         val payload =
             when (response) {
-                is HostResponse.Failure -> ExperimentalFleetResponseWire.failureDetail(response.detail)
-                else -> ExperimentalFleetResponseWire.success(response)
+                is HostResponse.Failure -> FleetResponseWire.failureDetail(response.detail)
+                else -> FleetResponseWire.success(response)
             }
         withBytes(payload) { data ->
             val status =
@@ -173,7 +173,7 @@ class ExperimentalFfmFleet private constructor(
                             machine,
                             identity.taskId,
                             identity.requestId,
-                            ExperimentalFleetResponseWire.failureKind(response.kind),
+                            FleetResponseWire.failureKind(response.kind),
                             data,
                             payload.size.toLong(),
                         ) as Int
@@ -553,25 +553,25 @@ class ExperimentalFfmFleet private constructor(
     }
 
     @Synchronized
-    override fun poll(): ExperimentalFleetEvent? {
+    override fun poll(): FleetEvent? {
         written.set(ValueLayout.JAVA_LONG, 0, 0)
         success("poll", calls.poll.invokeExact(active(), output, output.byteSize(), written) as Int)
         return decodePolledEvent()
     }
 
     @Synchronized
-    override fun pollLifecycle(machine: Long): ExperimentalFleetEvent? {
+    override fun pollLifecycle(machine: Long): FleetEvent? {
         written.set(ValueLayout.JAVA_LONG, 0, 0)
         success("poll lifecycle", calls.pollLifecycle.invokeExact(active(), machine, output, output.byteSize(), written) as Int)
         return decodePolledEvent()
     }
 
-    private fun decodePolledEvent(): ExperimentalFleetEvent? {
+    private fun decodePolledEvent(): FleetEvent? {
         val length = written.get(ValueLayout.JAVA_LONG, 0)
         require(length in 0..output.byteSize()) { "invalid FFM fleet event length" }
         if (length == 0L) return null
-        val event = ExperimentalFleetEventWire.decode(eventInput.clear().limit(length.toInt()))
-        if (event is ExperimentalFleetEvent.Stopped) owned.remove(event.machine)
+        val event = FleetEventWire.decode(eventInput.clear().limit(length.toInt()))
+        if (event is FleetEvent.Stopped) owned.remove(event.machine)
         return event
     }
 
@@ -632,11 +632,11 @@ class ExperimentalFfmFleet private constructor(
             maintenanceBudget: Int,
             hostBudget: Int,
             advancesPerTick: Int,
-            inspection: ExperimentalRequestInspection? = null,
+            inspection: FleetRequestInspection? = null,
             coordinatedTurns: Boolean = false,
             executionMode: FleetExecutionMode =
                 if (coordinatedTurns) FleetExecutionMode.COORDINATED_TURNS else FleetExecutionMode.INDEPENDENT,
-        ): ExperimentalFfmFleet {
+        ): FfmFleet {
             require(!coordinatedTurns || executionMode == FleetExecutionMode.COORDINATED_TURNS)
             require(bridge is FfmBridge) { "fleet requires an FFM bridge" }
             require(
@@ -661,7 +661,7 @@ class ExperimentalFfmFleet private constructor(
                     vararg arguments: java.lang.foreign.MemoryLayout,
                 ): MethodHandle =
                     linker.downcallHandle(
-                        lookup.find("compukter_experimental_fleet_$name").orElseThrow(),
+                        lookup.find("compukter_fleet_$name").orElseThrow(),
                         FunctionDescriptor.of(ValueLayout.JAVA_INT, *arguments),
                     )
                 val l = ValueLayout.JAVA_LONG
@@ -673,7 +673,7 @@ class ExperimentalFfmFleet private constructor(
                     Calls(
                         call("commands_v1", l, p, l, p, l),
                         call("clock_v1", l, p, l),
-                        if (lookup.find("compukter_experimental_fleet_network_v1").isPresent) call("network_v1", l, p, l) else null,
+                        if (lookup.find("compukter_fleet_network_v1").isPresent) call("network_v1", l, p, l) else null,
                         call("attach", l, l, p),
                         call("attach_timers", l, l, l, p, l, p),
                         call("recover", l, l, p),
@@ -721,7 +721,7 @@ class ExperimentalFfmFleet private constructor(
                         val capability = inspection.capability
                         val namespace = capability.namespace.encodeToByteArray()
                         val name = capability.name.encodeToByteArray()
-                        val detail = ExperimentalFleetResponseWire.failureDetail(inspection.overBudgetDetail)
+                        val detail = FleetResponseWire.failureDetail(inspection.overBudgetDetail)
 
                         fun native(bytes: ByteArray) =
                             arena.allocate(bytes.size.toLong().coerceAtLeast(1)).also {
@@ -743,7 +743,7 @@ class ExperimentalFfmFleet private constructor(
                     }
                 success("create", status)
                 createdHandle = result.get(ValueLayout.JAVA_LONG, 0)
-                return ExperimentalFfmFleet(bridge, arena, createdHandle, calls, executionMode)
+                return FfmFleet(bridge, arena, createdHandle, calls, executionMode)
             } catch (failure: Throwable) {
                 if (createdHandle != 0L) {
                     try {

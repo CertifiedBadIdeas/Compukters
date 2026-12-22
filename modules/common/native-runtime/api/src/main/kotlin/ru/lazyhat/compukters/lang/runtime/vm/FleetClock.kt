@@ -9,15 +9,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Source-matched clock_v1 capability. The fleet borrows the packet only during exchange. */
-interface ExperimentalFleetClockTransport : ExperimentalFleetCommandTransport {
+interface FleetClockTransport : FleetCommandTransport {
     fun exchangeClock(
-        packet: ExperimentalFleetClockPacket,
+        packet: FleetClockPacket,
         length: Int,
     ): Boolean
 }
 
 /** One owner serializes membership updates, publication, and usage reads. */
-class ExperimentalFleetClockPacket(
+class FleetClockPacket(
     maximumActors: Int,
 ) {
     private val slots = maximumActors.coerceIn(1, MAXIMUM_ACTORS)
@@ -69,7 +69,7 @@ class ExperimentalFleetClockPacket(
     }
 
     fun publish(
-        transport: ExperimentalFleetClockTransport,
+        transport: FleetClockTransport,
         tick: Long,
         cap: Int,
         capacity: Long,
@@ -108,7 +108,7 @@ class ExperimentalFleetClockPacket(
     }
 
     fun release(
-        transport: ExperimentalFleetClockTransport,
+        transport: FleetClockTransport,
         machine: Long,
         tick: Long,
     ) {
@@ -120,7 +120,7 @@ class ExperimentalFleetClockPacket(
         if (!transport.exchangeClock(this, 32)) throw VmFleetBusyException("native clock gate is busy")
     }
 
-    fun readUsage(transport: ExperimentalFleetClockTransport) {
+    fun readUsage(transport: FleetClockTransport) {
         check(transport.exchangeClock(this, 24))
         readCounters()
     }

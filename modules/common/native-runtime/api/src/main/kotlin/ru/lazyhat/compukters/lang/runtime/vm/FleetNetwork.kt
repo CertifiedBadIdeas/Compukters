@@ -8,9 +8,9 @@ package ru.lazyhat.compukters.lang.runtime.vm
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-interface ExperimentalFleetNetworkTransport : ExperimentalFleetCommandTransport {
+interface FleetNetworkTransport : FleetCommandTransport {
     fun exchangeNetwork(
-        packet: ExperimentalFleetNetwork,
+        packet: FleetNetwork,
         length: Int,
     )
 }
@@ -63,8 +63,8 @@ data class FleetNetworkStatus(
 )
 
 /** One owner serializes topology updates, link ticks and reads. No Guest payload crosses this buffer. */
-class ExperimentalFleetNetwork(
-    private val transport: ExperimentalFleetNetworkTransport,
+class FleetNetwork(
+    private val transport: FleetNetworkTransport,
 ) {
     var storage: ByteBuffer = allocate(HEADER)
         private set

@@ -11,7 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 
-class ExperimentalFleetEventTest {
+class FleetEventTest {
     @Test
     fun `autonomous accounting preserves execution costs and rejects malformed limits and reasons`() {
         val wire =
@@ -30,21 +30,21 @@ class ExperimentalFleetEventTest {
                 .put(7)
                 .array()
         assertEquals(
-            ExperimentalFleetEvent.Quiescent(
+            FleetEvent.Quiescent(
                 7,
                 12,
                 3,
                 false,
                 FleetFrameProgress(1234, 97, 15, 31, FleetWaitReason.INSPECTION),
             ),
-            ExperimentalFleetEventWire.decode(wire),
+            FleetEventWire.decode(wire),
         )
-        for (end in 0 until wire.size) assertFails { ExperimentalFleetEventWire.decode(wire.copyOf(end)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire + byteArrayOf(0)) }
+        for (end in 0 until wire.size) assertFails { FleetEventWire.decode(wire.copyOf(end)) }
+        assertFails { FleetEventWire.decode(wire + byteArrayOf(0)) }
         for (offset in listOf(37, 41, 45, 46)) {
             val malformed = wire.copyOf()
             malformed[offset] = 255.toByte()
-            assertFails { ExperimentalFleetEventWire.decode(malformed) }
+            assertFails { FleetEventWire.decode(malformed) }
         }
     }
 
@@ -92,13 +92,13 @@ class ExperimentalFleetEventTest {
                     .array(),
             )
         for (wire in wires) {
-            val expected = ExperimentalFleetEventWire.decode(wire)
+            val expected = FleetEventWire.decode(wire)
             for (storage in listOf(ByteBuffer.allocate(wire.size + 8), ByteBuffer.allocateDirect(wire.size + 8))) {
                 storage.position(3).put(wire).put(127)
                 for (input in listOf(storage, storage.asReadOnlyBuffer())) {
                     input.clear().position(3).limit(3 + wire.size)
                     input.order(ByteOrder.BIG_ENDIAN)
-                    assertEquals(expected, ExperimentalFleetEventWire.decode(input))
+                    assertEquals(expected, FleetEventWire.decode(input))
                     assertEquals(input.limit(), input.position())
                 }
             }
@@ -119,11 +119,11 @@ class ExperimentalFleetEventTest {
                 .array()
         val input = ByteBuffer.allocateDirect(1_048_577).put(wire)
         for (length in 0 until wire.size) {
-            assertFails { ExperimentalFleetEventWire.decode(input.clear().limit(length)) }
+            assertFails { FleetEventWire.decode(input.clear().limit(length)) }
         }
-        assertFails { ExperimentalFleetEventWire.decode(input.clear().limit(wire.size + 1)) }
-        assertFails { ExperimentalFleetEventWire.decode(input.clear()) }
-        assertEquals(ExperimentalFleetEvent.Quiescent(7, 12, 3, true), ExperimentalFleetEventWire.decode(input.clear().limit(wire.size)))
+        assertFails { FleetEventWire.decode(input.clear().limit(wire.size + 1)) }
+        assertFails { FleetEventWire.decode(input.clear()) }
+        assertEquals(FleetEvent.Quiescent(7, 12, 3, true), FleetEventWire.decode(input.clear().limit(wire.size)))
     }
 
     @Test
@@ -148,16 +148,16 @@ class ExperimentalFleetEventTest {
                 .putInt(8)
                 .putLong(4)
                 .array()
-        val event = ExperimentalFleetEventWire.decode(wire()) as ExperimentalFleetEvent.Detached
-        assertEquals(ExperimentalFleetDetachedState(listOf(0, 7), 9), event.state)
+        val event = FleetEventWire.decode(wire()) as FleetEvent.Detached
+        assertEquals(FleetDetachedState(listOf(0, 7), 9), event.state)
         assertEquals(7L, event.timers.single().scope)
-        for (size in wire().indices) assertFails { ExperimentalFleetEventWire.decode(wire().copyOf(size)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire() + 0) }
+        for (size in wire().indices) assertFails { FleetEventWire.decode(wire().copyOf(size)) }
+        assertFails { FleetEventWire.decode(wire() + 0) }
         for (scopes in listOf(emptyList(), listOf(-1L), listOf(0L, 0L), listOf(1L, 0L), (0L..32).toList())) {
-            assertFails { ExperimentalFleetEventWire.decode(wire(scopes)) }
+            assertFails { FleetEventWire.decode(wire(scopes)) }
         }
-        assertFails { ExperimentalFleetEventWire.decode(wire(redstone = -1)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(timerScope = 8)) }
+        assertFails { FleetEventWire.decode(wire(redstone = -1)) }
+        assertFails { FleetEventWire.decode(wire(timerScope = 8)) }
     }
 
     @Test
@@ -172,11 +172,11 @@ class ExperimentalFleetEventTest {
                 .putLong(3)
                 .put(flag.toByte())
                 .array()
-        assertEquals(ExperimentalFleetEvent.Quiescent(7, 12, 3, true), ExperimentalFleetEventWire.decode(wire(1)))
-        assertEquals(ExperimentalFleetEvent.Quiescent(7, 12, 3, false), ExperimentalFleetEventWire.decode(wire(0)))
-        assertFails { ExperimentalFleetEventWire.decode(wire(2)) }
-        for (size in 0 until 26) assertFails { ExperimentalFleetEventWire.decode(wire(1).copyOf(size)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(1) + 0) }
+        assertEquals(FleetEvent.Quiescent(7, 12, 3, true), FleetEventWire.decode(wire(1)))
+        assertEquals(FleetEvent.Quiescent(7, 12, 3, false), FleetEventWire.decode(wire(0)))
+        assertFails { FleetEventWire.decode(wire(2)) }
+        for (size in 0 until 26) assertFails { FleetEventWire.decode(wire(1).copyOf(size)) }
+        assertFails { FleetEventWire.decode(wire(1) + 0) }
     }
 
     @Test
@@ -198,7 +198,7 @@ class ExperimentalFleetEventTest {
                 .putInt(source.size)
                 .put(source)
                 .array()
-        val event = ExperimentalFleetEventWire.decode(wire) as ExperimentalFleetEvent.Compilation
+        val event = FleetEventWire.decode(wire) as FleetEvent.Compilation
         assertEquals(7L, event.machine)
         assertEquals(12L, event.tick)
         assertEquals(3L, event.request.token)
@@ -214,10 +214,10 @@ class ExperimentalFleetEventTest {
                 .single()
                 .utf8Bytes(),
         )
-        for (size in 0 until wire.size) assertFails { ExperimentalFleetEventWire.decode(wire.copyOf(size)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire + 0) }
+        for (size in 0 until wire.size) assertFails { FleetEventWire.decode(wire.copyOf(size)) }
+        assertFails { FleetEventWire.decode(wire + 0) }
         val input = ByteBuffer.allocateDirect(wire.size).put(wire).flip()
-        val owned = ExperimentalFleetEventWire.decode(input) as ExperimentalFleetEvent.Compilation
+        val owned = FleetEventWire.decode(input) as FleetEvent.Compilation
         input.clear().put(ByteArray(wire.size))
         kotlin.test.assertContentEquals(
             source,
@@ -246,22 +246,22 @@ class ExperimentalFleetEventTest {
                 .array()
         val prepared = wire(0, 0, 9)
         assertEquals(
-            ExperimentalFleetEvent.Deployment(7, 8, ExperimentalFleetDeploymentResult.Prepared(9)),
-            ExperimentalFleetEventWire.decode(prepared),
+            FleetEvent.Deployment(7, 8, FleetDeploymentResult.Prepared(9)),
+            FleetEventWire.decode(prepared),
         )
         assertEquals(
-            ExperimentalFleetEvent.Deployment(7, 8, ExperimentalFleetDeploymentResult.Revision(VmExecutableRevision.Absent)),
-            ExperimentalFleetEventWire.decode(wire(1, 0, 0)),
+            FleetEvent.Deployment(7, 8, FleetDeploymentResult.Revision(VmExecutableRevision.Absent)),
+            FleetEventWire.decode(wire(1, 0, 0)),
         )
         assertEquals(
-            ExperimentalFleetEvent.Deployment(7, 8, ExperimentalFleetDeploymentResult.Failed(ExperimentalFleetDeploymentFailure.BUSY)),
-            ExperimentalFleetEventWire.decode(wire(4, 38, 0)),
+            FleetEvent.Deployment(7, 8, FleetDeploymentResult.Failed(FleetDeploymentFailure.BUSY)),
+            FleetEventWire.decode(wire(4, 38, 0)),
         )
-        for (size in 0 until prepared.size) assertFails { ExperimentalFleetEventWire.decode(prepared.copyOf(size)) }
-        assertFails { ExperimentalFleetEventWire.decode(prepared + 0) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(0, 0, 0)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(4, 38, 9)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(4, 0, 0)) }
+        for (size in 0 until prepared.size) assertFails { FleetEventWire.decode(prepared.copyOf(size)) }
+        assertFails { FleetEventWire.decode(prepared + 0) }
+        assertFails { FleetEventWire.decode(wire(0, 0, 0)) }
+        assertFails { FleetEventWire.decode(wire(4, 38, 9)) }
+        assertFails { FleetEventWire.decode(wire(4, 0, 0)) }
     }
 
     @Test
@@ -290,13 +290,13 @@ class ExperimentalFleetEventTest {
         }
         val encoded = wire()
         assertEquals(
-            ExperimentalFleetEvent.Detached(7, listOf(ExperimentalFleetTimer(VmHostRequestIdentity(2, 19), 3, 2, 1))),
-            ExperimentalFleetEventWire.decode(encoded),
+            FleetEvent.Detached(7, listOf(FleetTimer(VmHostRequestIdentity(2, 19), 3, 2, 1))),
+            FleetEventWire.decode(encoded),
         )
-        for (size in 0 until encoded.size) assertFails { ExperimentalFleetEventWire.decode(encoded.copyOf(size)) }
-        assertFails { ExperimentalFleetEventWire.decode(encoded + 0) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(remaining = 3)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(duplicate = true)) }
+        for (size in 0 until encoded.size) assertFails { FleetEventWire.decode(encoded.copyOf(size)) }
+        assertFails { FleetEventWire.decode(encoded + 0) }
+        assertFails { FleetEventWire.decode(wire(remaining = 3)) }
+        assertFails { FleetEventWire.decode(wire(duplicate = true)) }
     }
 
     @Test
@@ -313,11 +313,11 @@ class ExperimentalFleetEventTest {
                 .putLong(19)
                 .array()
         assertEquals(
-            ExperimentalFleetEvent.ScopeStopped(7, 3, listOf(VmHostRequestIdentity(2, 19))),
-            ExperimentalFleetEventWire.decode(wire),
+            FleetEvent.ScopeStopped(7, 3, listOf(VmHostRequestIdentity(2, 19))),
+            FleetEventWire.decode(wire),
         )
-        for (size in 0 until wire.size) assertFails { ExperimentalFleetEventWire.decode(wire.copyOf(size)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire + 0) }
+        for (size in 0 until wire.size) assertFails { FleetEventWire.decode(wire.copyOf(size)) }
+        assertFails { FleetEventWire.decode(wire + 0) }
     }
 
     @Test
@@ -340,13 +340,13 @@ class ExperimentalFleetEventTest {
         }
         val encoded = wire()
         assertEquals(
-            ExperimentalFleetEvent.Stopped(7, listOf(VmHostRequestIdentity(2, 19)), 0x1_0000_0002L),
-            ExperimentalFleetEventWire.decode(encoded),
+            FleetEvent.Stopped(7, listOf(VmHostRequestIdentity(2, 19)), 0x1_0000_0002L),
+            FleetEventWire.decode(encoded),
         )
-        for (size in 0 until encoded.size) assertFails { ExperimentalFleetEventWire.decode(encoded.copyOf(size)) }
-        assertFails { ExperimentalFleetEventWire.decode(encoded + 0) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(generation = -1)) }
-        assertFails { ExperimentalFleetEventWire.decode(wire(duplicate = true)) }
+        for (size in 0 until encoded.size) assertFails { FleetEventWire.decode(encoded.copyOf(size)) }
+        assertFails { FleetEventWire.decode(encoded + 0) }
+        assertFails { FleetEventWire.decode(wire(generation = -1)) }
+        assertFails { FleetEventWire.decode(wire(duplicate = true)) }
         val old =
             ByteBuffer
                 .allocate(13)
@@ -355,9 +355,9 @@ class ExperimentalFleetEventTest {
                 .putLong(7)
                 .putInt(0)
                 .array()
-        assertFails { ExperimentalFleetEventWire.decode(old) }
+        assertFails { FleetEventWire.decode(old) }
         val wrongCount = encoded.copyOf().also { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(17, -1) }
-        assertFails { ExperimentalFleetEventWire.decode(wrongCount) }
+        assertFails { FleetEventWire.decode(wrongCount) }
     }
 
     @Test
@@ -370,8 +370,8 @@ class ExperimentalFleetEventTest {
                 .putLong(7)
                 .put("bad".encodeToByteArray())
                 .array()
-        assertEquals(ExperimentalFleetEvent.Error(7, "bad"), ExperimentalFleetEventWire.decode(wire))
-        assertFails { ExperimentalFleetEventWire.decode(wire.copyOf(8)) }
+        assertEquals(FleetEvent.Error(7, "bad"), FleetEventWire.decode(wire))
+        assertFails { FleetEventWire.decode(wire.copyOf(8)) }
     }
 
     @Test
@@ -386,6 +386,6 @@ class ExperimentalFleetEventTest {
                 .put(13)
                 .putLong(3)
                 .array()
-        assertEquals(ExperimentalFleetEvent.Outcome(7, 9, VmOutcome.ProcessEntered(3)), ExperimentalFleetEventWire.decode(wire))
+        assertEquals(FleetEvent.Outcome(7, 9, VmOutcome.ProcessEntered(3)), FleetEventWire.decode(wire))
     }
 }

@@ -181,9 +181,9 @@ tasks.register("prepareJvmMemoryProbe") {
 }
 
 // Exercises owner-thread event delivery against the opt-in native scheduler.
-tasks.register<Test>("experimentalFleetEventIntegrationTest") {
+tasks.register<Test>("fleetEventIntegrationTest") {
     group = "verification"
-    dependsOn(":native-runtime-ffm:buildExperimentalFleetFfi", ":native-runtime-ffm:jar")
+    dependsOn(":native-runtime-ffm:buildFleetFfi", ":native-runtime-ffm:jar")
     dependsOn(":compiler-k2:generateRedstoneConformanceArtifact", ":compiler-k2:generateSoundConformanceArtifact")
     val redstone = project(":compiler-k2").layout.buildDirectory.file("generated/conformance/redstone.cpkt")
     val sound = project(":compiler-k2").layout.buildDirectory.file("generated/conformance/sound.cpkt")
@@ -210,7 +210,7 @@ tasks.register<Test>("experimentalFleetEventIntegrationTest") {
     filter.includeTestsMatching("ru.lazyhat.compukters.core.device.runtime.actor.integration.NativeProgramRuntimeServiceIntegrationTest")
     jvmArgs("--enable-native-access=ALL-UNNAMED", "--illegal-native-access=deny")
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
-    val library = rootProject.file(".toolchain/build/cargo/compukter-ffi-experimental/release/${System.mapLibraryName("compukter_ffi")}")
+    val library = rootProject.file(".toolchain/build/cargo/compukter-ffi-fleet/release/${System.mapLibraryName("compukter_ffi")}")
     val fixture = rootProject.file("host/compukter-vm/tests/fixtures/fleet-terminal.cpkt")
     val hostFixture = rootProject.file("host/compukter-vm/tests/fixtures/fleet-host-request.cpkt")
     val timerFixture = rootProject.file("host/compukter-vm/tests/fixtures/fleet-timer.cpkt")

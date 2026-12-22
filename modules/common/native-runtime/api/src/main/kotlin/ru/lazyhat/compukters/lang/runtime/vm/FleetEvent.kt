@@ -15,43 +15,43 @@ import java.nio.ByteOrder
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
-data class ExperimentalRequestInspection(
+data class FleetRequestInspection(
     val capability: CapabilityIdentity,
     val operation: Int,
     val overBudgetDetail: String,
 )
 
-sealed interface ExperimentalFleetInputResult {
-    data object Accepted : ExperimentalFleetInputResult
+sealed interface FleetInputResult {
+    data object Accepted : FleetInputResult
 
-    data object TerminalRejected : ExperimentalFleetInputResult
+    data object TerminalRejected : FleetInputResult
 
     data class CanonicalRejected(
         val failure: VmCanonicalLineFailure,
-    ) : ExperimentalFleetInputResult
+    ) : FleetInputResult
 }
 
-sealed interface ExperimentalFleetDeploymentResult {
+sealed interface FleetDeploymentResult {
     data class Prepared(
         val candidate: Long,
-    ) : ExperimentalFleetDeploymentResult
+    ) : FleetDeploymentResult
 
     data class Revision(
         val revision: VmExecutableRevision,
-    ) : ExperimentalFleetDeploymentResult
+    ) : FleetDeploymentResult
 
     data class Installed(
         val revision: VmExecutableRevision.Present,
-    ) : ExperimentalFleetDeploymentResult
+    ) : FleetDeploymentResult
 
-    data object Discarded : ExperimentalFleetDeploymentResult
+    data object Discarded : FleetDeploymentResult
 
     data class Failed(
-        val failure: ExperimentalFleetDeploymentFailure,
-    ) : ExperimentalFleetDeploymentResult
+        val failure: FleetDeploymentFailure,
+    ) : FleetDeploymentResult
 }
 
-enum class ExperimentalFleetDeploymentFailure {
+enum class FleetDeploymentFailure {
     VERIFICATION,
     ADMISSION,
     INVALID_CANDIDATE,
@@ -71,7 +71,7 @@ enum class ExperimentalFleetDeploymentFailure {
     FILESYSTEM,
 }
 
-data class ExperimentalFleetTimer(
+data class FleetTimer(
     val identity: VmHostRequestIdentity,
     val scope: Long,
     val duration: Int,
@@ -107,60 +107,60 @@ data class FleetFrameProgress(
     val reason: FleetWaitReason,
 )
 
-sealed interface ExperimentalFleetEvent {
+sealed interface FleetEvent {
     data class Deployment(
         val machine: Long,
         val request: Long,
-        val result: ExperimentalFleetDeploymentResult,
-    ) : ExperimentalFleetEvent
+        val result: FleetDeploymentResult,
+    ) : FleetEvent
 
     data class InputResult(
         val machine: Long,
         val request: Long,
-        val result: ExperimentalFleetInputResult,
-    ) : ExperimentalFleetEvent
+        val result: FleetInputResult,
+    ) : FleetEvent
 
     data class FileStat(
         val machine: Long,
         val request: Long,
         val stat: VmFileStat,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class FileList(
         val machine: Long,
         val request: Long,
         val listing: VmDirectoryListing,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class FileRead(
         val machine: Long,
         val request: Long,
         val chunk: VmFileChunk,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class FileFailure(
         val machine: Long,
         val request: Long,
         val failure: VmFileSystemReadFailure,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class Resources(
         val machine: Long,
         val request: Long,
         val snapshot: VmResourceSnapshot,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class FilesystemGeneration(
         val machine: Long,
         val request: Long,
         val generation: Long,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class Terminal(
         val machine: Long,
         val request: Long,
         val update: TerminalUpdate,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     /** Retired instructions accumulated within the tick; later reports may increase this value. */
     data class Quiescent(
@@ -169,32 +169,32 @@ sealed interface ExperimentalFleetEvent {
         val retired: Long,
         val timersPending: Boolean,
         val frame: FleetFrameProgress? = null,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class Compilation(
         val machine: Long,
         val tick: Long,
         val request: VmCompilationRequest,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class Outcome(
         val machine: Long,
         val tick: Long,
         val outcome: VmOutcome,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class Inspection(
         val machine: Long,
         val tick: Long,
         val request: VmHostRequest,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     /** Generation captured after accepted commands drain, immediately before native destruction. */
     data class Stopped(
         val machine: Long,
         val pending: List<VmHostRequestIdentity>,
         val filesystemGeneration: Long,
-    ) : ExperimentalFleetEvent {
+    ) : FleetEvent {
         init {
             require(filesystemGeneration >= 0) { "negative final filesystem generation" }
         }
@@ -204,30 +204,30 @@ sealed interface ExperimentalFleetEvent {
         val machine: Long,
         val scope: Long,
         val pending: List<VmHostRequestIdentity>,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class Detached(
         val machine: Long,
-        val timers: List<ExperimentalFleetTimer> = emptyList(),
-        val state: ExperimentalFleetDetachedState? = null,
-    ) : ExperimentalFleetEvent
+        val timers: List<FleetTimer> = emptyList(),
+        val state: FleetDetachedState? = null,
+    ) : FleetEvent
 
     data class DetachRejected(
         val machine: Long,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 
     data class Error(
         val machine: Long?,
         val message: String,
-    ) : ExperimentalFleetEvent
+    ) : FleetEvent
 }
 
 /** Checks lengths and identities before an event is handed to the world-side dispatcher. */
-object ExperimentalFleetEventWire {
-    fun decode(bytes: ByteArray): ExperimentalFleetEvent = decode(ByteBuffer.wrap(bytes))
+object FleetEventWire {
+    fun decode(bytes: ByteArray): FleetEvent = decode(ByteBuffer.wrap(bytes))
 
     /** Consumes the remaining bytes in little-endian order; returned events own all decoded payloads. */
-    fun decode(input: ByteBuffer): ExperimentalFleetEvent {
+    fun decode(input: ByteBuffer): FleetEvent {
         require(input.remaining() in 1..1_048_576) { "invalid fleet event size" }
         input.order(ByteOrder.LITTLE_ENDIAN)
 
@@ -255,12 +255,12 @@ object ExperimentalFleetEventWire {
                     when (kind) {
                         0 -> {
                             require(status == 0 && value > 0)
-                            ExperimentalFleetDeploymentResult.Prepared(value)
+                            FleetDeploymentResult.Prepared(value)
                         }
 
                         1 -> {
                             require(status == 0)
-                            ExperimentalFleetDeploymentResult.Revision(
+                            FleetDeploymentResult.Revision(
                                 if (value ==
                                     0L
                                 ) {
@@ -273,45 +273,45 @@ object ExperimentalFleetEventWire {
 
                         2 -> {
                             require(status == 0 && value > 0)
-                            ExperimentalFleetDeploymentResult.Installed(VmExecutableRevision.Present(value))
+                            FleetDeploymentResult.Installed(VmExecutableRevision.Present(value))
                         }
 
                         3 -> {
                             require(status == 0 && value == 0L)
-                            ExperimentalFleetDeploymentResult.Discarded
+                            FleetDeploymentResult.Discarded
                         }
 
                         4 -> {
                             require(value == 0L)
                             val failure =
                                 when (status) {
-                                    2 -> ExperimentalFleetDeploymentFailure.VERIFICATION
-                                    3 -> ExperimentalFleetDeploymentFailure.ADMISSION
-                                    6 -> ExperimentalFleetDeploymentFailure.INVALID_CANDIDATE
-                                    7 -> ExperimentalFleetDeploymentFailure.CAPACITY
-                                    20 -> ExperimentalFleetDeploymentFailure.WRONG_MACHINE
-                                    21 -> ExperimentalFleetDeploymentFailure.PROFILE_CHANGED
-                                    30 -> ExperimentalFleetDeploymentFailure.INVALID_PATH
-                                    31 -> ExperimentalFleetDeploymentFailure.NOT_FOUND
-                                    32 -> ExperimentalFleetDeploymentFailure.NOT_DIRECTORY
-                                    33 -> ExperimentalFleetDeploymentFailure.IS_DIRECTORY
-                                    34 -> ExperimentalFleetDeploymentFailure.READ_ONLY
-                                    35 -> ExperimentalFleetDeploymentFailure.PERMISSION
-                                    37 -> ExperimentalFleetDeploymentFailure.LIMIT
-                                    38 -> ExperimentalFleetDeploymentFailure.BUSY
-                                    39 -> ExperimentalFleetDeploymentFailure.STORAGE
-                                    40 -> ExperimentalFleetDeploymentFailure.CLOSED
-                                    41 -> ExperimentalFleetDeploymentFailure.FILESYSTEM
+                                    2 -> FleetDeploymentFailure.VERIFICATION
+                                    3 -> FleetDeploymentFailure.ADMISSION
+                                    6 -> FleetDeploymentFailure.INVALID_CANDIDATE
+                                    7 -> FleetDeploymentFailure.CAPACITY
+                                    20 -> FleetDeploymentFailure.WRONG_MACHINE
+                                    21 -> FleetDeploymentFailure.PROFILE_CHANGED
+                                    30 -> FleetDeploymentFailure.INVALID_PATH
+                                    31 -> FleetDeploymentFailure.NOT_FOUND
+                                    32 -> FleetDeploymentFailure.NOT_DIRECTORY
+                                    33 -> FleetDeploymentFailure.IS_DIRECTORY
+                                    34 -> FleetDeploymentFailure.READ_ONLY
+                                    35 -> FleetDeploymentFailure.PERMISSION
+                                    37 -> FleetDeploymentFailure.LIMIT
+                                    38 -> FleetDeploymentFailure.BUSY
+                                    39 -> FleetDeploymentFailure.STORAGE
+                                    40 -> FleetDeploymentFailure.CLOSED
+                                    41 -> FleetDeploymentFailure.FILESYSTEM
                                     else -> throw IllegalArgumentException("invalid fleet deployment failure")
                                 }
-                            ExperimentalFleetDeploymentResult.Failed(failure)
+                            FleetDeploymentResult.Failed(failure)
                         }
 
                         else -> {
                             throw IllegalArgumentException("invalid fleet deployment result")
                         }
                     }
-                ExperimentalFleetEvent.Deployment(machine, request, result)
+                FleetEvent.Deployment(machine, request, result)
             }
 
             14 -> {
@@ -319,19 +319,19 @@ object ExperimentalFleetEventWire {
                 val request = long()
                 val result =
                     when (input.int) {
-                        0 -> ExperimentalFleetInputResult.Accepted
-                        1 -> ExperimentalFleetInputResult.TerminalRejected
-                        23 -> ExperimentalFleetInputResult.CanonicalRejected(VmCanonicalLineFailure.NO_PENDING_READ)
-                        24 -> ExperimentalFleetInputResult.CanonicalRejected(VmCanonicalLineFailure.INPUT_BUSY)
-                        25 -> ExperimentalFleetInputResult.CanonicalRejected(VmCanonicalLineFailure.PARTIAL_INPUT)
-                        26 -> ExperimentalFleetInputResult.CanonicalRejected(VmCanonicalLineFailure.UNSUPPORTED_CODE_UNIT)
-                        27 -> ExperimentalFleetInputResult.CanonicalRejected(VmCanonicalLineFailure.LINE_TOO_LONG)
-                        28 -> ExperimentalFleetInputResult.CanonicalRejected(VmCanonicalLineFailure.TERMINAL)
-                        29 -> ExperimentalFleetInputResult.CanonicalRejected(VmCanonicalLineFailure.RESUME)
+                        0 -> FleetInputResult.Accepted
+                        1 -> FleetInputResult.TerminalRejected
+                        23 -> FleetInputResult.CanonicalRejected(VmCanonicalLineFailure.NO_PENDING_READ)
+                        24 -> FleetInputResult.CanonicalRejected(VmCanonicalLineFailure.INPUT_BUSY)
+                        25 -> FleetInputResult.CanonicalRejected(VmCanonicalLineFailure.PARTIAL_INPUT)
+                        26 -> FleetInputResult.CanonicalRejected(VmCanonicalLineFailure.UNSUPPORTED_CODE_UNIT)
+                        27 -> FleetInputResult.CanonicalRejected(VmCanonicalLineFailure.LINE_TOO_LONG)
+                        28 -> FleetInputResult.CanonicalRejected(VmCanonicalLineFailure.TERMINAL)
+                        29 -> FleetInputResult.CanonicalRejected(VmCanonicalLineFailure.RESUME)
                         else -> throw IllegalArgumentException("invalid input result status")
                     }
                 require(!input.hasRemaining()) { "trailing input result bytes" }
-                ExperimentalFleetEvent.InputResult(machine, request, result)
+                FleetEvent.InputResult(machine, request, result)
             }
 
             13 -> {
@@ -354,14 +354,14 @@ object ExperimentalFleetEventWire {
                             38, 39, 40, 41, 42 -> VmFileSystemReadFailure.STORAGE
                             else -> throw IllegalArgumentException("invalid filesystem failure status")
                         }
-                    ExperimentalFleetEvent.FileFailure(machine, request, failure)
+                    FleetEvent.FileFailure(machine, request, failure)
                 } else {
                     require(status == 0) { "invalid filesystem success status" }
                     val decoder = FileInspectionWireDecoder(body)
                     when (kind) {
-                        0 -> ExperimentalFleetEvent.FileStat(machine, request, decoder.stat())
-                        1 -> ExperimentalFleetEvent.FileList(machine, request, decoder.listing())
-                        2 -> ExperimentalFleetEvent.FileRead(machine, request, decoder.chunk())
+                        0 -> FleetEvent.FileStat(machine, request, decoder.stat())
+                        1 -> FleetEvent.FileList(machine, request, decoder.listing())
+                        2 -> FleetEvent.FileRead(machine, request, decoder.chunk())
                         else -> throw IllegalArgumentException("invalid filesystem result kind")
                     }
                 }
@@ -370,7 +370,7 @@ object ExperimentalFleetEventWire {
             11 -> {
                 val machine = long()
                 val request = long()
-                ExperimentalFleetEvent.Resources(
+                FleetEvent.Resources(
                     machine,
                     request,
                     ResourceSnapshotWireDecoder(ByteArray(input.remaining()).also(input::get)).snapshot(),
@@ -378,7 +378,7 @@ object ExperimentalFleetEventWire {
             }
 
             12 -> {
-                val result = ExperimentalFleetEvent.FilesystemGeneration(long(), long(), long())
+                val result = FleetEvent.FilesystemGeneration(long(), long(), long())
                 require(!input.hasRemaining()) { "trailing filesystem generation bytes" }
                 result
             }
@@ -386,7 +386,7 @@ object ExperimentalFleetEventWire {
             10 -> {
                 val machine = long()
                 val request = long()
-                ExperimentalFleetEvent.Terminal(
+                FleetEvent.Terminal(
                     machine,
                     request,
                     TerminalWireDecoder(ByteArray(input.remaining()).also(input::get)).update(),
@@ -397,7 +397,7 @@ object ExperimentalFleetEventWire {
                 val machine = long()
                 val tick = long()
                 val request = CompilationWireDecoder(ByteArray(input.remaining()).also(input::get)).request()
-                ExperimentalFleetEvent.Compilation(machine, tick, request)
+                FleetEvent.Compilation(machine, tick, request)
             }
 
             8, 19 -> {
@@ -424,7 +424,7 @@ object ExperimentalFleetEventWire {
                         null
                     }
                 require(!input.hasRemaining()) { "trailing fleet accounting bytes" }
-                ExperimentalFleetEvent.Quiescent(machine, tick, retired, timersPending, frame)
+                FleetEvent.Quiescent(machine, tick, retired, timersPending, frame)
             }
 
             0, 1 -> {
@@ -432,21 +432,21 @@ object ExperimentalFleetEventWire {
                 val tick = long()
                 val outcome = VmOutcomeWire.decode(ByteArray(input.remaining()).also(input::get))
                 if (tag == 0) {
-                    ExperimentalFleetEvent.Outcome(machine, tick, outcome)
+                    FleetEvent.Outcome(machine, tick, outcome)
                 } else {
                     require(outcome is VmOutcome.HostRequestBatch && outcome.requests.size == 1) { "invalid fleet inspection" }
-                    ExperimentalFleetEvent.Inspection(machine, tick, outcome.requests.single())
+                    FleetEvent.Inspection(machine, tick, outcome.requests.single())
                 }
             }
 
             2 -> {
                 val machine = long()
                 val generation = long()
-                ExperimentalFleetEvent.Stopped(machine, identities(), generation)
+                FleetEvent.Stopped(machine, identities(), generation)
             }
 
             4 -> {
-                ExperimentalFleetEvent.ScopeStopped(long(), long(), identities())
+                FleetEvent.ScopeStopped(long(), long(), identities())
             }
 
             18 -> {
@@ -455,16 +455,16 @@ object ExperimentalFleetEventWire {
                 val redstone = input.int
                 val scopeCount = input.int
                 require(scopeCount in 1..32 && input.remaining() >= scopeCount * 8 + 4) { "invalid fleet scope length" }
-                val state = ExperimentalFleetDetachedState(List(scopeCount) { long() }, redstone)
+                val state = FleetDetachedState(List(scopeCount) { long() }, redstone)
                 val count = input.int
                 require(count in 0..256 && input.remaining() == count * 32) { "invalid fleet timer length" }
                 val timers =
                     List(count) {
-                        ExperimentalFleetTimer(VmHostRequestIdentity(input.int, input.long), long(), input.int, long())
+                        FleetTimer(VmHostRequestIdentity(input.int, input.long), long(), input.int, long())
                     }
                 require(timers.map { it.identity }.toSet().size == timers.size) { "duplicate fleet timer" }
                 require(timers.all { it.scope in state.programScopes }) { "unknown fleet timer scope" }
-                ExperimentalFleetEvent.Detached(machine, timers, state)
+                FleetEvent.Detached(machine, timers, state)
             }
 
             16 -> {
@@ -473,16 +473,16 @@ object ExperimentalFleetEventWire {
                 require(count in 1..256 && input.remaining() == count * 32) { "invalid fleet timer length" }
                 val timers =
                     List(count) {
-                        ExperimentalFleetTimer(VmHostRequestIdentity(input.int, input.long), long(), input.int, long())
+                        FleetTimer(VmHostRequestIdentity(input.int, input.long), long(), input.int, long())
                     }
                 require(timers.map { it.identity }.toSet().size == timers.size) { "duplicate fleet timer" }
-                ExperimentalFleetEvent.Detached(machine, timers)
+                FleetEvent.Detached(machine, timers)
             }
 
             6, 7 -> {
                 val machine = long()
                 require(!input.hasRemaining()) { "trailing fleet detach bytes" }
-                if (tag == 6) ExperimentalFleetEvent.Detached(machine) else ExperimentalFleetEvent.DetachRejected(machine)
+                if (tag == 6) FleetEvent.Detached(machine) else FleetEvent.DetachRejected(machine)
             }
 
             3, 5 -> {
@@ -493,7 +493,7 @@ object ExperimentalFleetEventWire {
                         .onMalformedInput(
                             CodingErrorAction.REPORT,
                         ).onUnmappableCharacter(CodingErrorAction.REPORT)
-                ExperimentalFleetEvent.Error(machine, decoder.decode(input).toString())
+                FleetEvent.Error(machine, decoder.decode(input).toString())
             }
 
             else -> {
@@ -504,7 +504,7 @@ object ExperimentalFleetEventWire {
 }
 
 /** Authoritative state captured from the detached native machine after accepted commands drain. */
-data class ExperimentalFleetDetachedState(
+data class FleetDetachedState(
     val programScopes: List<Long>,
     val confirmedRedstoneOutput: Int,
 ) {
@@ -516,7 +516,7 @@ data class ExperimentalFleetDetachedState(
 }
 
 /** The transfer operations exchange opaque handles; the native machine has exactly one owner. */
-interface ExperimentalFleetSessionOwner {
+interface FleetSessionOwner {
     fun adopt(
         bridge: LowLevelVmBridge,
         session: Long,
@@ -526,19 +526,19 @@ interface ExperimentalFleetSessionOwner {
         bridge: LowLevelVmBridge,
         session: Long,
         tick: Long,
-        timers: List<ExperimentalFleetTimer>,
+        timers: List<FleetTimer>,
     ): Long
 
-    fun recover(machine: Long): ExperimentalRestoredSession
+    fun recover(machine: Long): FleetRestoredSession
 }
 
-data class ExperimentalRestoredSession(
+data class FleetRestoredSession(
     val bridge: LowLevelVmBridge,
     val handle: Long,
 )
 
 /** Uses the same checked host-response encoding as ordinary VM sessions. */
-object ExperimentalFleetResponseWire {
+object FleetResponseWire {
     fun success(response: ru.lazyhat.compukters.lang.runtime.capability.HostResponse): ByteArray =
         ru.lazyhat.compukters.lang.runtime.capability.HostResponseWire
             .encode(response)

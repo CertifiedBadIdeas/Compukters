@@ -5,8 +5,8 @@
  */
 package ru.lazyhat.compukters.core.device.runtime.actor
 
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import java.lang.reflect.Proxy
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
@@ -25,24 +25,24 @@ class NativeFleetEventPumpTest {
     fun `event notifications coalesce until owner has observation allowance while command wakeups remain independent`() {
         val source = FleetSource()
         val notifications = LinkedBlockingQueue<Unit>()
-        val delivered = mutableListOf<ExperimentalFleetEvent>()
+        val delivered = mutableListOf<FleetEvent>()
         NativeFleetEventPump(source.fleet, {}, { notifications.offer(Unit) }, delivered::add).use { pump ->
             assertNotNull(notifications.poll(5, TimeUnit.SECONDS))
-            source.publish(ExperimentalFleetEvent.Quiescent(1, 1, 0, false))
+            source.publish(FleetEvent.Quiescent(1, 1, 0, false))
             source.awaitObservation()
             assertNull(notifications.poll(), "publication must coalesce with the pending initial notification")
             assertEquals(0, pump.pump(0))
-            source.publish(ExperimentalFleetEvent.Quiescent(2, 1, 0, false))
+            source.publish(FleetEvent.Quiescent(2, 1, 0, false))
             source.awaitObservation()
             assertNull(notifications.poll(), "zero event allowance must not rearm result notifications")
             pump.requestPump()
             assertNotNull(notifications.poll(), "outbound work must still wake the owner independently")
             assertEquals(1, pump.pump(1))
-            source.publish(ExperimentalFleetEvent.Quiescent(3, 1, 0, false))
+            source.publish(FleetEvent.Quiescent(3, 1, 0, false))
             source.awaitObservation()
             assertNotNull(notifications.poll(), "reading with observation allowance must rearm readiness")
             assertEquals(2, pump.pump(8))
-            assertEquals(listOf(1L, 2L, 3L), delivered.map { (it as ExperimentalFleetEvent.Quiescent).machine })
+            assertEquals(listOf(1L, 2L, 3L), delivered.map { (it as FleetEvent.Quiescent).machine })
         }
     }
 
@@ -52,8 +52,8 @@ class NativeFleetEventPumpTest {
         val release = CountDownLatch(1)
         val fleet =
             Proxy.newProxyInstance(
-                ExperimentalFleet::class.java.classLoader,
-                arrayOf(ExperimentalFleet::class.java),
+                Fleet::class.java.classLoader,
+                arrayOf(Fleet::class.java),
             ) { _, method, _ ->
                 when (method.name) {
                     "eventGeneration" -> {
@@ -70,7 +70,7 @@ class NativeFleetEventPumpTest {
                         error("unexpected method ${method.name}")
                     }
                 }
-            } as ExperimentalFleet
+            } as Fleet
         val pump = NativeFleetEventPump(fleet, {}, {}, {})
         try {
             assertTrue(entered.await(5, TimeUnit.SECONDS))
@@ -91,9 +91,9 @@ class NativeFleetEventPumpTest {
         val source = FleetSource()
         val owner = Thread.currentThread()
         val notifications = LinkedBlockingQueue<Unit>()
-        val delivered = mutableListOf<ExperimentalFleetEvent>()
-        val first = ExperimentalFleetEvent.Quiescent(1, 2, 3, false)
-        val second = ExperimentalFleetEvent.Quiescent(2, 2, 4, false)
+        val delivered = mutableListOf<FleetEvent>()
+        val first = FleetEvent.Quiescent(1, 2, 3, false)
+        val second = FleetEvent.Quiescent(2, 2, 4, false)
         source.publish(first)
         NativeFleetEventPump(
             source.fleet,
@@ -107,7 +107,7 @@ class NativeFleetEventPumpTest {
             assertNotNull(notifications.poll(5, TimeUnit.SECONDS))
             assertEquals(0, pump.pump(0))
             assertEquals(1, pump.pump(10))
-            assertEquals(listOf<ExperimentalFleetEvent>(first, second), delivered)
+            assertEquals(listOf<FleetEvent>(first, second), delivered)
         }
     }
 
@@ -133,13 +133,13 @@ class NativeFleetEventPumpTest {
 
     private class FleetSource {
         private val lock = Object()
-        private val events = ArrayDeque<ExperimentalFleetEvent>()
+        private val events = ArrayDeque<FleetEvent>()
         private var generation = 0L
         private var observedGeneration = -1L
-        val fleet: ExperimentalFleet =
+        val fleet: Fleet =
             Proxy.newProxyInstance(
-                ExperimentalFleet::class.java.classLoader,
-                arrayOf(ExperimentalFleet::class.java),
+                Fleet::class.java.classLoader,
+                arrayOf(Fleet::class.java),
             ) { _, method, arguments ->
                 when (method.name) {
                     "eventGeneration" -> {
@@ -164,9 +164,9 @@ class NativeFleetEventPumpTest {
                         error("unexpected method ${method.name}")
                     }
                 }
-            } as ExperimentalFleet
+            } as Fleet
 
-        fun publish(event: ExperimentalFleetEvent) =
+        fun publish(event: FleetEvent) =
             synchronized(lock) {
                 events.addLast(event)
                 generation++

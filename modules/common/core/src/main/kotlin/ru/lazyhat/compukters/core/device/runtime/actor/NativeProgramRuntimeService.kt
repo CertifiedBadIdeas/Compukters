@@ -19,13 +19,13 @@ import ru.lazyhat.compukters.core.network.WiredFabric
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockPacket
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockTransport
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetwork
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetworkTransport
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetClockPacket
+import ru.lazyhat.compukters.lang.runtime.vm.FleetClockTransport
+import ru.lazyhat.compukters.lang.runtime.vm.FleetConfig
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetwork
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
 import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
@@ -58,7 +58,7 @@ class NativeProgramRuntimeService(
     private val memberBuffer = ArrayList<Frame>()
     private var frameCount = 0
     private val waiting = ArrayDeque<Frame>()
-    private var network: ExperimentalFleetNetwork? = null
+    private var network: FleetNetwork? = null
     private var networkDirty = false
     private val movedRadios = mutableMapOf<Long, RadioPosition>()
     private val radios = mutableMapOf<Long, Registration>()
@@ -109,7 +109,7 @@ class NativeProgramRuntimeService(
         }
     }
 
-    private val clockPacket = ExperimentalFleetClockPacket(config.maximumActors)
+    private val clockPacket = FleetClockPacket(config.maximumActors)
     private val gates = ArrayDeque<Frame>()
     private var publication: MutableList<Frame>? = null
     private var deadline = 0L
@@ -133,7 +133,7 @@ class NativeProgramRuntimeService(
     private var saturated = false
     private var lastPumpEvents = 0
     private var lastPumpNanos = 0L
-    private val fleet: ExperimentalFleet
+    private val fleet: Fleet
     private val runtime: NativeFleetActorRuntimeService
 
     init {
@@ -141,7 +141,7 @@ class NativeProgramRuntimeService(
         require(safeInstructionCapacity != null || capacityGovernor.fuelPerComputer >= tickBudget.guestBudgetPerAdvance)
         require(safeInstructionCapacity == null || safeInstructionCapacity >= 0)
         val fleetConfig =
-            ExperimentalFleetConfig(
+            FleetConfig(
                 config.workerCount,
                 config.mailboxCapacity,
                 maximumCommandAttempts,
@@ -152,10 +152,10 @@ class NativeProgramRuntimeService(
                 NativeFleetCommandRequests.INSPECTION,
                 executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES,
             )
-        fleet = VmRuntime.openExperimentalFleet(fleetConfig)
+        fleet = VmRuntime.openFleet(fleetConfig)
         runtime =
             try {
-                require(fleet is ExperimentalFleetClockTransport) { "native fleet clock v1 is required" }
+                require(fleet is FleetClockTransport) { "native fleet clock v1 is required" }
                 NativeFleetActorRuntimeService(
                     fleet,
                     config.maximumActors,
@@ -408,7 +408,7 @@ class NativeProgramRuntimeService(
             }
         }
         if (!active && network == null) return
-        val control = network ?: ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport).also { network = it }
+        val control = network ?: FleetNetwork(fleet as FleetNetworkTransport).also { network = it }
         if (networkDirty) {
             val ports = registered.values.flatMap { it.ports.filterNotNull() }
             val counts = ports.groupingBy { it.segment to it.address }.eachCount()
@@ -522,7 +522,7 @@ class NativeProgramRuntimeService(
         val capacity = safeInstructionCapacity ?: total
         val accepted =
             clockPacket.publish(
-                fleet as ExperimentalFleetClockTransport,
+                fleet as FleetClockTransport,
                 latestTick,
                 computerLimit,
                 capacity,
@@ -645,9 +645,9 @@ class NativeProgramRuntimeService(
 
     private fun externalEvent(
         endpoint: VmActorEndpoint,
-        event: ExperimentalFleetEvent,
+        event: FleetEvent,
     ) {
-        if (event is ExperimentalFleetEvent.Outcome && event.outcome is VmOutcome.HostRequestBatch) {
+        if (event is FleetEvent.Outcome && event.outcome is VmOutcome.HostRequestBatch) {
             // All advertised capabilities must have a carrier route; fail only the offending actor.
             registered[endpoint]?.lease?.closeAsync()
         }
@@ -692,7 +692,7 @@ class NativeProgramRuntimeService(
 
     override fun runtimeMetrics(): ProgramRuntimeActorMetrics {
         checkOwner()
-        if (!closed) clockPacket.readUsage(fleet as ExperimentalFleetClockTransport)
+        if (!closed) clockPacket.readUsage(fleet as FleetClockTransport)
         return ProgramRuntimeActorMetrics(
             pendingRequests = runtime.pendingRequestCount + frameCount,
             deferredWorldRequests = null,

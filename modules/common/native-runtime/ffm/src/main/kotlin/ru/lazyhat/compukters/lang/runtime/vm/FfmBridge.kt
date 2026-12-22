@@ -83,8 +83,8 @@ internal class FfmBridge private constructor(
     private val terminalTextHandle: MethodHandle,
 ) : LowLevelVmBridge,
     AutoCloseable {
-    override fun openExperimentalFleet(config: ExperimentalFleetConfig): ExperimentalFleet =
-        ExperimentalFfmFleet.open(
+    override fun openFleet(config: FleetConfig): Fleet =
+        FfmFleet.open(
             this,
             config.workers,
             config.mailboxCapacity,
@@ -812,7 +812,7 @@ internal class FfmBridge private constructor(
 
     @Synchronized
     override fun close() {
-        check(fleetUsers == 0) { "FFM bridge still owns an experimental fleet" }
+        check(fleetUsers == 0) { "FFM bridge still owns a fleet" }
         if (closed) return
         closed = true
         try {

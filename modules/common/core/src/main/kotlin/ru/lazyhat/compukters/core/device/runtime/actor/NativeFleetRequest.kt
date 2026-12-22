@@ -6,11 +6,11 @@
 package ru.lazyhat.compukters.core.device.runtime.actor
 
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentFailure
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentResult
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetInputResult
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDeploymentFailure
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDeploymentResult
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.FleetInputResult
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
@@ -45,7 +45,7 @@ internal class NativeFleetRequest private constructor(
         get() = (command as? ProgramRuntimeActorCommand.Deploy)?.token?.value
 
     override fun send(
-        fleet: ExperimentalFleet,
+        fleet: Fleet,
         machine: Long,
     ) {
         val id = command.requestId.value
@@ -140,39 +140,39 @@ internal class NativeFleetRequest private constructor(
         INVALID_DEPLOY,
         ;
 
-        fun decode(event: ExperimentalFleetEvent): ProgramRuntimeActorValue =
+        fun decode(event: FleetEvent): ProgramRuntimeActorValue =
             when {
-                event is ExperimentalFleetEvent.Deployment && this in DEPLOYMENT_RESPONSES -> {
+                event is FleetEvent.Deployment && this in DEPLOYMENT_RESPONSES -> {
                     decodeDeployment(event.result)
                 }
 
-                event is ExperimentalFleetEvent.FileFailure && this in FILE_RESPONSES -> {
+                event is FleetEvent.FileFailure && this in FILE_RESPONSES -> {
                     ProgramRuntimeActorValue.Rejected(ProgramRuntimeActorFailure.FileSystem(event.failure))
                 }
 
-                this == GENERATION && event is ExperimentalFleetEvent.FilesystemGeneration -> {
+                this == GENERATION && event is FleetEvent.FilesystemGeneration -> {
                     ProgramRuntimeActorValue.FileSystemGeneration(event.generation)
                 }
 
-                this == TERMINAL_FULL && event is ExperimentalFleetEvent.Terminal && event.update is TerminalUpdate.Full -> {
+                this == TERMINAL_FULL && event is FleetEvent.Terminal && event.update is TerminalUpdate.Full -> {
                     ProgramRuntimeActorValue.TerminalStateValue((event.update as TerminalUpdate.Full).state)
                 }
 
-                this == TERMINAL_UPDATE && event is ExperimentalFleetEvent.Terminal -> {
+                this == TERMINAL_UPDATE && event is FleetEvent.Terminal -> {
                     ProgramRuntimeActorValue.TerminalUpdateValue(event.update)
                 }
 
-                (this == INPUT || this == INTERRUPT_INPUT) && event is ExperimentalFleetEvent.InputResult -> {
+                (this == INPUT || this == INTERRUPT_INPUT) && event is FleetEvent.InputResult -> {
                     when (val result = event.result) {
-                        ExperimentalFleetInputResult.Accepted -> {
+                        FleetInputResult.Accepted -> {
                             ProgramRuntimeActorValue.Accepted(true)
                         }
 
-                        ExperimentalFleetInputResult.TerminalRejected -> {
+                        FleetInputResult.TerminalRejected -> {
                             ProgramRuntimeActorValue.Accepted(false)
                         }
 
-                        is ExperimentalFleetInputResult.CanonicalRejected -> {
+                        is FleetInputResult.CanonicalRejected -> {
                             ProgramRuntimeActorValue.Rejected(
                                 ProgramRuntimeActorFailure.CanonicalLine(result.failure),
                             )
@@ -180,15 +180,15 @@ internal class NativeFleetRequest private constructor(
                     }
                 }
 
-                this == FILE_STAT && event is ExperimentalFleetEvent.FileStat -> {
+                this == FILE_STAT && event is FleetEvent.FileStat -> {
                     ProgramRuntimeActorValue.FileStatValue(event.stat)
                 }
 
-                this == FILE_LIST && event is ExperimentalFleetEvent.FileList -> {
+                this == FILE_LIST && event is FleetEvent.FileList -> {
                     ProgramRuntimeActorValue.FileListValue(event.listing)
                 }
 
-                this == FILE_READ && event is ExperimentalFleetEvent.FileRead -> {
+                this == FILE_READ && event is FleetEvent.FileRead -> {
                     ProgramRuntimeActorValue.FileChunkValue(event.chunk)
                 }
 
@@ -197,39 +197,39 @@ internal class NativeFleetRequest private constructor(
                 }
             }
 
-        private fun decodeDeployment(result: ExperimentalFleetDeploymentResult): ProgramRuntimeActorValue {
+        private fun decodeDeployment(result: FleetDeploymentResult): ProgramRuntimeActorValue {
             if (this == INVALID_DEPLOY && (
-                    result == ExperimentalFleetDeploymentResult.Discarded ||
-                        result == ExperimentalFleetDeploymentResult.Failed(ExperimentalFleetDeploymentFailure.INVALID_CANDIDATE)
+                    result == FleetDeploymentResult.Discarded ||
+                        result == FleetDeploymentResult.Failed(FleetDeploymentFailure.INVALID_CANDIDATE)
                 )
             ) {
                 return ProgramRuntimeActorValue.Rejected(ProgramRuntimeActorFailure.InvalidRequest("invalid deployment path or revision"))
             }
-            if (result is ExperimentalFleetDeploymentResult.Failed) {
+            if (result is FleetDeploymentResult.Failed) {
                 val failure =
                     when (result.failure) {
-                        ExperimentalFleetDeploymentFailure.VERIFICATION -> {
+                        FleetDeploymentFailure.VERIFICATION -> {
                             ProgramRuntimeActorFailure.Verification
                         }
 
-                        ExperimentalFleetDeploymentFailure.ADMISSION, ExperimentalFleetDeploymentFailure.CAPACITY -> {
+                        FleetDeploymentFailure.ADMISSION, FleetDeploymentFailure.CAPACITY -> {
                             ProgramRuntimeActorFailure.Deployment(ProgramDeploymentFailure.ADMISSION)
                         }
 
-                        ExperimentalFleetDeploymentFailure.INVALID_CANDIDATE -> {
+                        FleetDeploymentFailure.INVALID_CANDIDATE -> {
                             if (this == DISCARD_DEPLOYMENT) return ProgramRuntimeActorValue.Accepted(false)
                             ProgramRuntimeActorFailure.InvalidRequest("unknown or consumed deployment token")
                         }
 
-                        ExperimentalFleetDeploymentFailure.WRONG_MACHINE -> {
+                        FleetDeploymentFailure.WRONG_MACHINE -> {
                             ProgramRuntimeActorFailure.Deployment(ProgramDeploymentFailure.WRONG_MACHINE)
                         }
 
-                        ExperimentalFleetDeploymentFailure.PROFILE_CHANGED -> {
+                        FleetDeploymentFailure.PROFILE_CHANGED -> {
                             ProgramRuntimeActorFailure.Deployment(ProgramDeploymentFailure.PROFILE_CHANGED)
                         }
 
-                        ExperimentalFleetDeploymentFailure.BUSY -> {
+                        FleetDeploymentFailure.BUSY -> {
                             ProgramRuntimeActorFailure.Deployment(
                                 if (this ==
                                     DEPLOY
@@ -248,19 +248,19 @@ internal class NativeFleetRequest private constructor(
                 return ProgramRuntimeActorValue.Rejected(failure)
             }
             return when {
-                this == PREPARE_DEPLOYMENT && result is ExperimentalFleetDeploymentResult.Prepared -> {
+                this == PREPARE_DEPLOYMENT && result is FleetDeploymentResult.Prepared -> {
                     ProgramRuntimeActorValue.DeploymentPrepared(ProgramDeploymentToken(result.candidate))
                 }
 
-                this == EXECUTABLE_REVISION && result is ExperimentalFleetDeploymentResult.Revision -> {
+                this == EXECUTABLE_REVISION && result is FleetDeploymentResult.Revision -> {
                     ProgramRuntimeActorValue.ExecutableRevisionValue(result.revision)
                 }
 
-                this == DEPLOY && result is ExperimentalFleetDeploymentResult.Installed -> {
+                this == DEPLOY && result is FleetDeploymentResult.Installed -> {
                     ProgramRuntimeActorValue.DeployedRevision(result.revision)
                 }
 
-                this == DISCARD_DEPLOYMENT && result == ExperimentalFleetDeploymentResult.Discarded -> {
+                this == DISCARD_DEPLOYMENT && result == FleetDeploymentResult.Discarded -> {
                     ProgramRuntimeActorValue.Accepted(true)
                 }
 

@@ -9,12 +9,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Source-matched commands_v1 capability; both production transports implement it. */
-interface ExperimentalFleetCommandTransport : ExperimentalFleet {
-    fun submitCommands(batch: ExperimentalFleetCommandBatch)
+interface FleetCommandTransport : Fleet {
+    fun submitCommands(batch: FleetCommandBatch)
 }
 
 /** One caller-owned, reusable direct buffer. Access and submission must be serialized by its owner. */
-class ExperimentalFleetCommandBatch {
+class FleetCommandBatch {
     /** Transport-only borrowed memory; native calls must not retain it or its result region. */
     val transportBuffer: ByteBuffer = ByteBuffer.allocateDirect(INPUT_BYTES + MAXIMUM_COMMANDS).order(ByteOrder.LITTLE_ENDIAN)
     var size: Int = 0

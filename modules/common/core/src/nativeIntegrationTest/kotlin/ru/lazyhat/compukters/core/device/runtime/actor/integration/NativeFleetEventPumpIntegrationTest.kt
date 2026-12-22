@@ -58,9 +58,9 @@ import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.CapabilityIdentity
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetTimer
+import ru.lazyhat.compukters.lang.runtime.vm.FleetConfig
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTimer
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
@@ -109,7 +109,7 @@ class NativeFleetEventPumpIntegrationTest {
                 )
             assertEquals(ProgramStartResult.Started, host.start(artifact))
             val config =
-                ExperimentalFleetConfig(
+                FleetConfig(
                     1,
                     2,
                     2,
@@ -120,13 +120,13 @@ class NativeFleetEventPumpIntegrationTest {
                     inspection = NativeFleetCommandRequests.INSPECTION,
                     executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES,
                 )
-            VmRuntime.openExperimentalFleet(config).use { fleet ->
+            VmRuntime.openFleet(config).use { fleet ->
                 val machine = host.transferToFleet(fleet, 0)
                 val endpoint = VmActorEndpoint(ComputerId.fromLongs(361, budget.toLong()), 1)
-                val reports = mutableListOf<ExperimentalFleetEvent.Quiescent>()
+                val reports = mutableListOf<FleetEvent.Quiescent>()
                 NativeFrameFixture(
                     NativeFleetActorRuntimeService(fleet, 4, 16, 16, {}, {}, { _, event ->
-                        check(event !is ExperimentalFleetEvent.Inspection) { "command cost escaped to external owner" }
+                        check(event !is FleetEvent.Inspection) { "command cost escaped to external owner" }
                     }, onActorClosing = {}, onFrameProgress = { _, event -> reports += event }),
                 ).use { service ->
                     assertTrue(service.register(endpoint, machine, host))
@@ -206,8 +206,8 @@ class NativeFleetEventPumpIntegrationTest {
         try {
             WorldFileSystemStore.open(root).use { store ->
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 2, 2, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 2, 2, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
                         NativeFrameFixture(
                             NativeFleetActorRuntimeService(
@@ -328,8 +328,8 @@ class NativeFleetEventPumpIntegrationTest {
         try {
             WorldFileSystemStore.open(root).use { store ->
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
                         NativeFrameFixture(
                             NativeFleetActorRuntimeService(
@@ -441,8 +441,8 @@ class NativeFleetEventPumpIntegrationTest {
                     val host = ProgramRuntimeHost(sessionFactory = NativeProgramVmSessionFactory(), compilerRouter = compiler.router)
                     assertEquals(ProgramStartResult.Started, host.start(artifact))
                     VmRuntime
-                        .openExperimentalFleet(
-                            ExperimentalFleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                        .openFleet(
+                            FleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                         ).use { fleet ->
                             NativeFrameFixture(
                                 NativeFleetActorRuntimeService(fleet, 4, 16, 16, {}, {}, { _, _ -> }, onActorClosing = {}),
@@ -510,8 +510,8 @@ class NativeFleetEventPumpIntegrationTest {
         try {
             WorldFileSystemStore.open(root).use { store ->
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 2, 2, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 2, 2, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
                         NativeFrameFixture(
                             NativeFleetActorRuntimeService(
@@ -709,8 +709,8 @@ class NativeFleetEventPumpIntegrationTest {
         val id = ComputerId.fromLongs(301, 302)
         try {
             WorldFileSystemStore.open(root).use { store ->
-                val config = ExperimentalFleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-                VmRuntime.openExperimentalFleet(config).use { fleet ->
+                val config = FleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+                VmRuntime.openFleet(config).use { fleet ->
                     NativeFrameFixture(
                         NativeFleetActorRuntimeService(
                             fleet,
@@ -812,8 +812,8 @@ class NativeFleetEventPumpIntegrationTest {
                     assertEquals(ProgramStartResult.Started, host.startBoot())
                     assertTrue(host.hibernate(1, byteArrayOf(7)))
                 }
-                val config = ExperimentalFleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-                VmRuntime.openExperimentalFleet(config).use { fleet ->
+                val config = FleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+                VmRuntime.openFleet(config).use { fleet ->
                     NativeFrameFixture(
                         NativeFleetActorRuntimeService(
                             fleet,
@@ -869,8 +869,8 @@ class NativeFleetEventPumpIntegrationTest {
                     host.startBoot()
                     assertTrue(host.hibernate(1, byteArrayOf(7)))
                 }
-                val config = ExperimentalFleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-                VmRuntime.openExperimentalFleet(config).use { fleet ->
+                val config = FleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+                VmRuntime.openFleet(config).use { fleet ->
                     NativeFrameFixture(
                         NativeFleetActorRuntimeService(
                             fleet,
@@ -997,8 +997,8 @@ class NativeFleetEventPumpIntegrationTest {
                 val factory = NativeProgramVmSessionFactory(ProgramFileSystemLaunchContext(store, id, image))
                 val host = ProgramRuntimeHost(factory)
                 assertEquals(ProgramStartResult.Started, host.start(artifact))
-                val config = ExperimentalFleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-                VmRuntime.openExperimentalFleet(config).use { fleet ->
+                val config = FleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+                VmRuntime.openFleet(config).use { fleet ->
                     val machine = host.transferToFleet(fleet, 0)
                     fleet.redstoneInput(machine, RedstoneWire.packInput(63, IntArray(6) { 15 }))
                     NativeFrameFixture(
@@ -1081,14 +1081,14 @@ class NativeFleetEventPumpIntegrationTest {
                     val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.$kind.fixture"))).readBytes()
                     val host = ProgramRuntimeHost(NativeProgramVmSessionFactory())
                     assertEquals(ProgramStartResult.Started, host.start(artifact))
-                    val config = ExperimentalFleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-                    VmRuntime.openExperimentalFleet(config).use { fleet ->
+                    val config = FleetConfig(1, 32, 32, 4096, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+                    VmRuntime.openFleet(config).use { fleet ->
                         val machine = host.transferToFleet(fleet, 0)
                         // Fixture input is part of setup; this scenario isolates bounded world reply delivery.
                         fleet.redstoneInput(machine, RedstoneWire.packInput(63, IntArray(6) { 15 }))
                         NativeFrameFixture(
                             NativeFleetActorRuntimeService(fleet, 4, 16, capacity, {}, {}, { _, event ->
-                                if (event is ExperimentalFleetEvent.Outcome) {
+                                if (event is FleetEvent.Outcome) {
                                     check(
                                         event.outcome !is VmOutcome.HostRequestBatch,
                                     ) { "world request escaped carrier" }
@@ -1206,8 +1206,8 @@ class NativeFleetEventPumpIntegrationTest {
                 assertEquals(ProgramStartResult.Started, host.start(artifact))
                 assertEquals(ProgramRuntimeState.Running, host.serverTick(1))
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
                         val machine = host.transferToFleet(fleet, 1)
                         val runtime =
@@ -1270,8 +1270,8 @@ class NativeFleetEventPumpIntegrationTest {
                 val running = ProgramRuntimeHost(factory)
                 assertEquals(ProgramStartResult.Started, running.start(artifact))
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 32, 1, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 32, 1, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
                         val machine = running.transferToFleet(fleet, 2)
                         NativeFrameFixture(
@@ -1321,15 +1321,15 @@ class NativeFleetEventPumpIntegrationTest {
                 val host = ProgramRuntimeHost(factory)
                 assertEquals(ProgramStartResult.Started, host.start(artifact))
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 32, 1, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 32, 1, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
                         val machine = host.transferToFleet(fleet, 0)
                         val observer = VmSession.open(artifact)
                         val other = observer.transferToFleet(fleet)
                         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
 
-                        fun next(target: Long? = null): ExperimentalFleetEvent {
+                        fun next(target: Long? = null): FleetEvent {
                             while (System.nanoTime() < deadline) {
                                 (if (target == null) fleet.poll() else fleet.pollLifecycle(target))?.let { return it }
                                 Thread.yield()
@@ -1337,7 +1337,7 @@ class NativeFleetEventPumpIntegrationTest {
                             error("checkpoint event timed out")
                         }
                         fleet.grantFrame(machine, 1, 512, 1_000_000_000L, System.nanoTime() + 5_000_000_000L)
-                        assertTrue(assertIs<ExperimentalFleetEvent.Quiescent>(next()).timersPending)
+                        assertTrue(assertIs<FleetEvent.Quiescent>(next()).timersPending)
                         val generation = fleet.eventGeneration()
                         fleet.resourceSnapshot(other, 41)
                         assertTrue(fleet.waitEvents(generation, 5_000))
@@ -1366,7 +1366,7 @@ class NativeFleetEventPumpIntegrationTest {
                             assertEquals(host.lastClosedFileSystemGeneration, savedGeneration)
                         }
                         assertEquals(ProgramRuntimeState.Closed, host.state)
-                        val preserved = assertIs<ExperimentalFleetEvent.Resources>(next())
+                        val preserved = assertIs<FleetEvent.Resources>(next())
                         assertEquals(other, preserved.machine)
                         assertEquals(41L, preserved.request)
                         val restored = ProgramRuntimeHost(factory)
@@ -1380,7 +1380,7 @@ class NativeFleetEventPumpIntegrationTest {
                         assertIs<ProgramRuntimeState.Halted>(restored.serverTick(101))
                         restored.close()
                         fleet.stop(other, independent = true)
-                        while (next(other) !is ExperimentalFleetEvent.Stopped) { }
+                        while (next(other) !is FleetEvent.Stopped) { }
                         observer.close()
                     }
             }
@@ -1398,8 +1398,8 @@ class NativeFleetEventPumpIntegrationTest {
         assertEquals(ProgramStartResult.Started, host.start(artifact))
         val owner = Thread.currentThread()
         VmRuntime
-            .openExperimentalFleet(
-                ExperimentalFleetConfig(1, 32, 1, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+            .openFleet(
+                FleetConfig(1, 32, 1, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
             ).use { fleet ->
                 val machine = host.transferToFleet(fleet, 0)
                 VmSession.open(artifact).use { observer ->
@@ -1432,7 +1432,7 @@ class NativeFleetEventPumpIntegrationTest {
                         assertTrue(canceled && query.isCompletedExceptionally)
                         assertEquals(0L, stopped.get(5, TimeUnit.SECONDS))
                         assertEquals(ProgramRuntimeState.Closed, host.state)
-                        val preserved = assertIs<ExperimentalFleetEvent.Resources>(fleet.poll())
+                        val preserved = assertIs<FleetEvent.Resources>(fleet.poll())
                         assertEquals(other, preserved.machine)
                         assertEquals(42L, preserved.request)
                         fleet.stop(other, independent = true)
@@ -1440,7 +1440,7 @@ class NativeFleetEventPumpIntegrationTest {
                         while (true) {
                             check(System.nanoTime() < deadline)
                             val event = fleet.pollLifecycle(other)
-                            if (event is ExperimentalFleetEvent.Stopped) break
+                            if (event is FleetEvent.Stopped) break
                             Thread.yield()
                         }
                     }
@@ -1455,10 +1455,10 @@ class NativeFleetEventPumpIntegrationTest {
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.timer.fixture"))).readBytes()
         val host = ProgramRuntimeHost(NativeProgramVmSessionFactory())
         assertEquals(ProgramStartResult.Started, host.start(artifact))
-        VmRuntime.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32)).use { fleet ->
+        VmRuntime.openFleet(FleetConfig(1, 32, 32, 128, 64, 64, 32)).use { fleet ->
             val machine = host.transferToFleet(fleet, 0)
 
-            fun next(): ExperimentalFleetEvent {
+            fun next(): FleetEvent {
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                 while (System.nanoTime() < deadline) {
                     fleet.poll()?.let { return it }
@@ -1472,23 +1472,23 @@ class NativeFleetEventPumpIntegrationTest {
             assertFailsWith<IllegalStateException> {
                 host.acknowledgeFleetStop(
                     fleet,
-                    ExperimentalFleetEvent.Stopped(machine + 1, emptyList(), 0),
+                    FleetEvent.Stopped(machine + 1, emptyList(), 0),
                     ProgramRuntimeState.Idle,
                 )
             }
             assertFailsWith<IllegalStateException> { host.close() }
             fleet.stop(machine, independent = true)
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            var stopped: ExperimentalFleetEvent.Stopped? = null
+            var stopped: FleetEvent.Stopped? = null
             while (stopped == null) {
                 check(System.nanoTime() < deadline)
-                stopped = fleet.pollLifecycle(machine) as? ExperimentalFleetEvent.Stopped
+                stopped = fleet.pollLifecycle(machine) as? FleetEvent.Stopped
                 if (stopped == null) Thread.yield()
             }
             host.acknowledgeFleetStop(fleet, stopped, ProgramRuntimeState.Idle)
             assertEquals(ProgramRuntimeState.Idle, host.state)
             assertEquals(stopped.filesystemGeneration, host.lastClosedFileSystemGeneration)
-            val older = next() as ExperimentalFleetEvent.Resources
+            val older = next() as FleetEvent.Resources
             assertEquals(machine, older.machine)
             assertEquals(1L, older.request)
             assertEquals(ProgramStartResult.Started, host.start(artifact))
@@ -1510,8 +1510,8 @@ class NativeFleetEventPumpIntegrationTest {
         assertEquals(ProgramStartResult.Started, host.start(artifact))
         assertEquals(ProgramRuntimeState.Running, host.serverTick(1))
         VmRuntime
-            .openExperimentalFleet(
-                ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+            .openFleet(
+                FleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
             ).use { fleet ->
                 val machine = host.transferToFleet(fleet, 1)
                 assertFailsWith<IllegalStateException> { host.observeFleetLifecycle(fleet, machine + 1, VmOutcome.ProcessEntered(1)) }
@@ -1522,10 +1522,10 @@ class NativeFleetEventPumpIntegrationTest {
                 assertFailsWith<IllegalStateException> { host.shutdown() }
                 fleet.detachWithTimers(machine, 2)
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-                var detached: ExperimentalFleetEvent.Detached? = null
+                var detached: FleetEvent.Detached? = null
                 while (detached == null) {
                     check(System.nanoTime() < deadline)
-                    detached = fleet.poll() as? ExperimentalFleetEvent.Detached
+                    detached = fleet.poll() as? FleetEvent.Detached
                     if (detached == null) Thread.yield()
                 }
                 assertEquals(1L, detached.timers.single().remaining)
@@ -1557,10 +1557,10 @@ class NativeFleetEventPumpIntegrationTest {
                 val id = ComputerId.fromLongs(99, 100)
                 val factory = NativeProgramVmSessionFactory(ProgramFileSystemLaunchContext(store, id, image))
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
-                        fun next(): ExperimentalFleetEvent {
+                        fun next(): FleetEvent {
                             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                             while (System.nanoTime() < deadline) {
                                 fleet.poll()?.let { return it }
@@ -1569,16 +1569,16 @@ class NativeFleetEventPumpIntegrationTest {
                             error("timed out waiting for fleet event")
                         }
                         val session = factory.open(artifact)
-                        val invalidTimer = ExperimentalFleetTimer(VmHostRequestIdentity(1, 1), 0, 1, 1)
+                        val invalidTimer = FleetTimer(VmHostRequestIdentity(1, 1), 0, 1, 1)
                         assertFailsWith<VmBridgeException> { session.transferToFleet(fleet, 0, listOf(invalidTimer)) }
                         assertTrue(session.resourceSnapshot().executedInstructions >= 0)
                         val machine = session.transferToFleet(fleet, 0, emptyList())
                         assertFailsWith<IllegalStateException> { session.close() }
                         assertFailsWith<IllegalStateException> { session.recoverFromFleet(fleet, machine + 1) }
                         fleet.grantFrame(machine, 1, 512, 1_000_000_000L, System.nanoTime() + 5_000_000_000L)
-                        assertTrue((next() as ExperimentalFleetEvent.Quiescent).timersPending)
+                        assertTrue((next() as FleetEvent.Quiescent).timersPending)
                         fleet.detachWithTimers(machine, 2)
-                        val detached = next() as ExperimentalFleetEvent.Detached
+                        val detached = next() as FleetEvent.Detached
                         val timer = detached.timers.single()
                         assertEquals(1L, timer.remaining)
                         session.recoverFromFleet(fleet, machine)
@@ -1590,12 +1590,12 @@ class NativeFleetEventPumpIntegrationTest {
                         factory.discardCheckpoint()
                         val restoredMachine = restored.session.transferToFleet(fleet, 100, listOf(timer))
                         fleet.grantFrame(restoredMachine, 100, 512, 1_000_000_000L, System.nanoTime() + 5_000_000_000L)
-                        assertTrue(next() is ExperimentalFleetEvent.Quiescent)
+                        assertTrue(next() is FleetEvent.Quiescent)
                         fleet.grantFrame(restoredMachine, 101, 512, 1_000_000_000L, System.nanoTime() + 5_000_000_000L)
-                        assertTrue((next() as ExperimentalFleetEvent.Outcome).outcome is VmOutcome.Halted)
-                        assertTrue(!(next() as ExperimentalFleetEvent.Quiescent).timersPending)
+                        assertTrue((next() as FleetEvent.Outcome).outcome is VmOutcome.Halted)
+                        assertTrue(!(next() as FleetEvent.Quiescent).timersPending)
                         fleet.stop(restoredMachine)
-                        assertTrue(next() is ExperimentalFleetEvent.Stopped)
+                        assertTrue(next() is FleetEvent.Stopped)
                         restored.session.acknowledgeFleetStop(fleet, restoredMachine)
                         restored.session.close()
                     }
@@ -1616,11 +1616,11 @@ class NativeFleetEventPumpIntegrationTest {
                 listOf(HostOperationSchema(emptyList(), HostValueType.UNIT, true)),
             )
         val notifications = LinkedBlockingQueue<Unit>()
-        val events = mutableListOf<ExperimentalFleetEvent>()
+        val events = mutableListOf<FleetEvent>()
         val owner = Thread.currentThread()
         VmRuntime
-            .openExperimentalFleet(
-                ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+            .openFleet(
+                FleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
             ).use { fleet ->
                 val session = VmSession.open(artifact, listOf(schema))
                 val machine = session.transferToFleet(fleet)
@@ -1632,7 +1632,7 @@ class NativeFleetEventPumpIntegrationTest {
                     { notifications.offer(Unit) },
                     events::add,
                 ).use { pump ->
-                    fun await(predicate: (ExperimentalFleetEvent) -> Boolean): ExperimentalFleetEvent {
+                    fun await(predicate: (FleetEvent) -> Boolean): FleetEvent {
                         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                         while (true) {
                             pump.pumpLifecycle(32, 32, deliver = events::add)
@@ -1649,17 +1649,17 @@ class NativeFleetEventPumpIntegrationTest {
                         (
                             (
                                 await {
-                                    it is ExperimentalFleetEvent.Outcome
-                                } as ExperimentalFleetEvent.Outcome
+                                    it is FleetEvent.Outcome
+                                } as FleetEvent.Outcome
                             ).outcome as VmOutcome.HostRequestBatch
                         ).requests.single()
-                    val first = await { it is ExperimentalFleetEvent.Quiescent } as ExperimentalFleetEvent.Quiescent
+                    val first = await { it is FleetEvent.Quiescent } as FleetEvent.Quiescent
                     assertTrue(first.retired > 0)
                     // The unresolved host request prevents detachment. The machine must become
                     // available for commands again once the rejection reaches the owner.
                     assertTrue(pump.outbox.offer(machine, listOf(NativeFleetOutbox.Command.DetachWithTimers(4))))
                     pump.pump(0, 1)
-                    await { it is ExperimentalFleetEvent.DetachRejected }
+                    await { it is FleetEvent.DetachRejected }
                     assertTrue(
                         pump.outbox.offer(
                             machine,
@@ -1669,14 +1669,14 @@ class NativeFleetEventPumpIntegrationTest {
                         ),
                     )
                     pump.pump(0, 2)
-                    val halted = await { it is ExperimentalFleetEvent.Outcome } as ExperimentalFleetEvent.Outcome
+                    val halted = await { it is FleetEvent.Outcome } as FleetEvent.Outcome
                     assertEquals(VmOutcome.Halted(null), halted.outcome)
-                    val second = await { it is ExperimentalFleetEvent.Quiescent } as ExperimentalFleetEvent.Quiescent
+                    val second = await { it is FleetEvent.Quiescent } as FleetEvent.Quiescent
                     assertTrue(second.retired > first.retired)
                     assertEquals(256 - second.retired, checkNotNull(second.frame).instructionsLeft.toLong())
                     assertTrue(pump.outbox.offer(machine, listOf(NativeFleetOutbox.Command.Stop)))
                     pump.pump(0, 1)
-                    await { it is ExperimentalFleetEvent.Stopped }
+                    await { it is FleetEvent.Stopped }
                 }
                 session.close()
             }
@@ -1688,7 +1688,7 @@ class NativeFleetEventPumpIntegrationTest {
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.timer.fixture"))).readBytes()
         val owner = Thread.currentThread()
-        VmRuntime.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 1, 128, 64, 64, 32)).use { fleet ->
+        VmRuntime.openFleet(FleetConfig(1, 32, 1, 128, 64, 64, 32)).use { fleet ->
             val stoppedSession = VmSession.open(artifact)
             val detachedSession = VmSession.open(artifact)
             val observer = VmSession.open(artifact)
@@ -1709,7 +1709,7 @@ class NativeFleetEventPumpIntegrationTest {
                 assertTrue(dispatcher.outbox.offer(stoppedMachine, listOf(NativeFleetOutbox.Command.Stop)))
                 assertTrue(dispatcher.outbox.offer(detachedMachine, listOf(NativeFleetOutbox.Command.DetachWithTimers(0))))
                 assertEquals(0, dispatcher.pump(0, 2))
-                val completed = mutableListOf<ExperimentalFleetEvent>()
+                val completed = mutableListOf<FleetEvent>()
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                 while (completed.size < 2) {
                     check(System.nanoTime() < deadline) { "independent lifecycle stalled behind ordinary output" }
@@ -1719,11 +1719,11 @@ class NativeFleetEventPumpIntegrationTest {
                     }
                     Thread.yield()
                 }
-                assertTrue(completed.any { it is ExperimentalFleetEvent.Stopped && it.machine == stoppedMachine })
-                assertTrue(completed.any { it is ExperimentalFleetEvent.Detached && it.machine == detachedMachine })
+                assertTrue(completed.any { it is FleetEvent.Stopped && it.machine == stoppedMachine })
+                assertTrue(completed.any { it is FleetEvent.Detached && it.machine == detachedMachine })
                 VmSession.restoreFromFleet(fleet, detachedMachine).close()
                 // Nothing from the unrelated VM was discarded or delivered as part of close.
-                val pending = fleet.poll() as ExperimentalFleetEvent.Resources
+                val pending = fleet.poll() as FleetEvent.Resources
                 assertEquals(observerMachine, pending.machine)
                 assertEquals(42L, pending.request)
                 assertEquals(null, fleet.poll())
@@ -1733,7 +1733,7 @@ class NativeFleetEventPumpIntegrationTest {
                 while (!observerStopped) {
                     check(System.nanoTime() < deadline)
                     dispatcher.pumpLifecycle(1, 1) {
-                        assertTrue(it is ExperimentalFleetEvent.Stopped && it.machine == observerMachine)
+                        assertTrue(it is FleetEvent.Stopped && it.machine == observerMachine)
                         observerStopped = true
                     }
                     Thread.yield()
@@ -1754,8 +1754,8 @@ class NativeFleetEventPumpIntegrationTest {
         assertEquals(ProgramStartResult.Started, host.start(artifact))
         val owner = Thread.currentThread()
         VmRuntime
-            .openExperimentalFleet(
-                ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+            .openFleet(
+                FleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
             ).use { fleet ->
                 val machine = host.transferToFleet(fleet, 0)
                 val endpoint = VmActorEndpoint(ComputerId.fromLongs(31, 32), 1)
@@ -1838,8 +1838,8 @@ class NativeFleetEventPumpIntegrationTest {
                 )
             assertEquals(ProgramStartResult.Started, host.start(artifact))
             VmRuntime
-                .openExperimentalFleet(
-                    ExperimentalFleetConfig(
+                .openFleet(
+                    FleetConfig(
                         1,
                         32,
                         32,
@@ -1856,7 +1856,7 @@ class NativeFleetEventPumpIntegrationTest {
                     NativeFrameFixture(
                         NativeFleetActorRuntimeService(fleet, 4, 16, capacity, {}, {}, { _, event ->
                             check(
-                                event !is ExperimentalFleetEvent.Outcome || event.outcome !is VmOutcome.HostRequestBatch,
+                                event !is FleetEvent.Outcome || event.outcome !is VmOutcome.HostRequestBatch,
                             ) { "request delivered twice" }
                         }, onActorClosing = {}),
                     ).use { service ->
@@ -1914,8 +1914,8 @@ class NativeFleetEventPumpIntegrationTest {
             val host = ProgramRuntimeHost(NativeProgramVmSessionFactory())
             assertEquals(ProgramStartResult.Started, host.start(artifact))
             VmRuntime
-                .openExperimentalFleet(
-                    ExperimentalFleetConfig(1, 32, 32, 1024, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                .openFleet(
+                    FleetConfig(1, 32, 32, 1024, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                 ).use { fleet ->
                     val machine = host.transferToFleet(fleet, 0)
                     val endpoint = VmActorEndpoint(ComputerId.fromLongs(35, 36), 1)
@@ -2057,8 +2057,8 @@ class NativeFleetEventPumpIntegrationTest {
                 val listing = host.fileList(VmVirtualPath.of("/bin"), null, 256)!!
                 val chunk = host.fileRead(path, 0, 32, stat.metadata.generation)!!
                 VmRuntime
-                    .openExperimentalFleet(
-                        ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
+                    .openFleet(
+                        FleetConfig(1, 32, 32, 128, 64, 64, 32, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES),
                     ).use { fleet ->
                         val machine = host.transferToFleet(fleet, 0)
                         val endpoint = VmActorEndpoint(id, 1)
@@ -2144,8 +2144,8 @@ class NativeFleetEventPumpIntegrationTest {
         val artifact = Path.of(requireNotNull(System.getProperty("compukters.fleet.terminal.fixture"))).readBytes()
         val owner = Thread.currentThread()
         val notifications = LinkedBlockingQueue<Unit>()
-        val events = mutableListOf<ExperimentalFleetEvent>()
-        VmRuntime.openExperimentalFleet(ExperimentalFleetConfig(1, 32, 32, 128, 64, 64, 32)).use { fleet ->
+        val events = mutableListOf<FleetEvent>()
+        VmRuntime.openFleet(FleetConfig(1, 32, 32, 128, 64, 64, 32)).use { fleet ->
             val session = VmSession.open(artifact)
             val machine = session.transferToFleet(fleet)
             NativeFleetEventPump(
@@ -2154,7 +2154,7 @@ class NativeFleetEventPumpIntegrationTest {
                 { notifications.offer(Unit) },
                 events::add,
             ).use { pump ->
-                fun await(predicate: (ExperimentalFleetEvent) -> Boolean) {
+                fun await(predicate: (FleetEvent) -> Boolean) {
                     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                     while (events.none(predicate)) {
                         pump.pump(32)
@@ -2165,10 +2165,10 @@ class NativeFleetEventPumpIntegrationTest {
                     }
                 }
                 fleet.resourceSnapshot(machine, 42)
-                await { it is ExperimentalFleetEvent.Resources && it.request == 42L }
-                assertEquals(1, events.count { it is ExperimentalFleetEvent.Resources && it.request == 42L })
+                await { it is FleetEvent.Resources && it.request == 42L }
+                assertEquals(1, events.count { it is FleetEvent.Resources && it.request == 42L })
                 fleet.stop(machine)
-                await { it is ExperimentalFleetEvent.Stopped && it.machine == machine }
+                await { it is FleetEvent.Stopped && it.machine == machine }
             }
             session.close()
         }

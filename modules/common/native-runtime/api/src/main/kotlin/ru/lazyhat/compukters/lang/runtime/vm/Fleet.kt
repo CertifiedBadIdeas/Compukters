@@ -16,7 +16,7 @@ enum class FleetExecutionMode(
     AUTONOMOUS_FRAMES(2),
 }
 
-data class ExperimentalFleetConfig(
+data class FleetConfig(
     val workers: Int,
     val mailboxCapacity: Int,
     val eventCapacity: Int,
@@ -24,7 +24,7 @@ data class ExperimentalFleetConfig(
     val maintenanceBudget: Int,
     val hostBudget: Int,
     val advancesPerTick: Int,
-    val inspection: ExperimentalRequestInspection? = null,
+    val inspection: FleetRequestInspection? = null,
     val coordinatedTurns: Boolean = false,
     val executionMode: FleetExecutionMode = if (coordinatedTurns) FleetExecutionMode.COORDINATED_TURNS else FleetExecutionMode.INDEPENDENT,
 ) {
@@ -33,9 +33,9 @@ data class ExperimentalFleetConfig(
     }
 }
 
-/** Common asynchronous transport for the experimental native scheduler. */
-interface ExperimentalFleet :
-    ExperimentalFleetSessionOwner,
+/** Common asynchronous transport for the native scheduler. */
+interface Fleet :
+    FleetSessionOwner,
     AutoCloseable {
     /** When true, external replies cannot resume Guest execution before the next grant. */
     val coordinatedTurns: Boolean
@@ -213,14 +213,14 @@ interface ExperimentalFleet :
         timeoutMillis: Int,
     ): Boolean
 
-    fun poll(): ExperimentalFleetEvent?
+    fun poll(): FleetEvent?
 
     /**
      * Claims one machine's stop/detach output independently of the ordinary queue.
      * Keep polling this path through Stopped, Detached or DetachRejected. Older
      * already-published ordinary observations remain available through poll().
      */
-    fun pollLifecycle(machine: Long): ExperimentalFleetEvent?
+    fun pollLifecycle(machine: Long): FleetEvent?
 }
 
 /** Native fleet temporarily cannot accept an operation. The caller may retry when appropriate. */
@@ -239,7 +239,7 @@ fun requireFleetSuccess(
     status: Int,
 ) {
     if (status == 0) return
-    val message = "experimental fleet $operation failed with status $status"
+    val message = "fleet $operation failed with status $status"
     when (status) {
         7 -> throw VmFleetBusyException(message)
         6 -> throw VmFleetStaleException(message)

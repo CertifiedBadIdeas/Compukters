@@ -48,7 +48,7 @@ java {
 
 tasks.test {
     filter.excludeTestsMatching("ru.lazyhat.compukters.lang.runtime.integration.*")
-    filter.excludeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.FfmExperimentalFleetIntegrationTest")
+    filter.excludeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.FfmFleetIntegrationTest")
 }
 
 val nativeOs =
@@ -214,20 +214,20 @@ tasks.register("verifyNativeRuntime") {
     dependsOn(tasks.test, nativeIntegrationTest, packagedNativeIntegrationTest, verifyNativeRuntimeJarResource)
 }
 
-val experimentalFfiDirectory = rootProject.file(".toolchain/build/cargo/compukter-ffi-experimental")
-val experimentalFfiLibrary = experimentalFfiDirectory.resolve("release/$nativeFilename")
-val buildExperimentalFleetFfi = tasks.register<Exec>("buildExperimentalFleetFfi") {
+val fleetFfiDirectory = rootProject.file(".toolchain/build/cargo/compukter-ffi-fleet")
+val fleetFfiLibrary = fleetFfiDirectory.resolve("release/$nativeFilename")
+val buildFleetFfi = tasks.register<Exec>("buildFleetFfi") {
     workingDir(compukterVmRoot)
-    environment("CARGO_TARGET_DIR", experimentalFfiDirectory.absolutePath)
-    commandLine("cargo", "build", "--locked", "--offline", "--release", "-p", "compukter-ffi", "--features", "experimental-fleet-scheduler")
+    environment("CARGO_TARGET_DIR", fleetFfiDirectory.absolutePath)
+    commandLine("cargo", "build", "--locked", "--offline", "--release", "-p", "compukter-ffi", "--features", "fleet-scheduler")
 }
-tasks.register<Test>("experimentalFleetIntegrationTest") {
+tasks.register<Test>("fleetIntegrationTest") {
     group = "verification"
-    dependsOn(buildExperimentalFleetFfi, ":compiler-k2:generateShellArtifact")
+    dependsOn(buildFleetFfi, ":compiler-k2:generateShellArtifact")
     useJUnitPlatform()
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
-    filter.includeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.FfmExperimentalFleetIntegrationTest")
+    filter.includeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.FfmFleetIntegrationTest")
     val timerFixture = compukterVmRoot.resolve("tests/fixtures/fleet-timer.cpkt")
     val hostFixture = compukterVmRoot.resolve("tests/fixtures/fleet-host-request.cpkt")
     val terminalFixture = compukterVmRoot.resolve("tests/fixtures/fleet-terminal.cpkt")
@@ -242,10 +242,10 @@ tasks.register<Test>("experimentalFleetIntegrationTest") {
     inputs.file(compilerSourceFixture)
     inputs.file(shellArtifact)
     inputs.file(hostFixture)
-    inputs.file(experimentalFfiLibrary)
+    inputs.file(fleetFfiLibrary)
     inputs.file(timerFixture)
     jvmArgs("--enable-native-access=ALL-UNNAMED", "--illegal-native-access=deny")
-    systemProperty("compukter.ffi.library", experimentalFfiLibrary.absolutePath)
+    systemProperty("compukter.ffi.library", fleetFfiLibrary.absolutePath)
     systemProperty("compukters.fleet.timer.fixture", timerFixture.absolutePath)
     systemProperty("compukters.fleet.host.fixture", hostFixture.absolutePath)
     systemProperty("compukters.fleet.terminal.fixture", terminalFixture.absolutePath)

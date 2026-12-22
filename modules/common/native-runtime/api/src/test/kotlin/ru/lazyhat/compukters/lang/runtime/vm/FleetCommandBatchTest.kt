@@ -10,10 +10,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-class ExperimentalFleetCommandBatchTest {
+class FleetCommandBatchTest {
     @Test
     fun `frame compute duration is retained while authorization ages before admission`() {
-        val batch = ExperimentalFleetCommandBatch()
+        val batch = FleetCommandBatch()
         batch.grantFrame(1, 2, 100, 2500, 150)
         batch.prepare(100)
         assertEquals(4, batch.transportBuffer.getInt(16))
@@ -28,7 +28,7 @@ class ExperimentalFleetCommandBatchTest {
 
     @Test
     fun `fixed records retain original deadlines until submission and reset outcomes on reuse`() {
-        val batch = ExperimentalFleetCommandBatch()
+        val batch = FleetCommandBatch()
         val storage = batch.transportBuffer
         batch.grant(1, 2, 4096, 150)
         batch.grant(2, 2, 1, Long.MAX_VALUE)
@@ -44,27 +44,27 @@ class ExperimentalFleetCommandBatchTest {
         assertEquals(-1L, storage.getLong(72))
         assertEquals(0L, storage.getLong(112))
         assertEquals(7L, storage.getLong(152))
-        assertEquals(ExperimentalFleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
-        storage.put(ExperimentalFleetCommandBatch.INPUT_BYTES, 0)
+        assertEquals(FleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
+        storage.put(FleetCommandBatch.INPUT_BYTES, 0)
         assertEquals(0, batch.result(0))
         assertFailsWith<IllegalStateException> { batch.prepare(100) }
         batch.clear()
         batch.redstoneInput(1, 0)
         assertTrue(storage === batch.transportBuffer)
-        assertEquals(ExperimentalFleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
+        assertEquals(FleetCommandBatch.NOT_ATTEMPTED, batch.result(0))
         assertEquals(48, batch.inputLength)
     }
 
     @Test
     fun `capacity and invalid scalar values are rejected before adding a record`() {
-        val batch = ExperimentalFleetCommandBatch()
+        val batch = FleetCommandBatch()
         assertFailsWith<IllegalStateException> { batch.prepare() }
         assertFailsWith<IllegalArgumentException> { batch.grant(-1, 1, 1, Long.MAX_VALUE) }
         assertFailsWith<IllegalArgumentException> { batch.redstoneInput(1, 1 shl 30) }
         assertEquals(0, batch.size)
-        repeat(ExperimentalFleetCommandBatch.MAXIMUM_COMMANDS) { batch.grant(it.toLong(), 1, 1, Long.MAX_VALUE) }
+        repeat(FleetCommandBatch.MAXIMUM_COMMANDS) { batch.grant(it.toLong(), 1, 1, Long.MAX_VALUE) }
         assertFailsWith<IllegalStateException> { batch.grant(17, 1, 1, Long.MAX_VALUE) }
-        assertEquals(ExperimentalFleetCommandBatch.INPUT_BYTES, batch.inputLength)
+        assertEquals(FleetCommandBatch.INPUT_BYTES, batch.inputLength)
         assertTrue(batch.transportBuffer.isDirect)
     }
 }

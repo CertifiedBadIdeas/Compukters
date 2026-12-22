@@ -36,7 +36,7 @@ object VmRuntime {
         requireSuccess(runtimeLoader().ensureExplicitLoaded(library))
     }
 
-    fun openExperimentalFleet(config: ExperimentalFleetConfig): ExperimentalFleet = bridge().openExperimentalFleet(config)
+    fun openFleet(config: FleetConfig): Fleet = bridge().openFleet(config)
 
     internal fun bridge(): LowLevelVmBridge {
         requireLoaded()

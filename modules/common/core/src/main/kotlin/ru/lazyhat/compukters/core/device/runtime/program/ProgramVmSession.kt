@@ -27,8 +27,8 @@ import ru.lazyhat.compukters.lang.runtime.fs.VmFileStat
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetSessionOwner
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetTimer
+import ru.lazyhat.compukters.lang.runtime.vm.FleetSessionOwner
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTimer
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
@@ -125,20 +125,20 @@ internal interface ProgramVmSession : AutoCloseable {
 
     /** Transfers exclusive ownership; on refusal this session remains usable. */
     fun transferToFleet(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         tick: Long,
-        timers: List<ExperimentalFleetTimer>,
+        timers: List<FleetTimer>,
     ): Long = error("fleet transfer is unavailable")
 
     /** Recovers an already detached machine into this same filesystem-bound session. */
     fun recoverFromFleet(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
     ): Unit = error("fleet recovery is unavailable")
 
     /** Releases the wrapper only after the fleet reports that it stopped the machine. */
     fun acknowledgeFleetStop(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
     ): Unit = error("fleet stop is unavailable")
 }
@@ -229,13 +229,13 @@ private class NativeProgramVmSession(
     private var session: VmSession,
     private val filesystem: ProgramFileSystemLaunchContext?,
 ) : ProgramVmSession {
-    private var transferred: Pair<ExperimentalFleetSessionOwner, Long>? = null
+    private var transferred: Pair<FleetSessionOwner, Long>? = null
     private var stopped = false
 
     override fun transferToFleet(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         tick: Long,
-        timers: List<ExperimentalFleetTimer>,
+        timers: List<FleetTimer>,
     ): Long {
         check(!stopped && transferred == null) { "session is not owned by the host" }
         val machine = session.transferToFleet(fleet, tick, timers)
@@ -244,7 +244,7 @@ private class NativeProgramVmSession(
     }
 
     override fun recoverFromFleet(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
     ) {
         check(transferred?.let { it.first === fleet && it.second == machine } == true) { "fleet does not own this session" }
@@ -254,7 +254,7 @@ private class NativeProgramVmSession(
     }
 
     override fun acknowledgeFleetStop(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
     ) {
         check(transferred?.let { it.first === fleet && it.second == machine } == true) { "fleet does not own this session" }

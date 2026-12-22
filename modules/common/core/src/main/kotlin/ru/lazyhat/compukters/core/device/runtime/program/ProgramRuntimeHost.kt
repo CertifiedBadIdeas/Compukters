@@ -30,10 +30,10 @@ import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDetachedState
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetSessionOwner
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetTimer
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDetachedState
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.FleetSessionOwner
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTimer
 import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
@@ -101,7 +101,7 @@ class ProgramRuntimeHost internal constructor(
 
     private val programScopes = ArrayDeque<Long>().apply { addLast(0) }
     private var session: ProgramVmSession? = null
-    private var fleetOwnership: Pair<ExperimentalFleetSessionOwner, Long>? = null
+    private var fleetOwnership: Pair<FleetSessionOwner, Long>? = null
     private var preparedRestoration: ProgramHostCheckpoint? = null
     private var activeVmEpoch = 0L
     private var pendingCompilation: ComputerCompilationAddress? = null
@@ -335,7 +335,7 @@ class ProgramRuntimeHost internal constructor(
 
     /** Transfers a quiescent host and its pending timers without duplicating ownership. */
     internal fun transferToFleet(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         worldTick: Long,
     ): Long {
         require(worldTick >= 0 && worldTick >= lastObservedTick) { "fleet transfer tick must not move backwards" }
@@ -349,7 +349,7 @@ class ProgramRuntimeHost internal constructor(
             pendingTimerRequests.values.map { timer ->
                 check(timer.session === active) { "timer belongs to a different session" }
                 val duration = (timer.request.arguments.single() as VmValue.I32).value
-                ExperimentalFleetTimer(timer.request.identity, timer.programId, duration, (timer.wakeTick - worldTick).coerceAtLeast(0))
+                FleetTimer(timer.request.identity, timer.programId, duration, (timer.wakeTick - worldTick).coerceAtLeast(0))
             }
         val machine = active.transferToFleet(fleet, worldTick, timers)
         fleetOwnership = fleet to machine
@@ -360,11 +360,11 @@ class ProgramRuntimeHost internal constructor(
 
     /** Rebinds detached timer state before the host is allowed to advance again. */
     internal fun recoverFromFleet(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         worldTick: Long,
-        timers: List<ExperimentalFleetTimer>,
-        detachedState: ExperimentalFleetDetachedState? = null,
+        timers: List<FleetTimer>,
+        detachedState: FleetDetachedState? = null,
     ) {
         require(worldTick >= 0 && worldTick >= lastObservedTick) { "fleet recovery tick must not move backwards" }
         check(fleetOwnership?.let { it.first === fleet && it.second == machine } == true) { "fleet does not own this host" }
@@ -410,8 +410,8 @@ class ProgramRuntimeHost internal constructor(
      * On capture failure this host retains the recovered session for retry or explicit close.
      */
     internal fun hibernateFromFleet(
-        fleet: ExperimentalFleetSessionOwner,
-        detached: ExperimentalFleetEvent.Detached,
+        fleet: FleetSessionOwner,
+        detached: FleetEvent.Detached,
         worldTick: Long,
         addonState: ByteArray,
     ): Boolean {
@@ -426,8 +426,8 @@ class ProgramRuntimeHost internal constructor(
     }
 
     internal fun recoverCheckpointFromFleet(
-        fleet: ExperimentalFleetSessionOwner,
-        detached: ExperimentalFleetEvent.Detached,
+        fleet: FleetSessionOwner,
+        detached: FleetEvent.Detached,
         worldTick: Long,
     ) {
         val detachedState = requireNotNull(detached.state) { "checkpoint detach requires authoritative native state" }
@@ -440,8 +440,8 @@ class ProgramRuntimeHost internal constructor(
      * The final generation comes from the stop barrier itself; ordinary output need not be polled.
      */
     internal fun acknowledgeFleetStop(
-        fleet: ExperimentalFleetSessionOwner,
-        event: ExperimentalFleetEvent.Stopped,
+        fleet: FleetSessionOwner,
+        event: FleetEvent.Stopped,
         finalState: ProgramRuntimeState,
     ) {
         check(fleetOwnership?.let { it.first === fleet && it.second == event.machine } == true) { "fleet does not own this host" }
@@ -688,7 +688,7 @@ class ProgramRuntimeHost internal constructor(
     }
 
     internal fun requireFleetOwnership(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
     ) {
         check(fleetOwnership?.let { it.first === fleet && it.second == machine } == true) { "fleet does not own this host" }
@@ -696,7 +696,7 @@ class ProgramRuntimeHost internal constructor(
 
     /** Records input accepted by the ordered fleet mailbox; never touches the transferred session. */
     internal fun observeFleetRedstoneInput(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         packet: Int,
     ) {
@@ -707,7 +707,7 @@ class ProgramRuntimeHost internal constructor(
 
     /** Acknowledges accepted terminal input without accessing the transferred native session. */
     internal fun observeFleetTerminalInput(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         interruptNestedProgram: Boolean,
     ) {
@@ -722,7 +722,7 @@ class ProgramRuntimeHost internal constructor(
 
     /** Updates only host observations; native execution and timers remain fleet-owned. */
     internal fun observeFleetOutcome(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         outcome: VmOutcome,
         lifecyclePort: ProgramAddonLifecyclePort = addonLifecyclePort,
@@ -755,7 +755,7 @@ class ProgramRuntimeHost internal constructor(
     }
 
     internal fun prepareFleetWorldRequest(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         requests: List<VmHostRequest>,
     ): ProgramWorldRequest? {
@@ -792,7 +792,7 @@ class ProgramRuntimeHost internal constructor(
     }
 
     internal fun observeFleetRedstoneOutput(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         packed: Int,
     ) {
@@ -801,7 +801,7 @@ class ProgramRuntimeHost internal constructor(
     }
 
     internal fun observeFleetFailure(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         detail: String,
     ) {
@@ -811,7 +811,7 @@ class ProgramRuntimeHost internal constructor(
 
     /** Host schema/scope metadata only; the fleet remains the sole owner of pending native requests. */
     internal fun prepareFleetAddonRequest(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         request: VmHostRequest,
         prepared: ProgramAddonRequest? = null,
@@ -830,8 +830,8 @@ class ProgramRuntimeHost internal constructor(
     }
 
     internal fun observeFleetQuiescent(
-        fleet: ExperimentalFleetSessionOwner,
-        event: ExperimentalFleetEvent.Quiescent,
+        fleet: FleetSessionOwner,
+        event: FleetEvent.Quiescent,
     ) {
         requireFleetOwnership(fleet, event.machine)
         require(event.tick >= lastObservedTick) { "fleet observation tick moved backwards" }
@@ -841,7 +841,7 @@ class ProgramRuntimeHost internal constructor(
 
     /** Applies process events delivered by the fleet on the owner thread. */
     internal fun observeFleetLifecycle(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         outcome: VmOutcome,
     ) {
@@ -1013,7 +1013,7 @@ class ProgramRuntimeHost internal constructor(
     }
 
     internal fun fleetResourceSnapshot(
-        fleet: ExperimentalFleetSessionOwner,
+        fleet: FleetSessionOwner,
         machine: Long,
         snapshot: VmResourceSnapshot,
     ): ProgramResourceSnapshot.Available {

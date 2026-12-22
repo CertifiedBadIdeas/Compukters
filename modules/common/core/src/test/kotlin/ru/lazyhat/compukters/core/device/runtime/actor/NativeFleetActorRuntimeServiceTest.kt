@@ -32,12 +32,12 @@ import ru.lazyhat.compukters.lang.runtime.fs.VmFileChunk
 import ru.lazyhat.compukters.lang.runtime.fs.VmFileSystemReadFailure
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.vm.CapabilityIdentity
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentFailure
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentResult
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDetachedState
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetInputResult
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDeploymentFailure
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDeploymentResult
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDetachedState
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.FleetInputResult
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalUpdate
@@ -82,9 +82,9 @@ class NativeFleetActorRuntimeServiceTest {
                     ),
                     scope = 1,
                 )
-            h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.ProcessEntered(1))
-            h.events += ExperimentalFleetEvent.Inspection(1, 1, request)
-            h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.ProcessExited(1))
+            h.events += FleetEvent.Outcome(1, 1, VmOutcome.ProcessEntered(1))
+            h.events += FleetEvent.Inspection(1, 1, request)
+            h.events += FleetEvent.Outcome(1, 1, VmOutcome.ProcessExited(1))
             h.service.pump(3, 0)
             h.service.pump(0, 4)
             assertTrue(h.costs.isEmpty())
@@ -110,7 +110,7 @@ class NativeFleetActorRuntimeServiceTest {
                         ),
                     ),
                 )
-            h.events += ExperimentalFleetEvent.Inspection(1, 1, request)
+            h.events += FleetEvent.Inspection(1, 1, request)
             h.service.pump(1, 0)
             h.busyCosts = true
             repeat(3) { h.service.pump(0, 1) }
@@ -123,11 +123,11 @@ class NativeFleetActorRuntimeServiceTest {
 
             // A new inspection can be waiting behind a full JVM queue when its scope exits.
             val generation = h.service.request(endpoint, ProgramRuntimeActorCommand::FileSystemGeneration)
-            h.events += ExperimentalFleetEvent.Inspection(1, 2, request.copy(id = 2))
-            h.events += ExperimentalFleetEvent.ScopeStopped(1, 0, emptyList())
+            h.events += FleetEvent.Inspection(1, 2, request.copy(id = 2))
+            h.events += FleetEvent.ScopeStopped(1, 0, emptyList())
             h.service.pump(2, 0)
             h.service.pump(0, 1)
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
+            h.events += FleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
             h.service.pump(1, 1)
             generation.join()
             assertEquals(1, h.costs.size)
@@ -145,7 +145,7 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(h.configureFrame(endpoint, 1, 100))
             val query = h.service.request(endpoint, ProgramRuntimeActorCommand::FileSystemGeneration)
             h.service.pump(0, 1)
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
+            h.events += FleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
             h.service.pump(1, 0)
             assertEquals(ProgramRuntimeActorValue.FileSystemGeneration(7), query.join().value)
         }
@@ -161,7 +161,7 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(request().isCompletedExceptionally)
             h.service.pump(0, 1)
             assertFalse(first.isDone)
-            h.events += ExperimentalFleetEvent.Resources(1, h.queries.last(), native)
+            h.events += FleetEvent.Resources(1, h.queries.last(), native)
             h.service.pump(1, 0)
             val snapshot =
                 assertIs<ProgramResourceSnapshot.Available>(
@@ -182,11 +182,11 @@ class NativeFleetActorRuntimeServiceTest {
             h.service.pump(0, 1)
             assertTrue(canceled.cancel(false))
             assertTrue(request().isCompletedExceptionally) // Cancellation does not free native ownership early.
-            h.events += ExperimentalFleetEvent.Resources(1, h.queries.last(), native)
+            h.events += FleetEvent.Resources(1, h.queries.last(), native)
             h.service.pump(1, 0)
             val wrongKind = request()
             h.service.pump(0, 1)
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
+            h.events += FleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
             h.service.pump(1, 0)
             assertTrue(wrongKind.isCompletedExceptionally)
             assertFalse(request().isDone) // A malformed response also releases admission.
@@ -200,15 +200,15 @@ class NativeFleetActorRuntimeServiceTest {
             val id = ComputerId.fromLongs(10, 11)
             val first = h.register(1, computerId = id, compilerRouter = router)
             val request = VmCompilationRequest(1, listOf(VmCompilationSource("/home/main.kt", byteArrayOf(1))))
-            h.events += ExperimentalFleetEvent.Compilation(1, 0, request)
+            h.events += FleetEvent.Compilation(1, 0, request)
             h.service.pump(1, 0)
             val oldAddress = compiler.requests.single().address
-            h.events += ExperimentalFleetEvent.ScopeStopped(1, 0, emptyList())
+            h.events += FleetEvent.ScopeStopped(1, 0, emptyList())
             h.service.pump(1, 0)
             assertEquals(ProgramRuntimeState.Running, h.hosts.getValue(1).state)
             checkNotNull(h.service.stop(first)).get(5, TimeUnit.SECONDS)
             h.register(2, computerId = id, epoch = 2, compilerRouter = router)
-            h.events += ExperimentalFleetEvent.Compilation(2, 0, request)
+            h.events += FleetEvent.Compilation(2, 0, request)
             h.service.pump(1, 0)
             val newAddress = compiler.requests.last().address
             assertTrue(oldAddress.vmEpoch != newAddress.vmEpoch)
@@ -224,8 +224,8 @@ class NativeFleetActorRuntimeServiceTest {
             val compiler = FakeCompiler()
             val endpoint = h.register(1, compilerRouter = CompilerCompletionRouter(compiler))
             val request = VmCompilationRequest(1, listOf(VmCompilationSource("/home/main.kt", byteArrayOf(1))))
-            h.events += ExperimentalFleetEvent.Compilation(1, 0, request)
-            h.events += ExperimentalFleetEvent.Compilation(1, 0, request)
+            h.events += FleetEvent.Compilation(1, 0, request)
+            h.events += FleetEvent.Compilation(1, 0, request)
             h.service.pump(2, 0)
             assertEquals(1, compiler.requests.size)
             val address = compiler.requests.single().address
@@ -239,7 +239,7 @@ class NativeFleetActorRuntimeServiceTest {
             assertEquals(listOf(Triple(1L, 1L, ComputerCompilationOutcome.Success(byteArrayOf(1, 2, 3)))), h.compilationResults.toList())
             assertEquals(ProgramRuntimeState.Running, h.hosts.getValue(1).state)
             assertTrue(h.grants.isEmpty())
-            h.events += ExperimentalFleetEvent.Compilation(1, 0, request)
+            h.events += FleetEvent.Compilation(1, 0, request)
             h.service.pump(1, 1)
             assertEquals(1, compiler.requests.size)
             assertEquals(ProgramRuntimeState.Running, h.hosts.getValue(1).state)
@@ -252,7 +252,7 @@ class NativeFleetActorRuntimeServiceTest {
             val compiler = FakeCompiler()
             val endpoint = h.register(1, compilerRouter = CompilerCompletionRouter(compiler))
             h.events +=
-                ExperimentalFleetEvent.Compilation(
+                FleetEvent.Compilation(
                     1,
                     0,
                     VmCompilationRequest(1, listOf(VmCompilationSource("/home/main.kt", byteArrayOf(1)))),
@@ -278,7 +278,7 @@ class NativeFleetActorRuntimeServiceTest {
             Harness(byteLimits = NativeFleetOutboxLimits(64, 64)).use { h ->
                 h.register(1, compilerRouter = compiler?.let { CompilerCompletionRouter(it) })
                 h.events +=
-                    ExperimentalFleetEvent.Compilation(
+                    FleetEvent.Compilation(
                         1,
                         0,
                         VmCompilationRequest(1, listOf(VmCompilationSource("/home/main.kt", byteArrayOf(1)))),
@@ -356,13 +356,13 @@ class NativeFleetActorRuntimeServiceTest {
             h.service.pump(0, 1)
             val request = h.queries.single()
             prepared.cancel(false)
-            h.events += ExperimentalFleetEvent.Deployment(1, request, ExperimentalFleetDeploymentResult.Prepared(71))
+            h.events += FleetEvent.Deployment(1, request, FleetDeploymentResult.Prepared(71))
             h.service.pump(1, 0)
             assertTrue(h.service.request(endpoint) { ProgramRuntimeActorCommand.FileSystemGeneration(it) }.isCompletedExceptionally)
-            h.events += ExperimentalFleetEvent.Deployment(1, request, ExperimentalFleetDeploymentResult.Prepared(71))
+            h.events += FleetEvent.Deployment(1, request, FleetDeploymentResult.Prepared(71))
             h.service.pump(1, 1)
             assertEquals(listOf(71L), h.discardedCandidates.toList())
-            h.events += ExperimentalFleetEvent.Deployment(1, h.queries.last(), ExperimentalFleetDeploymentResult.Discarded)
+            h.events += FleetEvent.Deployment(1, h.queries.last(), FleetDeploymentResult.Discarded)
             h.service.pump(1, 0)
             assertFalse(h.service.request(endpoint) { ProgramRuntimeActorCommand.FileSystemGeneration(it) }.isDone)
         }
@@ -388,16 +388,16 @@ class NativeFleetActorRuntimeServiceTest {
                 ),
             )
             h.events +=
-                ExperimentalFleetEvent.Deployment(
+                FleetEvent.Deployment(
                     1,
                     request,
-                    ExperimentalFleetDeploymentResult.Failed(ExperimentalFleetDeploymentFailure.BUSY),
+                    FleetDeploymentResult.Failed(FleetDeploymentFailure.BUSY),
                 )
             h.service.pump(1, 0)
             assertFalse(install.isDone)
             repeat(3) { h.service.pump(0, 1) }
             assertEquals(listOf(72L), h.discardedCandidates.toList())
-            h.events += ExperimentalFleetEvent.Deployment(1, h.queries.last(), ExperimentalFleetDeploymentResult.Discarded)
+            h.events += FleetEvent.Deployment(1, h.queries.last(), FleetDeploymentResult.Discarded)
             h.service.pump(1, 0)
             assertEquals(
                 ProgramRuntimeActorValue.Rejected(ProgramRuntimeActorFailure.Deployment(ProgramDeploymentFailure.CONFLICT)),
@@ -421,14 +421,14 @@ class NativeFleetActorRuntimeServiceTest {
                     }
                 }
             h.service.pump(0, 1)
-            h.events += ExperimentalFleetEvent.Deployment(1, h.queries.single(), ExperimentalFleetDeploymentResult.Prepared(73))
+            h.events += FleetEvent.Deployment(1, h.queries.single(), FleetDeploymentResult.Prepared(73))
             h.service.pump(1, 1)
             h.service.pump(0, 1)
             h.events +=
-                ExperimentalFleetEvent.Deployment(
+                FleetEvent.Deployment(
                     1,
                     h.queries.last(),
-                    ExperimentalFleetDeploymentResult.Installed(VmExecutableRevision.Present(3)),
+                    FleetDeploymentResult.Installed(VmExecutableRevision.Present(3)),
                 )
             h.service.pump(1, 0)
             assertEquals(ProgramRuntimeActorValue.DeployedRevision(VmExecutableRevision.Present(3)), installed.join().value)
@@ -469,9 +469,9 @@ class NativeFleetActorRuntimeServiceTest {
                 side: Int,
                 value: Int,
             ) = VmHostRequest(id, CapabilityIdentity("compukter", "redstone", 1, 0), 6, listOf(VmValue.I32(side), VmValue.I32(value)))
-            h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.HostRequestBatch(listOf(output(1, 0, 5), output(2, 1, 7))))
-            h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.HostRequestBatch(listOf(output(3, 2, 3))))
-            h.events += ExperimentalFleetEvent.Quiescent(1, 1, 3, false)
+            h.events += FleetEvent.Outcome(1, 1, VmOutcome.HostRequestBatch(listOf(output(1, 0, 5), output(2, 1, 7))))
+            h.events += FleetEvent.Outcome(1, 1, VmOutcome.HostRequestBatch(listOf(output(3, 2, 3))))
+            h.events += FleetEvent.Quiescent(1, 1, 3, false)
             h.service.pump(8, 0)
             assertEquals(
                 listOf(5 or (7 shl 5), 5 or (7 shl 5) or (3 shl 10)),
@@ -509,13 +509,13 @@ class NativeFleetActorRuntimeServiceTest {
             )
             h.submitFrame(second, 1, emptyList()) { _, failure -> done = failure == null }
             h.events +=
-                ExperimentalFleetEvent.Outcome(
+                FleetEvent.Outcome(
                     1,
                     1,
                     VmOutcome.HostRequestBatch(listOf(VmHostRequest(1, CapabilityIdentity("compukter", "sound", 1, 0), 0, emptyList()))),
                 )
-            h.events += ExperimentalFleetEvent.Quiescent(1, 1, 3, false)
-            h.events += ExperimentalFleetEvent.Quiescent(2, 1, 3, false)
+            h.events += FleetEvent.Quiescent(1, 1, 3, false)
+            h.events += FleetEvent.Quiescent(2, 1, 3, false)
             h.service.pump(8, 0)
             assertIs<ProgramRuntimeActorFailedException>(failed)
             assertTrue(done)
@@ -549,7 +549,7 @@ class NativeFleetActorRuntimeServiceTest {
                 h.submitFrame(endpoint, 1, emptyList()) { _, failure -> completed = failure == null },
             )
             h.service.pump(0, 2)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 1, 3, false)
+            h.events += FleetEvent.Quiescent(1, 1, 3, false)
             h.service.pump(8, 0)
             assertTrue(completed)
             assertEquals(replies.map { it.identity }, h.replies)
@@ -567,8 +567,8 @@ class NativeFleetActorRuntimeServiceTest {
             h.submitFrame(first, 1, emptyList()) { _, failure -> failed = failure }
             h.submitFrame(second, 1, emptyList()) { reply, failure -> completed = reply != null && failure == null }
             val query = h.service.request(first, ProgramRuntimeActorCommand::FileSystemGeneration)
-            h.events += ExperimentalFleetEvent.Error(1, "invalid host response")
-            h.events += ExperimentalFleetEvent.Quiescent(2, 1, 3, false)
+            h.events += FleetEvent.Error(1, "invalid host response")
+            h.events += FleetEvent.Quiescent(2, 1, 3, false)
             h.service.pump(8, 0)
             assertIs<ProgramRuntimeActorFailedException>(failed)
             assertTrue(query.isCompletedExceptionally)
@@ -578,7 +578,7 @@ class NativeFleetActorRuntimeServiceTest {
             assertEquals(7L, checkNotNull(h.leases[1]).closeAsync().get(5, TimeUnit.SECONDS))
             h.service.pump(8, 0) // Reap completed close entries, then join the original lease again.
             assertEquals(7L, checkNotNull(h.leases[1]).closeAsync().get(5, TimeUnit.SECONDS))
-            h.events += ExperimentalFleetEvent.Error(1, "stale failure")
+            h.events += FleetEvent.Error(1, "stale failure")
             h.service.pump(8, 0)
             assertEquals(listOf(1L), h.closedMachines)
         }
@@ -721,9 +721,9 @@ class NativeFleetActorRuntimeServiceTest {
             assertEquals(VmActorSubmission.ACCEPTED, h.submitFrame(endpoint, 4, emptyList(), observer))
             assertEquals(VmActorSubmission.PERMIT_PENDING, h.submitFrame(endpoint, 4, emptyList(), observer))
             h.service.pump(0, 10)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 4, 6, false)
+            h.events += FleetEvent.Quiescent(1, 4, 6, false)
             h.service.pump(10, 10)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 4, 10, false)
+            h.events += FleetEvent.Quiescent(1, 4, 10, false)
             h.service.pump(10, 10)
             assertEquals(listOf(20), h.grants.map { it.second })
             assertEquals(listOf(6L, 10L), replies.map { it.retiredInstructions })
@@ -744,11 +744,11 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(query().isCompletedExceptionally)
             h.service.pump(0, 10)
             val sent = h.queries.toList()
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, sent[0], 7)
+            h.events += FleetEvent.FilesystemGeneration(1, sent[0], 7)
             h.service.pump(1, 0)
             assertFalse(query().isCompletedExceptionally)
             // Removing another response frees its slot too; canceled futures stay canceled.
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, sent[1], 8)
+            h.events += FleetEvent.FilesystemGeneration(1, sent[1], 8)
             h.service.pump(1, 0)
             assertTrue(first.isCancelled && second.isCancelled)
         }
@@ -774,10 +774,10 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(query.isCompletedExceptionally && reply.isCompletedExceptionally)
             h.observed.clear()
             val replacement = h.register(2, original.computerId, 2)
-            h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.Halted(null))
-            h.events += ExperimentalFleetEvent.Quiescent(1, 1, 20, false)
-            h.events += ExperimentalFleetEvent.Error(1, "late failure from a stopped machine")
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, h.queries.first(), 999)
+            h.events += FleetEvent.Outcome(1, 1, VmOutcome.Halted(null))
+            h.events += FleetEvent.Quiescent(1, 1, 20, false)
+            h.events += FleetEvent.Error(1, "late failure from a stopped machine")
+            h.events += FleetEvent.FilesystemGeneration(1, h.queries.first(), 999)
             h.service.pump(10, 10)
             assertTrue(h.observed.isEmpty())
             assertTrue(h.configureFrame(replacement, 2, 10))
@@ -800,7 +800,7 @@ class NativeFleetActorRuntimeServiceTest {
                 },
             )
             h.service.pump(0, 10)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 1, 0, false)
+            h.events += FleetEvent.Quiescent(1, 1, 0, false)
             h.service.pump(1, 0)
             assertTrue(expiredCompleted)
             assertTrue(h.configureFrame(a, 2, 10))
@@ -816,8 +816,8 @@ class NativeFleetActorRuntimeServiceTest {
                 },
             )
             h.service.pump(0, 10)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 2, 3, false)
-            h.events += ExperimentalFleetEvent.Quiescent(2, 2, 4, false)
+            h.events += FleetEvent.Quiescent(1, 2, 3, false)
+            h.events += FleetEvent.Quiescent(2, 2, 4, false)
             assertEquals(2, h.service.pump(10, 10))
             assertTrue(completed)
             assertFailsWith<IllegalStateException> { h.service.closeAsync() }
@@ -874,8 +874,8 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(h.configureFrame(endpoint, 1, 10))
             assertEquals(VmActorSubmission.ACCEPTED, h.submitFrame(endpoint, 1, emptyList(), completion))
             h.service.pump(0, 8)
-            h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.WaitingForTerminalEvent)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 1, 0, false)
+            h.events += FleetEvent.Outcome(1, 1, VmOutcome.WaitingForTerminalEvent)
+            h.events += FleetEvent.Quiescent(1, 1, 0, false)
             h.service.pump(8, 8)
             assertTrue(h.configureFrame(endpoint, 2, 10))
             assertEquals(
@@ -883,7 +883,7 @@ class NativeFleetActorRuntimeServiceTest {
                 h.submitFrame(endpoint, 2, listOf(ProgramRuntimeActorEffect.RedstoneInput(0)), completion),
             )
             h.service.pump(0, 8)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 2, 0, false)
+            h.events += FleetEvent.Quiescent(1, 2, 0, false)
             h.service.pump(8, 8)
             assertEquals(listOf(ProgramRuntimeState.WaitingForInput, ProgramRuntimeState.Running), states)
         }
@@ -923,7 +923,7 @@ class NativeFleetActorRuntimeServiceTest {
             h.service.pump(0, 8)
             assertEquals(listOf(identity), h.replies)
             assertEquals(listOf(1L to 20), h.grants)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 4, 6, false)
+            h.events += FleetEvent.Quiescent(1, 4, 6, false)
             h.service.pump(8, 0)
             assertEquals(6L, results.single().retiredInstructions)
             h.service.pump(0, 8)
@@ -998,10 +998,10 @@ class NativeFleetActorRuntimeServiceTest {
     @Test
     fun `legacy scheduling mode is rejected before allocating a dispatcher`() {
         val uncoordinated =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, method, _ ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, method, _ ->
                 check(method.name == "getExecutionMode") { "legacy fleet must not start a dispatcher" }
                 ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode.COORDINATED_TURNS
-            } as ExperimentalFleet
+            } as Fleet
         assertFailsWith<IllegalArgumentException> {
             NativeFleetActorRuntimeService(uncoordinated, 4, 16, 16, {}, {}, { _, _ -> }, onActorClosing = {})
         }
@@ -1029,7 +1029,7 @@ class NativeFleetActorRuntimeServiceTest {
             val accepted = h.service.request(endpoint) { ProgramRuntimeActorCommand.SendTerminalText(it, "\ud83d\ude00".repeat(4096)) }
             h.service.pump(0, 8)
             assertEquals(1, h.queries.size)
-            h.events += ExperimentalFleetEvent.InputResult(1, h.queries.single(), ExperimentalFleetInputResult.Accepted)
+            h.events += FleetEvent.InputResult(1, h.queries.single(), FleetInputResult.Accepted)
             h.service.pump(8, 8)
             assertEquals(ProgramRuntimeActorValue.Accepted(true), accepted.join().value)
         }
@@ -1042,8 +1042,8 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(h.configureFrame(endpoint, 1, 10))
             assertEquals(VmActorSubmission.ACCEPTED, h.submitFrame(endpoint, 1, emptyList()) { _, _ -> })
             h.service.pump(0, 8)
-            h.events += ExperimentalFleetEvent.Outcome(1, 1, VmOutcome.WaitingForTerminalEvent)
-            h.events += ExperimentalFleetEvent.Quiescent(1, 1, 0, false)
+            h.events += FleetEvent.Outcome(1, 1, VmOutcome.WaitingForTerminalEvent)
+            h.events += FleetEvent.Quiescent(1, 1, 0, false)
             h.service.pump(8, 8)
             val refused = h.service.request(endpoint) { ProgramRuntimeActorCommand.SendTerminalText(it, "hello") }
             val accepted =
@@ -1052,15 +1052,15 @@ class NativeFleetActorRuntimeServiceTest {
                 }
             accepted.cancel(false)
             h.service.pump(0, 8)
-            h.events += ExperimentalFleetEvent.InputResult(1, h.queries[0], ExperimentalFleetInputResult.TerminalRejected)
+            h.events += FleetEvent.InputResult(1, h.queries[0], FleetInputResult.TerminalRejected)
             h.service.pump(1, 0)
             assertEquals(ProgramRuntimeState.WaitingForInput, refused.join().state)
             assertEquals(ProgramRuntimeActorValue.Accepted(false), refused.join().value)
-            h.events += ExperimentalFleetEvent.InputResult(1, h.queries[1], ExperimentalFleetInputResult.Accepted)
+            h.events += FleetEvent.InputResult(1, h.queries[1], FleetInputResult.Accepted)
             h.service.pump(1, 0)
             val state = h.service.request(endpoint, ProgramRuntimeActorCommand::FileSystemGeneration)
             h.service.pump(0, 8)
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
+            h.events += FleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
             h.service.pump(1, 0)
             assertEquals(ProgramRuntimeState.Running, state.join().state)
             assertTrue(accepted.isCancelled)
@@ -1074,18 +1074,18 @@ class NativeFleetActorRuntimeServiceTest {
             val terminal = h.service.request(endpoint, ProgramRuntimeActorCommand::TerminalFullState)
             h.service.pump(0, 8)
             val old = h.queries.single()
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, old, 999)
+            h.events += FleetEvent.FilesystemGeneration(1, old, 999)
             h.service.pump(1, 0)
             assertTrue(terminal.isCompletedExceptionally)
             val generation = h.service.request(endpoint, ProgramRuntimeActorCommand::FileSystemGeneration)
             h.service.pump(0, 8)
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
-            h.events += ExperimentalFleetEvent.FilesystemGeneration(1, old, 1000)
+            h.events += FleetEvent.FilesystemGeneration(1, h.queries.last(), 7)
+            h.events += FleetEvent.FilesystemGeneration(1, old, 1000)
             h.service.pump(8, 0)
             assertEquals(7L, generation.join().fileSystemGeneration)
             val next = h.service.request(endpoint) { ProgramRuntimeActorCommand.TerminalChangesSince(it, 0) }
             h.service.pump(0, 8)
-            h.events += ExperimentalFleetEvent.Terminal(1, h.queries.last(), TerminalUpdate.Unchanged(0))
+            h.events += FleetEvent.Terminal(1, h.queries.last(), TerminalUpdate.Unchanged(0))
             h.service.pump(1, 0)
             assertEquals(7L, next.join().fileSystemGeneration)
         }
@@ -1100,8 +1100,8 @@ class NativeFleetActorRuntimeServiceTest {
             val read = h.service.request(endpoint) { ProgramRuntimeActorCommand.FileRead(it, path, 0, 32, 7) }
             h.service.pump(0, 8)
             val bytes = byteArrayOf(1, 2, 3)
-            h.events += ExperimentalFleetEvent.FileFailure(1, h.queries[0], VmFileSystemReadFailure.NOT_FOUND)
-            h.events += ExperimentalFleetEvent.FileRead(1, h.queries[1], VmFileChunk(7, 3, true, bytes))
+            h.events += FleetEvent.FileFailure(1, h.queries[0], VmFileSystemReadFailure.NOT_FOUND)
+            h.events += FleetEvent.FileRead(1, h.queries[1], VmFileChunk(7, 3, true, bytes))
             h.service.pump(8, 0)
             assertEquals(
                 ProgramRuntimeActorValue.Rejected(ProgramRuntimeActorFailure.FileSystem(VmFileSystemReadFailure.NOT_FOUND)),
@@ -1137,11 +1137,11 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(h.configureFrame(endpoint, 4, 20))
             assertEquals(VmActorSubmission.ACCEPTED, h.submitFrame(endpoint, 4, emptyList(), observer))
             val request = VmHostRequest(1, capability, 0, emptyList(), scope = 1)
-            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.ProcessEntered(1))
-            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(listOf(request)))
-            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.ProcessReplaced(1, 2))
-            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(listOf(request.copy(id = 2, scope = 2))))
-            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.ProcessExited(2))
+            h.events += FleetEvent.Outcome(1, 4, VmOutcome.ProcessEntered(1))
+            h.events += FleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(listOf(request)))
+            h.events += FleetEvent.Outcome(1, 4, VmOutcome.ProcessReplaced(1, 2))
+            h.events += FleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(listOf(request.copy(id = 2, scope = 2))))
+            h.events += FleetEvent.Outcome(1, 4, VmOutcome.ProcessExited(2))
             h.service.pump(10, 10)
             assertTrue(replies.isEmpty())
             assertTrue(h.observed.isEmpty())
@@ -1157,7 +1157,7 @@ class NativeFleetActorRuntimeServiceTest {
                     it !is ProgramAddonAction.Request
                 },
             )
-            h.events += ExperimentalFleetEvent.Quiescent(1, 4, 6, false)
+            h.events += FleetEvent.Quiescent(1, 4, 6, false)
             h.service.pump(10, 10)
             assertEquals(listOf(6L), replies.map { it.retiredInstructions })
             h.service.pump(0, 10)
@@ -1191,7 +1191,7 @@ class NativeFleetActorRuntimeServiceTest {
             assertTrue(h.configureFrame(endpoint, 4, 20))
             h.submitFrame(endpoint, 4, emptyList(), observer)
             h.events +=
-                ExperimentalFleetEvent.Outcome(
+                FleetEvent.Outcome(
                     1,
                     4,
                     VmOutcome.HostRequestBatch(
@@ -1237,15 +1237,15 @@ class NativeFleetActorRuntimeServiceTest {
                 otherCompleted = true
             }
             h.events +=
-                ExperimentalFleetEvent.Outcome(
+                FleetEvent.Outcome(
                     1,
                     4,
                     VmOutcome.HostRequestBatch(
                         listOf(VmHostRequest(1, capability, 0, emptyList()), VmHostRequest(2, capability, 0, emptyList())),
                     ),
                 )
-            h.events += ExperimentalFleetEvent.Quiescent(1, 4, 6, false)
-            h.events += ExperimentalFleetEvent.Quiescent(2, 4, 2, false)
+            h.events += FleetEvent.Quiescent(1, 4, 6, false)
+            h.events += FleetEvent.Quiescent(2, 4, 2, false)
             h.service.pump(10, 10)
             assertEquals(1, deliveries)
             assertTrue(failed && otherCompleted)
@@ -1285,11 +1285,11 @@ class NativeFleetActorRuntimeServiceTest {
                     }
                 assertTrue(h.configureFrame(endpoint, 4, 20))
                 h.submitFrame(endpoint, 4, emptyList(), completion)
-                h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(requests))
+                h.events += FleetEvent.Outcome(1, 4, VmOutcome.HostRequestBatch(requests))
                 h.service.pump(10, 10)
                 assertEquals(if (streaming) 1 else 0, delivered)
                 val forwarded =
-                    assertIs<VmOutcome.HostRequestBatch>(assertIs<ExperimentalFleetEvent.Outcome>(h.observedEvents.single()).outcome)
+                    assertIs<VmOutcome.HostRequestBatch>(assertIs<FleetEvent.Outcome>(h.observedEvents.single()).outcome)
                 assertEquals(listOf(requests[0], requests[2]), forwarded.requests)
             }
         }
@@ -1315,7 +1315,7 @@ class NativeFleetActorRuntimeServiceTest {
                 }
             assertTrue(h.configureFrame(endpoint, 4, 20))
             h.submitFrame(endpoint, 4, emptyList(), observer)
-            h.events += ExperimentalFleetEvent.Outcome(1, 4, VmOutcome.ProcessReplaced(0, 1))
+            h.events += FleetEvent.Outcome(1, 4, VmOutcome.ProcessReplaced(0, 1))
             h.service.pump(10, 10)
             assertEquals(listOf<ProgramAddonAction>(ProgramAddonAction.Stopped(0)), actions)
         }
@@ -1340,7 +1340,7 @@ class NativeFleetActorRuntimeServiceTest {
         byteLimits: NativeFleetOutboxLimits = NativeFleetOutboxLimits(),
         private val onClosing: (NativeFleetActorRuntimeService) -> Unit = {},
     ) : AutoCloseable {
-        val events = ConcurrentLinkedQueue<ExperimentalFleetEvent>()
+        val events = ConcurrentLinkedQueue<FleetEvent>()
         val grants = CopyOnWriteArrayList<Pair<Long, Int>>()
         val hosts = mutableMapOf<Long, ProgramRuntimeHost>()
         val compilationResults = CopyOnWriteArrayList<Triple<Long, Long, ComputerCompilationOutcome>>()
@@ -1354,7 +1354,7 @@ class NativeFleetActorRuntimeServiceTest {
         val queries = CopyOnWriteArrayList<Long>()
         val discardedCandidates = CopyOnWriteArrayList<Long>()
         val observed = mutableListOf<VmActorEndpoint>()
-        val observedEvents = mutableListOf<ExperimentalFleetEvent>()
+        val observedEvents = mutableListOf<FleetEvent>()
         val closedMachines = CopyOnWriteArrayList<Long>()
         val replies = CopyOnWriteArrayList<VmHostRequestIdentity>()
 
@@ -1370,11 +1370,11 @@ class NativeFleetActorRuntimeServiceTest {
 
         @Volatile var busyReplies = false
         private val endpoints = mutableListOf<VmActorEndpoint>()
-        private val stops = ConcurrentHashMap<Long, ExperimentalFleetEvent>()
-        private val checkpointPrefixes = ConcurrentHashMap<Long, ExperimentalFleetEvent>()
+        private val stops = ConcurrentHashMap<Long, FleetEvent>()
+        private val checkpointPrefixes = ConcurrentHashMap<Long, FleetEvent>()
         private val owner = Thread.currentThread()
         private val fleet =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, method, args ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, method, args ->
                 when (method.name.substringBefore('-')) {
                     "getExecutionMode" -> {
                         ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode.AUTONOMOUS_FRAMES
@@ -1404,7 +1404,7 @@ class NativeFleetActorRuntimeServiceTest {
 
                     "poll" -> {
                         events.poll()?.let { event ->
-                            if (event is ExperimentalFleetEvent.Quiescent && event.frame == null) {
+                            if (event is FleetEvent.Quiescent && event.frame == null) {
                                 event.copy(
                                     frame =
                                         ru.lazyhat.compukters.lang.runtime.vm.FleetFrameProgress(
@@ -1481,21 +1481,21 @@ class NativeFleetActorRuntimeServiceTest {
                     }
 
                     "stop" -> {
-                        stops[args!![0] as Long] = ExperimentalFleetEvent.Stopped(args[0] as Long, emptyList(), 7)
+                        stops[args!![0] as Long] = FleetEvent.Stopped(args[0] as Long, emptyList(), 7)
                         null
                     }
 
                     "detachForCheckpoint" -> {
                         val machine = args!![0] as Long
                         checkpointPrefixes[machine] =
-                            ExperimentalFleetEvent.Outcome(
+                            FleetEvent.Outcome(
                                 machine,
                                 args[1] as Long,
                                 VmOutcome.HostRequestBatch(
                                     listOf(VmHostRequest(1, CapabilityIdentity("app", "entry", 1, 2), 0, emptyList())),
                                 ),
                             )
-                        stops[machine] = ExperimentalFleetEvent.Detached(machine, state = ExperimentalFleetDetachedState(listOf(0), 0))
+                        stops[machine] = FleetEvent.Detached(machine, state = FleetDetachedState(listOf(0), 0))
                         null
                     }
 
@@ -1507,7 +1507,7 @@ class NativeFleetActorRuntimeServiceTest {
                         error("unexpected fleet call ${method.name}")
                     }
                 }
-            } as ExperimentalFleet
+            } as Fleet
         val service =
             NativeFleetActorRuntimeService(fleet, 4, maximumRequests, maximumRequests, {
                 check(

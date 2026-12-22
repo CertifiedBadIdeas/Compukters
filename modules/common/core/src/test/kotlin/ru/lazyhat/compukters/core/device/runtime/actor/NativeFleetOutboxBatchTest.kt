@@ -5,9 +5,9 @@
  */
 package ru.lazyhat.compukters.core.device.runtime.actor
 
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandBatch
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandTransport
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetCommandBatch
+import ru.lazyhat.compukters.lang.runtime.vm.FleetCommandTransport
 import ru.lazyhat.compukters.lang.runtime.vm.VmBridgeException
 import java.lang.reflect.Proxy
 import kotlin.test.Test
@@ -21,26 +21,26 @@ class NativeFleetOutboxBatchTest {
 
     private fun fleet(
         sent: MutableList<Int>,
-        submit: (ExperimentalFleetCommandBatch) -> Unit,
-    ): ExperimentalFleet {
+        submit: (FleetCommandBatch) -> Unit,
+    ): Fleet {
         val scalar =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, method, args ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, method, args ->
                 check(method.name == "redstoneInput")
                 sent += args!![1] as Int
                 null
-            } as ExperimentalFleet
-        return object : ExperimentalFleet by scalar, ExperimentalFleetCommandTransport {
-            override fun submitCommands(batch: ExperimentalFleetCommandBatch) = submit(batch)
+            } as Fleet
+        return object : Fleet by scalar, FleetCommandTransport {
+            override fun submitCommands(batch: FleetCommandBatch) = submit(batch)
         }
     }
 
     private fun accept(
-        batch: ExperimentalFleetCommandBatch,
+        batch: FleetCommandBatch,
         index: Int,
         sent: MutableList<Int>,
     ) {
         sent += batch.transportBuffer.getInt(8 + index * 40 + 12)
-        batch.transportBuffer.put(ExperimentalFleetCommandBatch.INPUT_BYTES + index, 0)
+        batch.transportBuffer.put(FleetCommandBatch.INPUT_BYTES + index, 0)
     }
 
     @Test
@@ -74,8 +74,8 @@ class NativeFleetOutboxBatchTest {
         val bridge =
             fleet(sent) { batch ->
                 batch.prepare()
-                batch.transportBuffer.put(ExperimentalFleetCommandBatch.INPUT_BYTES, 7)
-                batch.transportBuffer.put(ExperimentalFleetCommandBatch.INPUT_BYTES + 1, 2)
+                batch.transportBuffer.put(FleetCommandBatch.INPUT_BYTES, 7)
+                batch.transportBuffer.put(FleetCommandBatch.INPUT_BYTES + 1, 2)
                 accept(batch, 2, sent)
             }
         val outbox = NativeFleetOutbox(bridge, 3, 3, {})

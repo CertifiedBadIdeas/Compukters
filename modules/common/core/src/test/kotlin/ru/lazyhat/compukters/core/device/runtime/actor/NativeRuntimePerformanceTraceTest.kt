@@ -8,7 +8,7 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 import jdk.jfr.Recording
 import jdk.jfr.consumer.RecordingFile
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import java.lang.reflect.Proxy
@@ -25,13 +25,13 @@ class NativeRuntimePerformanceTraceTest {
         var busy = true
         val fleet =
             Proxy.newProxyInstance(
-                ExperimentalFleet::class.java.classLoader,
-                arrayOf(ExperimentalFleet::class.java),
+                Fleet::class.java.classLoader,
+                arrayOf(Fleet::class.java),
             ) { _, method, _ ->
                 check(method.name == "grantFrame" || method.name == "reply")
                 if (busy) throw VmFleetBusyException("busy")
                 null
-            } as ExperimentalFleet
+            } as Fleet
         try {
             Recording().use { recording ->
                 recording.enable(NativeRuntimePerformanceTrace.EVENT_NAME).withoutStackTrace()

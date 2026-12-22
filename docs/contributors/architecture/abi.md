@@ -93,7 +93,7 @@ Stacks persist in the block's vanilla Items list.
 
 ## Native fleet frame network
 
-The source-matched extension `compukter_experimental_fleet_network_v1(handle, packet, length)`
+The source-matched extension `compukter_fleet_network_v1(handle, packet, length)`
 and JNI `networkV1` synchronously borrow a writable little-endian buffer. Only autonomous fleets
 accept configuration and link steps. A single host owner serializes these operations and supplies
 topology changes before the affected step. The network has no access to world state.
@@ -130,7 +130,7 @@ topology changes before the affected step. The network has no access to world st
   for received bytes, sent bytes, pending output batches and dropped frames this tick.
   On direct duplex links socket zero reports bytes from the lower unsigned address
   first and the other direction second. No Guest payload is returned. This additive
-  operation uses the existing experimental network transport and requires the paired VM pin.
+  operation uses the existing network transport and requires the paired VM pin.
 * Success overwrites the header with nine u64 fields in order. These give the tick, staged sends,
   waiting receives, replies awaiting mailbox space, retained copies, retained payload bytes,
   cumulative inbox deliveries, dropped copies and native network requests. Delivery counts
@@ -242,7 +242,7 @@ owner must configure restored machines before granting execution.
 
 ## Native fleet tick clock
 
-The source-matched fleet extension `compukter_experimental_fleet_clock_v1(handle, packet, length)`
+The source-matched fleet extension `compukter_fleet_clock_v1(handle, packet, length)`
 and JNI `clockV1` borrow one writable, little-endian packet synchronously. FFM resolves the export and
 JNI checks `clockVersion() == 1` before worker creation. Session C ABI 29 and persisted checkpoint
 formats remain compatible. Server fleet use requires a native library with the clock extension.
@@ -275,7 +275,7 @@ Explicit single-machine grants and fleet-clock publication have exclusive author
 ## Autonomous native frame grants (C ABI 29)
 
 Fleet configuration word 7 selects independent execution (0), coordinated turns (1), or autonomous
-frames (2). The explicit `compukter_experimental_fleet_grant_frame` export and JNI `grantFrame` accept
+frames (2). The explicit `compukter_fleet_grant_frame` export and JNI `grantFrame` accept
 instruction credit, a nonnegative accumulated execution-time allowance and a separate nonnegative
 relative authorization duration. Legacy `grant` retains its wall-clock deadline meaning and is rejected
 by autonomous fleets; frame grants are rejected by legacy fleets. Kotlin supplies an absolute
@@ -297,9 +297,9 @@ trailing or truncated records. Coordinated low-level entrypoints retain their ex
 
 ## Native fleet scalar command batches
 
-The source-matched scheduler transports implement `ExperimentalFleetCommandTransport` and experimental
-`compukter_experimental_fleet_commands_v1(handle, input, length, output, capacity)` (JNI: `commandsV1`).
-This explicitly versioned experimental extension requires matching native/JVM builds; source session
+The source-matched scheduler transports implement `FleetCommandTransport` and
+`compukter_fleet_commands_v1(handle, input, length, output, capacity)` (JNI: `commandsV1`).
+This explicitly versioned extension requires matching native/JVM builds; source session
 C ABI 29. Guest artifact and checkpoint codec versions are unchanged. Production service creation requires the batch
 capability. Missing native symbols fail explicitly. JNI checks `commandBatchVersion()` before creating the fleet;
 FFM resolves the versioned export before allocation of native workers.
@@ -321,16 +321,16 @@ One lazy caller-owned direct buffer reserves 648 input bytes and 16 result bytes
 it directly; FFM borrows its native segment view. Deadlines are converted immediately before submission.
 Ordinary payload replies, queries and lifecycle operations retain their scalar transport contracts.
 
-## Experimental native fleet lifecycle
+## Native fleet lifecycle
 
-The opt-in `experimental-fleet-scheduler` build adds independent lifecycle delivery. C
-`compukter_experimental_fleet_request_lifecycle(handle, machine, kind, tick)` atomically selects it while
+The opt-in `fleet-scheduler` build adds independent lifecycle delivery. C
+`compukter_fleet_request_lifecycle(handle, machine, kind, tick)` atomically selects it while
 fencing the machine: kind 0 stops, kind 1 detaches, kind 2 detaches with timers at the supplied tick,
 and kind 3 prepares execution for checkpoint capture at that tick. Kind 3 drains accepted commands,
 settles unacknowledged external waits with Unavailable without running Guest, preserves timers and the
 exact pending compiler transaction, and discards uninstalled deployment candidates. Invalid earlier ticks
 are rejected before settlement. Its result includes authoritative process scopes and confirmed redstone output from the detached machine.
-`compukter_experimental_fleet_poll_lifecycle` reads one observation at a time through the existing event
+`compukter_fleet_poll_lifecycle` reads one observation at a time through the existing event
 encoding, followed by Stopped, Detached or DetachRejected. Ordinary polling cannot consume this stream.
 Previously published ordinary observations remain in the ordinary queue.
 
@@ -338,9 +338,9 @@ Successful output copying acknowledges one event. BufferTooSmall, invalid output
 retain the delivery for retry. Native memory reservations and the ownership fence remain until the
 terminal acknowledgement; recovery is refused while a lifecycle event is awaiting delivery. JNI and
 FFM expose the same contract through `independent = true` on stop/detach and `pollLifecycle(machine)`;
-`detachForCheckpoint(machine, tick)` always selects independent delivery. This adds an experimental
-selector; the current detach event uses experimental tag 18 without changing the released C ABI version,
-artifact format or checkpoint schema. It requires matching experimental native and JVM builds. Lifecycle prefixes are reconciliation input,
+`detachForCheckpoint(machine, tick)` always selects independent delivery. This adds a
+selector; the current detach event uses tag 18 without changing the released C ABI version,
+artifact format or checkpoint schema. It requires matching native and JVM builds. Lifecycle prefixes are reconciliation input,
 including requests already settled by kind 3; they must not be dispatched as fresh world effects.
 
 Detach event tag 18 contains machine (`u64`), confirmed redstone output (`u32`), scope count (`u32`),
@@ -355,11 +355,11 @@ both the same encoded state and the existing ownership fence.
 Stop event tag 2 now contains machine (`u64`), final filesystem generation (`u64`), pending
 identity count (`u32`), then task/request pairs (`u32`, `u64`), all little-endian. Rust captures the
 generation after accepted commands drain and before destroying the machine, so the persistence close
-barrier does not need a separate ordinary generation query. This intentionally changes the experimental
+barrier does not need a separate ordinary generation query. This intentionally changes the
 event layout: native library and JVM transport must be built from matching sources; the previous stop
 layout is rejected. Both ordinary and independent polling use this layout.
 
-These are additive experimental entry points; the released native ABI version, artifact encoding and
+These are additive entry points; the released native ABI version, artifact encoding and
 checkpoint formats are unchanged. The native fleet remains opt-in.
 
 ## Guest Gradle tooling model

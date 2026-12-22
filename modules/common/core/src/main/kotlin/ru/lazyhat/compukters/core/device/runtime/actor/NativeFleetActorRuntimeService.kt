@@ -18,11 +18,11 @@ import ru.lazyhat.compukters.core.device.runtime.program.ProgramWorldResult
 import ru.lazyhat.compukters.core.device.runtime.program.prepareCommandRequest
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockPacket
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentFailure
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetDeploymentResult
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetClockPacket
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDeploymentFailure
+import ru.lazyhat.compukters.lang.runtime.vm.FleetDeploymentResult
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
@@ -50,17 +50,17 @@ import java.util.concurrent.CompletableFuture
  * for host cleanup and both shared threads before the caller may close the fleet.
  */
 internal class NativeFleetActorRuntimeService(
-    private val fleet: ExperimentalFleet,
+    private val fleet: Fleet,
     private val maximumActors: Int,
     private val maximumRequests: Int,
     private val maximumRequestsPerActor: Int,
     private val checkOwner: () -> Unit,
     onResultsReady: () -> Unit,
-    private val onExternalEvent: (VmActorEndpoint, ExperimentalFleetEvent) -> Unit,
+    private val onExternalEvent: (VmActorEndpoint, FleetEvent) -> Unit,
     private val nanoTime: () -> Long = System::nanoTime,
     byteLimits: NativeFleetOutboxLimits = NativeFleetOutboxLimits(),
     private val onActorClosing: (VmActorEndpoint) -> Unit,
-    private val onFrameProgress: (VmActorEndpoint, ExperimentalFleetEvent.Quiescent) -> Unit = { _, _ -> },
+    private val onFrameProgress: (VmActorEndpoint, FleetEvent.Quiescent) -> Unit = { _, _ -> },
 ) : AutoCloseable {
     init {
         require(maximumActors > 0 && maximumRequests > 0 && maximumRequestsPerActor > 0)
@@ -283,7 +283,7 @@ internal class NativeFleetActorRuntimeService(
     fun enqueueClockReady(
         machine: Long,
         tick: Long,
-        packet: ExperimentalFleetClockPacket,
+        packet: FleetClockPacket,
     ): Boolean = dispatcher.outbox.offer(machine, NativeFleetOutbox.Command.ClockReady(tick, packet))
 
     fun prepareClockFrame(
@@ -648,7 +648,7 @@ internal class NativeFleetActorRuntimeService(
         return prepared + dispatcher.pump(maximumEvents - prepared, remaining, deadlineNanos)
     }
 
-    private fun observe(event: ExperimentalFleetEvent) {
+    private fun observe(event: FleetEvent) {
         observationDepth++
         try {
             observeEvent(event)
@@ -662,9 +662,9 @@ internal class NativeFleetActorRuntimeService(
         }
     }
 
-    private fun observeEvent(event: ExperimentalFleetEvent) {
+    private fun observeEvent(event: FleetEvent) {
         when (event) {
-            is ExperimentalFleetEvent.Outcome -> {
+            is FleetEvent.Outcome -> {
                 val actor = machines[event.machine] ?: return
                 val outcome = event.outcome
                 if (outcome is VmOutcome.HostRequestBatch) {
@@ -675,12 +675,12 @@ internal class NativeFleetActorRuntimeService(
                     if (machines[actor.machine] ===
                         actor
                     ) {
-                        observeEvent(ExperimentalFleetEvent.Error(actor.machine, "host observation failed: ${failure.message}"))
+                        observeEvent(FleetEvent.Error(actor.machine, "host observation failed: ${failure.message}"))
                     }
                 }
             }
 
-            is ExperimentalFleetEvent.Quiescent -> {
+            is FleetEvent.Quiescent -> {
                 val actor = machines[event.machine] ?: return
                 NativeRuntimePerformanceTrace.begin("quiescent", event.machine)?.apply {
                     tick = event.tick
@@ -690,46 +690,46 @@ internal class NativeFleetActorRuntimeService(
                 observeProgress(actor, event)
             }
 
-            is ExperimentalFleetEvent.FilesystemGeneration -> {
+            is FleetEvent.FilesystemGeneration -> {
                 val actor = machines[event.machine] ?: return
                 finishQuery(actor, event.request, event)
             }
 
-            is ExperimentalFleetEvent.Resources -> {
+            is FleetEvent.Resources -> {
                 machines[event.machine]?.let { finishQuery(it, event.request, event) }
             }
 
-            is ExperimentalFleetEvent.Terminal -> {
+            is FleetEvent.Terminal -> {
                 machines[event.machine]?.let {
                     finishQuery(it, event.request, event)
                 }
             }
 
-            is ExperimentalFleetEvent.InputResult -> {
+            is FleetEvent.InputResult -> {
                 machines[event.machine]?.let { finishQuery(it, event.request, event) }
             }
 
-            is ExperimentalFleetEvent.FileStat -> {
+            is FleetEvent.FileStat -> {
                 machines[event.machine]?.let { finishQuery(it, event.request, event) }
             }
 
-            is ExperimentalFleetEvent.FileList -> {
+            is FleetEvent.FileList -> {
                 machines[event.machine]?.let { finishQuery(it, event.request, event) }
             }
 
-            is ExperimentalFleetEvent.FileRead -> {
+            is FleetEvent.FileRead -> {
                 machines[event.machine]?.let { finishQuery(it, event.request, event) }
             }
 
-            is ExperimentalFleetEvent.Deployment -> {
+            is FleetEvent.Deployment -> {
                 machines[event.machine]?.let { finishQuery(it, event.request, event) }
             }
 
-            is ExperimentalFleetEvent.FileFailure -> {
+            is FleetEvent.FileFailure -> {
                 machines[event.machine]?.let { finishQuery(it, event.request, event) }
             }
 
-            is ExperimentalFleetEvent.Inspection -> {
+            is FleetEvent.Inspection -> {
                 val actor = machines[event.machine] ?: return
                 actor.host.requireFleetOwnership(fleet, actor.machine)
                 NativeRuntimePerformanceTrace.request("inspect", event.machine, event.tick, event.request)
@@ -737,19 +737,19 @@ internal class NativeFleetActorRuntimeService(
                 if (prepared != null) commandRequests.inspect(actor.machine, prepared) else onExternalEvent(actor.endpoint, event)
             }
 
-            is ExperimentalFleetEvent.Compilation -> {
+            is FleetEvent.Compilation -> {
                 val actor = machines[event.machine] ?: return
                 actor.host.requireFleetOwnership(fleet, actor.machine)
                 compilations.request(actor.machine, actor.host, event.request)
             }
 
-            is ExperimentalFleetEvent.ScopeStopped -> {
+            is FleetEvent.ScopeStopped -> {
                 compilations.cancelScope(event.machine, event.scope)
                 commandRequests.cancel(event.machine, event.scope)
                 machines[event.machine]?.let { onExternalEvent(it.endpoint, event) }
             }
 
-            is ExperimentalFleetEvent.Error -> {
+            is FleetEvent.Error -> {
                 val machine = event.machine
                 if (machine == null) error("native fleet failed: ${event.message}")
                 val actor = machines[machine] ?: return
@@ -768,7 +768,7 @@ internal class NativeFleetActorRuntimeService(
 
     private fun observeOutcome(
         actor: Actor,
-        event: ExperimentalFleetEvent.Outcome,
+        event: FleetEvent.Outcome,
     ) {
         when (val outcome = event.outcome) {
             is VmOutcome.ProcessExited -> {
@@ -873,7 +873,7 @@ internal class NativeFleetActorRuntimeService(
 
     private fun observeProgress(
         actor: Actor,
-        event: ExperimentalFleetEvent.Quiescent,
+        event: FleetEvent.Quiescent,
     ) {
         val progress = requireNotNull(event.frame) { "autonomous native progress is required" }
         actor.host.observeFleetQuiescent(fleet, event)
@@ -881,7 +881,7 @@ internal class NativeFleetActorRuntimeService(
         val port = actor.observer ?: return
         val failure = port.observationFailure
         if (failure != null) {
-            observeEvent(ExperimentalFleetEvent.Error(actor.machine, "host observation failed: ${failure.message}"))
+            observeEvent(FleetEvent.Error(actor.machine, "host observation failed: ${failure.message}"))
         } else if (isCurrent(actor, port)) {
             try {
                 port.observer.updated(
@@ -899,7 +899,7 @@ internal class NativeFleetActorRuntimeService(
                         port,
                     )
                 ) {
-                    observeEvent(ExperimentalFleetEvent.Error(actor.machine, "host observer failed: ${failure.message}"))
+                    observeEvent(FleetEvent.Error(actor.machine, "host observer failed: ${failure.message}"))
                 }
             }
         }
@@ -908,16 +908,16 @@ internal class NativeFleetActorRuntimeService(
     private fun finishQuery(
         actor: Actor,
         request: Long,
-        event: ExperimentalFleetEvent,
+        event: FleetEvent,
     ) {
         val query = actor.queries?.get(request) ?: return
         if (query.cleanupCandidate != null) {
-            val result = (event as? ExperimentalFleetEvent.Deployment)?.result
-            if (result != ExperimentalFleetDeploymentResult.Discarded &&
-                result != ExperimentalFleetDeploymentResult.Failed(ExperimentalFleetDeploymentFailure.INVALID_CANDIDATE)
+            val result = (event as? FleetEvent.Deployment)?.result
+            if (result != FleetDeploymentResult.Discarded &&
+                result != FleetDeploymentResult.Failed(FleetDeploymentFailure.INVALID_CANDIDATE)
             ) {
                 // Candidate disposal is an ownership barrier, not an ignorable best-effort send.
-                observeEvent(ExperimentalFleetEvent.Error(actor.machine, "native deployment cleanup failed: $event"))
+                observeEvent(FleetEvent.Error(actor.machine, "native deployment cleanup failed: $event"))
                 return
             }
             releaseQuery(actor, request, query)
@@ -928,7 +928,7 @@ internal class NativeFleetActorRuntimeService(
             try {
                 val decoded =
                     if (query.response == NativeFleetRequest.Response.RESOURCES) {
-                        check(event is ExperimentalFleetEvent.Resources) { "unexpected native resource response: $event" }
+                        check(event is FleetEvent.Resources) { "unexpected native resource response: $event" }
                         ProgramRuntimeActorValue.ResourceSnapshotValue(
                             actor.host.fleetResourceSnapshot(fleet, actor.machine, event.snapshot),
                         )

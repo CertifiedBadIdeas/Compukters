@@ -6,8 +6,8 @@
 package ru.lazyhat.compukters.core.device.runtime.actor
 
 import ru.lazyhat.compukters.core.LOGGER
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -18,10 +18,10 @@ import java.util.concurrent.atomic.AtomicReference
  * close this pump before closing it.
  */
 internal class NativeFleetEventPump(
-    private val fleet: ExperimentalFleet,
+    private val fleet: Fleet,
     private val checkOwner: () -> Unit,
     private val onResultsReady: () -> Unit,
-    private val deliver: (ExperimentalFleetEvent) -> Unit,
+    private val deliver: (FleetEvent) -> Unit,
     private val nanoTime: () -> Long = System::nanoTime,
 ) : AutoCloseable {
     private val closed = AtomicBoolean()

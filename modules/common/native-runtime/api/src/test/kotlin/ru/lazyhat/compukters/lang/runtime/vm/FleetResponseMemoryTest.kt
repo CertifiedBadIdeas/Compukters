@@ -15,19 +15,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-class ExperimentalFleetResponseMemoryTest {
+class FleetResponseMemoryTest {
     @Test
     fun `charge includes immutable array and UTF16 payloads without encoding a response`() {
         val bytes = ByteArray(4096) { 7 }
         val response = HostResponse.ByteArraySuccess(bytes)
-        val empty = ExperimentalFleetResponseMemory.retainedBytes(HostResponse.ByteArraySuccess(byteArrayOf()))
-        assertEquals(empty + 4096, ExperimentalFleetResponseMemory.retainedBytes(response))
+        val empty = FleetResponseMemory.retainedBytes(HostResponse.ByteArraySuccess(byteArrayOf()))
+        assertEquals(empty + 4096, FleetResponseMemory.retainedBytes(response))
         bytes.fill(0)
         response.value.fill(1)
-        assertEquals(empty + 4096, ExperimentalFleetResponseMemory.retainedBytes(response))
-        val string = ExperimentalFleetResponseMemory.retainedBytes(HostResponse.StringSuccess(""))
-        assertEquals(string + 8, ExperimentalFleetResponseMemory.retainedBytes(HostResponse.StringSuccess("\ud83d\ude00ab")))
-        assertEquals(4096 + 6, ExperimentalFleetResponseWire.success(response).size)
+        assertEquals(empty + 4096, FleetResponseMemory.retainedBytes(response))
+        val string = FleetResponseMemory.retainedBytes(HostResponse.StringSuccess(""))
+        assertEquals(string + 8, FleetResponseMemory.retainedBytes(HostResponse.StringSuccess("\ud83d\ude00ab")))
+        assertEquals(4096 + 6, FleetResponseWire.success(response).size)
     }
 
     @Test
@@ -43,17 +43,17 @@ class ExperimentalFleetResponseMemoryTest {
             )
         val child = HostResponse.RecordSuccess(HostRecordValue(childSchema, listOf(HostResponse.DoubleSuccess(1.0))))
         val response = HostResponse.RecordSuccess(HostRecordValue(schema, listOf(child, child)))
-        assertTrue(ExperimentalFleetResponseMemory.retainedBytes(response) > 2 * ExperimentalFleetResponseMemory.retainedBytes(child))
-        assertTrue(ExperimentalFleetResponseMemory.retainedBytes(response) > ExperimentalFleetResponseWire.success(response).size)
+        assertTrue(FleetResponseMemory.retainedBytes(response) > 2 * FleetResponseMemory.retainedBytes(child))
+        assertTrue(FleetResponseMemory.retainedBytes(response) > FleetResponseWire.success(response).size)
     }
 
     @Test
     fun `failure detail is charged and invalid success payloads are rejected before queueing`() {
         val short = HostResponse.Failure(HostFailureKind.UNAVAILABLE, "a")
         val long = HostResponse.Failure(HostFailureKind.UNAVAILABLE, "abc")
-        assertEquals(4L, ExperimentalFleetResponseMemory.retainedBytes(long) - ExperimentalFleetResponseMemory.retainedBytes(short))
+        assertEquals(4L, FleetResponseMemory.retainedBytes(long) - FleetResponseMemory.retainedBytes(short))
         assertFailsWith<IllegalArgumentException> {
-            ExperimentalFleetResponseMemory.retainedBytes(HostResponse.StringSuccess("x".repeat(4097)))
+            FleetResponseMemory.retainedBytes(HostResponse.StringSuccess("x".repeat(4097)))
         }
     }
 }

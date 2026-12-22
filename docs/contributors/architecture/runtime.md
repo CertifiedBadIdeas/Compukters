@@ -119,7 +119,7 @@ supported Minecraft versions require fleet support in their native runtime, usin
 a runtime missing that capability fails explicitly instead of falling back. Both fleet transports decode events
 from a reusable buffer limited to the current response length. Decoding consumes that view synchronously;
 returned events own their variable payloads and remain valid after the next poll or fleet close.
-The Cargo feature and low-level transport symbols retain their existing `experimental` names. ABI 29 adds
+The paired builds use the `fleet-scheduler` Cargo feature and `compukter_fleet_*` symbols. ABI 29 adds
 explicit autonomous frame grants and progress reports; legacy grants retain their low-level meaning.
 
 `NativeFleetActorRuntimeService` admits frames for hosts already started or restored and transferred to
@@ -192,7 +192,7 @@ complete; cancellation does not free ownership early. Unload fences that entry a
 native predecessor before closing the host, without ordinary owner pumping. Service shutdown includes these predecessor
 barriers. A failed predecessor cannot start a replacement. Existing StoreBusy retry and boot-result handoff rules apply.
 
-This experimental implementation accepts redstone input, terminal snapshots/deltas, acknowledged terminal input and
+This implementation accepts redstone input, terminal snapshots/deltas, acknowledged terminal input and
 canonical lines, resource and filesystem-generation queries, bounded file stat/list/read queries and executable
 prepare/revision/install/discard requests. A dedicated request adapter
 validates payload bounds before admission and checks the response kind before completing a request. The queued command
@@ -300,7 +300,7 @@ are bounded by the actor admission limit, with no per-idle-machine reservation. 
 remains untouched. Shutdown waits for both the event waiter and the lifecycle worker before allowing fleet destruction.
 Transport errors retain the charged head for retry; cleanup errors fail the individual barrier.
 
-The native checkpoint-detach primitive is available through both experimental transports. It drains accepted
+The native checkpoint-detach primitive is available through both fleet transports. It drains accepted
 commands, validates the capture tick, settles remaining external routes with Unavailable without advancing Guest,
 and returns the machine with its tracked timers and exact pending compilation input. Settlement walks native route
 indexes directly; no host request mirror or per-idle-machine buffer is added. Uninstalled deployment candidates are

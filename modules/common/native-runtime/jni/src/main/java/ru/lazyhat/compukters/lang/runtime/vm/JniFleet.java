@@ -6,9 +6,9 @@
 
 package ru.lazyhat.compukters.lang.runtime.vm;
 
-/** Private entry points available only in the experimental native build. */
-final class JniExperimentalFleet {
-    private JniExperimentalFleet() {}
+/** Private entry points available only in the native build. */
+final class JniFleet {
+    private JniFleet() {}
 
     static native int create(byte[] artifact, byte[] schemas, int count, int[] config,
         byte[] namespace, byte[] name, byte[] overBudgetDetail,

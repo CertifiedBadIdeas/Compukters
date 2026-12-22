@@ -5,7 +5,7 @@
  */
 package ru.lazyhat.compukters.core.device.runtime.actor
 
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
@@ -26,7 +26,7 @@ class NativeFleetDispatcherTest {
         var busy = false
         val sent = mutableListOf<Long>()
         val fleet =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, method, args ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, method, args ->
                 when (method.name) {
                     "eventGeneration" -> {
                         0L
@@ -53,7 +53,7 @@ class NativeFleetDispatcherTest {
                         error("unexpected method ${method.name}")
                     }
                 }
-            } as ExperimentalFleet
+            } as Fleet
         val dispatcher = NativeFleetDispatcher(fleet, 4, 2, {}, { notifications.incrementAndGet() }, {})
         try {
             assertTrue(waiterEntered.await(5, TimeUnit.SECONDS))

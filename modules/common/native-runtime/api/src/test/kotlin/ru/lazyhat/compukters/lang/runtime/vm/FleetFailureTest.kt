@@ -8,7 +8,7 @@ package ru.lazyhat.compukters.lang.runtime.vm
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 
-class ExperimentalFleetFailureTest {
+class FleetFailureTest {
     @Test
     fun `native fleet statuses distinguish contention from stale handles`() {
         requireFleetSuccess("grant", 0)

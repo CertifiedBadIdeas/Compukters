@@ -116,7 +116,7 @@ tasks.processResources {
 tasks.test {
     filter.excludeTestsMatching("ru.lazyhat.compukters.lang.runtime.integration.*")
     filter.excludeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.JniNativeEntryPointIntegrationTest")
-    filter.excludeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.JniExperimentalFleetIntegrationTest")
+    filter.excludeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.JniFleetIntegrationTest")
 }
 
 val nativeIntegrationTest =
@@ -191,21 +191,21 @@ tasks.register("verifyNativeRuntime") {
 }
 
 
-val experimentalJniDirectory = rootProject.file(".toolchain/build/cargo/compukter-jni-experimental")
-val experimentalJniLibrary = experimentalJniDirectory.resolve("release/$nativeFilename")
-val buildExperimentalFleetJni = tasks.register<Exec>("buildExperimentalFleetJni") {
+val fleetJniDirectory = rootProject.file(".toolchain/build/cargo/compukter-jni-fleet")
+val fleetJniLibrary = fleetJniDirectory.resolve("release/$nativeFilename")
+val buildFleetJni = tasks.register<Exec>("buildFleetJni") {
     workingDir(compukterVmRoot)
-    environment("CARGO_TARGET_DIR", experimentalJniDirectory.absolutePath)
-    commandLine("cargo", "build", "--locked", "--offline", "--release", "-p", "compukter-jni", "--features", "experimental-fleet-scheduler")
+    environment("CARGO_TARGET_DIR", fleetJniDirectory.absolutePath)
+    commandLine("cargo", "build", "--locked", "--offline", "--release", "-p", "compukter-jni", "--features", "fleet-scheduler")
 }
-tasks.register<Test>("experimentalFleetIntegrationTest") {
+tasks.register<Test>("fleetIntegrationTest") {
     group = "verification"
-    dependsOn(buildExperimentalFleetJni, ":compiler-k2:generateShellArtifact")
+    dependsOn(buildFleetJni, ":compiler-k2:generateShellArtifact")
     useJUnitPlatform()
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
-    filter.includeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.JniExperimentalFleetIntegrationTest")
-    inputs.file(experimentalJniLibrary)
+    filter.includeTestsMatching("ru.lazyhat.compukters.lang.runtime.vm.JniFleetIntegrationTest")
+    inputs.file(fleetJniLibrary)
     inputs.file(shellArtifact)
     val hostRequestFixture = compukterVmRoot.resolve("tests/fixtures/fleet-host-request.cpkt")
     inputs.file(hostRequestFixture)
@@ -221,7 +221,7 @@ tasks.register<Test>("experimentalFleetIntegrationTest") {
     inputs.file(terminalFixture)
     inputs.file(redstoneInputFixture)
     inputs.file(redstoneOutputFixture)
-    systemProperty("compukter.jni.library", experimentalJniLibrary.absolutePath)
+    systemProperty("compukter.jni.library", fleetJniLibrary.absolutePath)
     systemProperty("compukters.shell.artifact", shellArtifact.get().asFile.absolutePath)
     systemProperty("compukters.fleet.host.fixture", hostRequestFixture.absolutePath)
     systemProperty("compukters.fleet.compiler.source.fixture", compilerSourceFixture.absolutePath)

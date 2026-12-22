@@ -31,10 +31,10 @@ import ru.lazyhat.compukters.core.network.RadioVector
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetConfig
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetwork
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetNetworkTransport
+import ru.lazyhat.compukters.lang.runtime.vm.FleetConfig
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetwork
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkLink
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
@@ -113,7 +113,7 @@ class FrameTransportIntegrationTest {
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
         val root = Path.of(requireNotNull(System.getProperty("compukters.services.directory")))
         val daemon = Path.of(requireNotNull(System.getProperty("compukters.netdRuntime.artifact"))).readBytes()
-        val config = ExperimentalFleetConfig(2, 64, 64, 131072, 131072, 64, 128, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        val config = FleetConfig(2, 64, 64, 131072, 131072, 64, 128, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
         val rom =
             testSystemImage(
                 listOf(
@@ -123,14 +123,14 @@ class FrameTransportIntegrationTest {
                 ),
             )
         WorldFileSystemStore.open(temp.toRealPath()).use { store ->
-            VmRuntime.openExperimentalFleet(config).use { fleet ->
+            VmRuntime.openFleet(config).use { fleet ->
                 val machines =
                     roles.mapIndexed { index, name ->
                         val id = ComputerId.fromLongs(1, index + 1L)
                         val app = root.resolve("netd-$name.cpkt").readBytes()
                         VmSession.openInStore(app, store, id, rom, listOf(WiredNetworkHost.SCHEMA)).use { it.transferToFleet(fleet) }
                     }
-                val network = ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport)
+                val network = FleetNetwork(fleet as FleetNetworkTransport)
                 val deadline = System.nanoTime() + 15_000_000_000L
                 val halted = mutableSetOf<Long>()
                 try {
@@ -147,8 +147,8 @@ class FrameTransportIntegrationTest {
                         while (halted.size < machines.size) {
                             check(System.nanoTime() < deadline) { "Local exchange required a second grant, ${network.status()}" }
                             val event = fleet.poll() ?: continue
-                            if (event is ExperimentalFleetEvent.Quiescent) continue
-                            val report = assertIs<ExperimentalFleetEvent.Outcome>(event)
+                            if (event is FleetEvent.Quiescent) continue
+                            val report = assertIs<FleetEvent.Outcome>(event)
                             if (report.outcome is VmOutcome.ProcessEntered || report.outcome is VmOutcome.ProcessExited) continue
                             assertIs<VmOutcome.Halted>(report.outcome, report.outcome.toString())
                             halted += report.machine
@@ -168,11 +168,11 @@ class FrameTransportIntegrationTest {
                         check(System.nanoTime() < deadline) { "Timed out at tick $tick, ${network.status()}" }
                         while (true) {
                             when (val event = fleet.poll() ?: break) {
-                                is ExperimentalFleetEvent.Quiescent -> {
+                                is FleetEvent.Quiescent -> {
                                     continue
                                 }
 
-                                is ExperimentalFleetEvent.Outcome -> {
+                                is FleetEvent.Outcome -> {
                                     if (event.outcome is VmOutcome.ProcessEntered || event.outcome is VmOutcome.ProcessExited) continue
                                     assertIs<VmOutcome.Halted>(event.outcome, "Machine ${event.machine} at tick $tick, ${event.outcome}")
                                     halted += event.machine
@@ -193,7 +193,7 @@ class FrameTransportIntegrationTest {
                     val cleanup = System.nanoTime() + 5_000_000_000L
                     while (stopped.size < machines.size && System.nanoTime() < cleanup) {
                         val event = fleet.poll()
-                        if (event is ExperimentalFleetEvent.Stopped) stopped += event.machine
+                        if (event is FleetEvent.Stopped) stopped += event.machine
                     }
                     assertEquals(machines.toSet(), stopped)
                 }
@@ -208,8 +208,8 @@ class FrameTransportIntegrationTest {
         val root = Path.of(requireNotNull(System.getProperty("compukters.frame.artifacts")))
         val engine = FrameEngine()
         val segment = engine.segment()
-        val config = ExperimentalFleetConfig(1, 64, 64, 131072, 131072, 32, 64, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-        VmRuntime.openExperimentalFleet(config).use { fleet ->
+        val config = FleetConfig(1, 64, 64, 131072, 131072, 32, 64, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        VmRuntime.openFleet(config).use { fleet ->
             class Node(
                 id: Long,
                 name: String,
@@ -237,8 +237,8 @@ class FrameTransportIntegrationTest {
             ) {
                 while (System.nanoTime() < deadline) {
                     val event = fleet.poll() ?: continue
-                    if (event is ExperimentalFleetEvent.Quiescent) continue
-                    val report = assertIs<ExperimentalFleetEvent.Outcome>(event)
+                    if (event is FleetEvent.Quiescent) continue
+                    val report = assertIs<FleetEvent.Outcome>(event)
                     if (report.outcome is VmOutcome.Halted) {
                         halted += report.machine
                         if (halted.size == nodes.size) return
@@ -284,7 +284,7 @@ class FrameTransportIntegrationTest {
                 val cleanup = System.nanoTime() + 5_000_000_000L
                 while (stopped.size < nodes.size && System.nanoTime() < cleanup) {
                     val event = fleet.poll()
-                    if (event is ExperimentalFleetEvent.Stopped) stopped += event.machine
+                    if (event is FleetEvent.Stopped) stopped += event.machine
                 }
                 assertEquals(nodes.size, stopped.size)
             }
@@ -301,15 +301,15 @@ class FrameTransportIntegrationTest {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
         val root = Path.of(requireNotNull(System.getProperty("compukters.frame.artifacts")))
-        val config = ExperimentalFleetConfig(3, 64, 64, 131072, 131072, 1, 64, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
-        VmRuntime.openExperimentalFleet(config).use { fleet ->
+        val config = FleetConfig(3, 64, 64, 131072, 131072, 1, 64, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        VmRuntime.openFleet(config).use { fleet ->
             val machines =
                 listOf("source", "relay", "sink").map { name ->
                     VmSession.open(root.resolve(name + ".cpkt").readBytes(), listOf(WiredNetworkHost.SCHEMA)).use {
                         it.transferToFleet(fleet)
                     }
                 }
-            val network = ExperimentalFleetNetwork(fleet as ExperimentalFleetNetworkTransport)
+            val network = FleetNetwork(fleet as FleetNetworkTransport)
             val deadline = System.nanoTime() + 10_000_000_000L
             val halted = mutableSetOf<Long>()
             var exhausted = false
@@ -318,14 +318,14 @@ class FrameTransportIntegrationTest {
                 while (!condition()) {
                     check(System.nanoTime() < deadline) { "Timed out waiting for native network ${network.status()}" }
                     when (val event = fleet.poll() ?: continue) {
-                        is ExperimentalFleetEvent.Quiescent -> {
+                        is FleetEvent.Quiescent -> {
                             if (event.frame?.reason == FleetWaitReason.REQUESTS) {
                                 assertEquals(machines[1], event.machine)
                                 exhausted = true
                             }
                         }
 
-                        is ExperimentalFleetEvent.Outcome -> {
+                        is FleetEvent.Outcome -> {
                             assertIs<VmOutcome.Halted>(event.outcome)
                             halted += event.machine
                         }
@@ -389,7 +389,7 @@ class FrameTransportIntegrationTest {
                 val cleanup = System.nanoTime() + 5_000_000_000L
                 while (stopped.size < machines.size && System.nanoTime() < cleanup) {
                     val event = fleet.poll()
-                    if (event is ExperimentalFleetEvent.Stopped) stopped += event.machine
+                    if (event is FleetEvent.Stopped) stopped += event.machine
                 }
                 assertEquals(machines.size, stopped.size)
             }

@@ -6,8 +6,8 @@
 package ru.lazyhat.compukters.core.device.runtime.actor
 
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetStaleException
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
@@ -60,10 +60,10 @@ class NativeFleetOutboxTest {
         val small = NativeFleetOutbox.Command.Reply(VmHostRequestIdentity(1, 1), HostResponse.UnitSuccess)
         val large = NativeFleetOutbox.Command.Reply(VmHostRequestIdentity(1, 2), HostResponse.StringSuccess("x".repeat(512)))
         val bridge =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, method, _ ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, method, _ ->
                 check(method.name == "reply")
                 null
-            } as ExperimentalFleet
+            } as Fleet
         val outbox = NativeFleetOutbox(bridge, 8, 8, {}, byteLimits = NativeFleetOutboxLimits(small.retainedBytes, small.retainedBytes))
         assertFailsWith<IllegalArgumentException> { outbox.offerPrefix(1, listOf(small, large)) }
         assertEquals(0L, outbox.retainedBytes)
@@ -145,13 +145,13 @@ class NativeFleetOutboxTest {
         var failed = false
         val sent = mutableListOf<Long>()
         val bridge =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, _, args ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, _, args ->
                 val machine = args!![0] as Long
                 if (machine == 1L && busy) throw VmFleetBusyException("full")
                 if (machine == 1L && failed) throw VmFleetStaleException("stale")
                 sent += machine
                 null
-            } as ExperimentalFleet
+            } as Fleet
         val reply = NativeFleetOutbox.Command.Reply(VmHostRequestIdentity(1, 1), HostResponse.StringSuccess("payload"))
         val outbox =
             NativeFleetOutbox(bridge, 8, 8, {}, byteLimits = NativeFleetOutboxLimits(reply.retainedBytes + 64, reply.retainedBytes))
@@ -260,16 +260,16 @@ class NativeFleetOutboxTest {
         val sent = mutableListOf<String>()
         val fleet =
             Proxy.newProxyInstance(
-                ExperimentalFleet::class.java.classLoader,
-                arrayOf(ExperimentalFleet::class.java),
+                Fleet::class.java.classLoader,
+                arrayOf(Fleet::class.java),
             ) { _, method, _ ->
                 if (method.name == "pollLifecycle") {
-                    ExperimentalFleetEvent.Stopped(1, emptyList(), 0)
+                    FleetEvent.Stopped(1, emptyList(), 0)
                 } else {
                     sent += method.name
                     null
                 }
-            } as ExperimentalFleet
+            } as Fleet
         val outbox = NativeFleetOutbox(fleet, 4, 4, {})
         assertFailsWith<IllegalArgumentException> {
             outbox.offer(1, listOf(NativeFleetOutbox.Command.Stop, input(1)))
@@ -283,7 +283,7 @@ class NativeFleetOutboxTest {
         assertEquals(
             1,
             outbox.pumpLifecycle(1, 1) {
-                assertEquals(ExperimentalFleetEvent.Stopped(1, emptyList(), 0), it)
+                assertEquals(FleetEvent.Stopped(1, emptyList(), 0), it)
             },
         )
         assertTrue(outbox.offer(1, listOf(input(3))))
@@ -292,7 +292,7 @@ class NativeFleetOutboxTest {
     @Test
     fun `independent lifecycle progresses with ordinary output untouched and rotates pending owners`() {
         val probes = mutableListOf<Long>()
-        val terminal = ExperimentalFleetEvent.Stopped(2, emptyList(), 0)
+        val terminal = FleetEvent.Stopped(2, emptyList(), 0)
         val source =
             lifecycleFleet { machine ->
                 probes += machine
@@ -301,11 +301,11 @@ class NativeFleetOutboxTest {
         val outbox = NativeFleetOutbox(source, 4, 4, {})
         for (machine in 1L..3L) assertTrue(outbox.offer(machine, listOf(NativeFleetOutbox.Command.Stop)))
         assertEquals(3, outbox.flush(3))
-        val events = mutableListOf<ExperimentalFleetEvent>()
+        val events = mutableListOf<FleetEvent>()
         assertEquals(0, outbox.pumpLifecycle(1, 1, deliver = events::add))
         assertEquals(1, outbox.pumpLifecycle(1, 1, deliver = events::add))
         assertEquals(listOf(1L, 2L), probes)
-        assertEquals(listOf<ExperimentalFleetEvent>(terminal), events)
+        assertEquals(listOf<FleetEvent>(terminal), events)
         assertTrue(outbox.offer(2, listOf(input(9))))
         assertFailsWith<IllegalStateException> { outbox.remove(1) }
         assertEquals(0, outbox.pumpLifecycle(8, 100, deliver = events::add))
@@ -314,17 +314,17 @@ class NativeFleetOutboxTest {
 
     @Test
     fun `detach prefix stays on lifecycle path and rejection releases closing admission`() {
-        val prefix = ExperimentalFleetEvent.Quiescent(1, 10, 4, true)
-        val rejected = ExperimentalFleetEvent.DetachRejected(1)
-        val output = java.util.ArrayDeque<ExperimentalFleetEvent>(listOf(prefix, rejected))
+        val prefix = FleetEvent.Quiescent(1, 10, 4, true)
+        val rejected = FleetEvent.DetachRejected(1)
+        val output = java.util.ArrayDeque<FleetEvent>(listOf(prefix, rejected))
         val outbox = NativeFleetOutbox(lifecycleFleet { output.pollFirst() }, 4, 4, {})
         assertTrue(outbox.offer(1, listOf(NativeFleetOutbox.Command.DetachWithTimers(10))))
         // A merely queued lifecycle must not yet be polled in native code.
         assertEquals(0, outbox.pumpLifecycle(1, 1) { error("not submitted") })
         assertEquals(1, outbox.flush(1))
-        val events = mutableListOf<ExperimentalFleetEvent>()
+        val events = mutableListOf<FleetEvent>()
         assertEquals(1, outbox.pumpLifecycle(1, 4, deliver = events::add))
-        assertEquals(listOf<ExperimentalFleetEvent>(prefix), events)
+        assertEquals(listOf<FleetEvent>(prefix), events)
         assertFailsWith<IllegalStateException> { outbox.offer(1, listOf(input(1))) }
         assertEquals(
             1,
@@ -340,13 +340,13 @@ class NativeFleetOutboxTest {
 
     @Test
     fun `one detach drains its ready prefix within the event and attempt budgets`() {
-        val prefix = List(5) { ExperimentalFleetEvent.Quiescent(1, 10, it.toLong(), false) }
-        val terminal = ExperimentalFleetEvent.Detached(1)
-        val pending = java.util.ArrayDeque<ExperimentalFleetEvent>(prefix + terminal)
+        val prefix = List(5) { FleetEvent.Quiescent(1, 10, it.toLong(), false) }
+        val terminal = FleetEvent.Detached(1)
+        val pending = java.util.ArrayDeque<FleetEvent>(prefix + terminal)
         val outbox = NativeFleetOutbox(lifecycleFleet { pending.pollFirst() }, 2, 2, {})
         assertTrue(outbox.offer(1, listOf(NativeFleetOutbox.Command.DetachWithTimers(10))))
         assertEquals(1, outbox.flush(1))
-        val delivered = mutableListOf<ExperimentalFleetEvent>()
+        val delivered = mutableListOf<FleetEvent>()
         assertEquals(2, outbox.pumpLifecycle(10, 2, deliver = delivered::add))
         assertEquals(1, outbox.pumpLifecycle(1, 10, deliver = delivered::add))
         assertEquals(3, outbox.pumpLifecycle(10, 10, deliver = delivered::add))
@@ -362,7 +362,7 @@ class NativeFleetOutboxTest {
                 lifecycleFleet {
                     probes++
                     if (fail) error("transport failure")
-                    ExperimentalFleetEvent.Detached(1)
+                    FleetEvent.Detached(1)
                 },
                 2,
                 2,
@@ -378,9 +378,9 @@ class NativeFleetOutboxTest {
         assertFailsWith<IllegalStateException> { outbox.pumpLifecycle(1, 1) {} }
         assertFailsWith<IllegalStateException> { outbox.remove(1) }
         fail = false
-        val events = mutableListOf<ExperimentalFleetEvent>()
+        val events = mutableListOf<FleetEvent>()
         assertEquals(1, outbox.pumpLifecycle(1, 1, 11, events::add))
-        assertEquals(listOf<ExperimentalFleetEvent>(ExperimentalFleetEvent.Detached(1)), events)
+        assertEquals(listOf<FleetEvent>(FleetEvent.Detached(1)), events)
         assertTrue(outbox.remove(1).isEmpty())
         assertEquals(2, probes)
     }
@@ -437,10 +437,10 @@ class NativeFleetOutboxTest {
         assertEquals(0L, outbox.retainedBytes)
     }
 
-    private fun lifecycleFleet(poll: (Long) -> ExperimentalFleetEvent?): ExperimentalFleet =
+    private fun lifecycleFleet(poll: (Long) -> FleetEvent?): Fleet =
         Proxy.newProxyInstance(
-            ExperimentalFleet::class.java.classLoader,
-            arrayOf(ExperimentalFleet::class.java),
+            Fleet::class.java.classLoader,
+            arrayOf(Fleet::class.java),
         ) { _, method, args ->
             when (method.name) {
                 "stop" -> {
@@ -461,17 +461,17 @@ class NativeFleetOutboxTest {
                     error("unexpected method ${method.name}")
                 }
             }
-        } as ExperimentalFleet
+        } as Fleet
 
     private fun input(packet: Int) = NativeFleetOutbox.Command.RedstoneInput(packet)
 
-    private fun fleet(send: (Long, Int) -> Unit): ExperimentalFleet =
+    private fun fleet(send: (Long, Int) -> Unit): Fleet =
         Proxy.newProxyInstance(
-            ExperimentalFleet::class.java.classLoader,
-            arrayOf(ExperimentalFleet::class.java),
+            Fleet::class.java.classLoader,
+            arrayOf(Fleet::class.java),
         ) { _, method, args ->
             check(method.name == "redstoneInput")
             send(args!![0] as Long, args[1] as Int)
             null
-        } as ExperimentalFleet
+        } as Fleet
 }

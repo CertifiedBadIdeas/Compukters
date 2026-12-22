@@ -9,7 +9,7 @@ import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponseWire
 
 /** Admission accounting, not measured heap size. */
-object ExperimentalFleetResponseMemory {
+object FleetResponseMemory {
     /**
      * Validates a response and charges its immutable value tree without allocating wire bytes.
      * Includes a conservative allowance per value/schema field and UTF-16 string storage;

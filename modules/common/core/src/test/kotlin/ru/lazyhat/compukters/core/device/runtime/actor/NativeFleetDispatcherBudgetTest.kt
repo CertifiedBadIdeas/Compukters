@@ -5,10 +5,10 @@
  */
 package ru.lazyhat.compukters.core.device.runtime.actor
 
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandBatch
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandTransport
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetCommandBatch
+import ru.lazyhat.compukters.lang.runtime.vm.FleetCommandTransport
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import java.lang.reflect.Proxy
 import java.util.ArrayDeque
@@ -187,9 +187,9 @@ class NativeFleetDispatcherBudgetTest {
         val sent = mutableListOf<Long>()
         val delivered = mutableListOf<Long>()
         val releaseWaiter = CountDownLatch(1)
-        private val ready = ArrayDeque<ExperimentalFleetEvent.Quiescent>()
+        private val ready = ArrayDeque<FleetEvent.Quiescent>()
         private val scalar =
-            Proxy.newProxyInstance(ExperimentalFleet::class.java.classLoader, arrayOf(ExperimentalFleet::class.java)) { _, method, args ->
+            Proxy.newProxyInstance(Fleet::class.java.classLoader, arrayOf(Fleet::class.java)) { _, method, args ->
                 when (method.name) {
                     "eventGeneration" -> {
                         0L
@@ -218,19 +218,19 @@ class NativeFleetDispatcherBudgetTest {
                         error("unexpected method ${method.name}")
                     }
                 }
-            } as ExperimentalFleet
+            } as Fleet
         private val fleet =
             if (!batched) {
                 scalar
             } else {
-                object : ExperimentalFleet by scalar, ExperimentalFleetCommandTransport {
-                    override fun submitCommands(batch: ExperimentalFleetCommandBatch) {
+                object : Fleet by scalar, FleetCommandTransport {
+                    override fun submitCommands(batch: FleetCommandBatch) {
                         batch.prepare(now)
                         for (index in 0 until batch.size) {
                             val machine = batch.transportBuffer.getLong(8 + index * 40)
                             attempted += machine
                             val status = if (machine in busy) 7 else 0.also { sent += machine }
-                            batch.transportBuffer.put(ExperimentalFleetCommandBatch.INPUT_BYTES + index, status.toByte())
+                            batch.transportBuffer.put(FleetCommandBatch.INPUT_BYTES + index, status.toByte())
                         }
                         now += operationNanos
                     }
@@ -244,7 +244,7 @@ class NativeFleetDispatcherBudgetTest {
                 {},
                 {},
                 {
-                    delivered.add((it as ExperimentalFleetEvent.Quiescent).machine)
+                    delivered.add((it as FleetEvent.Quiescent).machine)
                     now += operationNanos
                     onDelivery?.invoke()
                 },
@@ -253,7 +253,7 @@ class NativeFleetDispatcherBudgetTest {
             )
 
         fun publish(machine: Long) {
-            ready.addLast(ExperimentalFleetEvent.Quiescent(machine, 1, 0, false))
+            ready.addLast(FleetEvent.Quiescent(machine, 1, 0, false))
         }
 
         fun offer(machine: Long) {

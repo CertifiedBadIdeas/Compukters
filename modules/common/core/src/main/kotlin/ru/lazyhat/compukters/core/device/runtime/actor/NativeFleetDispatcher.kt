@@ -5,8 +5,8 @@
  */
 package ru.lazyhat.compukters.core.device.runtime.actor
 
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import java.util.concurrent.CompletableFuture
 
 /**
@@ -17,12 +17,12 @@ import java.util.concurrent.CompletableFuture
  * is retained here; the owner routes observations through its live endpoint registry.
  */
 internal class NativeFleetDispatcher(
-    fleet: ExperimentalFleet,
+    fleet: Fleet,
     maximumCommands: Int,
     maximumCommandsPerMachine: Int,
     private val checkOwner: () -> Unit,
     onResultsReady: () -> Unit,
-    deliver: (ExperimentalFleetEvent) -> Unit,
+    deliver: (FleetEvent) -> Unit,
     byteLimits: NativeFleetOutboxLimits = NativeFleetOutboxLimits(),
     private val nanoTime: () -> Long = System::nanoTime,
     private val prepareCommands: (Int, Long) -> Int = { _, _ -> 0 },
@@ -91,7 +91,7 @@ internal class NativeFleetDispatcher(
         maximumEvents: Int,
         maximumAttempts: Int,
         deadlineNanos: Long = Long.MAX_VALUE,
-        deliver: (ExperimentalFleetEvent) -> Unit,
+        deliver: (FleetEvent) -> Unit,
     ): Int {
         checkOwner()
         check(!closed) { "native fleet dispatcher is closed" }

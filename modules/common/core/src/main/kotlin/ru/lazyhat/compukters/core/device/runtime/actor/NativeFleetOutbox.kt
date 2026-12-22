@@ -7,13 +7,13 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramHostCheckpoint
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockPacket
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetClockTransport
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandBatch
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetCommandTransport
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetResponseMemory
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetClockPacket
+import ru.lazyhat.compukters.lang.runtime.vm.FleetClockTransport
+import ru.lazyhat.compukters.lang.runtime.vm.FleetCommandBatch
+import ru.lazyhat.compukters.lang.runtime.vm.FleetCommandTransport
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.FleetResponseMemory
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.requireFleetSuccess
@@ -36,7 +36,7 @@ internal data class NativeFleetOutboxLimits(
 
 /** Owner-thread queue between world effects and the bounded native worker mailboxes. */
 internal class NativeFleetOutbox(
-    private val fleet: ExperimentalFleet,
+    private val fleet: Fleet,
     private val maximumCommands: Int,
     private val maximumCommandsPerMachine: Int,
     private val checkOwner: () -> Unit,
@@ -52,7 +52,7 @@ internal class NativeFleetOutbox(
         val retainedBytes: Long get() = 64L
 
         fun send(
-            fleet: ExperimentalFleet,
+            fleet: Fleet,
             machine: Long,
         )
 
@@ -62,10 +62,10 @@ internal class NativeFleetOutbox(
             val identity: VmHostRequestIdentity,
             val response: HostResponse,
         ) : Command {
-            override val retainedBytes: Long = 64L + ExperimentalFleetResponseMemory.retainedBytes(response)
+            override val retainedBytes: Long = 64L + FleetResponseMemory.retainedBytes(response)
 
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
             ) = fleet.reply(machine, identity, response)
         }
@@ -75,7 +75,7 @@ internal class NativeFleetOutbox(
             val units: Int,
         ) : Command {
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
             ) = fleet.resolveCost(machine, identity, units)
         }
@@ -84,7 +84,7 @@ internal class NativeFleetOutbox(
             val packet: Int,
         ) : Command {
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
             ) = fleet.redstoneInput(machine, packet)
         }
@@ -93,19 +93,19 @@ internal class NativeFleetOutbox(
             val packed: Int,
         ) : Command {
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
             ) = fleet.confirmRedstoneOutput(machine, packed)
         }
 
         data class ClockReady(
             val tick: Long,
-            val packet: ExperimentalFleetClockPacket,
+            val packet: FleetClockPacket,
         ) : Command {
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
-            ) = packet.release(fleet as ExperimentalFleetClockTransport, machine, tick)
+            ) = packet.release(fleet as FleetClockTransport, machine, tick)
         }
 
         data class FrameGrant(
@@ -115,14 +115,14 @@ internal class NativeFleetOutbox(
             val authorizedUntilNanos: Long,
         ) : Command {
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
             ) = fleet.grantFrame(machine, tick, retirements, executionNanos, authorizedUntilNanos)
         }
 
         data object Stop : Lifecycle {
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
             ) = fleet.stop(machine, independent = true)
         }
@@ -131,7 +131,7 @@ internal class NativeFleetOutbox(
             val tick: Long,
         ) : Lifecycle {
             override fun send(
-                fleet: ExperimentalFleet,
+                fleet: Fleet,
                 machine: Long,
             ) = fleet.detachWithTimers(machine, tick, independent = true)
         }
@@ -192,12 +192,12 @@ internal class NativeFleetOutbox(
     }
 
     private class Batch {
-        val wire = ExperimentalFleetCommandBatch()
-        val machines = LongArray(ExperimentalFleetCommandBatch.MAXIMUM_COMMANDS)
-        val queues = arrayOfNulls<Queue>(ExperimentalFleetCommandBatch.MAXIMUM_COMMANDS)
+        val wire = FleetCommandBatch()
+        val machines = LongArray(FleetCommandBatch.MAXIMUM_COMMANDS)
+        val queues = arrayOfNulls<Queue>(FleetCommandBatch.MAXIMUM_COMMANDS)
     }
 
-    private val commandTransport = fleet as? ExperimentalFleetCommandTransport
+    private val commandTransport = fleet as? FleetCommandTransport
     private var batch: Batch? = null
     private val queues = mutableMapOf<Long, Queue>()
     private val ready = ArrayDeque<Long>()
@@ -324,7 +324,7 @@ internal class NativeFleetOutbox(
         private val budget: Budget,
     ) {
         fun sendNext(
-            fleet: ExperimentalFleet,
+            fleet: Fleet,
             machine: Long,
         ): Boolean {
             val command = commands?.first() ?: return false
@@ -525,7 +525,7 @@ internal class NativeFleetOutbox(
         }
         val batch = batch ?: Batch().also { this.batch = it }
         batch.wire.clear()
-        val count = minOf(maximumAttempts, ready.size, ExperimentalFleetCommandBatch.MAXIMUM_COMMANDS)
+        val count = minOf(maximumAttempts, ready.size, FleetCommandBatch.MAXIMUM_COMMANDS)
         try {
             while (batch.wire.size < count) {
                 if (batch.wire.size > 0 && deadlineNanos != Long.MAX_VALUE && nanoTime() - deadlineNanos >= 0) break
@@ -594,7 +594,7 @@ internal class NativeFleetOutbox(
                 if (queue.size == 0) queues.remove(machine) else ready.addLast(machine)
             } else {
                 ready.addLast(machine)
-                if (status != 7 && status != ExperimentalFleetCommandBatch.NOT_ATTEMPTED && commandFailure == null) {
+                if (status != 7 && status != FleetCommandBatch.NOT_ATTEMPTED && commandFailure == null) {
                     try {
                         requireFleetSuccess("command batch", status)
                     } catch (failure: Exception) {
@@ -635,7 +635,7 @@ internal class NativeFleetOutbox(
         maximumEvents: Int,
         maximumAttempts: Int,
         deadlineNanos: Long = Long.MAX_VALUE,
-        deliver: (ExperimentalFleetEvent) -> Unit,
+        deliver: (FleetEvent) -> Unit,
     ): Int {
         checkOwner()
         require(maximumEvents >= 0 && maximumAttempts >= 0)
@@ -655,8 +655,8 @@ internal class NativeFleetOutbox(
                 }
             attempted++
             when (event) {
-                is ExperimentalFleetEvent.Stopped, is ExperimentalFleetEvent.Detached,
-                is ExperimentalFleetEvent.DetachRejected,
+                is FleetEvent.Stopped, is FleetEvent.Detached,
+                is FleetEvent.DetachRejected,
                 -> acknowledgeLifecycle(machine, event)
 
                 // Rotate before invoking owner code, which can synchronously close another machine.
@@ -677,21 +677,21 @@ internal class NativeFleetOutbox(
     /** A lifecycle result may only arrive after its command and all earlier work were submitted. */
     private fun acknowledgeLifecycle(
         machine: Long,
-        event: ExperimentalFleetEvent,
+        event: FleetEvent,
     ) {
         val eventMachine =
             when (event) {
-                is ExperimentalFleetEvent.Stopped -> event.machine
-                is ExperimentalFleetEvent.Detached -> event.machine
-                is ExperimentalFleetEvent.DetachRejected -> event.machine
+                is FleetEvent.Stopped -> event.machine
+                is FleetEvent.Detached -> event.machine
+                is FleetEvent.DetachRejected -> event.machine
                 else -> error("not a native lifecycle result")
             }
         val expected = closing[machine]
         check(
             machine == eventMachine && machine !in queues &&
                 when (event) {
-                    is ExperimentalFleetEvent.Stopped -> expected == Command.Stop
-                    is ExperimentalFleetEvent.Detached, is ExperimentalFleetEvent.DetachRejected -> expected is Command.DetachWithTimers
+                    is FleetEvent.Stopped -> expected == Command.Stop
+                    is FleetEvent.Detached, is FleetEvent.DetachRejected -> expected is Command.DetachWithTimers
                     else -> false
                 },
         ) { "unexpected native lifecycle result" }

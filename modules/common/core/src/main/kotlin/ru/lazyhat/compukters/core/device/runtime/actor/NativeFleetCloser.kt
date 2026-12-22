@@ -8,8 +8,8 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 import ru.lazyhat.compukters.core.LOGGER
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleet
-import ru.lazyhat.compukters.lang.runtime.vm.ExperimentalFleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.Fleet
+import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmStoreBusyException
 import java.util.ArrayDeque
@@ -21,7 +21,7 @@ import java.util.concurrent.CompletableFuture
  * Only the final generation escapes; canceled request payloads are not queued back to the JVM owner.
  */
 internal class NativeFleetCloser(
-    private val fleet: ExperimentalFleet,
+    private val fleet: Fleet,
 ) {
     private val monitor = Object()
     private val pending = ArrayDeque<Close>()
@@ -144,9 +144,9 @@ internal class NativeFleetCloser(
                 return Progress.BLOCKED
             }
         if (checkpoint != null) return recoverCheckpoint(task, checkpoint, event)
-        if (event is ExperimentalFleetEvent.Quiescent) return Progress.MORE
+        if (event is FleetEvent.Quiescent) return Progress.MORE
         try {
-            check(event is ExperimentalFleetEvent.Stopped && event.machine == task.machine) { "unexpected native stop output: $event" }
+            check(event is FleetEvent.Stopped && event.machine == task.machine) { "unexpected native stop output: $event" }
             task.host.acknowledgeFleetStop(fleet, event, task.finalState)
             task.result.complete(event.filesystemGeneration)
         } catch (failure: Throwable) {
@@ -158,10 +158,10 @@ internal class NativeFleetCloser(
     private fun recoverCheckpoint(
         task: Close,
         checkpoint: Checkpoint,
-        event: ExperimentalFleetEvent,
+        event: FleetEvent,
     ): Progress =
         when (event) {
-            is ExperimentalFleetEvent.Detached -> {
+            is FleetEvent.Detached -> {
                 check(event.machine == task.machine)
                 // Retain the final observation across recovery refusal, without detaching twice.
                 checkpoint.phase = CapturePhase.Detached(event)
@@ -180,7 +180,7 @@ internal class NativeFleetCloser(
                 }
             }
 
-            is ExperimentalFleetEvent.DetachRejected -> {
+            is FleetEvent.DetachRejected -> {
                 task.submitted = false
                 Progress.BLOCKED
             }
@@ -227,7 +227,7 @@ internal class NativeFleetCloser(
         data object Detaching : CapturePhase
 
         data class Detached(
-            val event: ExperimentalFleetEvent.Detached,
+            val event: FleetEvent.Detached,
         ) : CapturePhase
 
         data object Recovered : CapturePhase
