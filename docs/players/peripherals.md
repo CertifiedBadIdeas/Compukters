@@ -203,8 +203,10 @@ Use `net probe station` or `net probe eth0 10.0.0.2` to test the local UDP servi
 name cannot be discovered, try both commands with the computer's IP address.
 
 Use `ping --watch station` or `ping -w 169.254.202.207` to keep checking connectivity.
-The first probe runs immediately. After each reply or network error, the next probe
-starts 20 game ticks later. Names are resolved again on every attempt. Press **Ctrl+C** to stop.
+The first probe runs immediately. Further probes start 20 game ticks after each reply or wired error.
+After a radio error, each computer waits an extra 0–39 ticks to spread retries across the channel.
+The retry window doubles on consecutive radio errors up to 320 ticks and resets on success.
+Names are resolved again on every attempt. Press **Ctrl+C** to stop.
 
 Then run this program. The station should print `open`.
 

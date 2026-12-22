@@ -110,11 +110,28 @@ internal class Echo(val target: Int, val token: Int, val ttl: Int, val owner: In
     var failure = ""
     var next = start
 
+    private var resolving = false
+
     fun progress(net: IpStack) {
         val now = Network.tick
         if (done) return
         if (now >= start + 80) throw IOException("Ping timeout")
-        if (sent || now < next) return
+        if (sent) return
+        if (net.nic == 2) {
+            // A radio broadcast competes with the replies for the same airtime.
+            // Send one probe and resume on ARP reception, even before the deadline.
+            if (resolving && !net.hasNeighbor(target)) {
+                if (now >= next) throw IOException("Neighbor did not answer")
+                return
+            }
+            sent = net.trySend(target, 1, Icmp.request(token), !resolving, ttl)
+            resolving = !sent
+            // Admission itself can suspend the caller. Keep the overall ping bound.
+            val admitted = Network.tick
+            next = if (sent || admitted >= start + 40) start + 80 else admitted + 40
+            return
+        }
+        if (now < next) return
         if (now >= start + 40) throw IOException("Neighbor did not answer")
         sent = net.trySend(target, 1, Icmp.request(token), true, ttl)
         next = if (sent) start + 80 else now + 20

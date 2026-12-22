@@ -194,6 +194,8 @@ public class IpStack(public val nic: Int) {
         return null
     }
 
+    internal fun hasNeighbor(destination: Int): Boolean = neighbor(nextHop(destination)) != null
+
     private fun nextHop(destination: Int): Int {
         if (local == 0 || destination == 0 || destination == local) throw IOException("Invalid IP endpoint")
         val next = if (onLink(destination)) destination else gatewayIp

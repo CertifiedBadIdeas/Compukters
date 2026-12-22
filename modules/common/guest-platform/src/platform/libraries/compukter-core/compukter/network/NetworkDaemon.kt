@@ -79,6 +79,8 @@ public class NetworkDaemon(private val nic: Int) {
             return
         }
         if (op == NetProtocol.ECHO) {
+            val deadline = NetProtocol.longValue(b)
+            if (deadline > 0L && Network.tick >= deadline) return
             net.beginEcho(Wire.get32(b, 13), 64, pid, id)
             return
         }

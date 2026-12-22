@@ -165,8 +165,10 @@ public class Sockets {
             sequence++
             val id = sequence
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
-            if (!Ipc.send(pid, request)) throw IOException("Network service busy")
             var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
+            // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
+            if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
+            if (!Ipc.send(pid, request)) throw IOException("Network service busy")
             while (remaining > 0) {
                 // The worker checks already queued mail before parking, including
                 // replies that raced with submission. Do not poll before the wait.

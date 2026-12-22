@@ -95,20 +95,32 @@ private fun ping(args: Array<String>) {
     val numeric = target.indexOf('.') >= 0
     val address = if (numeric) ip(target) else 0
     if (watch) println("Watching " + target + " (Ctrl+C to stop)")
+    // Keep request IDs distinct when a timed-out reply arrives during the next attempt.
+    val sockets = Sockets()
+    var window = 0
     while (true) {
+        var delay = 20
+        var active = nic
         try {
-            val active = if (nic < 0) Network.defaultInterface() else nic
-            val client = MessageClient(Sockets(), active)
+            if (active < 0) active = Network.defaultInterface()
+            val client = MessageClient(sockets, active)
             val ticks = if (probe) {
                 if (numeric) client.probe(address) else client.probe(target)
             } else if (numeric) client.ping(address) else client.ping(target)
+            window = 0
             println((if (probe) "service reply from " else "reply from ") + target + " in " + ticks + " ticks")
         } catch (failure: IOException) {
             if (!watch) throw failure
+            if (active == 2 && !probe) {
+                // Spread retries from simultaneous watchers across the shared channel.
+                if (window < 320) window = if (window == 0) 40 else window * 2
+                val seed = Network.generation(active).toInt()
+                delay += ((seed xor Network.tick.toInt()) and 0x7fffffff) % window
+            }
             println(failure.message ?: "Network unavailable")
         }
         if (!watch) return
-        Tasks.sleepTicks(20)
+        Tasks.sleepTicks(delay)
     }
 }
 
