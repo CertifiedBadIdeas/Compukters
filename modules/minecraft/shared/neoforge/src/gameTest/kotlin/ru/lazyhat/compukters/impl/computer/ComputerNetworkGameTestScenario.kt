@@ -320,8 +320,6 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue("Last RX: 67/100" in text && "Busy ticks:" in text, text)
             }.thenExecute {
                 helper.setBlock(BlockPos(5, 2, 2), Blocks.STONE)
-            }.thenIdle(21)
-            .thenExecute {
                 setup = command(a, "ping wlan0 beacon")
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone && prompts.ready(), "ping through stone")

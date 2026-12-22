@@ -61,7 +61,7 @@ class NativeProgramRuntimeService(
     private var network: FleetNetwork? = null
     private var networkDirty = false
     private val movedRadios = mutableMapOf<Long, RadioPosition>()
-    private val radios = mutableMapOf<Long, Registration>()
+    private val radioWorlds = mutableMapOf<Long, WiredFabric>()
     private val switches = mutableMapOf<Long, Switch>()
 
     private class Switch(
@@ -441,10 +441,10 @@ class NativeProgramRuntimeService(
                     }
                 }
             control.configure(actual, trunks = trunks.values.flatten())
-            radios.clear()
+            radioWorlds.clear()
             for (registration in registered.values) {
                 val radio = registration.ports[2] ?: continue
-                radios[radio.machine] = registration
+                radioWorlds[radio.segment] = checkNotNull(registration.cable).fabric
             }
             val previous = switches.toMap()
             switches.clear()
@@ -480,15 +480,7 @@ class NativeProgramRuntimeService(
             control.moveRadios(movedRadios)
         }
         if (active) {
-            if (radios.isNotEmpty()) {
-                control.sampleRadio { from, to ->
-                    val sender = radios[from] ?: return@sampleRadio 100
-                    val source = sender.cable ?: return@sampleRadio 100
-                    val a = sender.ports[2]?.radio ?: return@sampleRadio 100
-                    val b = radios[to]?.ports?.get(2)?.radio ?: return@sampleRadio 100
-                    source.fabric.radioLoss(a, b)
-                }
-            }
+            if (radioWorlds.isNotEmpty()) control.sampleRadio(radioWorlds)
             if (switches.isEmpty()) {
                 control.advance()
             } else {

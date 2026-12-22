@@ -35,6 +35,7 @@ class JniFleetIntegrationTest {
             assertEquals(0L, initial.tick)
             kotlin.test.assertFails { network.configure(listOf(FleetNetworkPort(42, 1, 1))) }
             kotlin.test.assertFails { network.moveRadios(mapOf(42L to RadioPosition(1, 0, 0, 0))) }
+            network.sampleRadio(emptyMap())
             assertEquals(initial, network.status())
             assertEquals(initial.copy(tick = 1), network.advance())
             val masks = mutableMapOf<Long, Int>()

@@ -15,6 +15,14 @@ interface FleetNetworkTransport : FleetCommandTransport {
     )
 }
 
+/** Server-thread view of one dimension. Material codes follow the fleet network protocol. */
+interface RadioTerrain {
+    fun material(x: Int, y: Int, z: Int): Int = 0
+
+    /** Emit at most 2048 edits, section invalidations (4), or one dimension reset (5). */
+    fun drainChanges(emit: (Int, Int, Int, Int) -> Unit) {}
+}
+
 data class RadioPosition(
     val world: Long,
     val x: Int,
@@ -125,22 +133,37 @@ class FleetNetwork(
         return exchange(length)
     }
 
-    /** Poll staged links without holding the native network lock while sampling the world. */
-    fun sampleRadio(loss: (Long, Long) -> Int) {
-        val length = HEADER + 32 * 24
+    /** Dirty positions are coalesced by the world adapter before polling new misses. */
+    fun sampleRadio(worlds: Map<Long, RadioTerrain>) {
+        val length = HEADER + 2048 * 24
         if (storage.capacity() < length) storage = allocate(length)
-        storage.clear().putInt(8)
+        for ((world, terrain) in worlds) {
+            var end = HEADER
+            terrain.drainChanges { x, y, z, kind ->
+                check(end < length)
+                storage.putLong(end, world)
+                storage.putInt(end + 8, x)
+                storage.putInt(end + 12, y)
+                storage.putInt(end + 16, z)
+                storage.putInt(end + 20, kind)
+                end += 24
+            }
+            if (end > HEADER) {
+                storage.putInt(0, 14)
+                transport.exchangeNetwork(this, end)
+            }
+        }
+        storage.clear().putInt(12)
         transport.exchangeNetwork(this, length)
         var at = HEADER
-        while (at < length) {
-            val from = storage.getLong(at)
-            val to = storage.getLong(at + 8)
-            if (from == to) break
-            storage.putLong(at + 16, loss(from, to).coerceIn(0, 100).toLong())
+        while (at < length && storage.getInt(at + 20) != 0) {
+            val terrain = worlds.getValue(storage.getLong(at))
+            val material = terrain.material(storage.getInt(at + 8), storage.getInt(at + 12), storage.getInt(at + 16))
+            storage.putInt(at + 20, material)
             at += 24
         }
         if (at == HEADER) return
-        storage.putInt(0, 9)
+        storage.putInt(0, 13)
         transport.exchangeNetwork(this, at)
     }
 

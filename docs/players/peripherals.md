@@ -541,7 +541,7 @@ With the first cable unplugged, both programs use the radio without code changes
   another frame arrives or you retune. A reading of 1 still works.
 - At 32 blocks the signal starts at 25/100. Each opaque block costs 12 points,
   fluid costs 18 and other non-air blocks cost 3. At zero the frame is lost.
-  Allow 20 ticks after changing a wall before testing again.
+  After changing a wall, send another ping to measure the new signal.
 - **Busy ticks** counts ticks spent waiting for nearby transmitters since tuning.
   A transmitter waits if it can hear an earlier transmission on its channel.
   Walls affect reception only. Distant transmitters can reuse the channel.

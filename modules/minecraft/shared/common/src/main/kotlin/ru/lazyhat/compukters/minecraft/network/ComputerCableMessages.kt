@@ -18,10 +18,14 @@
 
 package ru.lazyhat.compukters.minecraft.network
 
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicLong
 import net.minecraft.core.BlockPos
-import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.state.BlockState
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.PortTraffic
@@ -29,9 +33,6 @@ import ru.lazyhat.compukters.core.network.WiredAttachment
 import ru.lazyhat.compukters.core.network.WiredFabric
 import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
-import java.lang.ref.WeakReference
-import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /** Loaded cable generations. Keep the same ID across unrelated block and chunk updates. */
 object ComputerCableMessages {
@@ -90,6 +91,7 @@ object ComputerCableMessages {
     ) {
         check(level.server.isSameThread)
         val world = worlds[level] ?: return
+        world.obstacles.chunkChanged(level, chunk)
         val book = EthernetStorage.get(level)
         book.near(chunk.x, chunk.z, 0).forEach(world::invalidateRun)
     }
@@ -100,70 +102,22 @@ object ComputerCableMessages {
 
     fun traffic(level: ServerLevel, id: Long) = worlds[level]?.meters?.get(id)?.read(level.gameTime)
 
-    // Traverse voxel centres with exact boundary ties. Exclude both computers.
-    private fun samplePath(from: RadioPosition, to: RadioPosition, cost: (BlockPos) -> Int): Int {
-        val pos = intArrayOf(from.x, from.y, from.z)
-        val end = intArrayOf(to.x, to.y, to.z)
-        val distance = LongArray(3) { kotlin.math.abs(end[it].toLong() - pos[it]) }
-        // Bound server-thread work on long paths. Symmetric samples exclude both endpoints.
-        if (distance.sum() > 128) {
-            fun coordinate(axis: Int, i: Long): Int =
-                Math.floorDiv(pos[axis] * (129L - i) + end[axis] * i + 64L, 129L).toInt()
-            var previous = BlockPos(from.x, from.y, from.z)
-            val target = BlockPos(to.x, to.y, to.z)
-            var loss = 0
-            for (i in 1L..128L) {
-                val sample = BlockPos(coordinate(0, i), coordinate(1, i), coordinate(2, i))
-                if (sample == previous || sample == target) continue
-                previous = sample
-                loss += cost(sample)
-                if (loss >= 100) return 100
-            }
-            return loss
+    @JvmStatic
+    fun blockChanged(level: Level, pos: BlockPos, before: BlockState, after: BlockState) {
+        if (level is ServerLevel && level.server.isSameThread) {
+            worlds[level]?.obstacles?.changed(pos, before, after)
         }
-        val step = IntArray(3) { end[it].compareTo(pos[it]) }
-        val boundary = intArrayOf(1, 1, 1)
-        var loss = 0
-        while (loss < 100) {
-            var axis = -1
-            for (i in 0..2) {
-                if (pos[i] == end[i]) continue
-                if (axis < 0 || boundary[i] * distance[axis] < boundary[axis] * distance[i]) axis = i
-            }
-            if (axis < 0) return loss
-            val numerator = boundary[axis]
-            for (i in 0..2) {
-                if (boundary[i] * distance[axis] == numerator * distance[i]) {
-                    pos[i] += step[i]
-                    boundary[i] += 2
-                }
-            }
-            if (pos.contentEquals(end)) return loss
-            loss += cost(BlockPos(pos[0], pos[1], pos[2]))
-        }
-        return 100
     }
 
     private class World(level: ServerLevel) : WiredFabric {
         val radioWorld = nextSegment.getAndIncrement()
+        val obstacles = RadioObstacles()
 
-        override fun radioLoss(from: RadioPosition, to: RadioPosition): Int {
-            val level = owner.get() ?: return 100
-            check(level.server.isSameThread)
-            return samplePath(from, to) { pos ->
-                if (!level.hasChunkAt(pos)) {
-                    0
-                } else {
-                    val state = level.getBlockState(pos)
-                    when {
-                        state.isAir -> 0
-                        !state.fluidState.isEmpty -> 18
-                        state.canOcclude() -> 12
-                        else -> 3
-                    }
-                }
-            }
-        }
+        override fun material(x: Int, y: Int, z: Int): Int =
+            obstacles.sample(checkNotNull(owner.get()), BlockPos(x, y, z))
+
+        override fun drainChanges(emit: (Int, Int, Int, Int) -> Unit) = obstacles.drain(emit)
+
         private val owner = WeakReference(level)
         private var generation = 1L
         val interfaces = hashMapOf<Long, Long>()

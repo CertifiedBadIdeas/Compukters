@@ -39,7 +39,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   Press Tab again to list matches. Guest services can provide live choices over IPC.
 - Radio reception now depends on transmit power and receiver sensitivity in each direction.
 - Run Guest commands and copy files between trusted computers with an approved `remote` session.
-- Inspect signal strength and local channel contention with `net radio`. Terrain affects reception.
+- Inspect signal strength and local channel contention with `net radio`. Radios reuse
+  obstacle samples across nearby paths and account for wall changes on the next survey.
 - Connect nearby computers without cables using `net radio on`, `net discover` and `ping`.
 - Inspect links with `ifconfig`, view active per-interface routes with `route` and
   select a cable with `net discover eth0` or `net discover eth1`.

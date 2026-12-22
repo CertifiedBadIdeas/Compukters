@@ -13,14 +13,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import ru.lazyhat.compukters.minecraft.display.AttachedDisplaySurfaces;
+import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages;
 
 @Mixin(LevelChunk.class)
 public abstract class AttachedDisplayBackingMixin {
     @Inject(method = "setBlockState", at = @At("RETURN"))
     private void compukters$backingChanged(BlockPos position, BlockState state, int flags, CallbackInfoReturnable<BlockState> callback) {
         BlockState previous = callback.getReturnValue();
-        if (previous != null && previous.getBlock() != state.getBlock()) {
-            AttachedDisplaySurfaces.backingChanged(((LevelChunk) (Object) this).getLevel(), position);
+        if (previous == null) return;
+        var level = ((LevelChunk) (Object) this).getLevel();
+        ComputerCableMessages.blockChanged(level, position, previous, state);
+        if (previous.getBlock() != state.getBlock()) {
+            AttachedDisplaySurfaces.backingChanged(level, position);
         }
     }
 }

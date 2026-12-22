@@ -25,6 +25,7 @@ import ru.lazyhat.compukters.lang.runtime.capability.HostValueType
 import ru.lazyhat.compukters.lang.runtime.vm.CapabilityIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
+import ru.lazyhat.compukters.lang.runtime.vm.RadioTerrain
 
 /** The server samples the loaded segment. Only the native worker handles network operations. */
 class WiredNetworkHost(
@@ -77,10 +78,8 @@ class WiredNetworkHost(
     }
 }
 
-interface WiredFabric {
+interface WiredFabric : RadioTerrain {
     val revision: Long
-
-    fun radioLoss(from: RadioPosition, to: RadioPosition): Int = 0
 
     fun trunks(): Collection<FleetTrunk>
 

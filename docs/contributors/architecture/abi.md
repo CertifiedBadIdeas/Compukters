@@ -159,17 +159,38 @@ pages through carrier contention so continuous motion cannot starve the broadcas
 Subsequent pages use the new positions. Pending transmissions recheck distance
 at admission, while frames already in flight keep their original delivery schedule.
 
-Operation 8 enables terrain sampling and returns pending radio paths without advancing
-time. Supply 1–32 slots of 24 bytes after the header. Each slot contains two base machine
-IDs and a loss field (three little-endian u64 values). Unused slots are zeroed. Operation 9
-returns the populated prefix in order with loss values in 0–100. The host samples only
-loaded blocks outside the scheduler lock. A staged batch waits for all its samples.
-Hosts that never poll use open air. The VM caches up to 640 terrain samples
-per fleet for 20 network ticks, keyed by dimension and unordered endpoint positions.
-Only misses consume slots. Both directions share terrain but compute reception independently.
+A fleet uses one terrain protocol for its lifetime. Hosts that never poll use open air.
+Operations 8 and 9 support hosts that supply whole-path loss. Operation 8 takes 1–32
+slots of 24 bytes after the header and returns pairs of base machine IDs with a loss
+field (three little-endian u64 values). Unused slots are zeroed. Operation 9 returns
+the populated prefix with loss in 0–100. This mode retains 640 unordered pairs for
+20 network ticks.
+
+Minecraft uses operations 12–14 for shared obstacle sampling. Each packet has the
+same 72-byte header and 1–2048 records of 24 bytes. Each record contains the
+dimension segment (u64), signed X, Y, Z (i32 each) and a code (u32), little-endian.
+These calls do not advance time. One owner serializes the following sequence.
+
+1. Operation 14 applies coalesced material changes to observed cells. Codes 0–3
+   represent air, non-occluding blocks, opaque blocks and fluids, respectively.
+   Code 4 invalidates the containing section on chunk load, unload or watch eviction.
+   Code 5 drops the dimension on journal overflow.
+2. Operation 12 requests unique missing positions in admission order, marked with
+   code 4. Unused records are zero. The server samples loaded blocks outside the
+   network lock. Unknown positions in unloaded chunks are watched as air.
+3. Operation 13 supplies exactly the requested prefix in order with codes 0–3.
+   The receiver validates all coordinates and codes before applying the batch.
+   Skip the reply for an empty request. Incomplete paths wait for another survey.
+
+The fleet stores up to 4096 sparse or packed sections for 200 network ticks from
+insertion. The world adapter tracks at most 4096 sections per dimension and expires
+idle watches incrementally. Each survey and admission pass processes up to 4096
+paths. Only completed prefixes belong to the pending send through contention.
+The cache is transient and independent of machine identity, direction and channel.
+
 Active receivers use 64-block cells per dimension, channel and sensitivity. Cell size does
 not limit range. Broadcast delivery retains address order. Carrier sensing groups active
-transmitters by power and tests the reverse direction. The Minecraft adapter samples as follows.
+transmitters by power and tests the reverse direction. The VM samples as follows.
 Traverse intermediate voxels exactly up to 128 blocks
 of Manhattan distance. Beyond that, take 128 uniformly spaced samples, skipping
 duplicates and endpoints. Unloaded terrain adds no loss and never forces chunk loads.
@@ -360,7 +381,7 @@ event layout: native library and JVM transport must be built from matching sourc
 layout is rejected. Both ordinary and independent polling use this layout.
 
 These are additive entry points; the released native ABI version, artifact encoding and
-checkpoint formats are unchanged. The native fleet remains opt-in.
+checkpoint formats are unchanged. The game builds enable the native fleet feature.
 
 ## Guest Gradle tooling model
 
