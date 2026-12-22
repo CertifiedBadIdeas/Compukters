@@ -26,6 +26,7 @@ import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +36,64 @@ import kotlin.test.assertTrue
 class NeoForgeWorldFileSystemStoresTest {
     @TempDir
     lateinit var world: Path
+
+    @Test
+    fun `shutdown allows slow close and persistence while stages advance`() {
+        val fixture = Fixture()
+        val capture = CompletableFuture<Long?>()
+        fixture.attach(drain = { capture })
+        val messages = mutableListOf<String>()
+        var seconds = 0L
+        fixture.registry.awaitStop(world, {
+            if (seconds == 8L) capture.complete(7L)
+            if (seconds == 16L) fixture.executor.runAll()
+            TimeUnit.SECONDS.toNanos(seconds++)
+        }, messages::add)
+        assertEquals(listOf("flush:7", "close"), fixture.events)
+        assertTrue(messages.any { "closing=1" in it })
+        assertTrue(messages.any { "persisting=1" in it })
+        assertTrue("completed=1" in messages.last())
+    }
+
+    @Test
+    fun `retries without admission do not extend shutdown`() {
+        val fixture = Fixture()
+        var blocked = true
+        fixture.attach(drain = { if (blocked) null else completed(1) })
+        var seconds = 0L
+        val failure =
+            assertFailsWith<TimeoutException> {
+                fixture.registry.awaitStop(world, { TimeUnit.SECONDS.toNanos(seconds++) }) {}
+            }
+        assertTrue("no progress" in failure.message.orEmpty())
+        assertTrue("deferred=1" in failure.message.orEmpty())
+        assertEquals(11L, seconds)
+        blocked = false
+        fixture.registry.retryCloses(world)
+        fixture.stop()
+    }
+
+    @Test
+    fun `absolute shutdown limit applies even on progress`() {
+        val fixture = Fixture()
+        val capture = CompletableFuture<Long?>()
+        fixture.attach(drain = { capture })
+        var first = true
+        val failure =
+            assertFailsWith<TimeoutException> {
+                fixture.registry.awaitStop(world, {
+                    if (first) {
+                        first = false
+                        0L
+                    } else {
+                        capture.complete(1L)
+                        TimeUnit.SECONDS.toNanos(120)
+                    }
+                }) {}
+            }
+        assertTrue("absolute limit" in failure.message.orEmpty())
+        fixture.stop()
+    }
 
     @Test
     fun `cached close retrier avoids path resolution on empty and deferred ticks`() {

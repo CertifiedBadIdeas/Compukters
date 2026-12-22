@@ -37,6 +37,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Server callbacks inspect generations and request drains. The persistence worker never calls those callbacks;
@@ -134,6 +135,72 @@ internal class WorldFileSystemStoreRegistry<S : Any>(
         }
         finishStop(current)
         return stopped.copy()
+    }
+
+    /** Only the stopping server thread waits. Deferred drains still require owner-thread retries. */
+    fun awaitStop(
+        worldRoot: Path,
+        nanoTime: () -> Long = System::nanoTime,
+        report: (String) -> Unit,
+    ) {
+        val key = canonicalWorldRoot(worldRoot)
+        val start = nanoTime()
+        val total = synchronized(this) { entries[key]?.computers?.size ?: 0 }
+        val stopped = stop(worldRoot)
+        var previous = pending(key)
+        var progressed = start
+        var reported = start
+        var sampled = start
+
+        fun status(now: Long) =
+            "Computer filesystem shutdown: elapsedMs=${TimeUnit.NANOSECONDS.toMillis(now - start)} " +
+                "total=$total deferred=${previous.deferred} closing=${previous.closing} " +
+                "persisting=${previous.persisting} completed=${total - previous.remaining}"
+
+        while (!stopped.isDone) {
+            retryClosesAt(key)
+            val now = nanoTime()
+            if (now - sampled >= TimeUnit.MILLISECONDS.toNanos(100)) {
+                sampled = now
+                val current = pending(key)
+                if (stopped.isDone) break
+                // Admission is closed. Retrying the same deferred drains cannot renew this deadline.
+                if (current != previous) {
+                    progressed = now
+                    previous = current
+                }
+                if (now - start >= TimeUnit.SECONDS.toNanos(120)) throw TimeoutException("${status(now)} (absolute limit)")
+                if (now - progressed >= TimeUnit.SECONDS.toNanos(10)) throw TimeoutException("${status(now)} (no progress)")
+                if (now - reported >= TimeUnit.SECONDS.toNanos(2)) {
+                    report(status(now))
+                    reported = now
+                }
+            }
+            try {
+                stopped.get(2, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                // Retry on the owner thread. The worker completes the barrier after closing the store.
+            }
+        }
+        stopped.join()
+        previous = Pending(0, 0, 0)
+        if (total > 0) report(status(nanoTime()))
+    }
+
+    private data class Pending(
+        val deferred: Int,
+        val closing: Int,
+        val persisting: Int,
+    ) {
+        val remaining get() = deferred + closing + persisting
+    }
+
+    @Synchronized
+    private fun pending(key: Path): Pending {
+        val entry = entries[key] ?: return Pending(0, 0, 0)
+        val deferred = entry.closeRetries.size
+        val persisting = entry.computers.values.count { it.closed || it.recovering != null }
+        return Pending(deferred, entry.computers.size - deferred - persisting, persisting)
     }
 
     @Synchronized
@@ -541,22 +608,10 @@ object NeoForgeWorldFileSystemStores {
     }
 
     fun onServerStopping(event: ServerStoppingEvent) {
-        // Shutdown only: actor close barriers do not depend on server tick/result pumping.
-        val root = worldRoot(event.server)
-        val retry = closeRetriers.getOrPut(event.server) { registry.closeRetrier(root) }
-        val stopped = registry.stop(root)
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (!stopped.isDone) {
-            retry()
-            val remaining = deadline - System.nanoTime()
-            if (remaining <= 0) throw java.util.concurrent.TimeoutException("computer filesystem shutdown timed out")
-            try {
-                stopped.get(minOf(remaining, TimeUnit.MILLISECONDS.toNanos(2)), TimeUnit.NANOSECONDS)
-            } catch (_: java.util.concurrent.TimeoutException) {
-                // Only shutdown waits. Native close/capture makes progress without ordinary result pumping.
-            }
+        registry.awaitStop(worldRoot(event.server)) { message ->
+            ru.lazyhat.compukters.core.LOGGER
+                .info { message }
         }
-        stopped.join()
         closeRetriers.remove(event.server)
     }
 
