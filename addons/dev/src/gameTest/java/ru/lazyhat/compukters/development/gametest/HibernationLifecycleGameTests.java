@@ -61,7 +61,8 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState;
+import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeActorRequestException;
+import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSubmission;
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry;
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey;
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction;
@@ -72,6 +73,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 
 /** Characterizes current upstream lifetimes; does not implement or claim execution hibernation. */
@@ -195,6 +197,7 @@ public final class HibernationLifecycleGameTests {
         private int restoreSubsteps;
         private int restoreSubstepsBeforeActor;
         private int restoreSubstepsBeforeReady;
+        private boolean shellsReady;
         private List<CompletableFuture<Boolean>> commands;
         private List<CompletableFuture<TerminalState>> terminals;
 
@@ -214,7 +217,7 @@ public final class HibernationLifecycleGameTests {
                 if (!observingRestore || event.getPhysicsSystem() != container.physicsSystem() || body == null || body.isRemoved()) return;
                 restoreSubsteps++;
                 if (computers == null || computers.stream().anyMatch(computer -> computer.getTerminalMachineId() == null)) restoreSubstepsBeforeActor++;
-                if (computers == null || computers.stream().anyMatch(computer -> !(computer.getRuntimeState() instanceof ProgramComputerState.WaitingForInput))) restoreSubstepsBeforeReady++;
+                if (!shellsReady) restoreSubstepsBeforeReady++;
             };
             NeoForge.EVENT_BUS.addListener(physicsListener);
         }
@@ -261,11 +264,36 @@ public final class HibernationLifecycleGameTests {
             pollChunks();
             for (var computer : computers) {
                 helper.assertTrue(computer.getTerminalMachineId() != null, "plot computer has not booted automatically");
-                helper.assertTrue(computer.getRuntimeState() instanceof ProgramComputerState.WaitingForInput, "plot shell is not ready: " + computer.getRuntimeState());
             }
-            if (!observingRestore) helper.assertTrue(ordinary.getRuntimeState() instanceof ProgramComputerState.WaitingForInput,
-                "ordinary control has not booted; ticking=" + level.isPositionEntityTicking(ordinaryPosition) + "; state=" + ordinary.getRuntimeState());
+            // Background processes can keep the VM running while the foreground shell accepts input.
+            if (terminals == null) {
+                var targets = new java.util.ArrayList<>(computers);
+                if (!observingRestore) targets.add(ordinary);
+                terminals = targets.stream().map(ComputerBlockEntity::terminalFullStateAsync).toList();
+            }
+            for (var terminal : terminals) helper.assertTrue(terminal.isDone(), "shell observation is pending");
+            var observed = terminals;
+            terminals = null;
+            for (var terminal : observed) {
+                var state = snapshot(terminal);
+                helper.assertTrue(state != null && state.getCursor().getX() == 2
+                    && state.getCells().get(state.getCursor().getY() * state.getWidth()).getCodePoint() == '>',
+                    "shell prompt is not ready");
+            }
+            shellsReady = true;
             if (epochs == null) epochs = computers.stream().map(ComputerBlockEntity::getTerminalMachineId).toList();
+        }
+
+        private TerminalState snapshot(CompletableFuture<TerminalState> terminal) {
+            try {
+                return terminal.join();
+            } catch (CompletionException failure) {
+                if (failure.getCause() instanceof ProgramRuntimeActorRequestException rejection
+                    && rejection.getSubmission() == VmActorSubmission.MAILBOX_FULL) {
+                    helper.fail("Terminal observation refused, retrying next tick");
+                }
+                throw failure;
+            }
         }
 
         void releaseWorldTickets() {
@@ -302,7 +330,7 @@ public final class HibernationLifecycleGameTests {
             var observed = terminals;
             terminals = null;
             for (var terminal : observed) {
-                var state = terminal.join();
+                var state = snapshot(terminal);
                 helper.assertTrue(state != null, "computer has no terminal");
                 boolean foundOutput = false;
                 for (int y = 0; y < state.getHeight(); y++) {
@@ -347,6 +375,7 @@ public final class HibernationLifecycleGameTests {
             container.addForceLoadTicket(body, SubLevelLoadingTicketType.COMMAND_FORCED, Unit.INSTANCE);
             findComputers();
             pinBody();
+            shellsReady = false;
             observingRestore = true;
         }
 
@@ -356,6 +385,7 @@ public final class HibernationLifecycleGameTests {
             findComputers();
             helper.assertTrue(computers.stream().allMatch(computer -> computer.getTerminalMachineId() == null), "restored block entity unexpectedly has a runtime already");
             helper.assertTrue(container.physicsSystem().getPhysicsHandle(body).isValid(), "restored body has no physics handle before computer boot");
+            shellsReady = false;
             observingRestore = true;
             pinBody();
         }
