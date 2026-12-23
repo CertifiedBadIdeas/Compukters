@@ -117,8 +117,9 @@ that the remote tag still points to the candidate revision recorded in the
 inventory. A differing asset or release description fails instead of being
 replaced. An upload failure leaves the draft available for recovery.
 
-Modrinth publication compares an existing version's file hash, filename, size,
-Minecraft version, loader, release type, status, dependencies, and changelog.
+Both Modrinth versions specify `environment: client_and_server` because players and servers
+need the mod. Publication checks the environment, file hash, filename, size, Minecraft
+version, loader, release type, status, dependencies and changelog on upload and retry.
 Identical versions are skipped; conflicting versions fail. All known conflicts are
 checked before any missing version is uploaded. The two version numbers are
 `1.21.1-neoforge-X.Y.Z` and `26.1.2-neoforge-X.Y.Z`.

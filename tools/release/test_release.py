@@ -61,7 +61,7 @@ class PublicationFixture:
     def entry(self, artifact):
         return dict(id='fixture', project_id=release.PROJECT, version_number=artifact['version_number'],
                     game_versions=[artifact['minecraft']], loaders=['neoforge'], version_type='release',
-                    status='listed', dependencies=[], changelog=self.notes,
+                    status='listed', environment='client_and_server', dependencies=[], changelog=self.notes,
                     files=[dict(primary=True, filename=artifact['filename'], size=artifact['bytes'],
                                 hashes=artifact['hashes'])])
 
@@ -358,7 +358,17 @@ class ReleaseTest(unittest.TestCase):
         _, client = self.prepared()
         release.publish_modrinth(self.output, client)
         release.publish_modrinth(self.output, client)
-        self.assertEqual(len(client.uploads), 2)
+        self.assertEqual([item.get('environment') for item in client.uploads],
+                         ['client_and_server', 'client_and_server'])
+
+    def test_modrinth_rejects_unknown_environment_in_upload_response(self):
+        manifest, client = self.prepared()
+        response = client.entry(manifest['artifacts'][0])
+        response['environment'] = 'unknown'
+        with patch.object(client, 'upload', return_value=response) as upload:
+            with self.assertRaisesRegex(ValueError, 'upload response differs'):
+                release.publish_modrinth(self.output, client)
+            upload.assert_called_once()
 
     def test_partial_publication_resumes_missing_target(self):
         manifest, client = self.prepared()
@@ -378,7 +388,8 @@ class ReleaseTest(unittest.TestCase):
 
     def test_metadata_conflicts_and_duplicate_versions_are_rejected(self):
         manifest, client = self.prepared()
-        for field, value in [('loaders', ['forge']), ('game_versions', ['1.20.1']), ('status', 'draft')]:
+        for field, value in [('loaders', ['forge']), ('game_versions', ['1.20.1']),
+                             ('status', 'draft'), ('environment', 'client_only')]:
             entry = copy.deepcopy(client.entry(manifest['artifacts'][0]))
             entry[field] = value
             client.existing = [entry]

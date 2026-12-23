@@ -19,6 +19,7 @@ import uuid
 import zipfile
 
 PROJECT = 'xriOD3eh'
+MODRINTH_ENVIRONMENT = 'client_and_server'
 REPOSITORY = 'CertifiedBadIdeas/Compukters'
 TARGETS = [('1.21.1', 'v1_21_1', 'jni'), ('26.1.2', 'v26_1', 'ffi')]
 LEGACY_ADDONS = ['create', 'sable', 'propulsion']
@@ -299,6 +300,7 @@ def version_matches(version, artifact, notes):
     files = version.get('files', [])
     return (version.get('game_versions') == [artifact['minecraft']]
             and version.get('loaders') == [artifact['loader']]
+            and version.get('environment') == MODRINTH_ENVIRONMENT
             and version.get('version_type') == 'release'
             and version.get('status') == 'listed'
             and version.get('dependencies') == []
@@ -328,7 +330,8 @@ def publish_modrinth(directory, client):
         metadata = {'project_id': manifest['modrinth_project'], 'version_number': artifact['version_number'],
                     'name': f'Compukters {manifest["version"]} / {artifact["minecraft"]} NeoForge',
                     'changelog': notes, 'dependencies': [], 'game_versions': [artifact['minecraft']],
-                    'loaders': [artifact['loader']], 'version_type': 'release', 'featured': False,
+                    'loaders': [artifact['loader']], 'environment': MODRINTH_ENVIRONMENT,
+                    'version_type': 'release', 'featured': False,
                     'status': 'listed', 'file_parts': ['file'], 'primary_file': 'file'}
         created = client.upload(metadata, directory / artifact['filename'])
         require(created.get('version_number') == artifact['version_number']
