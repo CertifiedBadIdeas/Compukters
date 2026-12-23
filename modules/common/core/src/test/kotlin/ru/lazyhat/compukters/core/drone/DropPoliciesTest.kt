@@ -66,6 +66,42 @@ class DropPoliciesTest {
     }
 
     @Test
+    fun `hibernation cancels an unfinished dig exactly once without replaying it on restore`() {
+        var cancellations = 0
+        var advances = 0
+        val arm =
+            ManipulatorHost { click ->
+                requireNotNull(click?.mining).work =
+                    object : MiningWork {
+                        override fun advance(): ArmStatus? {
+                            advances++
+                            return null
+                        }
+
+                        override fun cancel() {
+                            cancellations++
+                        }
+                    }
+                ArmStatus.SUCCESS
+            }
+        val host = programScopedAddonHostOf(listOf(arm)) { programAddonHostOf(emptyList()) }
+        host.reset()
+        host.programStarted(1)
+        val request = ProgramAddonRequest(VmHostRequestIdentity(1, 1), arm.schema.identity, 5, listOf(0, 1, 0).map { VmValue.I32(it) }, 1)
+        assertEquals(ProgramAddonDispatch.Pending, host.dispatch(request))
+        assertTrue(host.poll(1).isEmpty())
+        val saved = host.checkpoint()
+        host.close()
+        assertEquals(1, cancellations)
+        host.restoreCheckpoint(saved, listOf(0L, 1L))
+        assertEquals(1L, arm.owner)
+        assertTrue(host.poll(1).isEmpty())
+        host.close()
+        assertEquals(1, advances)
+        assertEquals(1, cancellations)
+    }
+
+    @Test
     fun `checkpoint preserves policy IDs and pending mine ends exactly once or cancels on stop`() {
         var ends = 0
         val arm =

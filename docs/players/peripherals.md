@@ -461,7 +461,9 @@ fun main() {
 
 `mine` waits for the block to break over game ticks. Tool choice affects speed,
 wear and drops. Check the returned `ArmResult` before moving. A changed target,
-tool or housing can interrupt mining. Removing the arm stops the action.
+tool or housing can interrupt mining. Replacing a container with an identical
+one returns `INTERRUPTED` and leaves the new inventory untouched. Removing
+the arm stops the action.
 Stopping the process releases the arm and clears the breaking animation.
 
 The default `CollectPolicy.ALL` collects eligible drops. `CollectPolicy.NONE` leaves

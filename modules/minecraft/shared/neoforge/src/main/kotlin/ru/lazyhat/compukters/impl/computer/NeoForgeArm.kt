@@ -249,10 +249,15 @@ internal class NeoForgeArm(
         private val source = body
         private val facing = source.blockState.getValue(ComputerBlock.FACING)
         private val state = level.getBlockState(target)
+        private val targetEntity = if (state.hasBlockEntity()) level.getBlockEntity(target) else null
         private val index = action.slot - 1
         private var lastTick = Long.MIN_VALUE
         private var progress = 0f
         private var stage = -1
+
+        // An identical replacement can own a completely different inventory.
+        private fun sameTarget(): Boolean =
+            level.getBlockState(target) == state && (!state.hasBlockEntity() || level.getBlockEntity(target) === targetEntity)
 
         override fun advance(): ArmStatus? {
             if (lastTick == level.gameTime) return null
@@ -263,7 +268,7 @@ internal class NeoForgeArm(
             val cargo = source.cargoInventory() ?: return ArmStatus.UNAVAILABLE
             if (!DroneEquipment.hasManipulator(cargo)) return ArmStatus.UNAVAILABLE
             if (!level.hasChunkAt(target)) return ArmStatus.UNLOADED
-            if (level.getBlockState(target) != state || (index >= 0 && !ItemStack.matches(tool, cargo.getItem(index)))) {
+            if (!sameTarget() || (index >= 0 && !ItemStack.matches(tool, cargo.getItem(index)))) {
                 return ArmStatus.INTERRUPTED
             }
             if (!level.worldBorder.isWithinBounds(target) || !level.mayInteract(player, target) || !player.mayBuild() ||
@@ -288,8 +293,9 @@ internal class NeoForgeArm(
                         ) {
                             return ArmStatus.DENIED
                         }
+                        if (!sameTarget()) return ArmStatus.INTERRUPTED
                         state.attack(level, target, player)
-                        if (level.getBlockState(target) != state) return ArmStatus.INTERRUPTED
+                        if (!sameTarget()) return ArmStatus.INTERRUPTED
                     }
                     val delta = state.getDestroyProgress(player, level, target)
                     if (!(delta > 0f)) return ArmStatus.UNBREAKABLE
@@ -300,6 +306,7 @@ internal class NeoForgeArm(
                         stage = next
                         return null
                     }
+                    if (!sameTarget()) return ArmStatus.INTERRUPTED
                     player.capture = { event ->
                         if (event.level === level && event.pos == target) drops.addAll(event.drops)
                     }

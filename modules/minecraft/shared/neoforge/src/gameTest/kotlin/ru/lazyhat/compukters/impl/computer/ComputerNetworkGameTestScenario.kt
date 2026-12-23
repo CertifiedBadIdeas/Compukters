@@ -99,6 +99,7 @@ internal object ComputerNetworkGameTestScenario {
             helper.assertTrue(shape.toAabbs().none { it.contains(0.5, 0.05, 0.5) }, "gap between runners")
         }
         var d = helper.compuktersComputerBlockEntity(origin)
+        val flightCargo = requireNotNull(d.cargoInventory())
         val computers = mutableListOf(a, b, c, d)
         computers.forEach { it.prepareTerminalAsync() }
         var setup: CompletableFuture<Void>? = null
@@ -306,6 +307,8 @@ internal object ComputerNetworkGameTestScenario {
                 val target = helper.compuktersComputerBlockEntity(fourth)
                 helper.assertTrue(epoch != null && target.terminalMachineId == epoch && d.terminalMachineId == null, "machine epoch")
                 helper.assertTrue(target.computerId() == id && helper.getBlockState(origin).isAir, "mobile identity")
+                helper.assertTrue(target.cargoInventory() === flightCargo, "flight detached the inventory")
+                helper.assertTrue(requireNotNull(d.cargoInventory()).isEmpty, "retired housing retained cargo")
                 d = target
                 computers[3] = d
                 prompts = ShellPromptProbe(helper, *computers.toTypedArray())
