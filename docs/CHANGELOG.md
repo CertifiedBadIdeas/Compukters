@@ -13,12 +13,12 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
-- All eight official addons can build from standalone checkouts using a published or unpacked SDK.
-  The Orbitalis integration accepts a named development JAR via `-PorbitalisDevJar`.
+- Official integrations now ship independently from [Compukters-Addons](https://github.com/CertifiedBadIdeas/Compukters-Addons/releases).
+  Choose the production JAR for each integration you use. Core releases include the two Minecraft targets and the development SDK.
+- All eight integration modules can build against a published or unpacked SDK.
+  The Orbitalis integration accepts upstream sources via `-PorbitalisCheckout` or a development JAR via `-PorbitalisDevJar`.
 - Addon SDK 9.0 adopts `contract.patch`. The first number changes with the public contract.
   Patches preserve it. Compukters 0.7.0 retains the original SDK 0.9.0 coordinates.
-- CurseForge addon downloads now show the changes for that addon version.
-- GitHub Releases now automatically include the Connected and Aeronautics addons for Minecraft 1.21.1.
 
 ## 0.7.0 — 2026-12-23
 
