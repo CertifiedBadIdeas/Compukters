@@ -17,7 +17,7 @@ surface. Frame mismatches omit these distances. Missing data produces an explici
 
 Run this program before and after a short manual burn to observe the orbital response. It does not acquire an engine
 or change controls. For the pinned upstream coordinate and transfer contracts, see
-[orbital navigation](../../docs/developers/orbital-navigation.md). Orbital insertion and return to a pad remain subsequent
+[orbital navigation](https://github.com/CertifiedBadIdeas/Compukters-Website/blob/main/docs/developers/orbital-navigation.md). Orbital insertion and return to a pad remain subsequent
 mission stages in [#795](https://github.com/CertifiedBadIdeas/Compukters/issues/795).
 
 For the navigation-data check, run it once on the launch construction in the Overworld, then again after an actual

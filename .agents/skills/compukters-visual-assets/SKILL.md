@@ -13,7 +13,7 @@ it; model geometry, UVs and existing texture references usually belong in native
 
 ## Preview loop
 
-Read [the visual review guide](../../../docs/contributors/development.md#reviewing-textures-and-block-models).
+Read [the visual review guide](https://github.com/CertifiedBadIdeas/Compukters-Website/blob/main/docs/contributors/development.md#reviewing-textures-and-block-models).
 The repository `./visual-preview` helper currently targets standalone addon builds with `runClient`,
 `src/main/resources` and `build/resources/main` (Create is the default). For base-mod assets or a different
 layout, use its owning version-specific client and source sets rather than forcing this helper's layout.

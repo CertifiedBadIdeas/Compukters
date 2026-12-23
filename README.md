@@ -14,16 +14,16 @@ The base mod supports Minecraft **1.21.1 / Java 21** and **26.1.2 / JDK 25** wit
 
 ## Documentation
 
-The [Compukters Wiki](https://certifiedbadideas.github.io/Compukters/WIKI/) is the canonical guide:
+The [Compukters Wiki](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/WIKI/) is the canonical guide:
 
-- [Players](https://certifiedbadideas.github.io/Compukters/PLAYERS/): installation, computers, devices and addons.
-- [Developers](https://certifiedbadideas.github.io/Compukters/DEVELOPERS/): Guest Kotlin, API reference and addon SDK.
-- [Contributors](https://certifiedbadideas.github.io/Compukters/CONTRIBUTORS/): checkout setup, architecture, tests and profiling.
+- [Players](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/PLAYERS/): installation, computers, devices and addons.
+- [Developers](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/DEVELOPERS/): Guest Kotlin, API reference and addon SDK.
+- [Contributors](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CONTRIBUTORS/): checkout setup, architecture, tests and profiling.
 
-Start with [Getting started](https://certifiedbadideas.github.io/Compukters/GETTING-STARTED/), or follow
-[Build and run](https://certifiedbadideas.github.io/Compukters/DEVELOPMENT/) for local development. Detailed project status
-and runtime behavior live in [About Compukters](https://certifiedbadideas.github.io/Compukters/ABOUT/).
-The [changelog](https://certifiedbadideas.github.io/Compukters/CHANGELOG/) distinguishes published releases from
+Start with [Getting started](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/GETTING-STARTED/), or follow
+[Build and run](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/DEVELOPMENT/) for local development. Detailed project status
+and runtime behavior live in [About Compukters](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/ABOUT/).
+The [changelog](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CHANGELOG/) distinguishes published releases from
 current development features.
 
 ## Repository

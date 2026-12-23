@@ -44,7 +44,7 @@ The `development` entry records the SDK version, archive filename, byte length a
 New SDKs use `contract.patch` (for example, `9.0`). The plugin marker, plugin, tooling, APIs and
 platform bundle use that exact coordinate. The SDK ZIP filename and both development JARs keep
 the three-part Compukters version. Verification accepts historical `0.x.y` SDK coordinates
-when reading an existing inventory. See the [SDK version policy](../../docs/developers/addon-development.md#sdk-versions).
+when reading an existing inventory. See the [SDK version policy](https://github.com/CertifiedBadIdeas/Compukters-Website/blob/main/docs/developers/addon-development.md#sdk-versions).
 The SDK ZIP contains a file Maven repository with the plugin marker, plugin, compiler tooling, platform bundle,
 host contracts, both adapters and both development mod JARs, plus metadata, licenses and shared tag-only addon release tools.
 GitHub receives both JARs and the SDK. CurseForge and Modrinth receive the two core JARs.
@@ -103,7 +103,7 @@ build/release --artifact FILENAME --file-id ID` attests that the exact staged fi
 metadata were accepted. Use `--not-uploaded` instead only after confirming that no file
 was created; then retry. Recovery never uploads, and does not use an undocumented
 read API or require a second CurseForge developer API key. Details and credential
-setup are in [the publication guide](../../docs/contributors/releases.md).
+setup are in [the publication guide](https://github.com/CertifiedBadIdeas/Compukters-Website/blob/main/docs/contributors/releases.md).
 
 Run tests with `python3 -m unittest discover -s tools/release -v`.
 

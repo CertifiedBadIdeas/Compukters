@@ -7,7 +7,7 @@
 Compukters lets you write Kotlin projects in an in-game IDE, run them on computers, automate redstone, and show text on
 displays in the world.
 
-![A Compukters text display showing live water, heat, and level readings beside a Create steam boiler](https://certifiedbadideas.github.io/Compukters/assets/images/boiler_showcase.png)
+![A Compukters text display showing live water, heat, and level readings beside a Create steam boiler](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/assets/images/boiler_showcase.png)
 
 > **Compukters is experimental and under active development.**
 >
@@ -69,15 +69,15 @@ Choose the download that matches your Minecraft version.
 
 ## Links
 
-- [Documentation and getting started](https://certifiedbadideas.github.io/Compukters/)
-- [Guest Kotlin support matrix](https://certifiedbadideas.github.io/Compukters/KOTLIN-SUPPORT/)
-- [Redstone API and behavior](https://certifiedbadideas.github.io/Compukters/REDSTONE/)
-- [Text display API](https://certifiedbadideas.github.io/Compukters/DISPLAY/)
-- [Create addon guide](https://certifiedbadideas.github.io/Compukters/CREATE/)
-- [Create kinetics API](https://certifiedbadideas.github.io/Compukters/CREATE-KINETICS/)
-- [Create logistics API](https://certifiedbadideas.github.io/Compukters/CREATE-LOGISTICS/)
-- [Create boiler monitoring](https://certifiedbadideas.github.io/Compukters/CREATE-BOILERS/)
-- [Changelog](https://certifiedbadideas.github.io/Compukters/CHANGELOG/)
+- [Documentation and getting started](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/)
+- [Guest Kotlin support matrix](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/KOTLIN-SUPPORT/)
+- [Redstone API and behavior](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/REDSTONE/)
+- [Text display API](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/DISPLAY/)
+- [Create addon guide](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CREATE/)
+- [Create kinetics API](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CREATE-KINETICS/)
+- [Create logistics API](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CREATE-LOGISTICS/)
+- [Create boiler monitoring](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CREATE-BOILERS/)
+- [Changelog](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CHANGELOG/)
 - [Source code](https://github.com/CertifiedBadIdeas/Compukters)
 - [Development blog](https://t.me/lazyhatdev) — in Russian
 - [Software license](https://github.com/CertifiedBadIdeas/Compukters/blob/dev/LICENSE.md) — Apache-2.0

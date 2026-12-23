@@ -9,7 +9,7 @@ Keep new UI consistent with the existing Compukters interface through shared com
 
 ## Find the Owning Components
 
-Read the client presentation section of [tooling ownership](../../../docs/contributors/architecture/tooling.md) and inspect a working control of the same kind before editing. The established baseline is IntelliJ IDEA Islands Dark, with restrained colors, thin borders, rounded floating windows and consistent spacing. Treat explicit user design choices as authoritative.
+Read the client presentation section of [tooling ownership](https://github.com/CertifiedBadIdeas/Compukters-Website/blob/main/docs/contributors/architecture/tooling.md) and inspect a working control of the same kind before editing. The established baseline is IntelliJ IDEA Islands Dark, with restrained colors, thin borders, rounded floating windows and consistent spacing. Treat explicit user design choices as authoritative.
 
 For IDE changes, start under `modules/minecraft/shared/common/src/main/kotlin/ru/lazyhat/compukters/impl/ide/`:
 

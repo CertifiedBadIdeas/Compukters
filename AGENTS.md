@@ -61,8 +61,10 @@ and NeoForge sources compiled by both version families, while `v1_21_1` and `v26
 compatibility and packaging leaves. Set
 `compuktersActiveMinecraftVersion` in `gradle.properties` and reload Gradle to select which target owns the canonical
 shared roots in IntelliJ; inactive targets compile generated mirrors. Host-side Rust
-VM code lives in `host/compukter-vm`. Wiki guides are grouped under
-`docs/players`, `docs/developers`, and `docs/contributors`; site entry pages and the continuous changelog remain in
+VM code lives in `host/compukter-vm`. Player, developer and contributor guides live in
+[Compukters-Website](https://github.com/CertifiedBadIdeas/Compukters-Website/tree/main/docs).
+Resolve guide paths beginning with `docs/players/`, `docs/developers/` or `docs/contributors/` in these instructions
+and skills against that repository. The continuous changelog and Dokka tooling remain in this repository under
 `docs/`. Mod metadata is in `config/`, and visual/model assets are in
 `models/` and top-level logo files.
 

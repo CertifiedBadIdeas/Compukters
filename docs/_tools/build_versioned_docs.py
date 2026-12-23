@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Stage revision-specific Jekyll sources and compose release/nightly documentation."""
+"""Stage versioned Dokka references and preserve historical guide URLs."""
 
 from __future__ import annotations
 
@@ -51,13 +51,10 @@ def prepare(checkout: Path, output: Path, version: str, baseurl: str) -> None:
     source_rewrites[f'{repository_url}/blob/dev/'] = f'{repository_url}/blob/{revision}/'
     if output.exists():
         raise ValueError(f'Staging destination already exists: {output}')
-    shutil.copytree(checkout / 'docs', output, ignore=shutil.ignore_patterns('.jekyll-cache', '__pycache__'))
-    config = output / '_config.yml'
-    content = config.read_text()
-    content, count = re.subn(r'^baseurl:.*$', f'baseurl: {json.dumps(baseurl + "/" + version)}', content, flags=re.M)
-    if count != 1:
-        raise ValueError('Expected one Jekyll baseurl')
-    config.write_text(content)
+    site = output / "site"
+    site.mkdir(parents=True)
+    for folder in ("guest-api", "assets/images"):
+        shutil.copytree(checkout / "docs" / folder, site / folder)
     (output / '.documentation-version.json').write_text(json.dumps({
         'id': version, 'revision': revision, 'baseurl': baseurl,
         'source_rewrites': source_rewrites,
@@ -104,6 +101,7 @@ def switcher(current: str, path: Path, inventories: dict, metadata: dict) -> str
     status = 'Released' if current != 'nightly' else 'Development'
     return (f'<nav class="docs-version-bar" aria-label="Documentation version">'
             f'<details class="docs-version-menu"><summary>Docs: {label}</summary><ul>{"".join(links)}</ul></details>'
+            f'<a href="/Compukters-Website/docs/{current}/WIKI/">Guides</a>'
             f'<span class="docs-version-status">{status} · {source}</span></nav>')
 
 
@@ -145,7 +143,7 @@ def compose(sources: dict[str, Path], sites: dict[str, Path], output: Path) -> N
     inventories = {version: {path.relative_to(sites[version]) for path in sites[version].rglob('*.html')
                              if re.search(r'<body\b', path.read_text(), re.I)} for version in versions}
     for version in inventories:
-        for required in ('index.html', 'guest-api/index.html', 'guest-api/guest/index.html', 'guest-api/create/index.html',
+        for required in ('guest-api/index.html', 'guest-api/guest/index.html', 'guest-api/create/index.html',
                          'guest-api/sable/index.html', 'guest-api/propulsion/index.html'):
             if Path(required) not in inventories[version]:
                 raise ValueError(f'Missing {version} output: {required}')
@@ -179,6 +177,21 @@ def compose(sources: dict[str, Path], sites: dict[str, Path], output: Path) -> N
     print(f'Composed {len(inventories[release])} release and {len(inventories["nightly"])} nightly HTML pages')
 
 
+def guide_redirects(output: Path, routes: dict[str, list[str]]) -> None:
+    # Preserve the old preference for the released edition on unversioned paths.
+    for version in ("0.6.0", "nightly"):
+        for route in routes[version]:
+            if not re.fullmatch(r"(?:[a-zA-Z0-9_-]+/)*", route) or route.startswith("guest-api/"):
+                raise ValueError(f"Unsafe guide route: {route}")
+            target = f"/Compukters-Website/docs/{version}/{route}"
+            for base in (output / version, output):
+                path = base / route / "index.html"
+                if base == output and path.exists():
+                    continue
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(redirect(target))
+
+
 def version_id(value: str) -> str:
     if value != 'nightly' and not RELEASE_VERSION.fullmatch(value):
         raise ValueError('Expected a release version X.Y.Z or nightly')
@@ -197,6 +210,7 @@ def main() -> None:
     for version in ('release', 'nightly'):
         build.add_argument(f'--{version}-source', type=Path, required=True)
         build.add_argument(f'--{version}-site', type=Path, required=True)
+    build.add_argument('--guide-map', type=Path)
     build.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.command == 'prepare':
@@ -207,6 +221,8 @@ def main() -> None:
             raise ValueError('Release source must identify a release version')
         compose({release: args.release_source, 'nightly': args.nightly_source},
                 {release: args.release_site, 'nightly': args.nightly_site}, args.output)
+        if args.guide_map:
+            guide_redirects(args.output, json.loads(args.guide_map.read_text()))
 
 
 if __name__ == '__main__':

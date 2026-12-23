@@ -9,7 +9,7 @@ import unittest
 
 from unittest.mock import patch
 
-from build_versioned_docs import compose, prepare, rewrite_url
+from build_versioned_docs import compose, prepare, rewrite_url, guide_redirects
 
 
 class VersionedDocumentationTest(unittest.TestCase):
@@ -41,7 +41,8 @@ class VersionedDocumentationTest(unittest.TestCase):
         checkout = self.root / 'Compukters'
         (checkout / 'config').mkdir(parents=True)
         (checkout / 'docs').mkdir()
-        (checkout / 'docs/_config.yml').write_text('baseurl: /Compukters\n')
+        (checkout / 'docs/guest-api').mkdir()
+        (checkout / 'docs/assets/images').mkdir(parents=True)
         pin = 'c' * 40
         (checkout / 'config/docs-addons-revision').write_text(pin + '\n')
         addons = checkout.parent / 'Compukters-Addons'
@@ -102,6 +103,16 @@ class VersionedDocumentationTest(unittest.TestCase):
         self.assertIn(f'/Compukters/{self.release}/GUIDE/', page)
         self.assertIn('location.search + location.hash', page)
         self.assertIn(f'/Compukters/{self.release}/', (self.output / 'index.html').read_text())
+
+    def test_guide_migration(self):
+        guide_redirects(self.output, {"0.6.0": ["", "WIKI/"], "nightly": ["", "WIKI/", "NEW/"]})
+        for path, target in [("WIKI/", "0.6.0/WIKI/"), ("nightly/WIKI/", "nightly/WIKI/"),
+                             ("NEW/", "nightly/NEW/"), ("", "0.6.0/")]:
+            page = (self.output / path / "index.html").read_text()
+            self.assertIn("/Compukters-Website/docs/" + target, page)
+            self.assertIn("location.search + location.hash", page)
+        with self.assertRaises(ValueError):
+            guide_redirects(self.output, {"0.6.0": ["../"], "nightly": []})
 
     def test_api_reference_also_has_a_version_selector(self):
         self.build()
