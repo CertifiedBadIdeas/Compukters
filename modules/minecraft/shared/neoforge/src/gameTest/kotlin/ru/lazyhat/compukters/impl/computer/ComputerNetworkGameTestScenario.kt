@@ -103,6 +103,8 @@ internal object ComputerNetworkGameTestScenario {
         val computers = mutableListOf(a, b, c, d)
         computers.forEach { it.prepareTerminalAsync() }
         var setup: CompletableFuture<Void>? = null
+        var clientStartTick = 0L
+        val clientShell = ShellPromptProbe(helper, a)
         val snapshots = arrayOfNulls<CompletableFuture<TerminalState?>>(computers.size)
 
         val lastOutput = Array(computers.size) { "" }
@@ -425,9 +427,36 @@ internal object ComputerNetworkGameTestScenario {
             }.thenWaitUntil {
                 expect(1, "Waiting for one client")
             }.thenExecute {
+                clientStartTick = helper.level.gameTime
                 setup = command(a, "remote station")
             }.thenWaitUntil {
+                // GameTest runs unpaced. Give the client worker time to start the program
+                // while the server is listening, without slowing the rest of the test on failure.
+                if (helper.level.gameTime - clientStartTick < 600) Thread.sleep(1)
                 expect(1, "Type yes")
+            }.thenExecute {
+                setup =
+                    a
+                        .submitTerminalKeyAsync(TerminalKey.C, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL))
+                        .thenAccept { check(it) }
+            }.thenWaitUntil {
+                helper.assertTrue(setup!!.isDone && clientShell.ready(), "interrupting first remote client")
+                setup!!.getNow(null)
+            }.thenExecute {
+                clientStartTick = helper.level.gameTime
+                setup = command(a, "remote station")
+            }.thenWaitUntil {
+                if (helper.level.gameTime - clientStartTick < 600) Thread.sleep(1)
+                expect(1, "Request changed")
+            }.thenIdle(300)
+            .thenWaitUntil {
+                // A retransmitted HELLO (after 240 ticks) must not replace the new request.
+                val text = output(1)
+                helper.assertTrue(text.lines().count { "Request changed" in it } == 1, text)
+            }.thenExecute {
+                setup = line(b, "yes")
+            }.thenWaitUntil {
+                expect(1, "Check the new number")
             }.thenExecute {
                 setup = line(b, "yes")
             }.thenWaitUntil {

@@ -576,6 +576,12 @@ get pump.kt "pump backup.kt"
 exit
 ```
 
+Retries keep the same number. If you interrupt the client and reconnect from
+the same address and computer, the server shows `Request changed`. Press Enter
+to discard the old prompt, compare the new numbers and type `yes` again.
+The server waits for the client to confirm before showing an active session.
+Both computers need the updated remote protocol (version 2).
+
 Press Tab at `remote>` to complete on the destination computer. This sends your
 draft to the approved peer before you press Enter. For `put`, the source path
 completes locally and the destination remotely. For `get`, the source completes

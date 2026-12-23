@@ -40,6 +40,7 @@ import compukter.system.shell.insertRemote
 // One outstanding request. Both peers retain a sequence number and the server
 // replays its last reply so a retry never spawns a second process or writes twice.
 private const val PORT = 4022
+private const val VERSION = 2
 private const val HEADER = 12
 private const val HELLO = 1
 private const val COMMAND = 2
@@ -51,6 +52,7 @@ private const val EXIT = 7
 private const val OK = 8
 private const val ERROR = 9
 private const val COMPLETE = 10
+private const val CONFIRM = 11
 private const val CHUNK = 4000
 
 private fun number(bytes: ByteArray, offset: Int): Int {
@@ -64,7 +66,7 @@ private fun packet(session: Int, seq: Int, op: Int, body: ByteArray): ByteArray 
     val bytes = ByteArray(HEADER + body.size)
     bytes[0] = 82
     bytes[1] = 84
-    bytes[2] = 1
+    bytes[2] = VERSION.toByte()
     bytes[3] = op.toByte()
     for (i in 0..3) {
         bytes[7 - i] = (session ushr (8 * i)).toByte()
@@ -75,7 +77,7 @@ private fun packet(session: Int, seq: Int, op: Int, body: ByteArray): ByteArray 
 }
 
 private fun valid(bytes: ByteArray): Boolean =
-    bytes.size >= HEADER && bytes[0].toInt() == 82 && bytes[1].toInt() == 84 && bytes[2].toInt() == 1
+    bytes.size >= HEADER && bytes[0].toInt() == 82 && bytes[1].toInt() == 84 && bytes[2].toInt() == VERSION
 
 private fun body(bytes: ByteArray): ByteArray {
     val result = ByteArray(bytes.size - HEADER)
@@ -191,28 +193,108 @@ private class Transfer {
     }
 }
 
+private fun isHello(d: Datagram): Boolean {
+    val b = d.payload
+    return b.size == HEADER && valid(b) && b[3].toInt() == HELLO && number(b, 8) == 0
+}
+
+private fun sameSession(a: Datagram, b: Datagram): Boolean =
+    a.source == b.source && a.peer == b.peer && a.port == b.port && number(a.payload, 4) == number(b.payload, 4)
+
+// Do not let a delayed retry put a superseded request back on screen.
+private class Requests(initial: Datagram) {
+    var current = initial
+    private val retired = ArrayList<Datagram>()
+
+    fun replace(d: Datagram): Boolean {
+        if (!isHello(d) || d.source != current.source || d.peer != current.peer || sameSession(current, d)) return false
+        for (old in retired) if (sameSession(old, d)) return false
+        if (retired.size == 16) retired.removeAt(0)
+        retired.add(current)
+        current = d
+        return true
+    }
+}
+
+// Keep receiving while the operator compares the numbers. A line started for
+// one request must never authorize its replacement, even on the same machine.
+private fun approve(socket: Socket, requests: Requests): Datagram? {
+    while (true) {
+        val shown = requests.current
+        val token = number(shown.payload, 4)
+        println("Client " + format(shown.source) + " #" + token)
+        println("Full control, no encryption. Allow? Type yes")
+        var reading = true
+        val monitor = Tasks.launch {
+            while (reading) {
+                val d = socket.receive(10) ?: continue
+                if (requests.replace(d)) {
+                    println("Request changed to #" + number(d.payload, 4) + ". Press Enter to review.")
+                }
+            }
+        }
+        val answer = try {
+            readln()
+        } finally {
+            reading = false
+            monitor.join()
+        }
+        if (requests.current !== shown) {
+            println("Check the new number before approving.")
+            continue
+        }
+        if (answer != "yes") {
+            socket.send(shown.source, shown.port, packet(token, 0, ERROR, textBytes("Access denied")))
+            return null
+        }
+        return shown
+    }
+}
+
 private fun serve(socket: Socket) {
     println("Waiting for one client (Ctrl+C stops)")
-    var hello: Datagram
+    var first: Datagram
     while (true) {
-        val d = socket.receive(600) ?: throw IOException("No connection")
-        val b = d.payload
-        if (valid(b) && b[3].toInt() == HELLO && number(b, 8) == 0 && b.size == HEADER) {
-            hello = d
-            break
+        first = socket.receive(600) ?: throw IOException("No connection")
+        if (isHello(first)) break
+    }
+    val requests = Requests(first)
+    while (true) {
+        val hello = approve(socket, requests) ?: return
+        val token = number(hello.payload, 4)
+        val accepted = packet(token, 0, OK, ByteArray(0))
+        socket.send(hello.source, hello.port, accepted)
+        // The client may have left while the operator was reading the prompt.
+        // Require a round trip before granting access or starting the idle timer.
+        val until = Network.tick + 600
+        while (true) {
+            val left = (until - Network.tick).toInt()
+            if (left <= 0) throw IOException("Client did not confirm")
+            val next = socket.receive(left) ?: throw IOException("Client did not confirm")
+            val b = next.payload
+            if (b.size != HEADER || !valid(b)) continue
+            if (!sameSession(hello, next)) {
+                if (requests.replace(next)) {
+                    println("Request changed. Check the new number.")
+                    break
+                }
+                continue
+            }
+            if (isHello(next)) socket.send(hello.source, hello.port, accepted)
+            if (b[3].toInt() == CONFIRM && number(b, 8) == 1) {
+                session(socket, hello)
+                return
+            }
         }
     }
+}
+
+private fun session(socket: Socket, hello: Datagram) {
     val token = number(hello.payload, 4)
-    println("Client " + format(hello.source) + " #" + token)
-    println("Full control, no encryption. Allow? Type yes")
-    if (readln() != "yes") {
-        socket.send(hello.source, hello.port, packet(token, 0, ERROR, textBytes("Access denied")))
-        return
-    }
-    var reply = packet(token, 0, OK, ByteArray(0))
+    var seq = 1
+    var reply = packet(token, seq, OK, ByteArray(0))
     socket.send(hello.source, hello.port, reply)
     println("Remote session active (Ctrl+C stops)")
-    var seq = 0
     val transfer = Transfer()
     var deadline = Network.tick + 2400
     try {
@@ -220,9 +302,8 @@ private fun serve(socket: Socket) {
             val left = (deadline - Network.tick).toInt()
             if (left <= 0) break
             val d = socket.receive(left) ?: break
-            if (d.source != hello.source || d.port != hello.port || d.peer != hello.peer) continue
             val b = d.payload
-            if (!valid(b) || number(b, 4) != token) continue
+            if (!valid(b) || !sameSession(hello, d)) continue
             val id = number(b, 8)
             val op = b[3].toInt()
             if (id == seq + 1) {
@@ -323,6 +404,7 @@ private class Client(private val socket: Socket, private val address: Int) {
     fun run() {
         println("Waiting for approval #" + token)
         request(HELLO, ByteArray(0))
+        request(CONFIRM, ByteArray(0))
         println("Connected. get put exit or command")
         val editor = ShellEditor("remote> ") { line, cursor, width -> complete(line, cursor, width) }
         while (true) {
