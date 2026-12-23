@@ -21,6 +21,7 @@ package ru.lazyhat.compukters.impl.benchmark
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
+import ru.lazyhat.compukters.impl.computer.ComputerGameTestFixtures
 import ru.lazyhat.compukters.impl.computer.compuktersComputerBlockEntity
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
@@ -50,8 +51,7 @@ internal object VmBenchmarkGameTestScenario {
                 )
             }.thenWaitUntil {
                 val snapshot = VmBenchmarkCommands.snapshot(server)
-                // Unpaced GameTest ticks can outrun the asynchronous fleet closer.
-                if (snapshot != null && snapshot.closingActors > 0 && helper.level.gameTime % 64L == 0L) Thread.sleep(1)
+                if (snapshot != null && snapshot.closingActors > 0) ComputerGameTestFixtures.paceWorkerWait(helper)
                 helper.assertTrue(snapshot != null, "headless benchmark command did not create a fleet")
                 helper.assertTrue(
                     snapshot!!.status == HeadlessVmBenchmarkStatus.COMPLETED,
@@ -71,8 +71,7 @@ internal object VmBenchmarkGameTestScenario {
                 )
             }.thenWaitUntil {
                 val snapshot = VmBenchmarkCommands.snapshot(server)
-                // Unpaced GameTest ticks can outrun the asynchronous fleet closer.
-                if (snapshot != null && snapshot.closingActors > 0 && helper.level.gameTime % 64L == 0L) Thread.sleep(1)
+                if (snapshot != null && snapshot.closingActors > 0) ComputerGameTestFixtures.paceWorkerWait(helper)
                 helper.assertTrue(snapshot != null, "capacity benchmark command did not create a fleet")
                 helper.assertTrue(
                     snapshot!!.status == HeadlessVmBenchmarkStatus.COMPLETED,

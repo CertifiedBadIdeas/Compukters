@@ -109,6 +109,7 @@ internal object ComputerLifecycleGameTestScenario {
         helper
             .startSequence()
             .thenWaitUntil {
+                if (entity.runtimeState != ProgramComputerState.WaitingForInput) ComputerGameTestFixtures.paceWorkerWait(helper)
                 helper.assertTrue(entity.runtimeState == ProgramComputerState.WaitingForInput, "computer boot is still pending")
                 initialTerminal?.takeIf { it.isDone }?.let { completed ->
                     val observed = completed.getNow(null)

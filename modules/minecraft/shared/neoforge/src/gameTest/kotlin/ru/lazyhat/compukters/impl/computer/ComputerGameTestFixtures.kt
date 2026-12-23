@@ -32,6 +32,12 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 
 internal object ComputerGameTestFixtures {
+    // At 100,000 unpaced ticks even a full test can take less than a second.
+    // Yield occasionally while waiting on asynchronous VM and persistence workers.
+    fun paceWorkerWait(helper: GameTestHelper) {
+        if (helper.level.gameTime % 64L == 0L) Thread.sleep(1)
+    }
+
     /** Keep one observation in flight; a refused admission may be attempted on the next test tick. */
     fun <T> awaitObservation(
         helper: GameTestHelper,
@@ -105,7 +111,10 @@ internal class ShellPromptProbe(
     private var pending: List<CompletableFuture<TerminalState?>>? = null
 
     fun ready(): Boolean {
-        if (computers.any { it.runtimeState is ProgramComputerState.PoweredOff }) return false
+        if (computers.any { it.runtimeState is ProgramComputerState.PoweredOff }) {
+            ComputerGameTestFixtures.paceWorkerWait(helper)
+            return false
+        }
         val snapshots = pending ?: computers.map { it.terminalFullStateAsync() }.also { pending = it }
         if (snapshots.any { !it.isDone }) return false
         pending = null
