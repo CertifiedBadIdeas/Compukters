@@ -77,6 +77,8 @@ internal object ComputerHibernationGameTestScenario {
         ) {
             sequence.thenExecute { LogUtils.getLogger().info("Hibernation awaiting: {} exact={}", expected.trim(), exact) }
             sequence.thenWaitUntil {
+                // Allow the persistence worker to finish between unpaced GameTest ticks.
+                if (computer.runtimeState is ProgramComputerState.PoweredOff && helper.level.gameTime % 64L == 0L) Thread.sleep(1)
                 helper.assertTrue(computer.runtimeState !is ProgramComputerState.PoweredOff, "waiting for VM startup or restoration")
                 if (snapshot == null) snapshot = computer.terminalFullStateAsync()
                 helper.assertTrue(

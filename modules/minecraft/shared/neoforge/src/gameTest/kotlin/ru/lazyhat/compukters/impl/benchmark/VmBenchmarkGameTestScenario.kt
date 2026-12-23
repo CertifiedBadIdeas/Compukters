@@ -50,6 +50,8 @@ internal object VmBenchmarkGameTestScenario {
                 )
             }.thenWaitUntil {
                 val snapshot = VmBenchmarkCommands.snapshot(server)
+                // Unpaced GameTest ticks can outrun the asynchronous fleet closer.
+                if (snapshot != null && snapshot.closingActors > 0 && helper.level.gameTime % 64L == 0L) Thread.sleep(1)
                 helper.assertTrue(snapshot != null, "headless benchmark command did not create a fleet")
                 helper.assertTrue(
                     snapshot!!.status == HeadlessVmBenchmarkStatus.COMPLETED,
@@ -69,6 +71,8 @@ internal object VmBenchmarkGameTestScenario {
                 )
             }.thenWaitUntil {
                 val snapshot = VmBenchmarkCommands.snapshot(server)
+                // Unpaced GameTest ticks can outrun the asynchronous fleet closer.
+                if (snapshot != null && snapshot.closingActors > 0 && helper.level.gameTime % 64L == 0L) Thread.sleep(1)
                 helper.assertTrue(snapshot != null, "capacity benchmark command did not create a fleet")
                 helper.assertTrue(
                     snapshot!!.status == HeadlessVmBenchmarkStatus.COMPLETED,
