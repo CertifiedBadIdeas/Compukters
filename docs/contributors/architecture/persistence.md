@@ -78,15 +78,22 @@ pressure before fencing, while a returned future is an accepted terminal barrier
 The registry retains one callback per pending identity and rotates deferred attempts, at most sixteen per pass on the
 server pre-tick; no unloaded block tick or worker-side resource capture is needed. The pre-tick retry callback uses
 a canonical world key resolved during server startup, with no filesystem path resolution during ordinary retries. It does not retain addon snapshots
-between refused attempts. Accepted operations are never retried. Server shutdown uses the same bounded retry pass
-inside its existing ten-second wait, without ordinary actor-result pumping. The runtime and peripheral leases remain
-owned while admission is pending.
+between refused attempts. Accepted operations are never retried. During server shutdown the registry repeats the
+same bounded retry pass without pumping ordinary actor results. The runtime and peripheral leases remain owned
+while admission is pending.
 
 The Minecraft filesystem registry consumes asynchronous machine-close barriers. An unloading computer retains its
 attachment until the barrier completes and the final generation is flushed; destruction defers its tombstone until
-that point. Store shutdown starts every outstanding drain before waiting for the combined barrier. Ordinary release
-does not wait for VM completion; the server-stopping hook alone permits a bounded ten-second wait. A failed close
-barrier keeps the store unavailable rather than closing storage underneath a possibly live native machine.
+that point. Ordinary release does not wait for VM completion. Only the server-stopping hook waits for the combined barrier
+after starting all outstanding drains. A failed close barrier keeps the store unavailable to protect any native
+machine that may still be running.
+
+The shutdown wait times out after **10 seconds without progress** or **120 seconds total**, whichever comes first.
+About every 100 ms the registry compares the counts of computers awaiting admission (`deferred`), closing their
+VMs (`closing`), and finishing storage operations (`persisting`). A change in any count resets the inactivity timer.
+Repeated refusals leave it running. About every two seconds the server logs these counts and the number of
+computers that have finished (`completed`).
+
 Native flush, tombstone, recovery, and store close run on one lazy persistence executor per world, outside the
 registry monitor and outside both the server tick and VM actor workers. Each world captures the configured VM actor
 capacity when its store opens and admits at most that many computer identities, including pending removal/recovery;
