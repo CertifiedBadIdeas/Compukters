@@ -9,22 +9,22 @@ permalink: /DEV-STAND/
 # All-addon development stand
 
 This independent Gradle build composes the main Compukters development archive and every independent addon.
-It pins Minecraft 1.21.1 and NeoForge 21.1.252 with the following runtime:
+It pins Minecraft 1.21.1 and NeoForge 21.1.268 with the following runtime:
 
 | Mod | Version |
 | --- | --- |
 | Compukters + Create/Crafts & Additions/Sable/Propulsion/Cosmonautics integrations | Current checkout |
 | Create | 6.0.10 |
 | Create: Crafts & Additions | 1.7.2 |
-| Create: Connected | 1.3.3 |
-| Sable | 2.0.6 |
+| Create: Connected | 1.3.4 |
+| Sable | 2.0.7 |
 | Aeronautics bundle (Aeronautics, Simulated, Offroad) | 1.3.3 |
-| Create Propulsion: Simulated | 1.1.5 |
-| Create: Cosmonautics (including Dimensional Sable) | 26.08.307 |
+| Create Propulsion: Simulated | 2.1 |
+| Create: Cosmonautics (including Dimensional Sable) | 26.12.310 |
 
 Pinned Modrinth versions: [Aeronautics demX2roU](https://modrinth.com/mod/create-aeronautics/version/demX2roU),
-[Propulsion H13U56dc](https://modrinth.com/mod/create-propulsion-simulated/version/H13U56dc),
-[Cosmonautics HuCMavv8](https://modrinth.com/mod/create-cosmonatics/version/HuCMavv8).
+[Propulsion wejNGLcX](https://modrinth.com/mod/create-propulsion-simulated/version/wejNGLcX),
+[Cosmonautics ra9FEsE4](https://modrinth.com/mod/create-cosmonatics/version/ra9FEsE4).
 Aeronautics 1.3.2 introduced the upstream JEI compatibility fix; the older 1.3.1 bundle fails with recent JEI versions.
 The exact bundled Aeronautics mods and Sable libraries are extracted for the Loom dev classpath; no separate versions
 of Simulated/Offroad are selected. This stand has no distributable umbrella JAR.

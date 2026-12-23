@@ -15,14 +15,14 @@ by archive verification. Dependency version changes must update both files.
 
 ## Client IDE Git
 
-The client IDE privately embeds Eclipse JGit 7.8.0.202609011348-r, JavaEWAH
-1.2.3 and Apache Commons Codec 1.22.1. Their classes are relocated beneath
+The client IDE privately embeds Eclipse JGit 7.8.1.202611041320-r, JavaEWAH
+1.2.3 and Apache Commons Codec 1.23.0. Their classes are relocated beneath
 `ru.lazyhat.compukters.internal.vendor`; the loader supplies SLF4J, with no
 additional logging API nested in the outer archive.
 
 - JGit: copyright Eclipse contributors; Eclipse Distribution License 1.0
   (BSD-3-Clause). The original `about.html` is preserved at
-  `licenses/jvm/jgit-7.8.0.202609011348-r-EDL-1.0.html`.
+  `licenses/jvm/jgit-7.8.1.202611041320-r-EDL-1.0.html`.
   Upstream: <https://projects.eclipse.org/projects/technology.jgit>.
 - JavaEWAH: Apache-2.0. The complete license and source attribution are in
   `licenses/jvm/javaewah-1.2.3-Apache-2.0.txt` and
@@ -30,8 +30,8 @@ additional logging API nested in the outer archive.
   Upstream: <https://github.com/lemire/javaewah>.
 - Commons Codec: copyright the Apache Software Foundation; Apache-2.0.
   Original license and NOTICE are preserved in
-  `licenses/jvm/commons-codec-1.22.1-Apache-2.0.txt` and
-  `licenses/jvm/commons-codec-1.22.1-NOTICE.txt`.
+  `licenses/jvm/commons-codec-1.23.0-Apache-2.0.txt` and
+  `licenses/jvm/commons-codec-1.23.0-NOTICE.txt`.
   Upstream: <https://commons.apache.org/proper/commons-codec/>.
 
 These files are packaged beneath `META-INF/licenses/jvm/`.
@@ -39,21 +39,21 @@ These files are packaged beneath `META-INF/licenses/jvm/`.
 ## Protected Windows project access
 
 The outer mod uses Minecraft's JNA library. Independent compiler and analysis
-workers include unmodified Java Native Access 5.14.0 under the Apache-2.0
+workers include unmodified Java Native Access 5.19.1 under the Apache-2.0
 license option, together with the MIT-licensed libffi in its native dispatch
 library. Attribution and original notices are preserved in
-`licenses/jvm/jna-5.14.0-PROVENANCE.txt` and
-`licenses/jvm/jna-5.14.0-libffi-MIT.txt`, packaged beneath
+`licenses/jvm/jna-5.19.1-PROVENANCE.txt` and
+`licenses/jvm/jna-5.19.1-libffi-MIT.txt`, packaged beneath
 `META-INF/licenses/jvm/` in the outer archive and worker payloads.
-Upstream: <https://github.com/java-native-access/jna/tree/5.14.0>.
+Upstream: <https://github.com/java-native-access/jna/tree/5.19.1>.
 
 ## XZ decompression
 
-The outer mod archive contains XZ for Java 1.12 for deterministic compression
+The outer mod archive contains XZ for Java 1.13 for deterministic compression
 and pure-Java streaming decompression of the packaged K2 tooling bundle. XZ
 for Java is copyright the XZ for Java authors and contributors and licensed
 under 0BSD. The complete license is at
-`licenses/jvm/xz-java-1.12-0BSD.txt`; upstream:
+`licenses/jvm/xz-java-1.13-0BSD.txt`; upstream:
 <https://github.com/tukaani-project/xz-java>.
 
 ## Kotlin compiler and libraries
@@ -85,7 +85,7 @@ listed above.
 The worker also contains these pinned runtime dependencies:
 
 - IntelliJ's patched `kotlinx-coroutines-core-jvm` 1.8.0-intellij-13,
-  `kotlinx-serialization-core-jvm` 1.11.0, Caffeine 3.3.0
+  `kotlinx-serialization-core-jvm` 1.13.0, Caffeine 3.3.1
   — Apache-2.0. Annotation-only dependencies are excluded from its payload.
 - IntelliJ Platform `util-diff` 251.27812.49 — Apache-2.0; upstream:
   <https://github.com/JetBrains/intellij-community>.
@@ -125,7 +125,7 @@ nests version 1.11.0. Kotlin coroutines are copyright JetBrains and the Kotlin
 contributors and are licensed under Apache-2.0:
 <https://github.com/Kotlin/kotlinx.coroutines>.
 
-The outer archive nests `kotlin-logging-jvm` 8.0.4. Kotlin Logging is copyright
+The outer archive nests `kotlin-logging-jvm` 8.0.7. Kotlin Logging is copyright
 Ohad Shai and contributors and is licensed under Apache-2.0:
 <https://github.com/oshai/kotlin-logging>.
 
@@ -134,7 +134,7 @@ Ohad Shai and contributors and is licensed under Apache-2.0:
 The main mod archive privately embeds and relocates the lightweight libraries
 used to read local IDE project manifests and lock files:
 
-- Tomlj 2.1.1 — Apache-2.0. The complete Apache License 2.0 text is packaged
+- Tomlj 2.2.0 — Apache-2.0. The complete Apache License 2.0 text is packaged
   at `META-INF/licenses/Compukters-Apache-2.0.txt`.
 - ANTLR 4 Runtime 4.13.2, bundled inside Tomlj's private namespace — BSD-3-Clause; complete text at
   `licenses/jvm/antlr4-runtime-4.13.2-BSD-3-Clause.txt`.
@@ -146,14 +146,14 @@ list the crates, versions and selected licenses for both the FFI and JNI game li
 The inventory includes build dependencies and the Linux and Windows x86-64 targets.
 Versions come from `host/compukter-vm/Cargo.lock`.
 
-- Cranelift 0.137.1, the Wasmtime support crates, regalloc2 and target-lexicon use
+- Cranelift 0.139.1, the Wasmtime support crates, regalloc2 and target-lexicon use
   Apache-2.0 with the LLVM exception. The full text is in
   `licenses/rust/Apache-2.0-with-LLVM-exception.txt`.
-- bytes, combine, generic-array, libm, memchr, region, same-file and walkdir use the MIT option.
+- libm and region use the MIT option.
   Each crate's copyright and license are in `licenses/rust/<crate>-<version>-LICENSE.txt`.
 - foldhash uses Zlib. See `licenses/rust/foldhash-0.2.0-LICENSE.txt`.
 - unicode-ident uses Apache-2.0 and Unicode-3.0. See
-  `licenses/rust/unicode-ident-1.0.24-LICENSE-UNICODE.txt`.
+  `licenses/rust/unicode-ident-1.0.27-LICENSE-UNICODE.txt`.
 - The other listed crates use Apache-2.0, selected where a choice is available.
 
 The mod packages the Rust license files under `META-INF/licenses/rust/`.
@@ -179,7 +179,7 @@ and `META-INF/licenses/JetBrains-Mono-PROVENANCE.txt`.
 
 ## Gradle Wrapper
 
-The repository includes the Gradle Wrapper from Gradle 9.9.1. Gradle is
+The repository includes the Gradle Wrapper from Gradle 9.9.4. Gradle is
 licensed under Apache-2.0: <https://github.com/gradle/gradle>. The wrapper is a
 repository/build tool and is not embedded in the Compukters production mod
 archive.

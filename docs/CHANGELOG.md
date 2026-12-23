@@ -13,6 +13,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.7.0 — In development
 
+- The optional physics addons now target Sable 2.0.7, Propulsion 2.1 and Cosmonautics 26.12.310.
+  Update the corresponding external mods when installing these addons.
+  Back up worlds before upgrading from Propulsion 1.x. Tilt Adapters and Advanced Tilt Adapters stop working,
+  and custom settings need review. See the [migration notes](https://modrinth.com/mod/create-propulsion-simulated/version/im6InMNC).
 - Radio ping sends a single address probe per attempt and uses the reply immediately.
   After errors, `ping --watch` staggers retries across computers sharing a channel.
 

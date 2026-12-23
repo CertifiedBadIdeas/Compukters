@@ -88,29 +88,29 @@ dependencies {
         officialMojangMappings()
         parchment("org.parchmentmc.data:parchment-1.21.1:2024.11.17@zip")
     })
-    neoForge("net.neoforged:neoforge:21.1.252")
+    neoForge("net.neoforged:neoforge:21.1.268")
     runtimeOnly(baseMod)
     add(gameTest.implementationConfigurationName, baseMod)
     addonMods.values.forEach { runtimeOnly(it) }
     physicsMods("maven.modrinth:create-aeronautics:demX2roU")
-    physicsMods("maven.modrinth:create-propulsion-simulated:H13U56dc")
-    physicsMods("maven.modrinth:create-cosmonatics:HuCMavv8")
+    physicsMods("maven.modrinth:create-propulsion-simulated:wejNGLcX")
+    physicsMods("maven.modrinth:create-cosmonatics:ra9FEsE4")
     modRuntimeOnly(files(physicsMods))
     modRuntimeOnly(aeronauticsLibraries)
-    modImplementation("maven.modrinth:sable:fg9dTRz9")
+    modImplementation("maven.modrinth:sable:vmXpTRHT")
     modImplementation(sableLibraries)
     forgeRuntimeLibrary(veilLibraries)
     modImplementation("com.simibubi.create:create-1.21.1:6.0.10-280:slim") { isTransitive = false }
     modRuntimeOnly("maven.modrinth:createaddition:hsjVajlP") { isTransitive = false }
-    modRuntimeOnly("maven.modrinth:create-connected:Xe7EqzfQ") { isTransitive = false }
+    modRuntimeOnly("maven.modrinth:create-connected:nu0SRAzo") { isTransitive = false }
     modRuntimeOnly("net.createmod.ponder:ponder-neoforge:1.0.82+mc1.21.1")
     modRuntimeOnly("dev.engine-room.flywheel:flywheel-neoforge-1.21.1:1.0.6")
     modImplementation("com.tterrag.registrate:Registrate:MC1.21-1.3.0+67")
     listOf(
         "org.jetbrains.kotlin:kotlin-stdlib:2.4.10",
-        "io.github.oshai:kotlin-logging-jvm:8.0.4",
+        "io.github.oshai:kotlin-logging-jvm:8.0.7",
         "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0",
-        "org.tukaani:xz:1.12",
+        "org.tukaani:xz:1.13",
     ).forEach { forgeRuntimeLibrary(it) { isTransitive = false } }
     testImplementation("org.junit.jupiter:junit-jupiter-api:6.1.3")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:6.1.3")

@@ -128,10 +128,7 @@ val prepareCompilerWorkerPayload = tasks.register<Sync>("prepareCompilerWorkerPa
     from(rootProject.layout.projectDirectory.dir("licenses/kotlin/v$pinnedKotlinVersion")) {
         into("META-INF/licenses/kotlin/v$pinnedKotlinVersion")
     }
-    from(rootProject.layout.projectDirectory.file("licenses/rust/generic-array-0.14.7-LICENSE.txt")) {
-        into("META-INF/licenses/rust")
-    }
-    listOf("jna-5.14.0-PROVENANCE.txt", "jna-5.14.0-libffi-MIT.txt").forEach { filename ->
+    listOf("jna-5.19.1-PROVENANCE.txt", "jna-5.19.1-libffi-MIT.txt").forEach { filename ->
         from(rootProject.layout.projectDirectory.file("licenses/jvm/$filename")) {
             into("META-INF/licenses/jvm")
         }

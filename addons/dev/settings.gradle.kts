@@ -30,8 +30,8 @@ pluginManagement {
     }
     plugins {
         id("org.jetbrains.kotlin.jvm") version "2.4.10"
-        id("dev.architectury.loom") version "1.17.491"
-        id("org.jmailen.kotlinter") version "5.7.0"
+        id("dev.architectury.loom") version "1.17.495"
+        id("org.jmailen.kotlinter") version "5.7.1"
     }
 }
 

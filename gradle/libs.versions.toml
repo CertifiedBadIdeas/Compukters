@@ -16,11 +16,11 @@ releaseConvention = { id = "release-convention" }
 # external
 kotlin = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-kotlinter = { id = "org.jmailen.kotlinter", version = "5.7.0" }
+kotlinter = { id = "org.jmailen.kotlinter", version = "5.7.1" }
 shadow = { id = "com.gradleup.shadow", version = "9.6.1" }
 
-architectury-loom-no-remap = { id = "dev.architectury.loom-no-remap", version = "1.17.491" }
-architectury-loom-regular = { id = "dev.architectury.loom", version = "1.17.491" }
+architectury-loom-no-remap = { id = "dev.architectury.loom-no-remap", version = "1.17.495" }
+architectury-loom-regular = { id = "dev.architectury.loom", version = "1.17.495" }
 
 v261 = { id = "26.1-convention" }
 v1211 = { id = "1.21.1-convention" }
@@ -31,21 +31,21 @@ v1211 = { id = "1.21.1-convention" }
 addon-sdk = "0.9.0"
 kotlin = "2.4.10"
 coroutines = "1.11.0"
-kotlin-logging = "8.0.4"
+kotlin-logging = "8.0.7"
 slf4j = "2.0.20"
-kotlinx-collections-immutable = "0.5.0"
-tomlj = "2.1.1"
+kotlinx-collections-immutable = "0.5.2"
+tomlj = "2.2.0"
 ktlint = "1.8.0"
-kotlinx-serialization-runtime = "1.11.0"
-caffeine-kotlin = "3.3.0"
+kotlinx-serialization-runtime = "1.13.0"
+caffeine-kotlin = "3.3.1"
 # Keep these aligned with Kotlin's Analysis API IntelliJ SDK, not the latest IDE release.
 intellij-coroutines = "1.8.0-intellij-13"
 intellij-platform = "251.27812.49"
-xz = "1.12"
-jna = "5.14.0"
-jgit = "7.8.0.202609011348-r"
+xz = "1.13"
+jna = "5.19.1"
+jgit = "7.8.1.202611041320-r"
 javaewah = "1.2.3"
-commons-codec = "1.22.1"
+commons-codec = "1.23.0"
 
 # 26.1
 minecraft-v261 = "26.1.2"
@@ -92,12 +92,12 @@ xz = { module = "org.tukaani:xz", version.ref = "xz" }
 
 # 26.1
 minecraft-v261 = { module = "net.minecraft:minecraft", version.ref = "minecraft-v261" }
-neoforge-v261 = "net.neoforged:neoforge:26.1.2.112"
+neoforge-v261 = "net.neoforged:neoforge:26.1.2.130"
 
 # 1.21.1
 minecraft-v1211 = { module = "net.minecraft:minecraft", version.ref = "minecraft-v1211" }
 parchment-v1211 = "org.parchmentmc.data:parchment-1.21.1:2024.11.17"
-neoforge-v1211 = "net.neoforged:neoforge:21.1.252"
+neoforge-v1211 = "net.neoforged:neoforge:21.1.268"
 create-v1211 = { module = "com.simibubi.create:create-1.21.1", version.ref = "create-v1211" }
 ponder-v1211 = { module = "net.createmod.ponder:ponder-neoforge", version.ref = "ponder-v1211" }
 flywheel-api-v1211 = { module = "dev.engine-room.flywheel:flywheel-neoforge-api-1.21.1", version.ref = "flywheel-v1211" }

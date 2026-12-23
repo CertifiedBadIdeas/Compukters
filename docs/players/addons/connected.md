@@ -9,7 +9,7 @@ permalink: /CONNECTED/
 
 The optional [Compukters: Connected](https://github.com/CertifiedBadIdeas/Compukters-createconnected)
 addon exposes native kinetic batteries from Create: Connected 1.3.4-mc1.21.1 on Minecraft 1.21.1,
-NeoForge 21.1.252 and Create 6.0.10. Install both mods on the client and server. The base mod does
+NeoForge 21.1.268 and Create 6.0.10. Install both mods on the client and server. The base mod does
 not require them. Enable `"connected"` in a Guest project's addons and bind the battery through
 the normal configurator network.
 

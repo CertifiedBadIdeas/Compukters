@@ -170,7 +170,7 @@ val prepareAnalysisWorkerPayload = tasks.register<Sync>("prepareAnalysisWorkerPa
     from(rootProject.layout.projectDirectory.file("licenses/jvm/slf4j-${libs.versions.slf4j.get()}-MIT.txt")) {
         into("META-INF/licenses/jvm")
     }
-    listOf("jna-5.14.0-PROVENANCE.txt", "jna-5.14.0-libffi-MIT.txt").forEach { filename ->
+    listOf("jna-5.19.1-PROVENANCE.txt", "jna-5.19.1-libffi-MIT.txt").forEach { filename ->
         from(rootProject.layout.projectDirectory.file("licenses/jvm/$filename")) {
             into("META-INF/licenses/jvm")
         }

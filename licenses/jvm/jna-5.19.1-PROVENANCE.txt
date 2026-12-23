@@ -1,16 +1,16 @@
-Java Native Access (JNA) 5.14.0
-Upstream: https://github.com/java-native-access/jna/tree/5.14.0
-Artifact: net.java.dev.jna:jna:5.14.0 (unmodified)
-SHA-256: 34ed1e1f27fa896bca50dbc4e99cf3732967cec387a7a0d5e3486c09673fe8c6
+Java Native Access (JNA) 5.19.1
+Upstream: https://github.com/java-native-access/jna/tree/5.19.1
+Artifact: net.java.dev.jna:jna:5.19.1 (unmodified)
+SHA-256: 4fb141dd8ef6b0585ffceea4bc49602fbc6312fa977e2c488794ea3e6aafecae
 
 Compukters uses the Apache-2.0 license option. Its complete text is in
 licenses/project/Apache-2.0.txt, packaged as META-INF/licenses/Compukters-Apache-2.0.txt.
 The unmodified upstream license selection notice follows. The native dispatch
 library includes libffi; its copyright and MIT permission notice are preserved
-in jna-5.14.0-libffi-MIT.txt from the pinned upstream native/libffi/LICENSE.
+in jna-5.19.1-libffi-MIT.txt from the pinned upstream native/libffi/LICENSE.
 The outer mod uses Minecraft's JNA; independent workers carry the unmodified JAR.
 
-SPDX-License-Identifier: Apache-2.0 OR LGPL-2.1
+SPDX-License-Identifier: Apache-2.0 OR LGPL-2.1-or-later
 
 Java Native Access (JNA) is licensed under the LGPL, version 2.1
 or later, or (from version 4.0 onward) the Apache License,
