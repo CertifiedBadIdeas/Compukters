@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.development;
 
 import java.io.File;
+import javax.xml.parsers.ParserConfigurationException;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GlobalTestReporter;
 import net.minecraft.gametest.framework.JUnitLikeTestReporter;
@@ -56,6 +57,8 @@ public final class AddonsDevMod {
                     xml.finish();
                 }
             });
+        } catch (ParserConfigurationException failure) {
+            throw new IllegalStateException("Cannot create addon GameTest report", failure);
         } catch (ClassNotFoundException ignored) {
             if (System.getProperty("neoforge.enabledGameTestNamespaces") != null) {
                 throw new IllegalStateException("Development chunk-loading GameTest sources are missing", ignored);
