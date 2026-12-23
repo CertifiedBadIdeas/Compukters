@@ -52,7 +52,7 @@ internal class WireClearance(
                     for (y in cells(a.y, b.y)) {
                         val pos = BlockPos(x, y, z)
                         // Only a seated sleeve may overlap its own panel.
-                        if (i == 1 && pos.asLong() == start || i == span.points.lastIndex && pos.asLong() == end) continue
+                        if ((i == 1 && pos.asLong() == start) || (i == span.points.lastIndex && pos.asLong() == end)) continue
                         val shapes =
                             boxes.getOrPut(pos) {
                                 if (!level.hasChunkAt(pos)) return false

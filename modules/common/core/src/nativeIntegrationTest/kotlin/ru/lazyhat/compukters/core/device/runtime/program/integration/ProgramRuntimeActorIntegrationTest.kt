@@ -48,7 +48,7 @@ class ProgramRuntimeActorIntegrationTest {
     @Test
     fun `compiled Kotlin artifact runs through the Rust-owned scheduler`() {
         VmRuntime.loadNativeLibrary(Path.of(requiredProperty("compukters.ffi.library")))
-        val artifact = Path.of(requiredProperty("compukters.programRuntime.artifact")).readBytes()
+        val artifact = Path.of(requiredProperty("compukters.standaloneShell.artifact")).readBytes()
         val endpoint = VmActorEndpoint(ComputerId.fromLongs(30, 40), 1)
         NativeProgramRuntimeService(
             VmActorSchedulerConfig(

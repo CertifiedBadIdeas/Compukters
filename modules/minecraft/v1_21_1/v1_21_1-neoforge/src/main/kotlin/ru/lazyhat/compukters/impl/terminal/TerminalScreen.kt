@@ -25,6 +25,7 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
+import net.minecraft.world.inventory.ClickType
 import net.neoforged.neoforge.network.PacketDistributor
 import org.lwjgl.glfw.GLFW
 import ru.lazyhat.compukters.impl.font.JetBrainsMonoRendering
@@ -115,7 +116,7 @@ internal class TerminalScreen(
             val panel = CargoPanel(cargo, header)
             val slot = panel.hit(pointerX, pointerY)
             if (slot != null && player.containerMenu === cargo && button in 0..1) {
-                val kind = if (Screen.hasShiftDown()) net.minecraft.world.inventory.ClickType.QUICK_MOVE else net.minecraft.world.inventory.ClickType.PICKUP
+                val kind = if (Screen.hasShiftDown()) ClickType.QUICK_MOVE else ClickType.PICKUP
                 client.gameMode?.handleInventoryMouseClick(cargo.containerId, slot.index, button, kind, player)
                 return true
             }

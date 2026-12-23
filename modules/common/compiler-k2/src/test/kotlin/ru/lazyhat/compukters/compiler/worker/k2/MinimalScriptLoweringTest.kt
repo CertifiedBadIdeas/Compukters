@@ -9301,12 +9301,14 @@ class MinimalScriptLoweringTest {
             val source =
                 """
                 fun next(value: Int): Int = value + 1
+                // The optimizer folds sizes of locally allocated arrays.
+                fun length(values: IntArray): Int = values.size
 
                 fun main() {
                     val allocated = IntArray(2)
                     allocated[0] = next(6)
                     val literal = intArrayOf(next(8), next(10))
-                    allocated[1] = literal[0] + literal[1] + literal.size
+                    allocated[1] = literal[0] + literal[1] + length(literal)
                     require(allocated.size == 2)
                     require(allocated[0] == 7)
                     require(allocated[1] == 22)

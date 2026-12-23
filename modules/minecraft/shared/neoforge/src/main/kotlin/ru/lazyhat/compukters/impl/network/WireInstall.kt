@@ -639,7 +639,8 @@ internal object WireInstall {
         book: EthernetBook,
     ) {
         val draft = session.drawing ?: return
-        if (session.pending != null || !session.automatic || draft.measure || draft.locked != null || !player.isAlive || player.isSpectator ||
+        if (session.pending != null || !session.automatic || draft.measure || draft.locked != null ||
+            !player.isAlive || player.isSpectator ||
             !player.mayBuild() || player.isShiftKeyDown || session.lastAction == session.level.gameTime
         ) {
             return

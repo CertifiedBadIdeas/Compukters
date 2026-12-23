@@ -1021,7 +1021,7 @@ class ProgramRuntimeHostIntegrationTest {
     @Test
     fun `compiled Kotlin shell edits Unicode and dispatches built-ins`() {
         VmRuntime.loadNativeLibrary(Path.of(requiredProperty("compukters.ffi.library")))
-        val artifact = Path.of(requiredProperty("compukters.programRuntime.artifact")).readBytes()
+        val artifact = Path.of(requiredProperty("compukters.standaloneShell.artifact")).readBytes()
         // The expanded shell's minimum slice exceeds the former 64-instruction test budget.
         val host = ProgramRuntimeHost(ProgramTickBudget(128, 64, 4))
 

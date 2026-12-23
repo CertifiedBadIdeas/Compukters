@@ -56,6 +56,8 @@ val compukterFfiLibrary =
     rootProject.file(".toolchain/build/cargo/compukter-ffi/release/${System.mapLibraryName("compukter_ffi")}")
 val programRuntimeArtifact =
     project(":compiler-k2").layout.buildDirectory.file("generated/system/shell.cpkt")
+val standaloneShellArtifact =
+    project(":compiler-k2").layout.buildDirectory.file("generated/conformance/standalone-shell.cpkt")
 val bootRuntimeArtifact =
     project(":compiler-k2").layout.buildDirectory.file("generated/system/boot.cpkt")
 val kotlincRuntimeArtifact =
@@ -127,6 +129,7 @@ val programRuntimeIntegrationTest =
         systemProperty("compukters.frame.artifacts", frameArtifacts.get().asFile.absolutePath)
         inputs.file(compukterFfiLibrary)
         inputs.file(programRuntimeArtifact)
+        inputs.file(standaloneShellArtifact)
         inputs.file(bootRuntimeArtifact)
         inputs.file(kotlincRuntimeArtifact)
         inputs.file(editRuntimeArtifact)
@@ -142,6 +145,7 @@ val programRuntimeIntegrationTest =
         inputs.file(processCopyExecutableArtifact)
         systemProperty("compukters.ffi.library", compukterFfiLibrary.absolutePath)
         systemProperty("compukters.programRuntime.artifact", programRuntimeArtifact.get().asFile.absolutePath)
+        systemProperty("compukters.standaloneShell.artifact", standaloneShellArtifact.get().asFile.absolutePath)
         systemProperty("compukters.bootRuntime.artifact", bootRuntimeArtifact.get().asFile.absolutePath)
         systemProperty("compukters.kotlincRuntime.artifact", kotlincRuntimeArtifact.get().asFile.absolutePath)
         systemProperty("compukters.compilationRuntime.artifact", compilationRuntimeArtifact.get().asFile.absolutePath)
