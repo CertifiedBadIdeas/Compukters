@@ -1127,8 +1127,9 @@ version 2; logical execution envelope/schema is 10. `compukter_store_install_sys
 is a status-returning operation with caller-owned inputs and no retained pointers. Close that computer's
 active session first; run it away from the server thread. Both JVM transports expose it through the existing
 serialized world-store owner. Checkpoint restoration no longer takes a boot-mode flag: direct and booted
-programs use the same private root authority, and the saved program determines execution. Source builds use this VM; the published Runtime descriptor still selects
-ABI 24 and cannot be used for a release until a compatible ABI 30 Runtime is published and pinned separately.
+programs use the same private root authority, and the saved program determines execution.
+The release descriptor for Compukters 0.7.0 pins [Runtime 0.30.0](https://github.com/CertifiedBadIdeas/Compukter-VM/releases/tag/v0.30.0)
+for both JNI and FFM on Linux and Windows x86_64.
 
 Runtime 0.28.0 uses C ABI 28 and logical checkpoint envelope/schema 9. Managed heaps retain
 initialized prefixes and logical quotas. Frame arenas also retain only their backed prefix;
