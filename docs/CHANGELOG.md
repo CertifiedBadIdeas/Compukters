@@ -11,348 +11,149 @@ section: players
 This page records user-visible Compukters changes. The newest version is first; releases remain as permanent section
 headings so this page has one stable URL that can be shared outside the repository.
 
-## 0.7.0 — In development
+## 0.8.0 — In development
 
-**Breaking change.** Compukters 0.7.0 requires matching addons and rebuilt Guest programs.
-Earlier versions are incompatible. Use Compukters Propulsion 4.0 with Propulsion 2.1.
-Rename thrust members ending in `Kn` to `Pn`, including `setThrustPn` and `currentThrustPn`.
-Values use the pN scale shown by the goggles. Back up your world before upgrading.
+## 0.7.0 — 2026-12-23
 
-- The optional physics addons now target Sable 2.0.7, Propulsion 2.1 and Cosmonautics 26.12.310.
-  Update the corresponding external mods when installing these addons.
-  Back up worlds before upgrading from Propulsion 1.x. Tilt Adapters and Advanced Tilt Adapters stop working,
-  and custom settings need review. See the [migration notes](https://modrinth.com/mod/create-propulsion-simulated/version/im6InMNC).
-- Radio ping sends a single address probe per attempt and uses the reply immediately.
-  After errors, `ping --watch` staggers retries across computers sharing a channel.
+**Compukters 0.7.0 is incompatible with earlier versions. Back up your world before upgrading.**
 
-- Declare direct generic methods on Guest Kotlin value classes, including methods that return a callback result.
-- Inspect neighbouring blocks with `Drone.current.inspect(side)` and `detect(side)`.
-  In the IDE, press Ctrl+Shift+B to browse blocks, items and tags and insert selectors into Kotlin.
-  Type a namespace followed by `:` or `#` inside a string for resource suggestions. Ctrl+Space also searches translated names.
-  Hover a light pink block ID to see its Kotlin type, icon, hardness and tool requirement together.
-  Hover a `val` or `const val` initialized with a block or item ID to see its preview alongside the Kotlin signature.
-- Drag text selections across diagnostic markers without jumping to the error. Hover a function name or call to see its type.
-- Ctrl-click types in signatures, enum entries and constructor properties such as `remaining` in the IDE.
-  A declaration already in view keeps the editor in place.
-- Fly a Drone with `Drone.current.forward(10)` and inspect partial progress. The running program and `wlan0` travel with the block.
-- Right-click a drone to see its 16 cargo slots beside the terminal. Transfer items with `Inventory.current.pull` and `push`.
-  Install a removable Drone Manipulator in one of four module slots beside the cargo grid.
-  Use `arm.mine(side)` for timed mining and `CollectPolicy.register` to filter collected drops.
-  Pick up loose items with `cargo.collect()` in a 3×3×3 cube or `cargo.collect(side)` in one cell.
-  Use `withCollectPolicy` on cargo or arm handles to reuse a filter. Use instant items in air with `arm.use(side)`.
-  The folded arm is visible under the drone. Use `Manipulator.current` to select a cargo slot and
-  right-click or strike an adjacent block with `use` or `attack`.
-  The terminal follows a moving drone, so Ctrl+C can stop a running program after a step.
-  Reopening a drone after leaving the IDE no longer requires walking out of range.
-- Complete commands, arguments and paths with Tab in the shell and approved remote sessions.
+You can now program a drone to mine and move cargo, connect computers by radio or Ethernet,
+and run commands on another computer. The same Guest Kotlin messaging API works over both networks.
+
+### Before you upgrade
+
+- Install matching versions of Compukters on the server and all clients. Use Java 21 for
+  Minecraft 1.21.1 or JDK 25 for Minecraft 26.1.2. Both builds include Compukter Runtime 0.30.0
+  for Linux and Windows x86_64.
+- Replace older addons with builds for 0.7.0. Rebuild Guest programs and custom libraries
+  from source. Do not rely on resuming programs saved by an earlier release.
+- Back up changes to bundled system files. On an existing computer, an operator can run
+  `/compukters system-update x y z` to reinstall the system and start `/boot/init`. This stops
+  running programs and replaces bundled files. It preserves `/home` and files outside the package.
+- Legacy cable blocks and items are removed without conversion. Plan to rewire existing installations.
+- On Minecraft 1.21.1, the optional physics integrations target Sable 2.0.7, Propulsion 2.1
+  and Cosmonautics 26.12.310. Pair Compukters Propulsion 4.0 with Propulsion 2.1.
+  Rename thrust members ending in `Kn` to `Pn`, including `setThrustPn` and `currentThrustPn`.
+  Values use the pN scale shown by the goggles. When upgrading from Propulsion 1.x, review custom
+  settings and replace Tilt Adapters and Advanced Tilt Adapters. See the
+  [Propulsion migration notes](https://modrinth.com/mod/create-propulsion-simulated/version/im6InMNC).
+
+### Drones
+
+- Move in six directions and turn with `Drone.current`. A call such as `forward(10)` reports
+  how many steps completed and why movement stopped. Programs, terminal sessions and radio
+  connections move with the drone. Ctrl+C can interrupt the program after a step.
+- Use `detect(side)` and `inspect(side)` to check adjacent blocks. Match blocks and items
+  by ID or by a tag such as `#minecraft:mineable/pickaxe` in the appropriate registry.
+- Open the terminal to manage 16 cargo slots and four equipment slots. Use
+  `Inventory.current.pull` and `push` to exchange items with adjacent containers.
+  `collect()` picks up loose items in a 3×3×3 cube. Pass a side to search one adjacent cell.
+- Fit a removable Drone Manipulator and select a cargo slot with `Manipulator.current`.
+  Use `attack` for one strike, `mine` for timed mining and `use` to interact with a block
+  or use an instant item in air. The arm is exclusive to one process until release or exit.
+- Register a `CollectPolicy` once and reuse it with `withCollectPolicy` for mining and pickup.
+  Filters apply to dropped items, so a filter for ore blocks can miss raw metals.
+
+### Radio, Ethernet and remote access
+
+- To try radio, run `net radio on` on two nearby computers. Run `net name station` on one,
+  then `net discover` and `ping station` on the other. The built-in `wlan0` starts off.
+  Two standard radios reach 64 blocks in open air. Power, receiver sensitivity and obstacles
+  affect each direction independently. Use `net radio` to inspect signal strength and contention.
+- Connect the two Ethernet ports on a computer to independent networks. Each Network Switch
+  has four front RJ45 ports, learns sender addresses and can use a spare link after a break.
+  Green lights indicate a link and amber lights indicate traffic.
+- Use ready-made 1, 2, 4 or 8 m cables in Creative or cut cable from a reel. Aim at a jack
+  to measure a taut run. Tap R to cycle allowances or hold R and scroll to adjust the extra
+  length. Your choice persists between cuts. Strip and crimp the ends, mark turns and use
+  Left Alt to wind cable back. Slack settles around blocks and existing cables.
+- Cable placement and reconnection run in the background. Moving away or changing tools
+  cancels a pending placement. Hold an Ethernet tester to see traffic, throughput, queue depth
+  and drops in each direction.
+- Use `ifconfig`, `route` and `net discover eth0` to inspect a network. Run `ping --watch HOST`
+  through outages and press Ctrl+C to stop. Use `net probe` to test the UDP service.
+  Programs can share interfaces through `netd`, use named messages and UDP sockets, and configure
+  link-local, DHCP or static IPv4 addresses, routes and DNS.
+- On a trusted network, run `remote serve` on the destination and `remote station` on the
+  client. Compare the current request numbers before typing `yes`. The client can run commands
+  and copy files with `put` and `get`. **This grants full Guest access. Traffic is unencrypted
+  and the number does not authenticate the other computer.**
+- Press Tab to complete commands, arguments and paths locally or in an approved remote session.
   Press Tab again to list matches. Guest services can provide live choices over IPC.
-- Radio reception now depends on transmit power and receiver sensitivity in each direction.
-- Run Guest commands and copy files between trusted computers with an approved `remote` session.
-- Inspect signal strength and local channel contention with `net radio`. Radios reuse
-  obstacle samples across nearby paths and account for wall changes on the next survey.
-- Connect nearby computers without cables using `net radio on`, `net discover` and `ping`.
-- Inspect links with `ifconfig`, view active per-interface routes with `route` and
-  select a cable with `net discover eth0` or `net discover eth1`.
-- Check IP reachability with ICMPv4 `ping` and test the local UDP service with `net probe`.
-  Guest routers report expired TTLs and unreachable destinations.
-- Run `ping --watch HOST` to repeat probes through network outages. Press Ctrl+C to stop.
-- Ethernet cables carry independent traffic in each direction. Hold an Ethernet tester to
-  see moving traffic markers and inspect throughput, queue depth and drops.
-- Servers now solve cable placement and reconnection in the background. Moving away or
-  changing tools during a pending solve cancels the placement.
 
-- Creative mode offers 1, 2, 4 and 8 m Ethernet cables. Direct jumpers can span stacked
-  ports. The preview checks the cable thickness against block collision shapes.
-- Patch cables now settle under gravity around other wires and blocks. Installation and
-  reconnection use the actual free length. Existing cable paths remain stored as laid.
-- Ethernet switches now have four front RJ45 ports and can be linked together. Computers
-  and switches show link and traffic lights. Redundant links take over after a cable break.
+### In-game IDE
 
-- The bundled `netd` service lets independent programs share a cable through Guest UDP sockets.
-  [Configure each interface](players/peripherals.md#share-a-cable-between-applications) with
-  link-local addressing, DHCP or persistent static settings. New installations start the first
-  interface automatically. Use [named messages](players/peripherals.md#send-a-message-over-a-cable),
-  `net name`, `net info`, `net discover` and `ping` on a local cable.
-  Local requests can wake an online service and its clients within the current tick.
+- Open local projects from the title screen with Ctrl+I. Search both project lists by name.
+  Switch between Code, Devices and Focus layouts. The device inspector shows live availability
+  and the terminal docks below the editor when there is room.
+- Press Ctrl+Shift+B to browse blocks, items and tags. Search translated names, namespaces
+  and tags, including approximate matches. Click through related resources, right-click to
+  copy or Ctrl-click to insert a canonical selector. Esc returns focus to the editor.
+- Type a namespace followed by `:` or start a tag with `#` in a string to get suggestions.
+  Ctrl+Space also searches translated names. Hover IDs, tags and supported `val` or `const val`
+  declarations to see resource previews alongside Kotlin type information.
+- Follow types inside hover cards, use Back to return or Ctrl-click to open the declaration.
+  Navigation includes enum entries, constructor properties and read-only library sources.
+  A declaration already in view keeps the editor in place.
+- Completion filters as you type or backspace and accepts a selection with Enter or Tab.
+  Diagnostics remain visible during edits. Dragging across a marker leaves the selection intact.
+- Build resolves dependencies and asks before replacing a lock. A rejected build reports
+  the failure and lets the next queued build proceed. Windows projects support Unicode paths,
+  revision-checked saves and atomic replacement.
 
-- The bundled system runs background services under a resident Guest init. Use `ps`, `service` and
-  `ls /dev` to inspect processes, control autostart and discover local devices. Guest applications can
-  exchange bounded messages and publish virtual devices. Older execution snapshots cold boot with
-  saved files intact. Existing disks need an explicit system update to install the new shell and init.
+### Displays, controls and integrations
 
-- Guest Kotlin arrays can contain other arrays, including nullable rows and primitive buffers.
-  Collections such as `ArrayList<ByteArray>` preserve the identity of stored buffers.
+- Attach flat displays to block faces, including floors and ceilings. Set persistent opacity
+  with `GraphicalDisplay.setOpacity`. Multi-panel displays keep the previous frame visible
+  while the next one arrives. On Sable ships, panels and configurator outlines follow the ship.
+- Hold the right mouse button to pick a Peripheral Configurator mode. The device and network
+  lists show availability and duplicate names. In singleplayer, the world keeps running while
+  you inspect a network or rename a device.
+- Programs can request keys through `compukter.input.Keyboard`. Select Keyboard mode and
+  click a computer to grant control while keeping mouse look. Escape, focus loss and opening
+  a screen release held keys.
+- Redstone Ports update devices attached to a powered solid block when the output changes.
+- The Create addon reports approaching and present trains, reads fuel stock and sends text to a
+  Display Link. Select the destination and row in Create. Stock lookups require a start index.
+- Propulsion exposes standard liquid thrusters, throttle, fuel and thrust observations.
+  Aeronautics reports connector extension, locking and retained fluids. Servo calls require
+  speed and timeout arguments. Connected provides kinetic battery readings and discharge control.
+  Active servo and battery control sessions cannot resume from a saved execution state.
+- Cosmonautics exposes orbit fields for calculating apsides. The optional Orbitalis integration
+  provides celestial observations and engines-off forecasts. Construction transfers can wait for
+  checkpoint publication and retain computer and display identities through recovery.
 
-- Install individual Ethernet cables on rear jacks, measure and cut from a reel, crimp plugs and
-  wind one marked section at a time with Left Alt. Right-click with tools to cut, strip or crimp
-  the end you hold. Reels and coils stay in your off hand while you switch tools.
-  Start a reel from the off hand after crimping. Connect the second plug in one click.
-  Short jumpers follow the port spacing and cable bend radius. Mark the floor for a longer route.
-  Cutting tools show a dashed ring on the jacket. Cut installed lines or wind the excess
-  back onto the reel after trimming a marked section.
-  Tension lifts nearby marks and releases your grip at the length limit.
-  Only the outer end of a reel is accessible. Loose coils over 10 m require a reel. Legacy cable blocks and items are
-  removed without conversion.
-  The Network Switch accepts Ethernet plugs on its four horizontal ports. It
-  learns sender addresses and shows link and traffic indicators. Computers support two independent interfaces,
-  timed receives and passive observation. Guest Kotlin adds IPv4 neighbor discovery and conflict probes,
-  UDP sockets, static routing, address leases and local DNS. Recompile programs for network ABI 3.
-  The [network guide]({{ '/PERIPHERALS/' | relative_url }}) includes a routed example.
+### Guest Kotlin and addon development
 
-- The IDE has Code, Devices and Focus layouts. The resizable device inspector shows live availability
-  and navigates to resolved lookups in the active file. The terminal docks below the editor when its grid fits.
-  Local projects are accessible from the title screen with Ctrl+I.
-  The editor, project picker, search and dialogs share a dark palette with rounded controls,
-  hover feedback and file type icons. Admin buttons use the same visual states.
-  The project picker aligns actions across rows. The editor keeps the start of the line visible
-  until the caret or search result extends past the right edge of the code area.
-  Hover cards highlight Kotlin signatures, separate documentation and origin, and fit short types.
-  Type names in signatures show their own declarations. Comments no longer show the enclosing function’s return type.
-  Hover cards stay open over resource ID separators and when pressing Ctrl on the same token or inside the card.
-  Hover a parameter or return type to underline it, click to inspect it, use Back to restore the previous card,
-  or Ctrl-click to open the declaration. Closing the IDE safely ignores late mouse and keyboard events.
-  Read-only library sources support semantic colors, hover and declaration navigation.
-  Library diagnostics stay hidden.
-  Status details follow the current activity while open. Analysis warnings clear on recovery.
+- Use generic data classes, generic methods on value classes, nested arrays, array spreads
+  and variadic calls. Collections gain mutable list factories, bulk edits, shallow copies,
+  `distinct`, the `associate` family, numeric `sum` and `sumOf`.
+- Start cooperative tasks with `async`, read a typed result with `Deferred.await()` or collect
+  results in order with `awaitAll`. Timers and other tasks can advance while a program waits
+  for terminal input or a device response.
+- Capture device calls and use `batch(commands)` to submit them in order in one server tick.
+  Each result can be read by position or command identity. The group shares per-tick quotas.
+- Addon SDK 0.9.0 compiles Guest Kotlin contracts from `src/contract/kotlin` and generates
+  typed host dispatch and command factories. Replace `@GuestRead` and `@GuestCommand` with
+  `@GuestCall`. Records are inferred without `@GuestRecord`. Calls marked `@GuestWait`
+  cannot be batched. Rebuild for command ABI 2 and network ABI 3.
+- The IntelliJ adapter imports Guest modules from Gradle, resolves the Guest standard library
+  and addon dependencies, and provides completion, diagnostics and source navigation.
 
-- The Peripheral Configurator uses a four-icon mode wheel.
-  The device and network windows show name feedback, member availability, duplicate names
-  and removal controls in separate columns. Long device lists support the mouse wheel,
-  a draggable scrollbar and page jumps by clicking the track.
-  The network inspector shows an extra row of devices until you click Edit beside the network name.
-  Save beside the name field and Enter accept only a changed, valid name. Device names must be
-  unique within their network. The network itself can share a device’s name. The full-width Close
-  button discards the edit.
+### Operating system and server administration
 
-- In-game computers share compiled code for frequently executed arithmetic, loops and collection
-  reads. The JIT can now inline integer map lookups and reuse checked memory ranges when reading
-  lists, arrays and object fields. Tight arithmetic loops can check several iterations together
-  while charging only the work performed. Floating-point loops can skip repeated NaN checks
-  when intermediate bits are unobservable. The JIT can also group independent Float and Double
-  updates into SIMD instructions, unroll counted loops and handle common numeric conversions.
-  Some integer loops now use cheaper constant multiplication. Sequential IntArray sums and
-  bitwise reductions can process eight elements per bounds check, including loops over a stable
-  prefix shorter than the array. Read-only loops can reuse
-  field values and successful casts. The JIT can now skip temporary call frames for short
-  indexed reads with branches, reuse a saved element across writes to disjoint indices,
-  and recognize equivalent integer sums with the operands in either order.
-  Repeated numeric writes to arrays and object fields can reuse checked storage locations.
-  The JIT can also inline several calls in a block and resume ordinary execution at an
-  allocation boundary. Programs retain their instruction budgets and can resume after unloading.
-
-- Guest Kotlin adds `mutableListOf`, `arrayListOf`, indexed list initializers, bulk collection edits,
-  shallow copies, `distinct` and the `associate` family. Copying into a supplied destination supports
-  wider element and value types.
-
-- Existing problems keep their underlines, gutter markers and counts as you type or open completion.
-
-- The IDE status bar shows “Analyzing project…” when the first Kotlin analysis response takes longer than a brief pause.
-
-- Autocompletion on an attached computer reuses its target catalog and validated addon source lengths across edits.
-
-- Create Train Stations report station and train identity and distinguish approaching and present trains.
-  The station-loading example drives a loading belt for one cargo train UUID.
-
-- The Create addon lets Guest programs publish a line of text from their computer to a Create Display Link
-  with `create.display.DisplayLink.setText`. The player selects the target and row in Create.
-
-- The in-game IDE filters open completion suggestions as you type or backspace, keeps the selected overload
-  across background updates, and accepts a matching suggestion immediately with Enter or Tab. Abbreviations
-  prefer the start of the name and the initials of its words, so `npe` prioritizes `NullPointerException`.
-- Ctrl+Backspace in the Kotlin editor removes an empty automatically inserted pair in one undoable edit,
-  matching Backspace. With text inside the pair it deletes back to the previous word boundary.
-
-- Guest Kotlin supports generic data classes with generated component accessors, copies and value methods.
-
-- Guest Kotlin accepts array spreads in variadic calls, including array, list, set and map factories.
-
-- Reading a mutable Guest local captures its value at that point in the expression, including when a later
-  operand reassigns it in arithmetic or a variadic call.
-
-- IDE Build resolves project dependencies, asks before replacing an existing lock, and continues compiling
-  after confirmation. The separate Resolve Dependencies toolbar button is removed. Computer filesystem
-  folders collapse and reopen without reloading their contents; Git commits guide first-time users to author
-  settings. Standalone analysis and formatting accept Windows source paths consistently.
-
-- Each active computer gets a fixed Guest instruction allowance per tick, independent of calibration
-  and other computers. The default is 65536, set by `vm.nominal_instructions_per_computer_per_tick`
-  and capped by `vm.instructions_per_computer_per_tick`. Workers rotate the first computer served
-  each tick. The VM reports how often workers exhaust their time allowance.
-- Each computer also receives 65536 Guest work units (Fuel) by default. Allocation and other
-  variable-cost operations spend the same per-tick allowance across execution slices. Servers
-  can set `vm.fuel_per_computer_per_tick` and `vm.worker_time_budget_us` independently.
-  New configurations allow 10 ms per worker. Existing percentage settings remain effective
-  when the explicit time budget is zero.
-- Operators can open `/compukters admin` to monitor VM load and adjust or reset the execution
-  time per worker. Changes are saved to the active server configuration.
-- The server can deliver up to 4096 VM results per tick within the existing 2 ms delivery budget.
-
-- Guest execution uses the Rust worker pool on both supported Minecraft versions. The JVM execution scheduler
-  and `vm.backend` selection are removed; world actions and persistence keep their existing owner boundaries.
-  Garbage collection and response preparation can continue within the same bounded frame even when a slice
-  retires no Guest instructions; genuinely idle slices still yield. Host replies and batch cost results resume
-  execution within Rust-owned tick quotas without another JVM grant. Workers share an accumulated execution-time
-  allowance per tick, excluding host waits; exhausted computers retain replies and wait for fresh credit.
-
-- Guest Kotlin tooling can be prepared for independent compilation and execution without rebuilding the mod.
-
-- The Java 21 runtime and JNI transport reuse temporary buffers when advancing computers, reducing allocation pressure.
-
-- Added `Process.exec` to replace the current Guest program without retaining its suspended heap.
-  Boot now replaces itself with the shell; failed replacement returns a typed diagnostic.
-
-- A developer IntelliJ adapter imports native Guest modules from Gradle, resolves actual stdlib and addon
-  dependencies, completes commands and MFVC methods, reports type/operation errors and navigates to bundled sources.
-  A status widget shows activation and loading errors; artifact changes and Gradle reimport refresh analysis.
-  Guest source sets have purple names and folder icons in the Project tree. Native Gradle source-set groups are
-  recognized as configured, and editor setup notifications refresh when Guest configuration changes.
-  The adapter is pinned to IDEA 2026.1.5.1.
-
-- Addon SDK 0.9 compiles native Guest Kotlin from `src/contract/kotlin`, combining annotated interface contracts
-  with supported executable methods and MFVCs. Actual stdlib and Guest dependencies supply signature types;
-  immutable boundary layouts and typed host DTOs are derived without duplicate SDK math classes.
-  Generated server plumbing remains inspectable. Typed command factories, argument constraints and host
-  validation share those declarations; constructor/factory metadata preserves record invariants, including rotations.
-  Operation binding names are inferred unless explicitly overridden. Checked-in ABI locks preserve operation selectors
-  and tombstones. All eight maintained addons use the generated API. Aeronautics servo calls require explicit speed
-  and wait timeout arguments;
-  Create stock lookup requires an explicit start index. Cosmonautics orbit snapshots expose orbital fields;
-  consumers calculate derived apsides instead of calling bundled Guest helpers.
-
-- Computers running identical binaries reuse immutable program code and metadata, reducing duplicate
-  runtime memory and preparation work for repeated programs such as the shell. Managed heaps allocate
-  backing memory on demand while preserving each program's full memory quota. Frame arenas and call
-  records also grow on demand; cooperative task switches transfer stack buffers without copying them. The VM prepares typed
-  operations and direct-call argument transfers before execution to reduce repeated operand-layout work
-  in numeric code, data access and function calls, and reads prepared opcodes directly before handing operands
-  to their handlers. Arithmetic and field/array operations also run with less dispatch overhead
-  while preserving instruction limits. The Java 25 FFM transport shares temporary terminal
-  read buffers instead of reserving a maximum-size buffer for every computer.
-
-- Computers have a fully writable persistent root: `/boot/init`, system utilities in `/bin`, and user files
-  in `/home`. Bundled system files install once; `/compukters system-update x y z` explicitly reinstalls them
-  and restarts the computer while preserving user files. Copied binaries and identical compilation results
-  share file contents automatically across computers; editing one copy does not modify the others.
-  Mass startup waits and retries when the persistence queue is temporarily full, preserving saved execution
-  during restoration and cancelling pending startup when the computer is switched off.
-
-- Guest Kotlin compilation removes proven redundant register copies, can use smaller stack frames,
-  automatically inlines small scalar and value-class leaf functions, and replaces eligible interface calls
-  with direct calls when immutable local references prove the concrete implementation. This also covers
-  a single immediate call after an `if` selects between two known implementations.
-  The linker evaluates known `Int` expressions and removes redundant branches using signed ranges,
-  bit masks and known array lengths. Array access still checks bounds at runtime.
-  The compiler can keep the primitive fields of a temporary object in local variables when all uses
-  are simple reads or arithmetic. Each array list stores its backing array directly. Eligible indexed
-  loops over private lists of primitive or nullable elements reuse the logical size and backing array.
-  Local `val` copies and initialized `var` copies that are never reassigned can share the original
-  receiver for list operations, map lookups and reads of temporary object fields. Changes through
-  any copy remain visible. The compiler tracks successive assignments to a local reference separately.
-  Branches and loops selecting compatible implementations can preserve direct calls and unboxed reads.
-  A helper can avoid boxing for a known map even when other calls pass an unknown implementation.
-  The compiler follows direct helper calls that only access a list, read scalar fields or
-  return the original reference unchanged to another local binding.
-  Eligible programs can now avoid boxing list elements or allocating short-lived objects even
-  when a helper performs the operation. Loops can also reuse list bounds across calls that
-  cannot retain or resize the list.
-  Recompiled programs can reuse previously checked fields, array elements and lengths across
-  expressions and branches when all paths agree on the value. They can also reuse identical
-  arithmetic results and successful type checks while the operands remain unchanged.
-  The JIT can keep direct calls at the start of a successor block inside a compiled loop.
-  Private lists of nullable primitives can avoid boxing when all writes supply scalar values and all
-  reads immediately use `?:`. Private integer lists can also store explicit nulls alongside the full
-  range of `Int` values. The VM keeps integer widening and narrowing in compiled code.
-  Indexed hash-map assignment avoids boxing a discarded previous value. Calls followed by `?:`
-  can also avoid temporary boxes for primitive results, including short helper chains, safe calls,
-  map lookups and the previous value returned by `put`. Recompiled programs can use less heap space
-  and instruction budget.
-  Library generic implementations specialize with the final program, and covariance discovery avoids
-  generating unused type combinations that could exhaust the specialization limit in collection programs.
-  Base and addon library packages must be rebuilt for the updated package format.
-  Existing compiled programs receive these improvements after recompilation.
-
-- Display RGB encoding and delta calculation run in a bounded background worker pool. Ordinary display blocks
-  send pixels through dedicated packets and prepare client images off the render thread, retaining coherent
-  multi-panel frames and bounded full-image recovery. A complete frame remains available while the next frame
-  arrives. The existing Minecraft connection and traffic budget remain.
-
-- Preserve attached display identity, canvas and network membership when a guarded transfer creates
-  a new native plot or permanently removes bulk source storage. Journal recovery reconciles attached
-  surfaces against the coordinator's chosen copy, including rollback. Simple unload is not removal.
-
-
-- Guest command lists capture device calls without sending them. `batch(commands)` applies immediate
-  calls in one ordered server-tick delivery and returns independent typed results, including records.
-  Every `@GuestCall` is batchable; `@GuestWait` may wait and is excluded. Results support iteration, typed
-  lookup by command identity and repeated positions. Contract records are inferred without `@GuestRecord`;
-  `@GuestRead` and `@GuestCommand` are consolidated into `@GuestCall`. SDK 0.9 and command ABI 2 require
-  recompiling older batch programs; limits and per-tick quotas apply to the whole group.
-
-- Guest Kotlin adds top-level `async`, typed `Deferred.await()` and ordered `awaitAll` over cooperative
-  tasks. Repeated awaits preserve values and original task exceptions; ordinary direct vararg calls
-  use typed arrays, including empty argument lists.
-
-- IDE local projects and compiler snapshots support protected Windows filesystem traversal, including
-  Unicode paths, revision-checked saves and atomic replacement. Native directory handles prevent
-  path substitution; junctions, reparse-point traversal and ambiguous device/stream names are rejected.
-  If the project workspace cannot open, the IDE reports the failure and leaves the terminal available.
-
-- Concurrent instruments and control tasks continue within the existing bounded VM scheduling allowance.
-  Accepted sensor and keyboard replies keep advancing, and terminal or filesystem work proceeds while unrelated
-  timers and addon requests wait for their owners. Replies already queued for a completed child program
-  are discarded without closing its parent computer runtime.
-
-- Server and IDE compiler workers share a bounded 512 MiB heap, allowing larger programs with
-  multiple addon APIs to compile without exhausting the previous 256 MiB heap.
-
-- Optional Create 2.2 and Propulsion 3.2 APIs report actual tank and auxiliary burner fuel stock.
-  Aeronautics 1.2 reports native connector extension, locking, release and retained fluid buffers. The independent
-  Connected 1.0 addon reads finite kinetic battery charge and provides program-owned discharge control.
-  Installing Connected or Aeronautics preserves unrelated running programs across unload and ship transfer
-  when their battery/servo hosts are unused. Active battery and servo control sessions still do not support
-  saved execution.
-
-- World filesystem storage accepts canonical Windows paths supplied by Java while retaining exclusive
-  ownership and rejecting symbolic links and unresolved parent traversal.
-
-- Redstone Port direct output updates devices attached to a powered solid block when output changes or ownership ends.
-
-- Added flat display panels across existing block faces, including floor and ceiling surfaces, with the existing Guest display API, saved image and construction projection.
-  Panels survive construction unload and retire when their backing blocks or construction are destroyed.
-  On Sable ships, attached panels and configurator outlines follow the interpolated construction pose each frame.
-- Added `GraphicalDisplay.setOpacity(0.0..1.0)` for persistent whole-screen transparency of both text and background.
-
-- In singleplayer, the world keeps running while you name a peripheral or inspect its network.
-
-- The configurator selects its mode through a hold-RMB radial menu. Short clicks retain block actions;
-  releasing in the center or pressing Escape cancels selection.
-- Guest programs can request a set of keys through `compukter.input.Keyboard`. Players explicitly activate
-  control by clicking that computer in the configurator's Keyboard mode, without opening a terminal.
-  Active control keeps only the small top caption and hides the configurator's central help panel.
-  Mouse look remains available; Escape, GUI/focus loss and expired input clear held keys.
-  Captured key changes send immediately, and bounded burst coalescing retains short press/release
-  transitions between ticks. Unchanged held state uses fewer heartbeat packets. This keyboard packet
-  update requires matching client and server mod versions; the Guest keyboard API stays compatible.
-
-- Construction integrations can await VM checkpoint publication and filesystem release before copying a
-  computer, guard staged copies, and reconcile exact device identities after journal recovery. The
-  optional [Compukters: Orbitalis](https://github.com/CertifiedBadIdeas/Compukters-orbitalis) addon,
-  pinned under `addons/orbitalis`, uses these boundaries and exposes celestial observations and
-  engines-off forecasts without adding host flight control.
-
-- Guest tasks sleeping on a server-tick timer keep waking while another task waits for terminal input.
-
-- The terminal editor holds up to 16,384 UTF-16 units. Compilation rejects incomplete source,
-  including missing closing braces, before publishing an executable.
-
-- Guest collections support numeric `Iterable.sum()` and inline `sumOf` selectors, including
-  unsigned totals, ordinary overflow/NaN semantics, empty inputs and selector-return-type overload
-  inference. Lists, sets and custom iterables use the same implementation; no Runtime ABI changes.
-
-- Propulsion addon 3.1 exposes independent standard liquid thrusters to Guest Kotlin: native fractional
-  throttle, mount/force-axis observations, timestamped fuel and thrust state, exact zero input and safe
-  program cleanup/hibernation. Fuel consumption and forces remain native; Creative operation IDs are
-  preserved. Liquid vector, ion, solid and multiblock engines are outside this API.
+- Computers have a writable persistent root with `/boot/init`, utilities in `/bin` and user
+  files in `/home`. Use `ps`, `service` and `ls /dev` to inspect processes, manage startup
+  and find devices. Programs can exchange local messages, publish virtual devices and replace
+  themselves with `Process.exec`.
+- Both Minecraft versions use the Rust scheduler. The JVM scheduler and `vm.backend` setting
+  have been removed. Computers share identical program code, compiled loops and file contents.
+  Editing a copy leaves the other computers' files unchanged.
+- The default allowance per active computer is 65,536 instructions and 65,536 work units
+  (Fuel) per tick. Operators can use `/compukters admin` to monitor VM load and adjust the
+  worker time budget. New configurations allow 10 ms per worker.
+- Startup retries when the storage queue fills. Shutdown tracks progress as computers close
+  and persist their state. A duplicate block cannot delete a filesystem still in use.
 
 ## 0.6.0 — 2026-10-15
 
