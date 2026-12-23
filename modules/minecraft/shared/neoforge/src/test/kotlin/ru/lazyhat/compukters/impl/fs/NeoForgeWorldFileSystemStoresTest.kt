@@ -38,6 +38,56 @@ class NeoForgeWorldFileSystemStoresTest {
     lateinit var world: Path
 
     @Test
+    fun `destruction during recovery cannot interrupt the outstanding recovery`() {
+        val fixture = Fixture()
+        val recovery = fixture.registry.recover(world, ID)
+        assertTrue(fixture.registry.tombstone(world, ID).isCompletedExceptionally)
+        fixture.executor.runAll()
+        recovery.join()
+        assertEquals(listOf("recover"), fixture.events)
+        assertTrue(fixture.registry.available(world, ID))
+        fixture.stop()
+    }
+
+    @Test
+    fun `destroying a waiting computer at capacity reports refusal without evicting an owner`() {
+        val fixture = Fixture(capacity = 1)
+        fixture.attach()
+        assertFalse(fixture.registry.available(world, SECOND))
+        assertTrue(fixture.registry.tombstone(world, SECOND).isCompletedExceptionally)
+        assertFalse(fixture.registry.available(world, ID))
+        fixture.stop()
+        assertEquals(listOf("close"), fixture.events)
+    }
+
+    @Test
+    fun `destroying a duplicate cannot close the active owner or mark its files deleted`() {
+        val fixture = Fixture()
+        var drains = 0
+        val owner =
+            fixture.attach(generation = { 7L }) {
+                drains++
+                completed(8)
+            }
+        assertFalse(fixture.registry.available(world, ID))
+        val rejected = fixture.registry.tombstone(world, ID)
+        fixture.executor.runAll()
+        assertEquals(0, drains)
+        assertTrue(rejected.isCompletedExceptionally)
+        assertFalse(fixture.registry.available(world, ID))
+        fixture.registry.save(world)
+        fixture.executor.runAll()
+        assertEquals(listOf("flush:7"), fixture.events)
+
+        owner.release(completed(9))
+        val deleted = fixture.registry.tombstone(world, ID)
+        fixture.executor.runAll()
+        deleted.join()
+        assertEquals(listOf("flush:7", "flush:9", "tombstone"), fixture.events)
+        fixture.stop()
+    }
+
+    @Test
     fun `shutdown allows slow close and persistence while stages advance`() {
         val fixture = Fixture()
         val capture = CompletableFuture<Long?>()

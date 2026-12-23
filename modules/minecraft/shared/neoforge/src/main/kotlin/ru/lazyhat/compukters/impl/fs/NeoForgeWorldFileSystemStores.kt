@@ -98,13 +98,31 @@ internal class WorldFileSystemStoreRegistry<S : Any>(
         computerId: ComputerId,
     ): CompletableFuture<Void> {
         val current = entry(worldRoot)
-        val computer = current.computers[computerId] ?: reserve(current, computerId)
-        check(computer.recovering == null) { "computer filesystem recovery is pending: $computerId" }
+        // The owning carrier releases its lease before requesting deletion. A duplicate block
+        // has only the ID and must never initiate a drain or interrupt a recovery.
+        val existing = current.computers[computerId]
+        if (existing != null && existing.released == null) {
+            return refuseDeletion(computerId, "active lease or pending recovery")
+        }
+        if (existing == null && current.computers.size >= current.maximumComputers) {
+            return refuseDeletion(computerId, "filesystem capacity exhausted")
+        }
+        val computer = existing ?: reserve(current, computerId)
         computer.tombstoned?.let { return it.copy() }
         val result = CompletableFuture<Void>()
         computer.tombstoned = result
-        release(current, computer, computer.drain ?: { CompletableFuture.completedFuture<Long?>(null) })
+        if (existing == null) release(current, computer) { CompletableFuture.completedFuture(null) }
         return result.copy()
+    }
+
+    private fun refuseDeletion(
+        computerId: ComputerId,
+        reason: String,
+    ): CompletableFuture<Void> {
+        val message = "Refused to mark computer filesystem $computerId as deleted ($reason)"
+        ru.lazyhat.compukters.core.LOGGER
+            .warn { message }
+        return CompletableFuture.failedFuture(IllegalStateException(message))
     }
 
     @Synchronized

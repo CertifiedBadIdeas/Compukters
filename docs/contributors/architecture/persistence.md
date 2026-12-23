@@ -88,6 +88,11 @@ that point. Ordinary release does not wait for VM completion. Only the server-st
 after starting all outstanding drains. A failed close barrier keeps the store unavailable to protect any native
 machine that may still be running.
 
+Player destruction first releases the owning carrier's lease. A deletion request can join a pending close or
+reserve an idle identity. It cannot initiate a close for an active owner. If a duplicate block requests deletion
+while the owner is active, recovery is pending, or a new identity cannot be reserved at capacity, the server
+logs a refusal and leaves the files intact. No delayed deletion is queued for a future owner.
+
 The shutdown wait times out after **10 seconds without progress** or **120 seconds total**, whichever comes first.
 About every 100 ms the registry compares the counts of computers awaiting admission (`deferred`), closing their
 VMs (`closing`), and finishing storage operations (`persisting`). A change in any count resets the inactivity timer.
