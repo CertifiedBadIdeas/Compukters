@@ -51,16 +51,16 @@ only after a pushed release tag passes archive and inventory verification.
 
 Publish the matching native Runtime first. The mod's Runtime contract in
 `config/runtime-release.properties` selects the published Runtime version and its
-release commit. The current JNI and FFM transports require native C ABI 24; a compatible selected
+release commit. The current JNI and FFM transports require native C ABI 30. A compatible selected
 release need not match the development VM submodule commit. To select another
 compatible revision, provide its descriptor with `-PcompukterRuntimeReleaseFile=/path/to/runtime-release.properties`.
 The selected identity must match the published Linux/Windows assets and their manifests. A source-built
 native that implements newer artifact reader features does not establish that an
 older published bundle supports those features. Keep these contracts aligned when
 preparing the candidate; missing or mismatched Runtime assets stop the release.
-The checked-in descriptor selects published Runtime 0.24.0 from `c102c9d59858cee3e9cd474e1dd16be4b0607bf3`.
-Its Linux/Windows bundles contain both JNI and FFM transports with ABI 24. Tagged packaging validates their
-identity and contents; Runtime publication alone does not establish mod release readiness.
+For 0.7.0 select a published 0.30.x Runtime. The older 0.24.0 bundles implement ABI 24
+and cannot be used with these transports. Tagged packaging validates the identity and
+contents of both Linux and Windows bundles.
 Check the selected version and commit against `config/runtime-release.properties` when preparing a candidate.
 Both mod JARs record the selected native release at `META-INF/compukters/runtime.properties`.
 Inventory schema 5 records that actual component separately from the source submodule revision;

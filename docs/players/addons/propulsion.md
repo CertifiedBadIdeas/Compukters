@@ -38,6 +38,9 @@ addon 2.0 for the Compukters 0.5 line. Loader metadata enforces the exact minimu
 
 ## Guest API
 
+Thrust values follow Propulsion 2.1 goggles and server settings (pN). The Guest API retains the
+`Kn` suffix for source compatibility. Use the displayed value directly without an SI conversion.
+
 ### Command lists (addon API 3.3, Compukters 0.7.0)
 
 Each engine has `setThrottleCommand(throttle)` alongside the immediate `setThrottle` call.
@@ -87,7 +90,7 @@ fun main() {
     val state = engine.state()
     check(state.usableFuel)
     println("Fuel: ${state.fuelAmountMb} / ${state.fuelCapacityMb} mB")
-    println("Nominal thrust: ${state.nominalThrustKn} kN")
+    println("Nominal thrust: ${state.nominalThrustKn} pN")
     println("Up axis: ${engine.mount().forceY}")
     engine.setThrottle(0.375)
     readln()
@@ -144,7 +147,7 @@ Use offsets to assign roll/pitch torque signs instead of treating peripheral nam
 
 `CreativeVectorThrusterState` includes `gameTick`, requested/effective throttle, `thrustKn`, `maxThrustKn`,
 `customThrust`, `currentThrustKn`, target/current X/Y coordinates, `startupProgress` and `active`. Both thrust fields
-use kN; current output and current vector represent the upstream tick, which may lag commands. Finite input/range
+use pN; current output and current vector represent the upstream tick, which may lag commands. Finite input/range
 checks apply on both sides; exceeding the server-configured thrust limit throws IllegalStateException.
 
 For the ordinary **Creative Thruster** (`createpropulsion:creative_thruster`):
@@ -204,7 +207,7 @@ construction does not automatically relocate old peripheral handles.
 `state()` returns an immutable `CreativeThrusterState` from one server-thread request. It includes world `gameTick`,
 requested `throttle`, `effectiveThrottle`, `thrustPercent`, `configuredThrustKn`, `currentThrustKn`, `startupProgress`,
 `active`, `startingUp`, `fadingOut`, multiblock `width`, and `unobstructedBlocks`.
-Configured and current thrust are kilonewtons; current output converts Propulsion units using the server's conversion
+Configured and current thrust are pN; current output converts Propulsion units using the server's conversion
 factor. Current thrust is the last output
 computed by Propulsion's ordinary tick, so a command and immediate observation need not report the new physical output.
 Snapshots retain their values after later engine changes.
