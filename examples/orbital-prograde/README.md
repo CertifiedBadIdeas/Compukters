@@ -11,8 +11,8 @@ not a launch/orbit-insertion autopilot. It requires `cosmonautics`, `sable` and 
    with a useful lever arm and no lateral offset. The mount API verifies direction and construction identity;
    you must verify the COM placement yourself. Keep the nozzle/exhaust clear and avoid other engine/redstone inputs.
 2. Bind the engine to the computer's peripheral network and name it `prograde_engine` with the configurator.
-3. Open this project in the IDE, **Resolve Dependencies**, then build and deploy. Set `THRUST_KN` to a low positive
-   value within the engine's maximum; the initial 0.5 kN is a starting value, not a tuned setting for every ship.
+3. Open this project in the IDE, **Resolve Dependencies**, then build and deploy. Set `THRUST_PN` to a low positive
+   value within the engine's maximum; the initial 0.5 pN is a starting value, not a tuned setting for every ship.
    Tune the P/D gains in `PointingCommand.kt` for your inertia, lever arm and upstream nozzle smoothing.
 4. Start the program and observe the reported pointing error in radians. Ctrl+C exits and closes the engine handle.
    Closing releases digital commands to normal upstream/redstone control; it does not guarantee zero physical thrust

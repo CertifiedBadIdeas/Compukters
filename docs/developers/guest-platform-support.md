@@ -112,7 +112,7 @@ native `computer.rs` process lifetime/request routing tests.
 
 The independent Minecraft 1.21.1 Propulsion addon exposes `propulsion.thrusters.CreativeThruster.named(name)`,
 normalized Double throttle, saved thrust percentage, `close()` and immutable `CreativeThrusterState` snapshots
-in kN. One program owns writes; reading does not claim control. Completion, loss of reachability, removal and Sable
+in pN. One program owns writes; reading does not claim control. Completion, loss of reachability, removal and Sable
 assembly release digital input. Upstream Propulsion retains Float precision and its ordinary startup,
 atmosphere and obstruction behavior.
 
@@ -126,7 +126,7 @@ See the [addon README](https://github.com/CertifiedBadIdeas/Compukers-propulsion
 **Status:** Supported.
 
 `CreativeVectorThruster.named(name)` exposes a separate typed handle and `CreativeVectorThrusterState`,
-normalized throttle, local X/Y steering and absolute creative thrust in kN. Commands claim one program owner;
+normalized throttle, local X/Y steering and absolute creative thrust in pN. Commands claim one program owner;
 close/completion/disconnection/removal return throttle, steering and thrust to ordinary redstone and saved
 configuration. Steering retains Float precision, 1/15 steps and ordinary tick smoothing; no extra physics or
 VM ticks. Live redstone-link inputs continue updating while owned. Full saves and Sable copies discard program

@@ -27,7 +27,7 @@ fun runHorizontalScenarios() {
     check(abs(aligned.vectorX) <= 1e-12 && abs(aligned.vectorY) <= 1e-12)
     check(abs(aligned.tilt - 0.04) <= 1e-12)
     // Even with zero attitude error, actual tilt needs additional thrust to hold height.
-    check(verticalCommand(FlightState(FlightPhase.HOLD, 0.0, 0.0), 5.0, 0.0, 5.0, 10.0, 20.0, aligned.tilt, 0.05, true).thrustKn > 10.0)
+    check(verticalCommand(FlightState(FlightPhase.HOLD, 0.0, 0.0), 5.0, 0.0, 5.0, 10.0, 20.0, aligned.tilt, 0.05, true).thrustPn > 10.0)
     val uncentered =
         flightCommand(
             FlightState(FlightPhase.DESCENT, 0.0, 0.0),
@@ -44,7 +44,7 @@ fun runHorizontalScenarios() {
             0.05,
             Vector3d(0.3, 0.17, 0.0),
         )
-    check(uncentered.state.phase == FlightPhase.DESCENT && uncentered.targetSpeed > 0.0 && uncentered.thrustKn > 10.0)
+    check(uncentered.state.phase == FlightPhase.DESCENT && uncentered.targetSpeed > 0.0 && uncentered.thrustPn > 10.0)
     val waiting =
         flightCommand(
             FlightState(FlightPhase.HOLD, 4.99, 0.0),
@@ -144,7 +144,7 @@ fun runHorizontalScenarios() {
                     position,
                 )
             state = output.state
-            check(output.thrustKn >= 0.0 && output.thrustKn <= 20.0)
+            check(output.thrustPn >= 0.0 && output.thrustPn <= 20.0)
             check(abs(output.vectorX) <= 0.5 && abs(output.vectorY) <= 0.5)
             if (state.phase == FlightPhase.HOLD) hold = true
             if (state.phase == FlightPhase.DESCENT) descent = true
@@ -158,7 +158,7 @@ fun runHorizontalScenarios() {
             if (abs(output.vectorX - nozzleX) < 0.001) nozzleX = output.vectorX
             if (abs(output.vectorY - nozzleY) < 0.001) nozzleY = output.vectorY
             val localForcePerMass =
-                Vector3d(nozzleX * 0.5773502691896257, 1.0, nozzleY * 0.5773502691896257).normalized() * (output.thrustKn / 10.0 * 9.81)
+                Vector3d(nozzleX * 0.5773502691896257, 1.0, nozzleY * 0.5773502691896257).normalized() * (output.thrustPn / 10.0 * 9.81)
             val torquePerMass = Vector3d(0.0, -2.0, 0.0).cross(localForcePerMass)
             // One 20 Hz rigid-body step, matching the current dev stand's substep count.
             velocity += (orientation.transform(localForcePerMass) - Vector3d(0.0, 9.81, 0.0)) * 0.05

@@ -299,7 +299,7 @@ It depends on upstream Propulsion/Create/Sable types, without depending on other
 Commands and observations execute through the existing server-thread addon request boundary; physics and VM cadence
 are unchanged. Controller identity and device reachability bind each handle. A server-confined lease registry owns
 only temporary program control, validates active leases on server ticks, and restores normal redstone on release.
-It does not mirror authoritative thrust or physics state. Typed observations copy current upstream fields in kN.
+It does not mirror authoritative thrust or physics state. Typed observations copy current upstream fields in pN.
 The pinned Propulsion binary persists digital commands, so a dedicated read/write mixin marks owned full NBT saves
 and clears the unowned digital input/mode when those saves or construction copies load; client packets are unaffected.
 Vector steering temporarily overrides mapped local targets without changing live redstone-link inputs. On release,

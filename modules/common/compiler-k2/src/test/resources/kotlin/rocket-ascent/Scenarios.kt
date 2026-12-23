@@ -26,17 +26,17 @@ fun rejects(action: () -> Unit) {
 
 fun main() {
     val hover = command(0.0, 0.0)
-    check(abs(hover.thrustKn - 10.0) < 1e-12 && hover.vectorX == 0.0 && hover.vectorY == 0.0)
-    check(command(0.0).thrustKn > 10.0)
-    check(command(40.0).thrustKn < 10.0)
+    check(abs(hover.thrustPn - 10.0) < 1e-12 && hover.vectorX == 0.0 && hover.vectorY == 0.0)
+    check(command(0.0).thrustPn > 10.0)
+    check(command(40.0).thrustPn < 10.0)
     val saturated = command(-100.0)
-    check(saturated.thrustKn == 20.0 && saturated.integral == 0.0)
+    check(saturated.thrustPn == 20.0 && saturated.integral == 0.0)
     val cutoff = command(100.0)
-    check(cutoff.thrustKn == 0.0 && cutoff.integral == 0.0)
+    check(cutoff.thrustPn == 0.0 && cutoff.integral == 0.0)
     check(command(30.0, integral = 9.81).integral < 9.81)
     check(command(10.0, integral = -9.81).integral > -9.81)
     val tilted = ascentCommand(Rotation3d.rotationZ(0.2), Vector3d(0.0, 0.0, 0.0), 0.0, 0.0, 10.0, 20.0, 0.0, 0.05)
-    check(tilted.vectorX < 0.0 && abs(tilted.vectorY) < 1e-12 && tilted.thrustKn > 10.0)
+    check(tilted.vectorX < 0.0 && abs(tilted.vectorY) < 1e-12 && tilted.thrustPn > 10.0)
     val spinning = ascentCommand(Rotation3d.identity(), Vector3d(1.0, 0.0, 1.0), 0.0, 0.0, 10.0, 20.0, 0.0, 0.05)
     check(spinning.vectorX == -0.5 && spinning.vectorY == 0.5)
     val tiny = ascentCommand(Rotation3d.rotationX(1e-12), Vector3d(0.0, 0.0, 0.0), 0.0, 0.0, 10.0, 20.0, 0.0, 0.05)
@@ -62,13 +62,13 @@ fun main() {
         val current = command(speed, target, integral)
         integral = current.integral
         val gravity = if (tick < 1600) 9.81 else 0.0
-        speed += (current.thrustKn / 10.0 * 9.81 - gravity) * 0.05
-        check(current.thrustKn >= 0.0 && current.thrustKn <= 20.0)
+        speed += (current.thrustPn / 10.0 * 9.81 - gravity) * 0.05
+        check(current.thrustPn >= 0.0 && current.thrustPn <= 20.0)
         check(integral >= -9.81 && integral <= 9.81)
         check(speed >= -1.0 && speed < 22.0)
         if (tick == 1599) check(abs(speed - 20.0) < 0.1)
     }
     check(speed >= 20.0 && speed < 22.0)
-    check(command(speed, 20.0, integral).thrustKn == 0.0)
+    check(command(speed, 20.0, integral).thrustPn == 0.0)
     println("rocket ascent ok")
 }

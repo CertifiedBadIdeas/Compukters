@@ -15,7 +15,7 @@ value class FlightState(
 value class FlightCommand(
     val state: FlightState,
     val targetSpeed: Double,
-    val thrustKn: Double,
+    val thrustPn: Double,
     val vectorX: Double,
     val vectorY: Double,
 )

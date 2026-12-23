@@ -16,7 +16,7 @@ in-game tuning, not a guarantee of stability for an arbitrary construction.
 - Start nearly upright, with space underneath for unobstructed exhaust and room to recover the captured position.
 - The engine has two steering inputs. They control pitch and roll; this example does not hold a yaw heading.
 - With the program stopped, set the engine's saved thrust close to the amount needed to hover at full throttle.
-  Alternatively, set `HOVER_KN` in `src/main.kt`. The estimate is `massKg * gravity / 1000` kN, before any atmosphere
+  Alternatively, set `HOVER_PN` in `src/main.kt`. The estimate is `massKg * gravity / 1000` pN, before any atmosphere
   adjustment. No mass or centre-of-mass estimate is available from the current Guest snapshot.
 
 ## Target and tuning
@@ -29,7 +29,7 @@ Settings are at the top of `src/main.kt`:
 
 | Setting | Meaning |
 | --- | --- |
-| `HOVER_KN` | Approximate hover thrust; `0.0` uses the engine's saved setting |
+| `HOVER_PN` | Approximate hover thrust; `0.0` uses the engine's saved setting |
 | `POSITION_P` | Acceleration toward the target |
 | `POSITION_D` | Damping of the tracked point's motion |
 | `POSITION_I` | Slow correction of steady error, including modest hover-thrust mismatch |

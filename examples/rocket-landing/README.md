@@ -10,7 +10,7 @@ control as soon as a near-pad stop is observed. This is a local flight experimen
    the creative vector thruster below its center of mass, producing local +Y thrust, with clear exhaust.
    Bind it to the computer's network as `ascent_engine`. Keep the computer and engine on that same construction.
 2. Remove redstone and other engine controllers. Calibrate the engine's saved thrust for level hover in this world;
-   alternatively set `HOVER_KN` in `src/main.kt` explicitly. At least 20% available thrust reserve is required.
+   alternatively set `HOVER_PN` in `src/main.kt` explicitly. At least 20% available thrust reserve is required.
    Sable mass uses kpg: this example does not assume kpg is kg or calculate hover thrust from mass.
 3. Place the assembled rocket upright and at rest **on the intended landing pad**, with no obstacles above it.
    The first `Physics.snapshot().position.y` is recorded as the known pad reference height, including the rocket's

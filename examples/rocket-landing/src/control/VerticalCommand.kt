@@ -9,7 +9,7 @@ import kotlin.math.cos
 
 value class VerticalCommand(
     val targetSpeed: Double,
-    val thrustKn: Double,
+    val thrustPn: Double,
     val integral: Double,
 )
 
@@ -19,8 +19,8 @@ fun verticalCommand(
     height: Double,
     verticalSpeed: Double,
     climbHeight: Double,
-    hoverKn: Double,
-    maxKn: Double,
+    hoverPn: Double,
+    maxPn: Double,
     tilt: Double,
     dt: Double,
     centered: Boolean,
@@ -41,15 +41,15 @@ fun verticalCommand(
         }
     val speedError = target - verticalSpeed
     val candidate = flightBound(state.integral + 0.4 * speedError * dt, -9.81, 9.81)
-    val raw = hoverKn * (1.0 + (2.0 * speedError + candidate) / 9.81) / cos(tilt)
+    val raw = hoverPn * (1.0 + (2.0 * speedError + candidate) / 9.81) / cos(tilt)
     val integral =
-        if ((raw >= 0.0 && raw <= maxKn) || (raw < 0.0 && speedError > 0.0) ||
-            (raw > maxKn && speedError < 0.0)
+        if ((raw >= 0.0 && raw <= maxPn) || (raw < 0.0 && speedError > 0.0) ||
+            (raw > maxPn && speedError < 0.0)
         ) {
             candidate
         } else {
             state.integral
         }
-    val thrust = flightBound(hoverKn * (1.0 + (2.0 * speedError + integral) / 9.81) / cos(tilt), 0.0, maxKn)
+    val thrust = flightBound(hoverPn * (1.0 + (2.0 * speedError + integral) / 9.81) / cos(tilt), 0.0, maxPn)
     return VerticalCommand(target, thrust, integral)
 }

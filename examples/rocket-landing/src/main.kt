@@ -12,7 +12,7 @@ import kotlin.math.Vector3d
 const val ENGINE_NAME = "ascent_engine"
 
 // 0 uses the engine's saved thrust: calibrate for hover before running.
-const val HOVER_KN = 0.0
+const val HOVER_PN = 0.0
 const val CLIMB_HEIGHT = 200.0
 const val HOLD_SECONDS = 5.0
 const val ASCENT_SPEED = 20.0
@@ -25,13 +25,13 @@ fun main() {
     try {
         val setup = prepareFlight(engine)
         val first = setup.reference
-        val hover = setup.hoverKn
-        val maximum = setup.maximumKn
+        val hover = setup.hoverPn
+        val maximum = setup.maximumPn
         var state = FlightState(FlightPhase.ASCENT, 0.0, 0.0)
         var previousPosition = first.position
         var previousTick = first.gameTick
         var lastReport = previousTick
-        println("PAD reference Y ${first.position.y}; climb $CLIMB_HEIGHT m; hover $hover kN")
+        println("PAD reference Y ${first.position.y}; climb $CLIMB_HEIGHT m; hover $hover pN")
         println("Clear pad, no other engine/redstone inputs. Ctrl+C releases control.")
         while (true) {
             Tasks.sleepTicks(1)

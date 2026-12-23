@@ -14,7 +14,7 @@ orbital insertion: a vertical trajectory can fall back even after crossing into 
 3. Bind the engine to the computer and name it `ascent_engine` using the peripheral configurator.
    Remove redstone input and other engine controllers. Releasing a lease restores ordinary engine control,
    so external inputs can restart thrust after this program ends.
-4. Calibrate the engine's saved thrust setting for approximately level hover in the launch world. `HOVER_KN = 0`
+4. Calibrate the engine's saved thrust setting for approximately level hover in the launch world. `HOVER_PN = 0`
    uses that setting; an explicit positive value overrides it. Do not assume Sable's kpg mass is kilograms.
    Start with a light test construction and verify that small tilt corrections point the rocket back upright.
 5. Copy this directory as an IDE project, **Resolve Dependencies**, then build and run it on the rocket's computer.

@@ -14,7 +14,7 @@ const val ENGINE_NAME = "prograde_engine"
 
 // Start with low thrust, increasing only after the mount and feedback signs are verified.
 // Engine produces translation as well as torque; this is not an orbit-insertion burn controller.
-const val THRUST_KN = 0.5
+const val THRUST_PN = 0.5
 
 fun main() {
     val engine = CreativeVectorThruster.named(ENGINE_NAME)
@@ -26,12 +26,12 @@ fun main() {
         require(mount.constructionId == first.constructionId) { "Engine must share the computer's construction" }
         require(mount.forceX == 0 && mount.forceY == 1 && mount.forceZ == 0) { "Engine must face local +Y" }
         val engineState = engine.state()
-        require(THRUST_KN > 0.0 && THRUST_KN <= engineState.maxThrustKn)
+        require(THRUST_PN > 0.0 && THRUST_PN <= engineState.maxThrustPn)
         println("Prograde pointing: ${initialGuidance.frame}; instance ${initialGuidance.instanceId}")
         println("Use a +Y engine directly below COM; Ctrl+C releases control.")
         // Claim control with zero throttle before changing thrust/steering.
         engine.setThrottle(0.0)
-        engine.setThrustKn(THRUST_KN)
+        engine.setThrustPn(THRUST_PN)
         var previousTick = -1L
         var lastReport = first.gameTick
         while (true) {

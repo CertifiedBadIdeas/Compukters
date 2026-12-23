@@ -13,7 +13,7 @@ import kotlin.math.cos
 value class AscentCommand(
     val vectorX: Double,
     val vectorY: Double,
-    val thrustKn: Double,
+    val thrustPn: Double,
     val integral: Double,
     val tiltRadians: Double,
 )
@@ -37,12 +37,12 @@ fun ascentCommand(
     worldAngularVelocity: Vector3d,
     verticalSpeed: Double,
     targetSpeed: Double,
-    hoverKn: Double,
-    maxKn: Double,
+    hoverPn: Double,
+    maxPn: Double,
     previousIntegral: Double,
     dt: Double,
 ): AscentCommand {
-    require(hoverKn > 0.0 && hoverKn <= maxKn && maxKn <= Double.MAX_VALUE)
+    require(hoverPn > 0.0 && hoverPn <= maxPn && maxPn <= Double.MAX_VALUE)
     require(targetSpeed >= 0.0 && targetSpeed <= 100.0)
     require(verticalSpeed >= -1000.0 && verticalSpeed <= 1000.0)
     require(previousIntegral >= -9.81 && previousIntegral <= 9.81)
@@ -61,17 +61,17 @@ fun ascentCommand(
     val speedError = targetSpeed - verticalSpeed
     val proportional = 0.4 * speedError
     val candidate = ascentBound(previousIntegral + 0.08 * speedError * dt, -9.81, 9.81)
-    val raw = hoverKn * (1.0 + (proportional + candidate) / 9.81) / cos(tilt)
+    val raw = hoverPn * (1.0 + (proportional + candidate) / 9.81) / cos(tilt)
     // Integrate only if unsaturated or if the speed error pulls the command out of saturation.
     val integral =
-        if ((raw >= 0.0 && raw <= maxKn) || (raw < 0.0 && speedError > 0.0) || (raw > maxKn && speedError < 0.0)) {
+        if ((raw >= 0.0 && raw <= maxPn) || (raw < 0.0 && speedError > 0.0) || (raw > maxPn && speedError < 0.0)) {
             candidate
         } else {
             previousIntegral
         }
-    val thrust = hoverKn * (1.0 + (proportional + integral) / 9.81) / cos(tilt)
+    val thrust = hoverPn * (1.0 + (proportional + integral) / 9.81) / cos(tilt)
     // A +Y engine cannot brake upward motion in zero gravity. Cut before the PI integral catches up.
-    val limited = if (verticalSpeed > targetSpeed + 1.0) 0.0 else ascentBound(thrust, 0.0, maxKn)
+    val limited = if (verticalSpeed > targetSpeed + 1.0) 0.0 else ascentBound(thrust, 0.0, maxPn)
     return AscentCommand(x, y, limited, integral, tilt)
 }
 

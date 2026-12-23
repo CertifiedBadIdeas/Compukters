@@ -326,7 +326,7 @@ The consumable `compuktersAddonBundle` configuration is also available to custom
 
 [`addons/dev`](https://github.com/CertifiedBadIdeas/Compukters/tree/dev/addons/dev) composes the main mod and the
 independent Create, Crafts & Additions, Sable, Propulsion and Cosmonautics builds, with Aeronautics 1.3.3 (including Simulated/Offroad) and Propulsion: Simulated 2.1
-and Cosmonautics 26.08.307 on the runtime classpath. From that directory, run `./gradlew-sandbox-dev-parallel-summary verifyAddons`
+and Cosmonautics 26.12.310 on the runtime classpath. From that directory, run `./gradlew-sandbox-dev-parallel-summary verifyAddons`
 for all five addon checks, or `./gradlew-sandbox-dev-parallel runGameTestServer` for their shared real NeoForge scenarios.
 `runClient` and `runServer` use the same upstream dependency pins and ordinary development archives. Cosmonautics and
 its addon are excluded from the GameTest composition because its Deep Space dimension is required on ticks and

@@ -18,8 +18,8 @@ fun flightCommand(
     worldAngularVelocity: Vector3d,
     climbHeight: Double,
     holdSeconds: Double,
-    hoverKn: Double,
-    maxKn: Double,
+    hoverPn: Double,
+    maxPn: Double,
     dt: Double,
     padOffset: Vector3d = Vector3d(0.0, 0.0, 0.0),
     profile: FlightProfile = FlightProfile(),
@@ -33,8 +33,8 @@ fun flightCommand(
         "Horizontal solver speed exceeds 2 m/s: $horizontalSpeed m/s"
     }
     require(positionVelocity.length <= 45.0) { "Invalid observed position motion" }
-    require(hoverKn > 0.0 && hoverKn <= maxKn && maxKn <= Double.MAX_VALUE) {
-        "Invalid thrust limits: hover $hoverKn kN; maximum $maxKn kN"
+    require(hoverPn > 0.0 && hoverPn <= maxPn && maxPn <= Double.MAX_VALUE) {
+        "Invalid thrust limits: hover $hoverPn pN; maximum $maxPn pN"
     }
     require(dt > 0.0 && dt <= 0.5) { "Invalid observation interval: $dt s (maximum 0.5 s)" }
     require(state.settledSeconds >= 0.0 && state.settledSeconds <= 60.0) { "Invalid hold timer: ${state.settledSeconds} s" }
@@ -57,11 +57,11 @@ fun flightCommand(
         return FlightCommand(FlightState(next.phase, next.settledSeconds, 0.0), 0.0, 0.0, 0.0, 0.0)
     }
     val vertical =
-        verticalCommand(next, height, verticalSpeed, climbHeight, hoverKn, maxKn, attitude.tilt, dt, horizontal.centered, profile)
+        verticalCommand(next, height, verticalSpeed, climbHeight, hoverPn, maxPn, attitude.tilt, dt, horizontal.centered, profile)
     return FlightCommand(
         FlightState(next.phase, next.settledSeconds, vertical.integral),
         vertical.targetSpeed,
-        vertical.thrustKn,
+        vertical.thrustPn,
         attitude.vectorX,
         attitude.vectorY,
     )

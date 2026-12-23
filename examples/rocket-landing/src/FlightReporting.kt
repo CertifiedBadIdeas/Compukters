@@ -16,7 +16,7 @@ fun reportFlight(
     lateral: Double,
 ) {
     println(
-        "${state.phase.name}: height ${offset.y} m; speed ${current.linearVelocity.y}/${command.targetSpeed} m/s; ${command.thrustKn} kN; drift $lateral m",
+        "${state.phase.name}: height ${offset.y} m; speed ${current.linearVelocity.y}/${command.targetSpeed} m/s; ${command.thrustPn} pN; drift $lateral m",
     )
     val horizontal = padGuidance(offset, positionVelocity)
     if (!horizontal.centered) {

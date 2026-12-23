@@ -12,7 +12,7 @@ import sable.physics.Physics
 const val ENGINE_NAME = "ascent_engine"
 
 // 0 uses the saved engine setting: calibrate it for approximately level hover before launch.
-const val HOVER_KN = 0.0
+const val HOVER_PN = 0.0
 const val ASCENT_SPEED = 20.0
 const val SPEED_RAMP = 0.5
 
@@ -31,15 +31,15 @@ fun main() {
         require(mount.constructionId == first.constructionId) { "Engine must share the computer's construction" }
         require(mount.forceX == 0 && mount.forceY == 1 && mount.forceZ == 0) { "Engine must face local +Y below COM" }
         val state = engine.state()
-        val hoverKn = if (HOVER_KN > 0.0) HOVER_KN else state.thrustKn
-        require(hoverKn > 0.0 && hoverKn <= state.maxThrustKn)
-        val maxKn = if (hoverKn <= state.maxThrustKn / 2.0) hoverKn * 2.0 else state.maxThrustKn
+        val hoverPn = if (HOVER_PN > 0.0) HOVER_PN else state.thrustPn
+        require(hoverPn > 0.0 && hoverPn <= state.maxThrustPn)
+        val maxPn = if (hoverPn <= state.maxThrustPn / 2.0) hoverPn * 2.0 else state.maxThrustPn
         require(ASCENT_SPEED > 0.0 && ASCENT_SPEED <= 100.0 && SPEED_RAMP > 0.0 && SPEED_RAMP <= 10.0)
         var integral = 0.0
         var targetSpeed = 0.0
         var previousTick = first.gameTick
         var lastReport = previousTick
-        println("ASCENT: hover $hoverKn kN; transition Y ${planet.transitionHeight}")
+        println("ASCENT: hover $hoverPn pN; transition Y ${planet.transitionHeight}")
         println("No redstone/other engine inputs. Deep Space ends this experiment, not orbit insertion.")
         try {
             while (true) {
@@ -65,17 +65,17 @@ fun main() {
                         physics.angularVelocity,
                         physics.linearVelocity.y,
                         targetSpeed,
-                        hoverKn,
-                        maxKn,
+                        hoverPn,
+                        maxPn,
                         integral,
                         dt,
                     )
                 integral = command.integral
                 engine.setVector(command.vectorX, command.vectorY)
-                engine.setThrustKn(command.thrustKn)
+                engine.setThrustPn(command.thrustPn)
                 engine.setThrottle(1.0)
                 if (physics.gameTick - lastReport >= 40L) {
-                    println("ASCENT: Y ${physics.position.y}; speed ${physics.linearVelocity.y}/$targetSpeed m/s; ${command.thrustKn} kN")
+                    println("ASCENT: Y ${physics.position.y}; speed ${physics.linearVelocity.y}/$targetSpeed m/s; ${command.thrustPn} pN")
                     lastReport = physics.gameTick
                 }
             }

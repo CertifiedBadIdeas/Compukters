@@ -38,14 +38,15 @@ addon 2.0 for the Compukters 0.5 line. Loader metadata enforces the exact minimu
 
 ## Guest API
 
-Thrust values follow Propulsion 2.1 goggles and server settings (pN). The Guest API retains the
-`Kn` suffix for source compatibility. Use the displayed value directly without an SI conversion.
+**Breaking change in addon 4.0.** Install Compukters 0.7.0 and Propulsion 2.1 together.
+Earlier addon versions and compiled programs are incompatible. Replace thrust suffixes from
+`Kn` to `Pn` and rebuild. Thrust follows the pN units in the goggles and server settings.
 
-### Command lists (addon API 3.3, Compukters 0.7.0)
+### Command lists (addon API 4.0, Compukters 0.7.0)
 
 Each engine has `setThrottleCommand(throttle)` alongside the immediate `setThrottle` call.
 Creative engines also have `setThrustPercentCommand`; creative vector engines have
-`setVectorCommand`, `setThrustKnCommand` and `clearThrustOverrideCommand`. These methods return
+`setVectorCommand`, `setThrustPnCommand` and `clearThrustOverrideCommand`. These methods return
 `compukter.commands.Command<Unit>` and appear in ordinary member completion. Creating a description
 validates and captures arguments without sending a request or claiming control.
 
@@ -80,7 +81,7 @@ Select `addons = ["propulsion"]` in `compukter.toml` (format 3). Place the engin
 bind both to the same peripheral network, and name the engine with the Peripheral Configurator. Ordinary Creative Thruster
 multiblock contacts resolve to their controller.
 
-For an independent standard **Liquid Thruster** (`createpropulsion:thruster`, addon API 3.1):
+For an independent standard **Liquid Thruster** (`createpropulsion:thruster`, addon API 4.0):
 
 ```kotlin
 import propulsion.thrusters.LiquidThruster
@@ -90,7 +91,7 @@ fun main() {
     val state = engine.state()
     check(state.usableFuel)
     println("Fuel: ${state.fuelAmountMb} / ${state.fuelCapacityMb} mB")
-    println("Nominal thrust: ${state.nominalThrustKn} pN")
+    println("Nominal thrust: ${state.nominalThrustPn} pN")
     println("Up axis: ${engine.mount().forceY}")
     engine.setThrottle(0.375)
     readln()
@@ -99,7 +100,7 @@ fun main() {
 }
 ```
 
-`state()` samples `gameTick`, native throttle/effective throttle, `nominalThrustKn`, `currentThrustKn`,
+`state()` samples `gameTick`, native throttle/effective throttle, `nominalThrustPn`, `currentThrustPn`,
 fuel registry ID, remaining/capacity mB, `usableFuel`, startup progress, activity and unobstructed blocks.
 Nominal thrust includes native fuel/atmosphere factors but excludes startup, throttle and obstruction;
 current native thrust is authoritative. Reads do not advance an engine or consume fuel. A dry engine
@@ -119,10 +120,10 @@ import propulsion.thrusters.CreativeVectorThruster
 
 fun main() {
     val engine = CreativeVectorThruster.named("main-engine")
-    engine.setThrustKn(120.0)
+    engine.setThrustPn(120.0)
     engine.setVector(0.6, -0.4)
     engine.setThrottle(0.75)
-    println(engine.state().currentThrustKn)
+    println(engine.state().currentThrustPn)
     readln()
     engine.close()
 }
@@ -130,8 +131,8 @@ fun main() {
 
 `setVector(x, y)` uses local nozzle coordinates −1..1, not world coordinates or degrees. Fractional targets retain upstream Float precision without
 redstone-level rounding; ordinary nozzle smoothing still applies. Digital steering overrides the target while live redstone-link
-inputs keep updating; release restores the latest link inputs. `setThrustKn` temporarily overrides the base creative
-thrust before throttle and atmosphere, within `state().maxThrustKn`. It does not change the saved scroll-wheel setting.
+inputs keep updating; release restores the latest link inputs. `setThrustPn` temporarily overrides the base creative
+thrust before throttle and atmosphere, within `state().maxThrustPn`. It does not change the saved scroll-wheel setting.
 `clearThrustOverride()` returns that setting while keeping ownership. Close, program completion, loss of access and
 computer removal release throttle, steering and custom thrust together. Saves and Sable copies preserve redstone
 signals and saved configuration without carrying program commands; client update packets retain visual state.
@@ -145,8 +146,8 @@ throws IllegalStateException. Reachability, replacement and handle validity use 
 Neutral direction describes mounting, not current smoothed nozzle steering; it is a unit axis vector.
 Use offsets to assign roll/pitch torque signs instead of treating peripheral names as geometric labels.
 
-`CreativeVectorThrusterState` includes `gameTick`, requested/effective throttle, `thrustKn`, `maxThrustKn`,
-`customThrust`, `currentThrustKn`, target/current X/Y coordinates, `startupProgress` and `active`. Both thrust fields
+`CreativeVectorThrusterState` includes `gameTick`, requested/effective throttle, `thrustPn`, `maxThrustPn`,
+`customThrust`, `currentThrustPn`, target/current X/Y coordinates, `startupProgress` and `active`. Both thrust fields
 use pN; current output and current vector represent the upstream tick, which may lag commands. Finite input/range
 checks apply on both sides; exceeding the server-configured thrust limit throws IllegalStateException.
 
@@ -160,8 +161,8 @@ fun main() {
     engine.setThrustPercent(50)
     engine.setThrottle(0.75)
     val state = engine.state()
-    println(state.configuredThrustKn)
-    println(state.currentThrustKn)
+    println(state.configuredThrustPn)
+    println(state.currentThrustPn)
     readln() // Keep the program alive while it controls the engine.
     engine.close()
 }
@@ -205,7 +206,7 @@ construction does not automatically relocate old peripheral handles.
 ## State and units
 
 `state()` returns an immutable `CreativeThrusterState` from one server-thread request. It includes world `gameTick`,
-requested `throttle`, `effectiveThrottle`, `thrustPercent`, `configuredThrustKn`, `currentThrustKn`, `startupProgress`,
+requested `throttle`, `effectiveThrottle`, `thrustPercent`, `configuredThrustPn`, `currentThrustPn`, `startupProgress`,
 `active`, `startingUp`, `fadingOut`, multiblock `width`, and `unobstructedBlocks`.
 Configured and current thrust are pN; current output converts Propulsion units using the server's conversion
 factor. Current thrust is the last output
@@ -218,7 +219,7 @@ for exact signatures. Build commands, serialization behavior and test coverage l
 
 ## Auxiliary liquid burners
 
-Addon3.2 adds read-only `propulsion.heat.LiquidBurner`. `state()` returns native tick, fuel ID,
+The addon includes read-only `propulsion.heat.LiquidBurner`. `state()` returns native tick, fuel ID,
 finite buffer amount/capacity in mB and burning status. Include these buffers when calculating
 a whole ship's stock. Native burners and Stirling engines own heat, consumption and mechanical
 startup; this API does not supply fuel or override heat. Bind devices and handle stale observations

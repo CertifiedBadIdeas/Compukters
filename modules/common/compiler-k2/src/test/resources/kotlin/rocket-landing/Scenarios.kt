@@ -57,10 +57,10 @@ fun runScenarios() {
     rejects { validateFlightProfile(FlightProfile(20.0, 26.0), 200.0, 5.0) }
     val descent = FlightState(FlightPhase.DESCENT, 0.0, 0.0)
     val falling = command(descent, 10.0, -5.0)
-    check(falling.thrustKn > 10.0) // Arrest descent, unlike ascent's nonnegative-speed contract.
-    check(command(descent, 10.0, 0.0).thrustKn < 10.0)
+    check(falling.thrustPn > 10.0) // Arrest descent, unlike ascent's nonnegative-speed contract.
+    check(command(descent, 10.0, 0.0).thrustPn < 10.0)
     check(command(descent, 0.01, -0.25).targetSpeed == -0.25)
-    check(command(descent, 0.1, -2.0).thrustKn > 10.0)
+    check(command(descent, 0.1, -2.0).thrustPn > 10.0)
     check(command(descent, 0.0, 0.0).state.phase == FlightPhase.COMPLETE)
     check(command(descent, 0.25, 0.05).state.phase == FlightPhase.COMPLETE)
     check(command(descent, 0.251, 0.0).state.phase == FlightPhase.DESCENT)
@@ -87,7 +87,7 @@ fun runScenarios() {
             0.05,
         )
     check(stopped.state.phase == FlightPhase.COMPLETE)
-    check(stopped.thrustKn == 0.0 && stopped.vectorX == 0.0 && stopped.vectorY == 0.0)
+    check(stopped.thrustPn == 0.0 && stopped.vectorX == 0.0 && stopped.vectorY == 0.0)
     val moving =
         flightCommand(
             FlightState(FlightPhase.DESCENT, 1.99, 0.0),
@@ -105,11 +105,11 @@ fun runScenarios() {
         )
     check(moving.state.phase == FlightPhase.DESCENT && moving.state.settledSeconds == 0.0)
     val cutoff = command(FlightState(FlightPhase.COMPLETE, 2.0, 0.0), 0.0, 0.0)
-    check(cutoff.thrustKn == 0.0 && cutoff.vectorX == 0.0 && cutoff.vectorY == 0.0)
+    check(cutoff.thrustPn == 0.0 && cutoff.vectorX == 0.0 && cutoff.vectorY == 0.0)
     val saturated = command(FlightState(FlightPhase.ASCENT, 0.0, 9.81), 0.0, -20.0)
-    check(saturated.thrustKn == 20.0 && saturated.state.integral == 9.81)
+    check(saturated.thrustPn == 20.0 && saturated.state.integral == 9.81)
     val noWindup = command(FlightState(FlightPhase.DESCENT, 0.0, -9.81), 10.0, 20.0)
-    check(noWindup.thrustKn == 0.0 && noWindup.state.integral == -9.81)
+    check(noWindup.thrustPn == 0.0 && noWindup.state.integral == -9.81)
     val tilt =
         flightCommand(
             descent,
@@ -201,14 +201,14 @@ fun runScenarios() {
                 elapsedSeconds = step * 0.05
                 val output = command(state, height, speed, climb)
                 state = output.state
-                check(output.thrustKn >= 0.0 && output.thrustKn <= 20.0)
+                check(output.thrustPn >= 0.0 && output.thrustPn <= 20.0)
                 if (state.phase == FlightPhase.HOLD) hold = true
                 if (state.phase == FlightPhase.DESCENT) descentSeen = true
                 if (state.phase == FlightPhase.COMPLETE) {
                     complete = true
                     break
                 }
-                speed += (output.thrustKn / 10.0 * 9.81 - gravity) * 0.05
+                speed += (output.thrustPn / 10.0 * 9.81 - gravity) * 0.05
                 height += speed * 0.05
                 if (speed > maximumAscentSpeed) maximumAscentSpeed = speed
                 if (-speed > maximumDescentSpeed) maximumDescentSpeed = -speed

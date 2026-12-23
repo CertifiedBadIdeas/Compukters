@@ -12,8 +12,8 @@ import kotlin.math.Vector3d
 
 value class FlightSetup(
     val reference: PhysicsSnapshot,
-    val hoverKn: Double,
-    val maximumKn: Double,
+    val hoverPn: Double,
+    val maximumPn: Double,
 )
 
 // All peripheral ownership stays in main's try/finally; preparation never opens a second handle.
@@ -32,9 +32,9 @@ fun prepareFlight(engine: CreativeVectorThruster): FlightSetup {
     require(mount.constructionId == first.constructionId) { "Engine must share the computer's construction" }
     require(mount.forceX == 0 && mount.forceY == 1 && mount.forceZ == 0) { "Mount +Y engine below center of mass" }
     val saved = engine.state()
-    val hover = if (HOVER_KN > 0.0) HOVER_KN else saved.thrustKn
-    require(hover > 0.0 && hover <= saved.maxThrustKn / 1.2) { "Calibrate hover with at least 20% thrust reserve" }
-    val maximum = if (hover <= saved.maxThrustKn / 2.0) hover * 2.0 else saved.maxThrustKn
+    val hover = if (HOVER_PN > 0.0) HOVER_PN else saved.thrustPn
+    require(hover > 0.0 && hover <= saved.maxThrustPn / 1.2) { "Calibrate hover with at least 20% thrust reserve" }
+    val maximum = if (hover <= saved.maxThrustPn / 2.0) hover * 2.0 else saved.maxThrustPn
     return FlightSetup(first, hover, maximum)
 }
 
@@ -43,7 +43,7 @@ fun applyFlightCommand(
     command: FlightCommand,
 ) {
     engine.setVector(command.vectorX, command.vectorY)
-    engine.setThrustKn(command.thrustKn)
+    engine.setThrustPn(command.thrustPn)
     engine.setThrottle(1.0)
 }
 

@@ -96,7 +96,7 @@ class AxisPid(
 value class Command(
     val vectorX: Double,
     val vectorY: Double,
-    val thrustKn: Double,
+    val thrustPn: Double,
     val saturated: Boolean,
 )
 
@@ -107,8 +107,8 @@ fun steer(
     rotation: Rotation,
     angularVelocity: Vector,
     acceleration: Vector,
-    hoverKn: Double,
-    maxKn: Double,
+    hoverPn: Double,
+    maxPn: Double,
 ): Command {
     val up = rotation.world(Vector(0.0, 1.0, 0.0))
     require(up.y > 0.5) // Initial tilt and recovery must stay below 60 degrees.
@@ -127,11 +127,11 @@ fun steer(
     val localForce = Vector(vectorX * slope, 1.0, vectorY * slope).unit()
     val verticalFraction = rotation.world(localForce).y
     require(verticalFraction > 0.2)
-    val rawThrust = hoverKn * (vertical / 9.81) / verticalFraction
+    val rawThrust = hoverPn * (vertical / 9.81) / verticalFraction
     return Command(
         vectorX,
         vectorY,
-        limit(rawThrust, 0.0, maxKn),
-        x != acceleration.x || z != acceleration.z || vectorX != rawX || vectorY != rawY || rawThrust > maxKn,
+        limit(rawThrust, 0.0, maxPn),
+        x != acceleration.x || z != acceleration.z || vectorX != rawX || vectorY != rawY || rawThrust > maxPn,
     )
 }

@@ -63,8 +63,8 @@ A narrowly scoped mixin marks saves of engines controlled by Compukters and clea
 NBT loading, including assembly copies. Configuration survives; live program ownership does not transfer. Ordinary
 uncontrolled Propulsion and ComputerCraft saves and client update packets retain their upstream behavior.
 
-`state()` uses the adapter's configured kN conversion. In the pinned 2.1 binary, `getTargetThrustNewtons()` actually
-returns configured kN; its method name is not a units contract. Structured replies use Runtime ABI 1.13 / native C ABI
+`state()` uses the adapter's configured pN conversion. In the pinned 2.1 binary, `getTargetThrustNewtons()` actually
+returns configured pN; its method name is not a units contract. Structured replies use Runtime ABI 1.13 / native C ABI
 20. Existing ordinary-engine operation IDs are 0..4, vector operations are 5..11, and `mount()` is ID 12 in capability
 version 1. Changing a release's `x.y` version does not automatically change these ABI locks.
 
