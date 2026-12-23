@@ -206,33 +206,33 @@ class DefaultClientCompilationService(
             }
             if (build.cancelRequested) backend.cancel(worker)
             worker.whenCompleteAsync(
-                { result, error ->
-                    if (error != null) {
-                        finish(
-                            build,
-                            ClientBuildResult.PlatformFailure(
-                                build.prepared.identity,
-                                PlatformFailureClass.INTERNAL_COMPILER,
-                                error.message ?: error::class.java.simpleName,
-                            ),
-                        )
-                    } else {
-                        finish(build, result(build, checkNotNull(result)))
-                    }
+                { response, error ->
+                    // Admission and cache writes run after begin returns. A rejected
+                    // artifact must still release the active slot and advance the queue.
+                    val outcome =
+                        try {
+                            if (error != null) throw error
+                            result(build, checkNotNull(response))
+                        } catch (failure: Throwable) {
+                            failureResult(build, failure)
+                        }
+                    finish(build, outcome)
                 },
                 executor,
             )
         } catch (error: Throwable) {
-            finish(
-                build,
-                ClientBuildResult.PlatformFailure(
-                    build.prepared.identity,
-                    PlatformFailureClass.INTERNAL_COMPILER,
-                    error.message ?: error::class.java.simpleName,
-                ),
-            )
+            finish(build, failureResult(build, error))
         }
     }
+
+    private fun failureResult(
+        build: Build,
+        error: Throwable,
+    ) = ClientBuildResult.PlatformFailure(
+        build.prepared.identity,
+        PlatformFailureClass.INTERNAL_COMPILER,
+        error.message ?: error::class.java.simpleName,
+    )
 
     private fun result(
         build: Build,

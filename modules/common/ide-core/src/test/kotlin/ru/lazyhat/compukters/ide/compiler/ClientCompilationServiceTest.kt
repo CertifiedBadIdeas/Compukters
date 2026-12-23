@@ -54,6 +54,21 @@ import kotlin.test.assertTrue
 
 class ClientCompilationServiceTest {
     @Test
+    fun `cache rejection completes the failed build and starts the queued build`() =
+        withService { service, backend, _ ->
+            val first = service.build(input("fun main() = 1"))
+            backend.awaitCalls(1)
+            val queued = service.build(input("fun main() = 2"))
+            // The test cache admits at most 512 bytes per artifact.
+            backend.complete(0, success(backend.requests[0], ByteArray(513)))
+            val failure = assertIs<ClientBuildResult.PlatformFailure>(first.get(5, TimeUnit.SECONDS))
+            assertEquals(PlatformFailureClass.INTERNAL_COMPILER, failure.failureClass)
+            backend.awaitCalls(2)
+            backend.complete(1, success(backend.requests[1], byteArrayOf(2)))
+            assertIs<ClientBuildResult.Success>(queued.get(5, TimeUnit.SECONDS))
+        }
+
+    @Test
     fun `deduplicates active build and admits one distinct queued build`() =
         withService { service, backend, _ ->
             val first = service.build(input("fun main() = 1"))
