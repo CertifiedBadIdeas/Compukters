@@ -357,7 +357,7 @@ created host must expose the exact registered capability schema. The actor trans
 the server thread, where the host may complete immediately or retain a bounded wait; completions resume the exact VM
 task on the next admitted turn, including eligible same-tick continuations. Delayed addon waits retain their
 server-tick polling fallback. The Minecraft 1.21.1 Create adapter and its Guest Kotlin declarations live in the standalone
-`addons/create` Gradle root. It declares the public plugin, tooling, platform bundle, common host API, target adapter,
+`Compukters-Addons/create` module. It declares the public plugin, tooling, platform bundle, common host API, target adapter,
 and development mod through their external coordinates. For local co-development its composite build substitutes the
 adjacent Compukters projects, selecting the self-contained `namedElements` development mod instead of a republished
 Maven Local runtime. The API and adapter share the independent SDK version; the runtime-only development mod retains

@@ -38,7 +38,9 @@ repositories {
     maven("https://maven.createmod.net")
     maven("https://maven.ithundxr.dev/snapshots")
 }
-apply(from = "../sable/gradle/sable-libraries.gradle.kts")
+val addonsRoot = file(gradle.extra["addonsCheckout"].toString())
+val integrations = gradle.includedBuild("Compukters-Addons")
+apply(from = addonsRoot.resolve("gradle/sable-libraries.gradle.kts"))
 apply(from = "gradle/aeronautics-libraries.gradle.kts")
 apply(from = "gradle/client-mods.gradle.kts")
 val aeronauticsLibraries = files(configurations.named("aeronauticsNestedMods"))
@@ -59,8 +61,8 @@ val addonMods = mapOf(
     "propulsion" to "compukters-propulsion",
     "cosmonautics" to "compukters-cosmonautics",
 ).mapValues { (directory, buildName) ->
-    files(rootProject.file("../$directory/build/devlibs/$buildName-development-mod.jar"))
-        .builtBy(gradle.includedBuild(buildName).task(":developmentModJar"))
+    files(addonsRoot.resolve("$directory/build/devlibs/$buildName-development-mod.jar"))
+        .builtBy(integrations.task(":$directory:developmentModJar"))
 }
 val addonGameTestMods = mapOf(
     "create" to "compukters-create",
@@ -68,8 +70,8 @@ val addonGameTestMods = mapOf(
     "sable" to "compukters-sable",
     "propulsion" to "compukters-propulsion",
 ).mapValues { (directory, buildName) ->
-    files(rootProject.file("../$directory/build/devlibs/$buildName-gametest-mod.jar"))
-        .builtBy(gradle.includedBuild(buildName).task(":developmentGameTestModJar"))
+    files(addonsRoot.resolve("$directory/build/devlibs/$buildName-gametest-mod.jar"))
+        .builtBy(integrations.task(":$directory:developmentGameTestModJar"))
 }
 val gameTest by sourceSets.creating
 // Select complete test archives instead of loading duplicate copies of each addon.
@@ -236,11 +238,11 @@ tasks.named("check") { dependsOn(verifyDevelopmentMods, verifyPhysicsMods, verif
 tasks.register("verifyAddons") {
     group = "verification"
     dependsOn(verifyDevelopmentMods, verifyPhysicsMods, verifyGameTestPhysicsMods, verifyGameTestClasspath)
-    dependsOn(gradle.includedBuild("compukters-create").task(":check"))
-    dependsOn(gradle.includedBuild("compukters-createaddition").task(":check"))
-    dependsOn(gradle.includedBuild("compukters-sable").task(":check"))
-    dependsOn(gradle.includedBuild("compukters-propulsion").task(":check"))
-    dependsOn(gradle.includedBuild("compukters-cosmonautics").task(":check"))
+    dependsOn(integrations.task(":create:check"))
+    dependsOn(integrations.task(":createaddition:check"))
+    dependsOn(integrations.task(":sable:check"))
+    dependsOn(integrations.task(":propulsion:check"))
+    dependsOn(integrations.task(":cosmonautics:check"))
 }
 
 tasks.configureEach {
@@ -266,24 +268,17 @@ tasks.named("runGameTestServer") {
     }
 }
 
-listOf(false, true).forEach { release ->
-    tasks.register<Sync>(if (release) "collectReleaseDistributionJars" else "collectDistributionJars") {
-        group = "compukters distribution"
-        description = "Collects ${if (release) "downloaded universal release" else "locally built Runtime"} mod and addon JARs into dist/."
-        duplicatesStrategy = DuplicatesStrategy.FAIL
-        outputs.upToDateWhen { false }
-        val mods = files(layout.projectDirectory.dir("../../build/distribution"))
-            .builtBy(gradle.includedBuild("Compukters").task(
-                if (release) ":stageReleaseDistributionModJars" else ":stageDistributionModJars",
-            ))
-        from(mods)
-        val distributionAddons = listOf("create", "createaddition", "sable", "propulsion") +
-            if (release) emptyList() else listOf("cosmonautics")
-        distributionAddons.forEach { addon ->
-            val archives = files(layout.projectDirectory.dir("../$addon/build/distribution"))
-                .builtBy(gradle.includedBuild("compukters-$addon").task(":stageDistributionJar"))
-            from(archives) { into("1.21.1") }
-        }
-        into(layout.projectDirectory.dir("../../dist"))
+tasks.register<Sync>("collectDistributionJars") {
+    group = "compukters distribution"
+    description = "Collects locally built core and integration JARs for testing."
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    val mods = files(layout.projectDirectory.dir("../../build/distribution"))
+        .builtBy(gradle.includedBuild("Compukters").task(":stageDistributionModJars"))
+    from(mods) { include("**/*.jar") }
+    addonMods.keys.forEach { addon ->
+        val archives = files(addonsRoot.resolve("$addon/build/distribution"))
+            .builtBy(integrations.task(":$addon:stageDistributionJar"))
+        from(archives) { into("1.21.1") }
     }
+    into(layout.projectDirectory.dir("../../dist"))
 }

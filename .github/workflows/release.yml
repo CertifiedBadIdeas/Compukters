@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build tagged mod and addon JARs
+    name: Build tagged core JARs and SDK
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -44,24 +44,15 @@ jobs:
             25
       - name: Fetch exact Runtime bundles
         run: ./gradlew downloadCompukterRuntimeBundles --no-daemon --parallel --max-workers=2
-      - name: Stage addon SDK with published Runtime bundles
+      - name: Build core JARs and SDK with published Runtime bundles
         shell: bash
         run: |
           set -euo pipefail
           runtime_version=$(python3 -c 'from pathlib import Path; import sys; sys.path.insert(0, "tools/release"); import release; print(release.properties(Path("config/runtime-release.properties"))["version"])')
-          ./gradlew stageAddonDevelopmentDependencies --no-daemon --parallel --max-workers=2 -PcompukterRuntimeBundleDir="$HOME/.gradle/caches/compukters/runtime/$runtime_version"
-      - name: Build stable JARs without test tasks
-        run: ./gradlew -p addons/dev collectReleaseDistributionJars :Compukters:packageAddonDevelopmentDependencies --no-daemon --parallel --max-workers=2 -x :Compukters:native-runtime-ffm:packagedNativeIntegrationTest -x :Compukters:native-runtime-jni:packagedNativeIntegrationTest
-      - name: Build and verify GitHub-only addons
-        shell: bash
-        run: |
-          set -euo pipefail
-          for addon in connected aeronautics; do
-            ./gradlew -p "addons/$addon" verifyAddonJar --no-daemon --max-workers=2 --no-configuration-cache
-            version=$(sed -n 's/^addonVersion=//p' "addons/$addon/gradle.properties")
-            line=${RELEASE_TAG#v}
-            cp "addons/$addon/build/libs/compukters-$addon-1.21.1-neoforge-${line%.*}-$version.jar" dist/1.21.1/
-          done
+          ./gradlew stageReleaseDistributionModJars --no-daemon --parallel --max-workers=2 -x :native-runtime-ffm:packagedNativeIntegrationTest -x :native-runtime-jni:packagedNativeIntegrationTest
+          ./gradlew packageAddonDevelopmentDependencies --no-daemon --parallel --max-workers=2 -PcompukterRuntimeBundleDir="$HOME/.gradle/caches/compukters/runtime/$runtime_version"
+          mkdir -p dist
+          cp -r build/distribution/{1.21.1,26.1.2} dist/
       - name: Stage and verify release inventory
         run: |
           python3 tools/release/release.py prepare --tag "$RELEASE_TAG" --output build/release

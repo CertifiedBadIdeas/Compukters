@@ -109,9 +109,8 @@ The standalone addon has its own Minecraft 1.21.1 GameTest server with Compukter
 Run it independently from the base mod's GameTest server:
 
 ```sh
-cd addons/create
-./gradlew-sandbox-dev-parallel-summary check
-./gradlew-sandbox-dev-parallel runGameTestServer
+cd ../Compukters-Addons
+./gradlew -Paddon=create :create:check :create:runGameTestServer
 ```
 
 The tests build real devices, bind computers and devices to peripheral networks with the server configurator, and

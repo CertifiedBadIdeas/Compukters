@@ -102,7 +102,8 @@ def approve(root, project, directory, review, note):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--addon', default='create', help='Initialized addon directory under addons/ (default: create)')
+    parser.add_argument('--addons-checkout', type=Path, default=ROOT.parent / 'Compukters-Addons')
+    parser.add_argument('--addon', default='create', help='Addon module name (default: create)')
     subs = parser.add_subparsers(dest='command', required=True)
     run = subs.add_parser('run', help='Launch isolated addon client; exit the game normally to release Gradle')
     run.add_argument('--world', help='Existing disposable world folder under this checkout run/client/saves')
@@ -120,8 +121,9 @@ def main():
     try:
         if Path(args.addon).name != args.addon or args.addon in ('.', '..'):
             raise ValueError('Addon must be a directory name')
-        project = inside(ROOT / 'addons', ROOT / 'addons' / args.addon)
-        if not (project / 'build.gradle.kts').is_file() or not (project / '.git').exists():
+        checkout = args.addons_checkout.resolve()
+        project = inside(checkout, checkout / args.addon)
+        if not (project / 'build.gradle.kts').is_file() or not (checkout / '.git').exists():
             raise ValueError('Initialize the owning addon in the task worktree first')
         directory = ROOT / 'build/agent-logs/visual-preview' / args.addon
         client = project / 'run/client'
@@ -141,7 +143,8 @@ def main():
         elif args.command == 'run':
             # Previewing in the user's normal checkout defeats the isolation contract.
             common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-            if ROOT == common.parent:
+            addon_common = Path(git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+            if ROOT == common.parent or checkout == addon_common.parent:
                 raise ValueError('Run visual candidates in their task worktree, not the main checkout')
             directory.mkdir(parents=True, exist_ok=True)
             script = directory / 'client.gradle'
@@ -154,14 +157,16 @@ def main():
             # JSON strings are valid Groovy string literals; escape $ to prevent interpolation.
             quoted = [json.dumps(a).replace('$', '\\$') for a in arguments]
             script.write_text('gradle.projectsEvaluated {\n'
-                              '  if (rootProject.extensions.findByName("loom") != null) {\n'
-                              '    rootProject.extensions.getByName("loom").runs.named("client") {\n' +
+                              '  def addon = rootProject.findProject(":" + gradle.startParameter.projectProperties.get("addon"))\n'
+                              '  if (addon?.extensions?.findByName("loom") != null) {\n'
+                              '    addon.extensions.getByName("loom").runs.named("client") {\n' +
                               ('      programArgs ' + ', '.join(quoted) + '\n' if quoted else '') +
                               '    }\n  }\n}\n')
             (directory / 'session.json').write_text(json.dumps(dict(identity(ROOT, project),
                 scenario=args.scenario, gameDirectory=str(client)), indent=2) + '\n')
-            return subprocess.call([str(ROOT / 'gradlew-sandbox-dev-parallel'), '-p', str(project),
-                                    '--init-script', str(script), 'runClient'], cwd=ROOT)
+            return subprocess.call([str(ROOT / 'gradlew-sandbox-dev-parallel'), '-p', str(checkout),
+                                    f'-Paddon={args.addon}', f'-PcompuktersWorkspace={ROOT}',
+                                    '--init-script', str(script), f':{args.addon}:runClient'], cwd=ROOT)
     except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as error:
         print(f'Visual preview: {error}', file=sys.stderr)
         return 1

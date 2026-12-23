@@ -45,10 +45,15 @@ includeBuild("../..") {
     }
 }
 
-// Every addon stays an independent build. This run build owns their composition.
-includeBuild("../create") { name = "compukters-create" }
-includeBuild("../createaddition") { name = "compukters-createaddition" }
-includeBuild("../sable") { name = "compukters-sable" }
-includeBuild("../propulsion") { name = "compukters-propulsion" }
-includeBuild("../cosmonautics") { name = "compukters-cosmonautics" }
+val addons = file(providers.gradleProperty("addonsCheckout").orElse("../../../Compukters-Addons").get()).canonicalFile
+check(addons.resolve("settings.gradle.kts").isFile) {
+    "Set -PaddonsCheckout to the Compukters-Addons checkout or clone it beside Compukters."
+}
+gradle.extra["addonsCheckout"] = addons.absolutePath
+gradle.startParameter.projectProperties = gradle.startParameter.projectProperties + mapOf(
+    "compuktersWorkspace" to file("../..").canonicalPath,
+    "compuktersDependencyMode" to "workspace",
+    "compuktersAddons" to "create,createaddition,sable,propulsion,cosmonautics",
+)
+includeBuild(addons) { name = "Compukters-Addons" }
 rootProject.name = "compukters-addons-dev"

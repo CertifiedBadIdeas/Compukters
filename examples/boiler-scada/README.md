@@ -125,11 +125,10 @@ From the Compukters root, build SDK and addon bundles **sequentially**, because 
 
 ```sh
 ./gradlew-sandbox-dev-parallel-summary stageAddonDevelopmentDependencies
-addons/create/gradlew-sandbox-dev-parallel-summary assembleCompuktersAddon
-addons/createaddition/gradlew-sandbox-dev-parallel-summary check
+./gradlew-sandbox-dev-parallel-summary -p ../Compukters-Addons -PcompuktersWorkspace="$PWD" -PcompuktersAddons=create,createaddition :create:assembleCompuktersAddon :createaddition:check
 ./gradlew-sandbox-dev-parallel-summary :compiler-k2:compileBoilerScadaExample \
-  -PcompuktersCreateGuestApiBundle="$PWD/addons/create/build/compukters-addon/compukters-create.cagb" \
-  -PcompuktersCreateadditionGuestApiBundle="$PWD/addons/createaddition/build/compukters-addon/compukters-createaddition.cagb"
+  -PcompuktersCreateGuestApiBundle="$PWD/../Compukters-Addons/create/build/compukters-addon/create.cagb" \
+  -PcompuktersCreateadditionGuestApiBundle="$PWD/../Compukters-Addons/createaddition/build/compukters-addon/createaddition.cagb"
 ```
 
 Controller behavior is exercised by `testKotlinBoilerControlVmConformance`, compiling the exact Guest controller

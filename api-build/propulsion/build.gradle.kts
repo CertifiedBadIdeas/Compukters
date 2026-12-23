@@ -13,9 +13,9 @@ repositories {
 }
 
 val propulsionSources = rootProject.layout.projectDirectory.dir("../build/generated/sources/addonDocumentation/propulsion/kotlin")
-val addonVersion = providers.fileContents(rootProject.layout.projectDirectory.file("../addons/propulsion/gradle.properties")).asText.map { properties ->
+val addonVersion = providers.fileContents(rootProject.layout.projectDirectory.dir(providers.gradleProperty("addonsCheckout").orElse("../../Compukters-Addons").get()).file("propulsion/gradle.properties")).asText.map { properties ->
     Regex("(?m)^addonVersion\\s*=\\s*(\\S+)").find(properties)?.groupValues?.get(1)
-        ?: error("Missing addonVersion in addons/propulsion/gradle.properties")
+        ?: error("Missing addonVersion in propulsion/gradle.properties")
 }
 
 dokka {

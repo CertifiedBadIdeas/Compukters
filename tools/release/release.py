@@ -136,33 +136,19 @@ def prepare(root, output, tag):
         artifacts.append({'filename': filename, 'source': source, 'minecraft': minecraft,
                           'loader': 'neoforge', 'distribution': 'bundled', 'bytes': source.stat().st_size,
                           'hashes': digests(source), 'version_number': f'{minecraft}-neoforge-{version}'})
-    addons = []
-    line = '.'.join(version.split('.')[:2])
-    for addon in ADDONS:
-        addon_version = properties(root / 'addons' / addon / 'gradle.properties')['addonVersion']
-        require(re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)', addon_version), 'invalid addon version')
-        filename = f'compukters-{addon}-1.21.1-neoforge-{line}-{addon_version}.jar'
-        source = root / 'dist/1.21.1' / filename
-        inspect_addon(source, addon, addon_version, version)
-        artifact = {'addon': addon, 'version': addon_version, 'compukters_line': line,
-                    'filename': filename, 'source': source, 'minecraft': '1.21.1', 'loader': 'neoforge',
-                    'bytes': source.stat().st_size, 'hashes': digests(source)}
-        if addon in CURSEFORGE_ADDONS:
-            artifact['changelog'] = addon_changelog(root, addon, addon_version)
-        addons.append(artifact)
     sdk_source = root / 'build/distribution' / f'compukters-addon-development-{version}.zip'
     sdk_version = inspect_sdk(sdk_source, version)
     development = [{'kind': 'addon-sdk', 'sdk_version': sdk_version, 'filename': sdk_source.name,
                     'source': sdk_source, 'bytes': sdk_source.stat().st_size, 'hashes': digests(sdk_source)}]
     require(not output.exists(), 'release staging directory already exists; use a fresh output directory')
     output.mkdir(parents=True)
-    for artifact in artifacts + addons + development:
+    for artifact in artifacts + development:
         shutil.copyfile(artifact.pop('source'), output / artifact['filename'])
-    manifest = {'schema': 7, 'repository': REPOSITORY, 'modrinth_project': PROJECT,
+    manifest = {'schema': 8, 'repository': REPOSITORY, 'modrinth_project': PROJECT,
                 'tag': tag, 'version': version, 'revision': git(root, 'rev-parse', 'HEAD'),
                 'vm_revision': git(root / 'host/compukter-vm', 'rev-parse', 'HEAD'),
                 'components': {'tooling': tooling, 'runtime': runtime}, 'artifacts': artifacts,
-                'addons': addons, 'development': development}
+                'addons': [], 'development': development}
     (output / 'release.json').write_text(json.dumps(manifest, indent=2) + '\n')
     (output / 'release-notes.md').write_text(notes)
     files = sorted(path for path in output.iterdir() if path.is_file())
@@ -234,7 +220,7 @@ def inspect_sdk(path, mod_version, *, legacy=False):
 
 def load_release(directory):
     manifest = json.loads((directory / 'release.json').read_text())
-    require(manifest['schema'] in (1, 2, 3, 4, 5, 6, 7) and manifest['repository'] == REPOSITORY,
+    require(manifest['schema'] in (1, 2, 3, 4, 5, 6, 7, 8) and manifest['repository'] == REPOSITORY,
             'unsupported release manifest')
     require(manifest['modrinth_project'] == PROJECT, 'unexpected destination project')
     require(re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', manifest['version']),
@@ -254,7 +240,7 @@ def load_release(directory):
             require(inspect_runtime(path) == manifest['components']['runtime'], 'Runtime composition differs from inventory')
     addons = manifest['addons'] if manifest['schema'] >= 2 else []
     require(manifest['schema'] >= 2 or 'addons' not in manifest, 'schema 1 cannot declare addons')
-    expected_addons = {1: [], 5: SCHEMA_5_ADDONS, 6: ADDONS, 7: ADDONS}.get(manifest['schema'], LEGACY_ADDONS)
+    expected_addons = {1: [], 5: SCHEMA_5_ADDONS, 6: ADDONS, 7: ADDONS, 8: []}.get(manifest['schema'], LEGACY_ADDONS)
     require([a['addon'] for a in addons] == expected_addons,
             'missing or extra release addons')
     line = '.'.join(manifest['version'].split('.')[:2])

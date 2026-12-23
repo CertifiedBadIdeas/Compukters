@@ -29,6 +29,37 @@ def init_repository(root):
     command(root, 'config', 'user.email', 'release-test@example.invalid')
 
 
+def historical_release(root, output):
+    # Recreate a schema 7 inventory for resuming previous publications.
+    manifest = release.prepare(root, output, 'v0.5.0')
+    version = manifest['version']
+    addons = []
+    line = '.'.join(version.split('.')[:2])
+    for addon in release.ADDONS:
+        addon_version = release.properties(root / 'addons' / addon / 'gradle.properties')['addonVersion']
+        filename = f'compukters-{addon}-1.21.1-neoforge-{line}-{addon_version}.jar'
+        source = root / 'dist/1.21.1' / filename
+        release.inspect_addon(source, addon, addon_version, version)
+        artifact = {'addon': addon, 'version': addon_version, 'compukters_line': line,
+                    'filename': filename, 'source': source, 'minecraft': '1.21.1', 'loader': 'neoforge',
+                    'bytes': source.stat().st_size, 'hashes': release.digests(source)}
+        if addon in release.CURSEFORGE_ADDONS:
+            artifact['changelog'] = release.addon_changelog(root, addon, addon_version)
+        addons.append(artifact)
+    for artifact in addons:
+        (output / artifact['filename']).write_bytes(artifact.pop('source').read_bytes())
+    manifest.update(schema=7, addons=addons)
+    (output / 'release.json').write_text(json.dumps(manifest) + '\n')
+    refresh_checksums(output)
+    return manifest
+
+
+def refresh_checksums(directory):
+    files = sorted(p for p in directory.iterdir() if p.name != 'checksums.sha256')
+    (directory / 'checksums.sha256').write_text(''.join(
+        f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in files))
+
+
 def legacy_inventory(directory, schema):
     manifest = json.loads((directory / 'release.json').read_text())
     retained = {1: [], 5: release.SCHEMA_5_ADDONS, 6: release.ADDONS}.get(schema, release.LEGACY_ADDONS)
@@ -44,9 +75,7 @@ def legacy_inventory(directory, schema):
         (directory / artifact['filename']).unlink()
     manifest['schema'] = schema
     (directory / 'release.json').write_text(json.dumps(manifest) + '\n')
-    files = sorted(p for p in directory.iterdir() if p.name != 'checksums.sha256')
-    (directory / 'checksums.sha256').write_text(''.join(
-        f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in files))
+    refresh_checksums(directory)
     return manifest
 
 
@@ -185,22 +214,25 @@ class ReleaseTest(unittest.TestCase):
         self.output = self.root / 'build/release'
 
     def prepared(self):
-        manifest = release.prepare(self.root, self.output, 'v0.5.0')
+        manifest = historical_release(self.root, self.output)
         client = PublicationFixture(manifest, (self.output / 'release-notes.md').read_text())
         return manifest, client
 
-    def test_inventory_records_both_targets_and_shared_components(self):
-        manifest, _ = self.prepared()
+    def test_core_release_without_any_addon_checkout(self):
+        command(self.root, 'rm', '-qr', 'addons', 'config/addon-notes')
+        command(self.root, 'commit', '-qm', 'detach integrations')
+        command(self.root, 'tag', '-f', 'v0.5.0')
+        manifest = release.prepare(self.root, self.output, 'v0.5.0')
         self.assertEqual(manifest, release.load_release(self.output))
         self.assertEqual([a['minecraft'] for a in manifest['artifacts']], ['1.21.1', '26.1.2'])
         self.assertEqual(manifest['components']['tooling']['delivery'], 'bundled')
         self.assertEqual((self.output / 'release-notes.md').read_text(), 'New capability.\n')
-        self.assertEqual([a['addon'] for a in manifest['addons']], release.ADDONS)
-        self.assertEqual(manifest['schema'], 7)
+        self.assertEqual(manifest['addons'], [])
+        self.assertEqual(manifest['schema'], 8)
         self.assertEqual(manifest['components']['runtime']['version'], '0.21.2')
         self.assertEqual(manifest['components']['runtime']['abi'], 21)
         self.assertNotEqual(manifest['components']['runtime']['revision'], manifest['vm_revision'])
-        self.assertEqual(len((self.output / 'checksums.sha256').read_text().splitlines()), 11)
+        self.assertEqual(len((self.output / 'checksums.sha256').read_text().splitlines()), 5)
         self.assertEqual(manifest['development'][0]['sdk_version'], '9.2')
 
     def test_modified_sdk_prevents_publication(self):
@@ -291,18 +323,17 @@ class ReleaseTest(unittest.TestCase):
             self.prepared()
         self.assertFalse(self.output.exists())
 
-    def test_missing_addon_is_rejected_before_staging(self):
-        next((self.root / 'dist/1.21.1').glob('*sable*.jar')).unlink()
-        with self.assertRaises(FileNotFoundError):
-            release.prepare(self.root, self.output, 'v0.5.0')
-        self.assertFalse(self.output.exists())
+    def test_core_staging_ignores_missing_addon_archives(self):
+        next((self.root / "dist/1.21.1").glob("*sable*.jar")).unlink()
+        manifest = release.prepare(self.root, self.output, "v0.5.0")
+        self.assertEqual(manifest["addons"], [])
 
     def test_addon_guest_bundle_and_metadata_are_required(self):
         path = next((self.root / 'dist/1.21.1').glob('*sable*.jar'))
         with zipfile.ZipFile(path, 'w') as archive:
             archive.writestr('unrelated', b'data')
         with self.assertRaisesRegex(ValueError, 'addon metadata or Guest bundle'):
-            release.prepare(self.root, self.output, 'v0.5.0')
+            release.inspect_addon(path, 'sable', '1.0', '0.5.0')
         self.assertFalse(self.output.exists())
 
     def test_addon_identity_and_dependency_range_are_verified(self):
@@ -316,7 +347,7 @@ class ReleaseTest(unittest.TestCase):
                     archive.writestr('META-INF/compukters/addons/sable.cagb', b'addon fixture')
                     archive.writestr('META-INF/neoforge.mods.toml', metadata.replace(before, after))
                 with self.assertRaisesRegex(ValueError, error):
-                    release.prepare(self.root, self.output, 'v0.5.0')
+                    release.inspect_addon(path, 'sable', '1.0', '0.5.0')
         self.assertFalse(self.output.exists())
 
     def test_modified_addon_prevents_github_publication(self):
@@ -444,7 +475,25 @@ class ReleaseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'duplicate GitHub releases'):
                 release.GitHub().get('v0.5.0')
 
-    def test_github_publication_and_retry_preserve_assets(self):
+    def test_core_schema_rejects_an_injected_integration(self):
+        manifest = historical_release(self.root, self.output)
+        manifest['schema'] = 8
+        (self.output / 'release.json').write_text(json.dumps(manifest))
+        refresh_checksums(self.output)
+        with self.assertRaisesRegex(ValueError, 'missing or extra release addons'):
+            release.load_release(self.output)
+
+    def test_core_github_publication_and_retry_exclude_integrations(self):
+        manifest = release.prepare(self.root, self.output, 'v0.5.0')
+        client = GitHubFixture(manifest, self.output)
+        release.publish_github(self.output, client)
+        release.publish_github(self.output, client)
+        self.assertEqual({name for name in client.uploads if name.endswith('.jar')},
+                         {a['filename'] for a in manifest['artifacts']})
+        self.assertIn(manifest['development'][0]['filename'], client.uploads)
+        self.assertEqual(client.finished, 1)
+
+    def test_historical_github_publication_and_retry_preserve_assets(self):
         manifest, _ = self.prepared()
         client = GitHubFixture(manifest, self.output)
         release.publish_github(self.output, client)

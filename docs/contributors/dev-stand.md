@@ -38,10 +38,14 @@ Cosmonautics mod is included in that test runtime. Future Cosmonautics world tes
 
 The [boiler SCADA example](https://github.com/CertifiedBadIdeas/Compukters/tree/dev/examples/boiler-scada) uses Crafts & Additions liquid burners and the Connected kinetic battery.
 
-For an interactive client from the repository root:
+The optional stand uses the sibling `Compukters-Addons` checkout. For another location pass
+`-PaddonsCheckout=/absolute/path/to/Compukters-Addons` to the stand build.
+Start an interactive client from the repository root with these commands.
 
 ```sh
-git submodule update --init --recursive
+git submodule update --init host/compukter-vm
+# Once, if the sibling checkout is missing
+git clone https://github.com/CertifiedBadIdeas/Compukters-Addons.git ../Compukters-Addons
 ./gradlew stageAddonDevelopmentDependencies
 cd addons/dev
 ./gradlew runClient
@@ -95,17 +99,17 @@ Run these verification/development commands from `addons/dev` with Gradle on JDK
 ./gradlew-sandbox-dev-parallel runServer
 ```
 
-`verifyAddons` checks all standalone addons, verifies that their development archives contain only their own
+`verifyAddons` checks the five selected modules, verifies that their development archives contain only their own
 implementation, and checks the complete pinned physics mod set through `verifyPhysicsMods` plus the separate
 GameTest runtime. Every client/server launch performs the full physics-set check; GameTest launches check their
 separate runtime set. The common GameTest server loads complete test archives instead of the
 ordinary addon archives, registering the Create, Sable, Propulsion and development lifecycle
 scenarios together. Client and ordinary server runs load the ordinary archives. Each archive is built
-by its owning included Gradle build. The empty Cosmonautics addon loads only in ordinary client/server runs and
+by its Gradle module. The empty Cosmonautics addon loads only in ordinary client/server runs and
 adds no GameTest scenarios. Addon Guest bundles use the current workspace SDK tooling and platform bundle,
 so launches do not mix a stale published compiler with the base mod from this checkout.
 
-To add another independent addon, include its build in `settings.gradle.kts`, add its stable development archive to
+To add another independent addon, add its module to the selection in `settings.gradle.kts`, add its stable development archive to
 the map in `build.gradle.kts`, and declare its upstream runtime dependencies here. Add a GameTest archive only when
 its upstream mods support the test server's world setup. The addon keeps its
 own standalone checks, test registration and metadata. The shared stand owns only launch and verification composition.

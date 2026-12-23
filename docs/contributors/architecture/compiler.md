@@ -16,7 +16,7 @@ permalink: /ARCHITECTURE/compiler/
 
 Built-in Guest Kotlin declarations are authored in `guest-platform` as separately versioned modules. Its build
 produces only the canonical base platform bundle consumed by both compilation and IDE analysis. Optional integrations
-own and build their Guest declarations as addon bundles against that base; `addons/create`, `addons/sable` and `addons/propulsion` own independent integration bundles.
+own and build their Guest declarations as addon bundles against that base; `Compukters-Addons/create`, `Compukters-Addons/sable` and `Compukters-Addons/propulsion` own independent integration bundles.
 The public `ru.lazyhat.compukters.addon` Gradle plugin resolves an isolated builder, base bundle, Minecraft-independent
 host API, and thin target adapter from one independently versioned SDK release by Maven coordinate. The SDK version
 changes with its public compatibility boundary rather than every Compukters release. The plugin derives the wire

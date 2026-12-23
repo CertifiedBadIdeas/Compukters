@@ -10,12 +10,11 @@ Runtime bundles before preparing a release directory.
 `release.py prepare --tag vX.Y.Z --output build/release` requires the version tag
 at HEAD, a clean pinned checkout, a released changelog section, both official-name
 JARs and bundled tooling plus Linux/Windows natives. The output directory must be
-new. Sources are the exact named JARs under `dist/<minecraft>/`, produced by
-`./gradlew-sandbox-dev-parallel-summary -p addons/dev collectReleaseDistributionJars`.
-After collection, run the GitHub-only addon step in `.github/workflows/release.yml` to stage Connected and Aeronautics.
+new. Sources are the exact named JARs under `dist/<minecraft>/`, copied from
+`build/distribution/` after `stageReleaseDistributionModJars`.
 Run `packageAddonDevelopmentDependencies` in the same clean tagged checkout as well.
 It creates `build/distribution/compukters-addon-development-X.Y.Z.zip`.
-The inventory records both NeoForge targets, six addons (Create, CreateAddition, Sable, Propulsion, Connected and Aeronautics) and this SDK archive.
+The inventory records both NeoForge targets and this SDK archive.
 
 `release.py verify --directory build/release` validates the staged files against
 the inventory and checksums. `release.py modrinth --directory build/release`
@@ -24,7 +23,7 @@ versions for conflicts before any upload and resumes missing targets on retry.
 There is no automatic POST retry after an ambiguous transport failure: rerun the
 command to reconcile remote versions first.
 
-## Inventory schema 7
+## Inventory schema 8
 
 `release.json` has `schema`, `repository`, `modrinth_project`, `tag`, `version`,
 `revision`, `vm_revision`, `components`, `artifacts`, `addons`, and `development`. Revisions identify the
@@ -40,10 +39,7 @@ native compatibility is determined by ABI rather than package revision.
 Each artifact records its basename, Minecraft version, loader, Modrinth version
 number, byte length, SHA-256/SHA-512 digests, and `distribution: bundled`.
 `release-notes.md` contains only the current changelog section; `checksums.sha256`
-covers the inventory, notes, all eight JARs and the SDK ZIP. Addons have independent `x.y` versions;
-their entries record addon identity, target Compukters line, Minecraft version,
-loader, filename, byte length and SHA-256/SHA-512. Their packaged mod identity,
-Guest bundle and Compukters dependency range are verified before staging.
+covers the inventory, notes, both JARs and the SDK ZIP. The `addons` array must be empty.
 The `development` entry records the SDK version, archive filename, byte length and hashes.
 New SDKs use `contract.patch` (for example, `9.0`). The plugin marker, plugin, tooling, APIs and
 platform bundle use that exact coordinate. The SDK ZIP filename and both development JARs keep
@@ -51,10 +47,8 @@ the three-part Compukters version. Verification accepts historical `0.x.y` SDK c
 when reading an existing inventory. See the [SDK version policy](../../docs/developers/addon-development.md#sdk-versions).
 The SDK ZIP contains a file Maven repository with the plugin marker, plugin, compiler tooling, platform bundle,
 host contracts, both adapters and both development mod JARs, plus metadata, licenses and shared tag-only addon release tools.
-GitHub receives all eight JARs and the SDK; Modrinth receives the two base-mod artifacts,
-and CurseForge receives both base-mod JARs and all four selected addon JARs. Cosmonautics
-remains available in local development collections but is excluded from this release.
-Schema 7 stores Markdown from `config/addon-notes/<addon>/<addonVersion>.md` in the
+GitHub receives both JARs and the SDK. CurseForge and Modrinth receive the two core JARs.
+Historical schema 7 stores Markdown from `config/addon-notes/<addon>/<addonVersion>.md` in the
 `changelog` field of each CurseForge addon entry. This keeps the text covered by the inventory
 checksum and available to the upload job without checking out addon sources.
 Schema 6 adds Connected and Aeronautics for GitHub only. Schema 5 adds CreateAddition to the ordered addon set. Readers accept schema 4 with the
@@ -72,7 +66,7 @@ missing files, and publish only the complete release. It never uses `--clobber`.
 ## CurseForge
 
 `curseforge.py publish --directory build/release` submits both base JARs to
-project `1528063` and the four addon JARs to their reviewed projects using `CURSEFORGE_TOKEN`
+project `1528063` using `CURSEFORGE_TOKEN`
 (author upload API) and the authenticated
 `gh` CLI (read contents, write deployments). Destination and loader mapping are
 fixed in reviewed source. Schemas 5 through 7 upload six JARs. Schemas 5 and 6 retain the original shared notes for journal retries.
@@ -80,7 +74,7 @@ Schemas 1–4 retain base-only CurseForge
 publication so recovery never introduces new addon submissions. Each upload uses
 markdown notes, release type `release` and exact `gameVersionNames` for its Minecraft
 target plus NeoForge, Client and Server. The API names are preflighted before any intent.
-Addon destinations are Create `1746054`, CreateAddition `1746058`, Sable `1746063` and Propulsion `1746068`.
+Historical addon destinations are Create `1746054`, CreateAddition `1746058`, Sable `1746063` and Propulsion `1746068`.
 Each addon requires Compukters and its upstream mod through CurseForge `requiredDependency` relations;
 relation `projectID` values are JSON integers, as required by the upload API validator.
 CreateAddition and Propulsion also require Create. Propulsion targets Create Propulsion: Simulated (`1522736`),
@@ -123,7 +117,7 @@ for complete verification evidence; the current build must not be described as f
 `ci.py` admits complete same-commit verification evidence for the branch/tag workflow.
 `resolve` selects only same-repository push runs with a successful full verification job and one
 nonexpired `mod-verified-<commit>` artifact. Runs are serialized by commit SHA, including simultaneous
-branch and tag pushes. `stage` records the admitted production archives (six for snapshots, eight for tags) and exact source/component
+branch and tag pushes. `stage` records the admitted production archives (two for both snapshots and tags) and exact source/component
 identity in `verification.json`; `verify` checks both identity and the actual archives again.
 
 Untagged archives retain the normal `-SNAPSHOT` product version. Their full checks can be reused by the tag,

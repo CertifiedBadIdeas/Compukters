@@ -6,8 +6,7 @@
 
 Write Kotlin projects, compile and deploy programs, automate redstone, and display output in the world. Optional
 Create, Sable and Propulsion addons connect computers to machinery and construction physics on Minecraft 1.21.1.
-[Compukters: Orbitalis](https://github.com/CertifiedBadIdeas/Compukters-orbitalis), pinned at
-`addons/orbitalis`, provides celestial observations and ship-transfer integration for Orbitalis.
+[Compukters: Orbitalis](https://github.com/CertifiedBadIdeas/Compukters-Addons/tree/main/orbitalis) provides celestial observations and ship-transfer integration for Orbitalis.
 It is optional and builds separately; the base mod does not depend on Orbitalis.
 The base mod supports Minecraft **1.21.1 / Java 21** and **26.1.2 / JDK 25** with NeoForge.
 
@@ -28,8 +27,8 @@ current development features.
 ## Repository
 
 Minecraft-independent Kotlin modules live in `modules/common`; Minecraft code and version adapters live in
-`modules/minecraft`. The pinned Rust VM is the `host/compukter-vm` submodule. Independent addons and the combined
-physics development stand live under `addons/`. The Jekyll Wiki sources live in `docs/`.
+`modules/minecraft`. The pinned Rust VM is the `host/compukter-vm` submodule. Official integrations live in
+[Compukters-Addons](https://github.com/CertifiedBadIdeas/Compukters-Addons). The optional development stand lives under `addons/dev`. The Jekyll Wiki sources live in `docs/`.
 
 Contributors should read [AGENTS.md](AGENTS.md). Architecture-scale work is tracked through
 [GitHub issues](https://github.com/CertifiedBadIdeas/Compukters/issues) and the repository roadmap.

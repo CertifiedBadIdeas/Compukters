@@ -293,7 +293,7 @@ Addon host handlers report failures with a broad `HostFailureKind` and a non-emp
 The kind remains suitable for runtime classification; the producer-owned detail is diagnostic text and is not a stable
 programmatic identifier.
 
-The independent `addons/propulsion` build owns named Creative Thruster and Creative Vector Thruster control and its
+The independent `Compukters-Addons/propulsion` build owns named Creative Thruster and Creative Vector Thruster control and its
 `propulsion.api` Guest module.
 It depends on upstream Propulsion/Create/Sable types, without depending on other Compukters addon implementations.
 Commands and observations execute through the existing server-thread addon request boundary; physics and VM cadence

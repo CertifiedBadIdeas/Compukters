@@ -34,10 +34,8 @@ worktree still places the new checkout under the main workspace. It does not fet
 Choose additional modules or create a task in an already initialized submodule repository:
 
 ```sh
-./worktree-task feat/create-support --submodule addons/create
 ./worktree-task chore/addon-integration --all-submodules
 ./worktree-task fix/vm-execution --repo host/compukter-vm
-./worktree-task fix/create-addon --repo addons/create
 ```
 
 Submodule tasks start from local `main` and use names such as `.worktrees/host-compukter-vm--fix-vm-execution`.
@@ -108,17 +106,16 @@ updated local base.
 ## Reviewing textures and block models
 
 Keep visual candidates in their task worktree until the user approves their final in-client appearance.
-For standalone addon builds such as Create, initialize the addon with `worktree-task --submodule addons/create`,
-run doctor and stage the addon SDK if absent. Build/test the candidate before launching its client:
+Use a separate Compukters-Addons worktree for the module. Set `ADDONS` to its absolute path.
 
 ```bash
 ./gradlew-sandbox-dev-parallel-summary stageAddonDevelopmentDependencies
-./gradlew-sandbox-dev-parallel-summary -p addons/create test lintKotlin verifyProductionJar
-./visual-preview --addon create run --scenario 'Compare both rings, both flow states, pipe ends and item'
+./gradlew-sandbox-dev-parallel-summary -p "$ADDONS" -Paddon=create -PcompuktersWorkspace="$PWD" :create:build
+./visual-preview --addons-checkout "$ADDONS" --addon create run --scenario 'Compare both rings, both flow states, pipe ends and item'
 ```
 
 The helper supports addon projects with `runClient`, `src/main/resources` and `build/resources/main`.
-It refuses to launch from the main checkout. Its client uses `<task-checkout>/addons/create/run/client`;
+It refuses to launch from the main checkout. Its client uses `$ADDONS/create/run/client`;
 create a disposable creative flat world there, keeping normal user saves untouched. For later launches,
 add `--world 'Pump Preview'` to open an existing isolated world directly. Compare the candidate beside its
 original counterpart, horizontal/vertical orientations, both states, all visible sides, inventory item,
@@ -172,14 +169,11 @@ To collect the production mod JARs and first-party addons in one workspace folde
 ```bash
 ./gradlew-sandbox-dev-parallel-summary -p addons/dev collectDistributionJars
 # Clean exact-tag universal release using the pinned downloadable Runtime bundles:
-./gradlew-sandbox-dev-parallel-summary -p addons/dev collectReleaseDistributionJars
+./gradlew-sandbox-dev-parallel-summary stageReleaseDistributionModJars
 ```
 
-The task builds and verifies the archives before synchronizing `dist/`: `1.21.1/` contains Compukters plus the
-Create, Sable and Propulsion addons; `26.1.2/` contains Compukters. Re-running removes stale distribution files.
-`collectDistributionJars` builds Rust locally and packages the configured local native platform.
-`collectReleaseDistributionJars` downloads the pinned Linux/Windows Runtime bundles and runs both clean tagged
-release gates before collecting the same mod/addon layout. Full candidate verification remains a separate step.
+The optional development stand collects the local mod and five integrations in `dist/`.
+The tagged core task stages only the two core JARs in `build/distribution/`.
 Third-party mods required by addons must be installed separately.
 
 Minecraft-independent Gradle modules are grouped beneath `modules/common`, while

@@ -27,10 +27,25 @@ jobs:
         with:
           ref: v0.6.0
           path: build/docs-release-checkout
-      - name: Checkout pinned addon API sources
+      - name: Select documentation sources
+        id: integrations
         run: |
-          git submodule update --init addons/create addons/sable addons/propulsion
-          git -C build/docs-release-checkout submodule update --init addons/create addons/sable addons/propulsion
+          echo "revision=$(cat config/docs-addons-revision)" >> "$GITHUB_OUTPUT"
+          echo "ORG_GRADLE_PROJECT_addonsCheckout=$GITHUB_WORKSPACE/build/docs-addons" >> "$GITHUB_ENV"
+      - name: Checkout addon sources and imported history
+        uses: actions/checkout@v4
+        with:
+          repository: CertifiedBadIdeas/Compukters-Addons
+          ref: ${{ steps.integrations.outputs.revision }}
+          path: build/docs-addons
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore historical API inputs from imported commits
+        run: |
+          for addon in create sable propulsion; do
+            pin=$(git -C build/docs-release-checkout rev-parse "HEAD:addons/$addon")
+            git -C build/docs-addons worktree add --detach "$GITHUB_WORKSPACE/build/docs-release-checkout/addons/$addon" "$pin"
+          done
       - name: Verify documentation tooling
         run: python3 -m unittest discover -s docs/_tools
       - name: Stage syntax palettes

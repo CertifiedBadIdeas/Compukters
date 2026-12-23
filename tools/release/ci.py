@@ -75,17 +75,8 @@ def effective_version(root):
 
 
 def expected_archives(root, effective):
-    version = identity(root)['version']
-    archives = [(f'compukters-{minecraft}-neoforge-{effective}.jar', minecraft)
-                for minecraft, _, _ in release.TARGETS]
-    line = '.'.join(version.split('.')[:2])
-    # Snapshot collections do not run the tag-only GitHub addon build.
-    addons = release.ADDONS if effective == version else release.SCHEMA_5_ADDONS
-    for addon in addons:
-        addon_version = release.properties(root / 'addons' / addon / 'gradle.properties')['addonVersion']
-        release.require(re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)', addon_version), 'invalid addon version')
-        archives.append((f'compukters-{addon}-1.21.1-neoforge-{line}-{addon_version}.jar', '1.21.1'))
-    return archives
+    return [(f'compukters-{minecraft}-neoforge-{effective}.jar', minecraft)
+            for minecraft, _, _ in release.TARGETS]
 
 
 def inspect_archives(root, directory, effective):
@@ -96,21 +87,16 @@ def inspect_archives(root, directory, effective):
     for index, (filename, _) in enumerate(expected):
         path = directory / filename
         hashes = release.digests(path)
-        if index < len(release.TARGETS):
-            component = release.inspect_bundled(path, release.TARGETS[index][2])
-            selected = release.inspect_runtime(path)
-            release.require(tooling is None or tooling == component, 'tooling differs across targets')
-            release.require(native is None or native == selected, 'Runtime differs across targets')
-            tooling, native = component, selected
-            with zipfile.ZipFile(path) as archive:
-                metadata = tomllib.loads(archive.read('META-INF/neoforge.mods.toml').decode())
-            mods = metadata.get('mods', [])
-            release.require(len(mods) == 1 and mods[0].get('modId') == 'compukters'
-                            and mods[0].get('version') == effective, 'CI archive product identity differs')
-        else:
-            addon = release.ADDONS[index - len(release.TARGETS)]
-            addon_version = release.properties(root / 'addons' / addon / 'gradle.properties')['addonVersion']
-            release.inspect_addon(path, addon, addon_version, identity(root)['version'])
+        component = release.inspect_bundled(path, release.TARGETS[index][2])
+        selected = release.inspect_runtime(path)
+        release.require(tooling is None or tooling == component, 'tooling differs across targets')
+        release.require(native is None or native == selected, 'Runtime differs across targets')
+        tooling, native = component, selected
+        with zipfile.ZipFile(path) as archive:
+            metadata = tomllib.loads(archive.read('META-INF/neoforge.mods.toml').decode())
+        mods = metadata.get('mods', [])
+        release.require(len(mods) == 1 and mods[0].get('modId') == 'compukters'
+                        and mods[0].get('version') == effective, 'CI archive product identity differs')
         records.append({'filename': filename, 'bytes': path.stat().st_size, 'hashes': hashes})
     selected = identity(root)['runtime_release']
     release.require(native['version'] == selected['version'] and native['revision'] == selected['vmCommit'],

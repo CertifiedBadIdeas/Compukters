@@ -74,7 +74,7 @@ class PreviewTest(unittest.TestCase):
 
     def test_run_preserves_world_spaces_and_escapes_groovy_interpolation(self):
         (self.project / 'build.gradle.kts').touch()
-        (self.project / '.git').touch()
+        (self.project.parent / '.git').touch()
         name = 'Pump $preview "world"'
         world = self.project / 'run/client/saves' / name
         world.mkdir(parents=True)
@@ -82,14 +82,15 @@ class PreviewTest(unittest.TestCase):
         with patch.object(preview, 'ROOT', self.root), \
                 patch.object(preview, 'git', return_value=str(self.root.parent / '.git')), \
                 patch.object(preview, 'identity', return_value={}), \
-                patch.object(preview.sys, 'argv', ['visual-preview', 'run', '--world', name, '--scenario', 'Inspect rings']), \
+                patch.object(preview.sys, 'argv', ['visual-preview', '--addons-checkout', str(self.project.parent), 'run', '--world', name, '--scenario', 'Inspect rings']), \
                 patch.object(preview.subprocess, 'call', return_value=0) as runner:
             self.assertEqual(0, preview.main())
         command = runner.call_args.args[0]
         script = Path(command[command.index('--init-script') + 1])
         self.assertTrue(script.is_absolute())
         self.assertIn('\\$preview', script.read_text())
-        self.assertEqual('runClient', command[-1])
+        self.assertIn('-Paddon=create', command)
+        self.assertEqual(':create:runClient', command[-1])
 
     def test_evidence_label_cannot_escape_directory(self):
         with self.assertRaises(ValueError):

@@ -17,10 +17,10 @@ Stop the running program with **Ctrl+C** in the terminal. The last image remains
 To verify compilation against a local real-addon bundle after staging the workspace SDK:
 
 ```sh
-# From addons/create:
-./gradlew-sandbox-dev-parallel-summary assembleCompuktersAddon
+# From Compukters-Addons:
+./gradlew -Paddon=create :create:assembleCompuktersAddon
 # From the Compukters workspace, supply the absolute bundle path:
-./gradlew-sandbox-dev-parallel-summary :compiler-k2:compileCreateScadaExample -PcompuktersCreateGuestApiBundle=/absolute/path/addons/create/build/compukters-addon/compukters-create.cagb
+./gradlew-sandbox-dev-parallel-summary :compiler-k2:compileCreateScadaExample -PcompuktersCreateGuestApiBundle=/absolute/path/Compukters-Addons/create/build/compukters-addon/create.cagb
 ```
 
 Run the addon build and parent checks sequentially: the addon composite build also uses the parent's build outputs.

@@ -7,7 +7,9 @@ import sys
 import tempfile
 import unittest
 
-from build_versioned_docs import compose, rewrite_url
+from unittest.mock import patch
+
+from build_versioned_docs import compose, prepare, rewrite_url
 
 
 class VersionedDocumentationTest(unittest.TestCase):
@@ -34,6 +36,25 @@ class VersionedDocumentationTest(unittest.TestCase):
                          'guest-api/create/index.html', 'guest-api/sable/index.html', 'guest-api/propulsion/index.html'):
                 self.page(version, page, version + ' content')
         self.output = self.root / 'published'
+
+    def test_nightly_addon_links_require_the_pinned_collection(self):
+        checkout = self.root / 'Compukters'
+        (checkout / 'config').mkdir(parents=True)
+        (checkout / 'docs').mkdir()
+        (checkout / 'docs/_config.yml').write_text('baseurl: /Compukters\n')
+        pin = 'c' * 40
+        (checkout / 'config/docs-addons-revision').write_text(pin + '\n')
+        addons = checkout.parent / 'Compukters-Addons'
+        with patch('build_versioned_docs.git', return_value='b' * 40):
+            with self.assertRaisesRegex(ValueError, 'documentation revision'):
+                prepare(checkout, self.output, 'nightly', '/Compukters')
+        with patch('build_versioned_docs.git', side_effect=lambda path, *_: pin if path == addons else 'b' * 40):
+            prepare(checkout, self.output, 'nightly', '/Compukters')
+        metadata = json.loads((self.output / '.documentation-version.json').read_text())
+        repo = 'https://github.com/CertifiedBadIdeas/Compukters'
+        expected = f'{repo}-Addons/blob/{pin}/create/src/Guest.kt'
+        for link in ('/blob/dev/addons/create/', '-Addons/blob/main/create/'):
+            self.assertEqual(expected, rewrite_url(repo + link + 'src/Guest.kt', metadata))
 
     def page(self, version, page, content):
         target = self.sites[version] / page

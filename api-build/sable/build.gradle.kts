@@ -13,9 +13,9 @@ repositories {
 }
 
 val sableSources = rootProject.layout.projectDirectory.dir("../build/generated/sources/addonDocumentation/sable/kotlin")
-val addonVersion = providers.fileContents(rootProject.layout.projectDirectory.file("../addons/sable/gradle.properties")).asText.map { properties ->
+val addonVersion = providers.fileContents(rootProject.layout.projectDirectory.dir(providers.gradleProperty("addonsCheckout").orElse("../../Compukters-Addons").get()).file("sable/gradle.properties")).asText.map { properties ->
     Regex("(?m)^addonVersion\\s*=\\s*(\\S+)").find(properties)?.groupValues?.get(1)
-        ?: error("Missing addonVersion in addons/sable/gradle.properties")
+        ?: error("Missing addonVersion in sable/gradle.properties")
 }
 
 dokka {

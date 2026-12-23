@@ -92,7 +92,7 @@ tests `inline_records_copy_nested_values_without_snapshot_or_vector_allocations`
 `record_admission_requires_runtime_and_exact_nested_layout`,
 `record_allocation_failure_is_budgeted_bounded_and_releases_unpublished_storage` and
 `other_task_responses_do_not_replace_an_incomplete_record_frame`, plus
-[`SableObservationGameTests`](https://github.com/CertifiedBadIdeas/Compukters-sable/blob/main/src/gameTest/kotlin/ru/lazyhat/compukters/integration/sable/SableObservationGameTests.kt),
+[`SableObservationGameTests`](https://github.com/CertifiedBadIdeas/Compukters-Addons/blob/main/sable/src/gameTest/kotlin/ru/lazyhat/compukters/integration/sable/SableObservationGameTests.kt),
 scenario `computerAssemblyAndReturn`, compiling and executing the typed Guest API through JNI.
 
 ### Program-owned addon resources
@@ -117,9 +117,9 @@ assembly release digital input. Upstream Propulsion retains Float precision and 
 atmosphere and obstruction behavior.
 
 **Evidence:**
-[`CreativeThrusterGameTests`](https://github.com/CertifiedBadIdeas/Compukers-propulsion/blob/main/src/gameTest/kotlin/ru/lazyhat/compukters/integration/propulsion/CreativeThrusterGameTests.kt),
+[`CreativeThrusterGameTests`](https://github.com/CertifiedBadIdeas/Compukters-Addons/blob/main/propulsion/src/gameTest/kotlin/ru/lazyhat/compukters/integration/propulsion/CreativeThrusterGameTests.kt),
 `guestControlLifetime` and `multiblockAssemblyClearsControl` compile and run real Guest programs through JNI.
-See the [addon README](https://github.com/CertifiedBadIdeas/Compukers-propulsion/blob/main/README.md).
+See the [addon README](https://github.com/CertifiedBadIdeas/Compukters-Addons/blob/main/propulsion/README.md).
 
 ### Creative Vector Thruster control
 
@@ -147,7 +147,7 @@ timing and the pinned upstream world-axis convention; instance orbital motion di
 `:compiler-k2:compileSpaceTelemetryExample` and `:compiler-k2:compileOrbitalProgradeExample`, and
 `testKotlinOrbitalPointingVmConformance` for the shipped example's pure feedback logic. Real world telemetry and
 pointing convergence remain a separate manual scenario; orbital insertion is not provided by these examples.
-See [Cosmonautics addon](https://github.com/CertifiedBadIdeas/Compukters-cosmonautics/blob/main/README.md)
+See [Cosmonautics addon](https://github.com/CertifiedBadIdeas/Compukters-Addons/blob/main/cosmonautics/README.md)
 and the workspace `examples/orbital-prograde/README.md`.
 The pinned upstream coordinate, region-motion and transfer constraints are recorded in
 [orbital navigation](orbital-navigation.md); returning to a surface pad requires additional navigation data.

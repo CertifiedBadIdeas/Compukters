@@ -28,13 +28,26 @@ def prepare(checkout: Path, output: Path, version: str, baseurl: str) -> None:
         raise ValueError('Release documentation must use its exact version tag')
     source_rewrites = {}
     repository_url = 'https://github.com/CertifiedBadIdeas/Compukters'
+    collection = repository_url + '-Addons'
+    revision_file = checkout / 'config/docs-addons-revision'
+    if revision_file.is_file():
+        pinned = revision_file.read_text().strip()
+        addons = checkout / 'build/docs-addons'
+        if not addons.is_dir():
+            addons = checkout.parent / 'Compukters-Addons'
+        if not re.fullmatch('[0-9a-f]{40}', pinned) or git(addons, 'rev-parse', 'HEAD') != pinned:
+            raise ValueError('Compukters-Addons checkout does not match the documentation revision')
+        source_rewrites[f'{collection}/blob/main/'] = f'{collection}/blob/{pinned}/'
+        source_rewrites[f'{collection}/tree/main/'] = f'{collection}/tree/{pinned}/'
     for addon in ('create', 'sable', 'propulsion'):
-        pinned = git(checkout, 'ls-tree', 'HEAD', f'addons/{addon}').split()[2]
-        if git(checkout / 'addons' / addon, 'rev-parse', 'HEAD') != pinned:
-            raise ValueError(f'{addon} checkout does not match its pinned revision')
-        remote = git(checkout, 'config', '-f', '.gitmodules', '--get', f'submodule.addons/{addon}.url')
-        remote = remote.removesuffix('.git').replace('git@github.com:', 'https://github.com/')
-        source_rewrites[f'{repository_url}/blob/dev/addons/{addon}/'] = f'{remote}/blob/{pinned}/'
+        if revision_file.is_file():
+            target = f'{collection}/blob/{pinned}/{addon}/'
+        else:
+            historical = git(checkout, 'rev-parse', f'HEAD:addons/{addon}')
+            if git(checkout / 'addons' / addon, 'rev-parse', 'HEAD') != historical:
+                raise ValueError(f'{addon} checkout does not match its pinned revision')
+            target = f'{collection}/blob/{historical}/'
+        source_rewrites[f'{repository_url}/blob/dev/addons/{addon}/'] = target
     source_rewrites[f'{repository_url}/blob/dev/'] = f'{repository_url}/blob/{revision}/'
     if output.exists():
         raise ValueError(f'Staging destination already exists: {output}')

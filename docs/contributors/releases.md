@@ -9,26 +9,14 @@ permalink: /RELEASES/
 
 The `Mod release` workflow runs only for pushed `v*` tags and builds the autonomous NeoForge JARs for
 Minecraft 1.21.1 and 26.1.2. Each contains its tooling carrier and both Linux and
-Windows natives. The workflow collects these and the Create, CreateAddition, Sable, Propulsion, Connected and Aeronautics
-addon JARs into `dist/`, grouped by Minecraft version, and preserves that layout
-as an Actions artifact. GitHub Releases receives all eight JARs, release notes, a versioned
+Windows natives. GitHub Releases receives both core JARs, release notes, a versioned
 composition inventory, SHA-256 checksums, and `compukters-addon-development-X.Y.Z.zip`.
 The SDK archive supplies development dependencies for standalone addon builds without a separate hosted Maven repository. Modrinth receives one version per
 Minecraft target in the existing [Compukters project](https://modrinth.com/mod/compukters),
 ID `xriOD3eh`. CurseForge receives the same two base-mod JARs in project `1528063`,
 with separate Minecraft 1.21.1 and 26.1.2 releases marked for NeoForge, Client and Server.
-CurseForge also receives the four addon JARs for Minecraft 1.21.1:
-
-| Addon | Project ID |
-| --- | --- |
-| Create | `1746054` |
-| CreateAddition | `1746058` |
-| Sable | `1746063` |
-| Propulsion | `1746068` |
-
-Addon files declare Compukters and the corresponding upstream mods as required dependencies.
-Propulsion depends on Create Propulsion: Simulated, not the original 1.20.1 project.
-The SDK remains GitHub-only. Cosmonautics is excluded from this release; local development collections retain it.
+The SDK remains GitHub-only. Each integration has its own release tag and notes in
+[Compukters-Addons](https://github.com/CertifiedBadIdeas/Compukters-Addons).
 
 ## Configure publication
 
@@ -36,7 +24,7 @@ Create the GitHub environment `mod-release`. Add `MODRINTH_TOKEN` as an environm
 secret or repository secret, using a Modrinth token allowed to create versions in
 the Compukters project. Add `CURSEFORGE_TOKEN` in the same environment or as a
 repository secret, using an author upload token with access to CurseForge project
-`1528063` and all four addon projects listed above. Generate it through the [CurseForge author API token settings](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-api).
+`1528063`. Generate it through the [CurseForge author API token settings](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-api).
 Never put either token in source, workflow inputs or command-line arguments. For example,
 use GitHub's environment settings or `gh secret set CURSEFORGE_TOKEN --env mod-release
 --repo CertifiedBadIdeas/Compukters` and enter the value through its secure prompt.
@@ -63,8 +51,8 @@ and cannot be used with these transports. Tagged packaging validates the identit
 contents of both Linux and Windows bundles.
 Check the selected version and commit against `config/runtime-release.properties` when preparing a candidate.
 Both mod JARs record the selected native release at `META-INF/compukters/runtime.properties`.
-Inventory schema 7 includes separate CurseForge addon notes. Connected and Aeronautics remain GitHub-only. It records the packaged Runtime revision
-separately from the source submodule revision. The transfer tool retains readers for inventories 1 through 6 when resuming their publication.
+Inventory schema 8 has an empty `addons` array. It records the packaged Runtime revision
+separately from the source submodule revision. The transfer tool retains readers for inventories 1 through 7 when resuming their publication.
 
 ## Prepare and validate a candidate
 
@@ -79,18 +67,16 @@ run `bumpAfterRelease` to start the next development minor; for example, `0.5.0`
 2. Run `verifyLocalFull` on that exact candidate before release preparation is
    declared complete. Use the existing release tasks to create the local tag;
    `tagRelease` creates `vX.Y.Z` without changing the version.
-3. Run `./gradlew-sandbox-dev-parallel-summary -p addons/dev collectReleaseDistributionJars :Compukters:packageAddonDevelopmentDependencies`
-   on the clean exact tag. It downloads and admits the pinned published Runtime bundles,
-   runs both `buildReleaseUniversalJar` gates, verifies the addon archives and collects
-   the first six JARs into `dist/`. Then run the GitHub-only addon step from `.github/workflows/release.yml`
-   to verify and stage Connected and Aeronautics. For local Rust builds use `collectDistributionJars` instead.
+3. Follow the Runtime and SDK staging steps in `.github/workflows/release.yml` on the clean exact tag.
+   Run `stageReleaseDistributionModJars` and then `packageAddonDevelopmentDependencies`.
+   Copy the two Minecraft version directories from `build/distribution/` into `dist/`.
 4. Push the candidate branch and its `vX.Y.Z` tag. Only the tag starts the release workflow;
    ordinary branch pushes and pull requests do not start mod CI.
 
 Local non-interactive commands use `./gradlew-sandbox-dev-parallel-summary` with
 JDK 25 selected. GitHub Actions uses standard `./gradlew` with live output and
-`--no-daemon --parallel --max-workers=2`. The runner installs JDK 21/25, downloads the exact Linux/Windows Runtime bundles, stages the addon SDK using those
-published natives, and then builds the eight stable JARs and the addon SDK archive.
+`--no-daemon --parallel --max-workers=2`. The runner installs JDK 21/25, downloads the exact Linux/Windows Runtime bundles, builds the two stable JARs and the addon SDK archive using those
+published natives.
 This path neither installs a Rust toolchain nor fetches Cargo dependencies: the native Runtime is already published.
 
 CI tests are temporarily disabled. It does not run `verifyLocalFull`, JVM/Rust tests, GameTests,
@@ -100,7 +86,7 @@ native bundle identity and release inventory checks remain enabled. This build e
 and publication evidence; it does not establish full test coverage or native execution evidence.
 Local full verification and the complete tagged gates above remain available for release preparation.
 
-The build uploads eight JARs, the SDK ZIP, release notes, inventory and checksums as one Actions artifact retained
+The build uploads two JARs, the SDK ZIP, release notes, inventory and checksums as one Actions artifact retained
 for seven days. Runs for the same tag are queued without cancellation. There is no branch verification
 artifact to reuse in this temporary tag-only workflow.
 
@@ -137,10 +123,6 @@ make a retry pass. A changed release requires a new version.
 
 CurseForge submissions use the [author upload API](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-api)
 and the verified inventory. The two base JARs use the current section of `docs/CHANGELOG.md`.
-For each of the four CurseForge addons, write Markdown in `config/addon-notes/<addon>/<addonVersion>.md`
-before tagging. For example, Propulsion 4.0 uses `config/addon-notes/propulsion/4.0.md`.
-Use the version in the addon's `gradle.properties`. Keep notes specific to that version, including any
-migration steps. An unchanged addon version reuses its notes. Missing or blank notes stop staging.
 The tool checks the available
 Minecraft/NeoForge/environment names before uploading. A returned file ID means
 **accepted for processing**, not approved or visible; check the project's author

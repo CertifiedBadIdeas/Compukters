@@ -65,8 +65,14 @@ class Uploads:
 class TransferTest(unittest.TestCase):
     setUp = fixtures.ReleaseTest.setUp
 
-    def prepared(self):
+    def test_core_release_only_uploads_two_mod_jars(self):
         manifest = release.prepare(self.root, self.output, 'v0.5.0')
+        client = Uploads()
+        curseforge.publish(self.output, client, MemoryJournal(manifest))
+        self.assertEqual([name for _, name, _ in client.files], [a['filename'] for a in manifest['artifacts']])
+
+    def prepared(self):
+        manifest = fixtures.historical_release(self.root, self.output)
         return manifest, Uploads(), MemoryJournal(manifest)
 
     def test_submits_six_jars_to_five_projects_with_exact_metadata_and_skips_retry(self):

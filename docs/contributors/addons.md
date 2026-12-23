@@ -8,18 +8,18 @@ permalink: /ADDON-CONTRIBUTING/
 
 # Maintain first-party addons
 
-Create, Sable and Propulsion are independent Gradle builds under `addons/`. Their integration code, Guest declarations,
+Create, Sable and Propulsion are modules of [Compukters-Addons](https://github.com/CertifiedBadIdeas/Compukters-Addons). Their integration code, Guest declarations,
 ABI locks and tests belong to the owning addon. Use the [all-addon stand]({{ '/DEV-STAND/' | relative_url }}) to verify
 behavior with the complete pinned physics runtime. For a new third-party mod, start with the
 [public addon SDK]({{ '/ADDON-DEVELOPMENT/' | relative_url }}).
 
 ## Create
 
-Run from `addons/create` with Gradle on JDK 25 and a Java 21 toolchain:
+Run from `Compukters-Addons` with Gradle on JDK 25 and a Java 21 toolchain:
 
 ```sh
-./gradlew-sandbox-dev-parallel-summary check buildProductionJar
-./gradlew-sandbox-dev-parallel runGameTestServer
+./gradlew -Paddon=create check buildProductionJar
+./gradlew -Paddon=create runGameTestServer
 ```
 
 The standalone GameTest server uses real kinetic devices and boilers. The production archive checks reject upstream,
@@ -41,12 +41,12 @@ without invoking Guest constructors. Structured responses use Runtime ABI 1.13 a
 
 ### Build and test
 
-Run from `addons/sable`, with Gradle on JDK 25 and a Java 21 toolchain available:
+Run from `Compukters-Addons`, with Gradle on JDK 25 and a Java 21 toolchain available:
 
 ```sh
-./gradlew-sandbox-dev-parallel-summary check
-./gradlew-sandbox-dev-parallel runGameTestServer
-./gradlew-sandbox-dev-parallel runClient
+./gradlew -Paddon=sable check
+./gradlew -Paddon=sable runGameTestServer
+./gradlew -Paddon=sable runClient
 ```
 
 For joint Create/Sable runs, use the [all-addon development stand]({{ '/DEV-STAND/' | relative_url }}). It is a development stand and produces no umbrella mod.
@@ -70,11 +70,11 @@ version 1. Changing a release's `x.y` version does not automatically change thes
 
 ### Build and test
 
-Run from `addons/propulsion` with Gradle on JDK 25 and a Java 21 toolchain:
+Run from `Compukters-Addons` with Gradle on JDK 25 and a Java 21 toolchain:
 
 ```sh
-./gradlew-sandbox-dev-parallel-summary check
-./gradlew-sandbox-dev-parallel runGameTestServer
+./gradlew -Paddon=propulsion check
+./gradlew -Paddon=propulsion runGameTestServer
 ```
 
 For combined Create/Sable/Propulsion and Aeronautics runs, use the [all-addon development stand]({{ '/DEV-STAND/' | relative_url }}).
@@ -92,7 +92,7 @@ Interactive flight under changing load remains a manual scenario; no additional 
 
 ## Cosmonautics telemetry
 
-`addons/cosmonautics` owns the `cosmonautics` Guest capability, its ABI lock and typed server adapter.
+`Compukters-Addons/cosmonautics` owns the `cosmonautics` Guest capability, its ABI lock and typed server adapter.
 `Space.status()` observes dimension/Deep Space membership; `planet()` resolves the current linked planet;
 `orbit()` copies the loaded construction's Deep Space **instance** state in its named orbital frame.
 No host controller, subscription or physics propagation is installed. Sable solver motion and orbital instance motion

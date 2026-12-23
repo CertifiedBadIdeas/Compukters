@@ -73,7 +73,7 @@ bound concurrency, not the total memory of child processes.
 Run a standalone addon through the same slot from the parent checkout with:
 
 ```sh
-(cd addons/create && python3 ../../tools/gradle/run.py --root ../.. ./gradlew-sandbox check)
+./gradlew-sandbox-dev-parallel-summary -p ../Compukters-Addons -Paddon=create :create:check
 ```
 
 ## Gradle caches in agent worktrees
@@ -217,8 +217,8 @@ The [Compukters API reference]({{ '/guest-api/' | relative_url }}) is generated 
 [Propulsion addon]({{ '/guest-api/propulsion/' | relative_url }}) modules. The publication and source-set target are named
 `Compukters`. Addon signatures link to types from the core mod;
 addon signatures are generated from their declarative contracts. Pages CI initializes
-the three addon submodules at each documentation version's pinned revisions. For an unversioned local preview, first run
-`git submodule update --init addons/create addons/sable addons/propulsion`, then
+the monorepo revision recorded in `config/docs-addons-revision`. For a local preview, place that
+checkout beside Compukters as `Compukters-Addons`, then
 `./gradlew-sandbox-dev-parallel-summary generateAddonDocumentationSources` and
 `./gradlew-sandbox-dev-parallel-summary -p api-build dokkaGeneratePublicationHtml`, then
 `python3 docs/_tools/build_guest_api.py`, `python3 docs/_tools/build_ide_palette.py`, then
@@ -282,7 +282,7 @@ aggregate verification gates live under `Compukters verification details`.
 | `./gradlew-sandbox-dev-parallel :v26_1-neoforge:buildProductionUniversalJar` | Official-name production JAR and archive checks for the configured local native resources | A clean tagged universal release or unconfigured target platforms |
 | `./gradlew-sandbox-dev-parallel :v1_21_1-neoforge:buildProductionUniversalJar` | Remapped Minecraft 1.21.1 production JAR, Java 21 JNI runtime, metadata, and archive resources | Visual UI behavior, cross-version feature parity, or multi-platform release readiness |
 | `./gradlew-sandbox-dev-parallel-summary -p addons/dev collectDistributionJars` | Both local production mod archives and all five local first-party addon archives, including archive/version checks, synchronized into root `dist/` | Full module tests, addon GameTests, third-party dependencies, or tagged multi-platform release readiness |
-| `./gradlew-sandbox-dev-parallel-summary -p addons/dev collectReleaseDistributionJars` | Both clean exact-tag release gates using pinned Linux/Windows Runtime bundles, plus the four selected addon archive checks (Create, CreateAddition, Sable and Propulsion; no Cosmonautics), synchronized into root `dist/` | Full candidate/module tests, addon GameTests, third-party dependencies, or external publication |
+| `./gradlew-sandbox-dev-parallel-summary stageReleaseDistributionModJars` | Both core JARs with the pinned Linux/Windows Runtime bundles | Full candidate/module tests, addon GameTests, third-party dependencies, or external publication |
 | `./gradlew-sandbox-dev-parallel-summary :v1_21_1-neoforge:buildReleaseUniversalJar` | Clean exact-tag release state, Linux and Windows JNI resources, 1.21.1 archive contents, and packaged JNI execution | The 26.1.2 artifact or external publication |
 | `./gradlew-sandbox-dev-parallel-summary :v26_1-neoforge:buildReleaseUniversalJar` | Clean exact-tag release state, Linux and Windows FFI resources, 26.1.2 archive contents, and packaged FFM execution | The 1.21.1 artifact or external publication |
 | `./gradlew-sandbox-dev-parallel-summary buildReleaseUniversalJar` from the repository root | Gradle selects both version-specific tasks and builds both distributable JARs from the same validated dual-transport Runtime bundles on a clean exact tag | Publication, upload, push, or external release creation |
@@ -308,7 +308,7 @@ FFI, Kotlin-to-VM conformance, runtime-host integration, and NeoForge GameTests.
 | Native runtime API, Rust C ABI, JDK FFM adapter, or Java 21 JNI adapter | `:native-runtime-api:check`, focused FFI/JNI Rust checks, the owning `:native-runtime-ffm:verifyNativeRuntime` or `:native-runtime-jni:verifyNativeRuntime`, layout/error/lifetime cases, and a real JVM-to-native integration | `verifyLocalFull` on the release candidate |
 | Loader-independent computer/runtime behavior | `:core:check`; include `programRuntimeIntegrationTest` when VM behavior participates | `verifyLocalFull` on the release candidate |
 | Minecraft lifecycle, registration, persistence adapter, redstone, or server-visible networking | Owning common/NeoForge checks and `:v26_1-neoforge:runGameTestServer` when world or lifecycle behavior changes | `verifyLocalFull` on the release candidate |
-| Standalone Create addon registration, real devices, or named peripheral lifecycle | From `addons/create`, `./gradlew-sandbox-dev-parallel-summary check` and `./gradlew-sandbox-dev-parallel runGameTestServer`; base `:v1_21_1-neoforge:runGameTestServer` independently verifies no-Create behavior | Base and addon production archive checks; visual configurator checks when required |
+| Standalone Create addon registration, real devices, or named peripheral lifecycle | From `Compukters-Addons`, `./gradlew -Paddon=create :create:check :create:runGameTestServer`; base `:v1_21_1-neoforge:runGameTestServer` independently verifies no-Create behavior | Base and addon production archive checks; visual configurator checks when required |
 | Client UI, input, rendering, or other inherently visual behavior | Owning module checks plus a development-client scenario with the observation recorded | `verifyLocalFull` on the release candidate plus the required manual observation |
 | Metadata, resources, native packaging, access transformers, or archive composition | `:v26_1-neoforge:buildProductionUniversalJar` and inspection produced by its verification tasks | `verifyLocalFull` on the release candidate |
 | Tagged distributable release | `verifyLocalFull` on the exact candidate revision before tagging | `buildReleaseUniversalJar` from the repository root on the clean exact tag with the published Runtime bundles |

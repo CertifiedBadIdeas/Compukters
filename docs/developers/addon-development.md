@@ -393,7 +393,7 @@ response. The native boundary validates and copies caller-owned responses. Norma
 Strings and ordinary data objects in slices, then publishes the root atomically. Inline value roots and
 nested inline fields create no Guest record objects; Strings and data fields still use managed storage.
 Passing a value into Any, nullable or other reference contexts uses the ordinary value box. The host does not execute Guest construction code.
-See [the Sable addon](https://github.com/CertifiedBadIdeas/Compukters-sable/tree/main) for a complete nested record
+See [the Sable addon](https://github.com/CertifiedBadIdeas/Compukters-Addons/tree/main/sable) for a complete nested record
 API and its real assembly/return GameTest.
 
 Addon hosts are created separately for each live Guest program when it first calls an addon. A suspended parent
