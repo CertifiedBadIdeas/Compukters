@@ -71,19 +71,27 @@ For existing local first-party builds, `:addon-gradle-plugin:publishAddonSdkToMa
 The common API and target adapters are compile-only dependencies and carry the SDK version. Isolated TestKit
 verification creates its own temporary Maven layout directly from the built SDK artifacts.
 
-Create, Crafts & Additions, Sable, Propulsion and Cosmonautics live in separate repositories, pinned as submodules
-under `addons/create`, `addons/createaddition`, `addons/sable`, `addons/propulsion` and `addons/cosmonautics`.
-Initialize them with `git submodule update --init --recursive`. The Crafts & Additions integration provides liquid
-Blaze Burner observations without depending on the Create integration implementation.
-The first-party Create addon is itself a separate Gradle root and serves as the complete example.
-It owns its Gradle wrapper and explicitly includes the configured Compukters checkout as a composite build for
-local co-development.
-Public SDK coordinates remain in the addon build, and explicit substitutions select the matching local projects. The
-runtime uses the adjacent checkout's self-contained development JAR and carries its included-build task dependency, so
-Gradle rebuilds it before `runClient` without publishing it to Maven Local or passing it through Loom's mod remap cache.
-After staging the local SDK, run `check`,
-`buildProductionJar`, or `runClient` from `addons/create`. The Compukters root remains unaware of the addon and does not
-own or invoke its tasks. First-party addons use the two-part release policy below, independently of the SDK version.
+## Build an official addon independently
+
+A standalone checkout of Create, Crafts & Additions, Connected, Sable, Propulsion, Aeronautics,
+Cosmonautics or Orbitalis uses the published SDK selected by `compuktersRelease` (currently
+Compukters 0.7.0). Run `./gradlew build` in the addon repository. Gradle checks the archive against
+the release checksums. The Orbitalis integration also needs a named Orbitalis development JAR
+with the 0.2.0 ship APIs. Pass `-PorbitalisDevJar=/path/to/orbitalis-development-mod.jar` or
+point `-PorbitalisCheckout` to an Orbitalis source checkout.
+
+To test a new SDK before publication, unpack its development ZIP and use the directory
+containing `sdk.properties`. For example, from a standalone Create checkout:
+
+```shell
+./gradlew clean build -PcompuktersSdkDirectory=/path/to/unpacked-sdk
+```
+
+Inside `Compukters/addons`, stage the local SDK first with `./gradlew stageAddonDevelopmentDependencies`
+in the core checkout. Nested addon builds select the local workspace automatically. For a separate
+source checkout use `-PcompuktersWorkspace=/path/to/Compukters`. An explicit SDK directory
+selects the unpacked SDK even inside the workspace. Use `-PcompuktersDependencyMode=release`
+to select a published SDK in a nested build. A missing workspace SDK stops the build.
 
 The Cosmonautics addon exposes world, vessel and orbit observations through generated records. Guest programs derive
 values such as apsides from those records. Native addons may also define ordinary supported Guest helpers alongside their server operations.
