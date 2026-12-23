@@ -52,6 +52,16 @@ jobs:
           ./gradlew stageAddonDevelopmentDependencies --no-daemon --parallel --max-workers=2 -PcompukterRuntimeBundleDir="$HOME/.gradle/caches/compukters/runtime/$runtime_version"
       - name: Build stable JARs without test tasks
         run: ./gradlew -p addons/dev collectReleaseDistributionJars :Compukters:packageAddonDevelopmentDependencies --no-daemon --parallel --max-workers=2 -x :Compukters:native-runtime-ffm:packagedNativeIntegrationTest -x :Compukters:native-runtime-jni:packagedNativeIntegrationTest
+      - name: Build and verify GitHub-only addons
+        shell: bash
+        run: |
+          set -euo pipefail
+          for addon in connected aeronautics; do
+            ./gradlew -p "addons/$addon" verifyAddonJar --no-daemon --max-workers=2 --no-configuration-cache
+            version=$(sed -n 's/^addonVersion=//p' "addons/$addon/gradle.properties")
+            line=${RELEASE_TAG#v}
+            cp "addons/$addon/build/libs/compukters-$addon-1.21.1-neoforge-${line%.*}-$version.jar" dist/1.21.1/
+          done
       - name: Stage and verify release inventory
         run: |
           python3 tools/release/release.py prepare --tag "$RELEASE_TAG" --output build/release

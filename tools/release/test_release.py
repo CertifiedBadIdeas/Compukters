@@ -31,7 +31,8 @@ def init_repository(root):
 
 def legacy_inventory(directory, schema):
     manifest = json.loads((directory / 'release.json').read_text())
-    removed = [a for a in manifest['addons'] if schema == 1 or a['addon'] == 'createaddition']
+    retained = [] if schema == 1 else release.SCHEMA_5_ADDONS if schema == 5 else release.LEGACY_ADDONS
+    removed = [a for a in manifest['addons'] if a['addon'] not in retained]
     manifest['addons'] = [a for a in manifest['addons'] if a not in removed]
     if schema == 1:
         del manifest['addons']
@@ -141,6 +142,7 @@ class ReleaseTest(unittest.TestCase):
                 archive.writestr('META-INF/compukters/runtime.properties',
                                  'version=0.21.2\nvmCommit=' + 'b' * 40 + '\nffiAbi=21\n')
         for addon in release.ADDONS:
+            upper = '' if addon == 'connected' else '0.6.0'
             addon_version = '1.0' if addon == 'sable' else '2.0'
             properties = self.root / 'addons' / addon / 'gradle.properties'
             properties.parent.mkdir(parents=True)
@@ -151,7 +153,7 @@ class ReleaseTest(unittest.TestCase):
                 archive.writestr('META-INF/neoforge.mods.toml',
                                  f'[[mods]]\nmodId="compukters_{addon}"\nversion="{addon_version}"\n'
                                  f'[[dependencies.compukters_{addon}]]\nmodId="compukters"\n'
-                                 'type="required"\nversionRange="[0.5.0,0.6.0)"\n')
+                                 f'type="required"\nversionRange="[0.5.0,{upper})"\n')
         sdk = self.root / 'build/distribution/compukters-addon-development-0.5.0.zip'
         sdk.parent.mkdir(parents=True)
         with zipfile.ZipFile(sdk, 'w') as archive:
@@ -187,11 +189,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(manifest['components']['tooling']['delivery'], 'bundled')
         self.assertEqual((self.output / 'release-notes.md').read_text(), 'New capability.\n')
         self.assertEqual([a['addon'] for a in manifest['addons']], release.ADDONS)
-        self.assertEqual(manifest['schema'], 5)
+        self.assertEqual(manifest['schema'], 6)
         self.assertEqual(manifest['components']['runtime']['version'], '0.21.2')
         self.assertEqual(manifest['components']['runtime']['abi'], 21)
         self.assertNotEqual(manifest['components']['runtime']['revision'], manifest['vm_revision'])
-        self.assertEqual(len((self.output / 'checksums.sha256').read_text().splitlines()), 9)
+        self.assertEqual(len((self.output / 'checksums.sha256').read_text().splitlines()), 11)
         self.assertEqual(manifest['development'][0]['sdk_version'], '0.5.0')
 
     def test_modified_sdk_prevents_publication(self):
@@ -201,6 +203,12 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'SDK changed after staging'):
             release.publish_github(self.output, client)
         self.assertIsNone(client.existing)
+
+    def test_schema_five_retains_original_github_assets(self):
+        self.prepared()
+        manifest = legacy_inventory(self.output, 5)
+        self.assertEqual(release.load_release(self.output), manifest)
+        self.assertEqual([a['addon'] for a in manifest['addons']], ['create', 'createaddition', 'sable', 'propulsion'])
 
     def test_schema_three_can_resume_without_sdk(self):
         self.prepared()
@@ -422,7 +430,9 @@ class ReleaseTest(unittest.TestCase):
         client = GitHubFixture(manifest, self.output)
         release.publish_github(self.output, client)
         release.publish_github(self.output, client)
-        self.assertEqual(len(client.uploads), 10)
+        self.assertEqual(len(client.uploads), 12)
+        for addon in ('connected', 'aeronautics'):
+            self.assertTrue(any(name.startswith(f'compukters-{addon}-') for name in client.uploads))
         self.assertTrue({artifact['filename'] for artifact in manifest['addons']}.issubset(client.uploads))
         self.assertEqual(client.finished, 1)
         self.assertFalse(client.existing['draft'])
@@ -437,7 +447,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(client.finished, 0)
         client.fail_after = None
         release.publish_github(self.output, client)
-        self.assertEqual(len(client.uploads), 10)
+        self.assertEqual(len(client.uploads), 12)
         self.assertEqual(client.finished, 1)
 
     def test_github_conflicting_asset_prevents_missing_uploads(self):

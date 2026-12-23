@@ -50,6 +50,7 @@ class EvidenceTest(unittest.TestCase):
         fixtures.command(self.root, 'tag', 'v0.5.0')
         manifest = ci.stage(self.root, self.output)
         self.assertEqual('0.5.0', manifest['effective_version'])
+        self.assertEqual(8, len(manifest['artifacts']))
         self.assertEqual(manifest, ci.verify(self.root, self.output))
         self.assertEqual(manifest['revision'], release.load_release(self.output)['revision'])
 

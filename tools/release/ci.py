@@ -79,7 +79,9 @@ def expected_archives(root, effective):
     archives = [(f'compukters-{minecraft}-neoforge-{effective}.jar', minecraft)
                 for minecraft, _, _ in release.TARGETS]
     line = '.'.join(version.split('.')[:2])
-    for addon in release.ADDONS:
+    # Snapshot collections do not run the tag-only GitHub addon build.
+    addons = release.ADDONS if effective == version else release.SCHEMA_5_ADDONS
+    for addon in addons:
         addon_version = release.properties(root / 'addons' / addon / 'gradle.properties')['addonVersion']
         release.require(re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)', addon_version), 'invalid addon version')
         archives.append((f'compukters-{addon}-1.21.1-neoforge-{line}-{addon_version}.jar', '1.21.1'))

@@ -166,7 +166,9 @@ def planned(directory, journal):
     entries = journal.entries(manifest)
     plans = []
     # Legacy inventories retain their original base-only publication contract.
-    artifacts = manifest['artifacts'] + (manifest['addons'] if manifest['schema'] >= 5 else [])
+    artifacts = list(manifest['artifacts'])
+    if manifest['schema'] >= 5:
+        artifacts.extend(a for a in manifest['addons'] if a['addon'] in ADDONS)
     for artifact in artifacts:
         project = project_for(artifact)
         metadata = metadata_for(manifest, artifact, notes)

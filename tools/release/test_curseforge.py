@@ -74,6 +74,9 @@ class TransferTest(unittest.TestCase):
         curseforge.publish(self.output, client, journal)
         curseforge.publish(self.output, client, journal)
         self.assertEqual(len(client.files), 6)
+        for _, name, _ in client.files:
+            self.assertNotIn('compukters-connected-', name)
+            self.assertNotIn('compukters-aeronautics-', name)
         self.assertEqual(client.projects, [1528063, 1528063, 1746054, 1746058, 1746063, 1746068])
         for (metadata, filename, data), artifact in zip(client.files, manifest['artifacts'] + manifest['addons']):
             self.assertEqual(filename, artifact['filename'])
@@ -160,7 +163,7 @@ class TransferTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'project 1746068'):
             curseforge.publish(self.output, client, journal)
         self.assertEqual(client.files, [])
-        curseforge.reconcile(self.output, journal, manifest['addons'][-1]['filename'], file_id=999)
+        curseforge.reconcile(self.output, journal, plans[-1][0]['filename'], file_id=999)
         curseforge.publish(self.output, client, journal)
         self.assertEqual(client.projects, [1528063, 1528063, 1746054, 1746058, 1746063])
 

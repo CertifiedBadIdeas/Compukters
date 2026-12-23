@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- GitHub Releases now automatically include the Connected and Aeronautics addons for Minecraft 1.21.1.
+
 ## 0.7.0 — 2026-12-23
 
 **Compukters 0.7.0 is incompatible with earlier versions. Back up your world before upgrading.**

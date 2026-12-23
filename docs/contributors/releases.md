@@ -9,9 +9,9 @@ permalink: /RELEASES/
 
 The `Mod release` workflow runs only for pushed `v*` tags and builds the autonomous NeoForge JARs for
 Minecraft 1.21.1 and 26.1.2. Each contains its tooling carrier and both Linux and
-Windows natives. The workflow collects these and the Create, CreateAddition, Sable and Propulsion
+Windows natives. The workflow collects these and the Create, CreateAddition, Sable, Propulsion, Connected and Aeronautics
 addon JARs into `dist/`, grouped by Minecraft version, and preserves that layout
-as an Actions artifact. GitHub Releases receives all six JARs, release notes, a versioned
+as an Actions artifact. GitHub Releases receives all eight JARs, release notes, a versioned
 composition inventory, SHA-256 checksums, and `compukters-addon-development-X.Y.Z.zip`.
 The SDK archive supplies development dependencies for standalone addon builds without a separate hosted Maven repository. Modrinth receives one version per
 Minecraft target in the existing [Compukters project](https://modrinth.com/mod/compukters),
@@ -63,8 +63,8 @@ and cannot be used with these transports. Tagged packaging validates the identit
 contents of both Linux and Windows bundles.
 Check the selected version and commit against `config/runtime-release.properties` when preparing a candidate.
 Both mod JARs record the selected native release at `META-INF/compukters/runtime.properties`.
-Inventory schema 5 records that actual component separately from the source submodule revision;
-the transfer tool retains readers for inventories 1, 2, 3 and 4 when resuming their publication.
+Inventory schema 6 adds Connected and Aeronautics to GitHub only. It records the packaged Runtime revision
+separately from the source submodule revision. The transfer tool retains readers for inventories 1 through 5 when resuming their publication.
 
 ## Prepare and validate a candidate
 
@@ -82,14 +82,15 @@ run `bumpAfterRelease` to start the next development minor; for example, `0.5.0`
 3. Run `./gradlew-sandbox-dev-parallel-summary -p addons/dev collectReleaseDistributionJars :Compukters:packageAddonDevelopmentDependencies`
    on the clean exact tag. It downloads and admits the pinned published Runtime bundles,
    runs both `buildReleaseUniversalJar` gates, verifies the addon archives and collects
-   the six JARs into `dist/`. For local Rust builds use `collectDistributionJars` instead.
+   the first six JARs into `dist/`. Then run the GitHub-only addon step from `.github/workflows/release.yml`
+   to verify and stage Connected and Aeronautics. For local Rust builds use `collectDistributionJars` instead.
 4. Push the candidate branch and its `vX.Y.Z` tag. Only the tag starts the release workflow;
    ordinary branch pushes and pull requests do not start mod CI.
 
 Local non-interactive commands use `./gradlew-sandbox-dev-parallel-summary` with
 JDK 25 selected. GitHub Actions uses standard `./gradlew` with live output and
 `--no-daemon --parallel --max-workers=2`. The runner installs JDK 21/25, downloads the exact Linux/Windows Runtime bundles, stages the addon SDK using those
-published natives, and then builds the six stable JARs and the addon SDK archive.
+published natives, and then builds the eight stable JARs and the addon SDK archive.
 This path neither installs a Rust toolchain nor fetches Cargo dependencies: the native Runtime is already published.
 
 CI tests are temporarily disabled. It does not run `verifyLocalFull`, JVM/Rust tests, GameTests,
@@ -99,7 +100,7 @@ native bundle identity and release inventory checks remain enabled. This build e
 and publication evidence; it does not establish full test coverage or native execution evidence.
 Local full verification and the complete tagged gates above remain available for release preparation.
 
-The build uploads six JARs, the SDK ZIP, release notes, inventory and checksums as one Actions artifact retained
+The build uploads eight JARs, the SDK ZIP, release notes, inventory and checksums as one Actions artifact retained
 for seven days. Runs for the same tag are queued without cancellation. There is no branch verification
 artifact to reuse in this temporary tag-only workflow.
 
@@ -135,7 +136,7 @@ version. Never change the release contents, move the tag, or overwrite assets to
 make a retry pass. A changed release requires a new version.
 
 CurseForge submissions use the [author upload API](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-api)
-and the same verified inventory and markdown notes. Schema 5 submits all six release JARs; legacy inventories retain their original two-base-JAR delivery contract.
+and the same verified inventory and markdown notes. Schemas 5 and 6 submit both base JARs and the four addons listed above. Earlier schemas submit both base JARs only.
 The tool checks the available
 Minecraft/NeoForge/environment names before uploading. A returned file ID means
 **accepted for processing**, not approved or visible; check the project's author
