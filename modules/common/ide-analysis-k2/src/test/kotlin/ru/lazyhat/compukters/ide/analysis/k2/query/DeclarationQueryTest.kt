@@ -33,18 +33,19 @@ import kotlin.test.assertIs
 class DeclarationQueryTest {
     @Test
     fun `literal words and comments do not link to enclosing calls but interpolated references navigate`() {
-        val source = listOf(
-            "class Item(val field: Int)",
-            "fun show(value: Any?) {}",
-            "fun run(item: Item) {",
-            "    show(\"plain \$item \${item.field}\")",
-            "    show(\"\"\"raw words\"\"\")",
-            "    show(/* comment */ null)",
-            "    show(true)",
-            "    show(false)",
-            "    show(123)",
-            "}",
-        ).joinToString("\n")
+        val source =
+            listOf(
+                "class Item(val field: Int)",
+                "fun show(value: Any?) {}",
+                "fun run(item: Item) {",
+                "    show(\"plain \$item \${item.field}\")",
+                "    show(\"\"\"raw words\"\"\")",
+                "    show(/* comment */ null)",
+                "    show(true)",
+                "    show(false)",
+                "    show(123)",
+                "}",
+            ).joinToString("\n")
         K2QueryFixture.source("main.kt" to source).use { fixture ->
             fun locations(word: String): List<DeclarationLocation> {
                 val query = AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin("main.kt"), source.lastIndexOf(word) + 1)
@@ -85,14 +86,19 @@ class DeclarationQueryTest {
     fun `navigation within the attached drone source itself`() {
         val path = "compukters-platform/sources/libraries/compukter-core/compukter/drone/Drone.kt"
         val guestApi = Path.of(requireNotNull(System.getProperty("compukters.test.guestApi")))
-        val source = ZipFile(guestApi.toFile()).use { archive ->
-            archive.getInputStream(requireNotNull(archive.getEntry(path))).reader().readText()
-        }
+        val source =
+            ZipFile(guestApi.toFile()).use { archive ->
+                archive.getInputStream(requireNotNull(archive.getEntry(path))).reader().readText()
+            }
         K2QueryFixture.sourceWithGuestApi(true, path to source).use { fixture ->
             for ((name, after) in listOf(
-                "MoveError" to "handler:", "Unit" to "handler:", "MoveResult" to "handler:",
-                "BLOCKED" to "when (result)", "OCCUPIED" to "when (result)",
-                "Int" to "fun forward(", "MoveResult" to "fun forward(",
+                "MoveError" to "handler:",
+                "Unit" to "handler:",
+                "MoveResult" to "handler:",
+                "BLOCKED" to "when (result)",
+                "OCCUPIED" to "when (result)",
+                "Int" to "fun forward(",
+                "MoveResult" to "fun forward(",
             )) {
                 fixture.assertNavigation(name, source.indexOf(name, source.indexOf(after)))
             }
@@ -108,9 +114,10 @@ class DeclarationQueryTest {
             require(constructor >= 0)
             fixture.assertNavigation("DroneController", constructor)
             for (literal in Regex("""\b(null|[0-9]+)\b""").findAll(source)) {
-                val result = fixture.execute(
-                    AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin(path), literal.range.first),
-                ) as AnalysisResult.Declaration
+                val result =
+                    fixture.execute(
+                        AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin(path), literal.range.first),
+                    ) as AnalysisResult.Declaration
                 assertEquals(emptyList(), result.locations)
             }
         }
@@ -137,9 +144,10 @@ class DeclarationQueryTest {
             """.trimIndent()
         K2QueryFixture.source("declarations.kt" to declarations, "main.kt" to usage).use { fixture ->
             for (name in listOf("Flight", "remaining", "status", "Status", "READY")) {
-                val result = fixture.execute(
-                    AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin("main.kt"), usage.lastIndexOf(name) + 1),
-                ) as AnalysisResult.Declaration
+                val result =
+                    fixture.execute(
+                        AnalysisQuery.Declaration(fixture.identity, VirtualSourcePath.kotlin("main.kt"), usage.lastIndexOf(name) + 1),
+                    ) as AnalysisResult.Declaration
                 assertEquals(listOf(sourceLocation("declarations.kt", declarations.indexOf(name), name)), result.locations, name)
             }
         }
@@ -170,14 +178,26 @@ class DeclarationQueryTest {
                 val point = Vector2i(1, 2).x
             }
             """.trimIndent()
-        val cases = listOf(
-            "Drone" to "Drone.kt", "current" to "Drone.kt", "forward" to "Drone.kt",
-            "remaining" to "Drone.kt", "completed" to "Drone.kt", "isSuccess" to "Drone.kt",
-            "error" to "Drone.kt", "MoveError" to "Drone.kt", "BLOCKED" to "Drone.kt",
-            "size" to "Inventory.kt", "pull" to "Inventory.kt", "bottom" to "Peripherals.kt",
-            "remaining" to "Inventory.kt", "FULL" to "Inventory.kt",
-            "PRESS" to "Terminal.kt", "text" to "Terminal.kt", "x" to "Vectors.kt",
-        )
+        val cases =
+            listOf(
+                "Drone" to "Drone.kt",
+                "current" to "Drone.kt",
+                "forward" to "Drone.kt",
+                "remaining" to "Drone.kt",
+                "completed" to "Drone.kt",
+                "isSuccess" to "Drone.kt",
+                "error" to "Drone.kt",
+                "MoveError" to "Drone.kt",
+                "BLOCKED" to "Drone.kt",
+                "size" to "Inventory.kt",
+                "pull" to "Inventory.kt",
+                "bottom" to "Peripherals.kt",
+                "remaining" to "Inventory.kt",
+                "FULL" to "Inventory.kt",
+                "PRESS" to "Terminal.kt",
+                "text" to "Terminal.kt",
+                "x" to "Vectors.kt",
+            )
         K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
             for ((name, file) in cases) {
                 val offset = if (file == "Inventory.kt" || name == "x") source.lastIndexOf(name) else source.indexOf(name)
@@ -186,7 +206,11 @@ class DeclarationQueryTest {
         }
     }
 
-    private fun K2QueryFixture.assertNavigation(name: String, offset: Int, file: String? = null) {
+    private fun K2QueryFixture.assertNavigation(
+        name: String,
+        offset: Int,
+        file: String? = null,
+    ) {
         val path = sources.keys.single()
         assertEquals(name, sources.getValue(path).substring(offset, offset + name.length))
         val query = AnalysisQuery.Declaration(identity, path, offset + name.length / 2)

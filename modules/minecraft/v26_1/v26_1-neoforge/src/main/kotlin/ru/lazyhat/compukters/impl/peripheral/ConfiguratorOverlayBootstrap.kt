@@ -29,7 +29,9 @@ import java.util.OptionalInt
 internal object ConfiguratorOverlayBootstrap {
     private val texture = Identifier.fromNamespaceAndPath("compukters", "textures/misc/configurator_outline.png")
 
-    private fun logout(@Suppress("UNUSED_PARAMETER") event: ClientPlayerNetworkEvent.LoggingOut) {
+    private fun logout(
+        @Suppress("UNUSED_PARAMETER") event: ClientPlayerNetworkEvent.LoggingOut,
+    ) {
         installed.close()
     }
 
@@ -50,9 +52,13 @@ internal object ConfiguratorOverlayBootstrap {
             .ContextKey<List<ConfiguratorOutlineMesh.Vertex>>(Identifier.fromNamespaceAndPath("compukters", "configurator_overlay"))
 
     private val staticKey =
-        net.minecraft.util.context.ContextKey<List<WireBatches.Batch>>(Identifier.fromNamespaceAndPath("compukters", "installed_cables"))
+        net.minecraft.util.context
+            .ContextKey<List<WireBatches.Batch>>(Identifier.fromNamespaceAndPath("compukters", "installed_cables"))
 
-    private class Geometry(val vertices: GpuBuffer, val count: Int) : AutoCloseable {
+    private class Geometry(
+        val vertices: GpuBuffer,
+        val count: Int,
+    ) : AutoCloseable {
         override fun close() {
             vertices.close()
         }
@@ -81,20 +87,23 @@ internal object ConfiguratorOverlayBootstrap {
             val transform = RenderSystem.getDynamicUniforms().writeTransform(view, Vector4f(1f), Vector3f(), Matrix4f())
             val indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS)
             val indexBuffer = indices.getBuffer(geometry.count)
-            RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                { "Ethernet" },
-                requireNotNull(target.colorTextureView),
-                OptionalInt.empty(),
-                target.depthTextureView,
-                OptionalDouble.empty(),
-            ).use { pass ->
-                pass.setPipeline(RenderPipelines.DEBUG_QUADS)
-                RenderSystem.bindDefaultUniforms(pass)
-                pass.setUniform("DynamicTransforms", transform)
-                pass.setVertexBuffer(0, vertices)
-                pass.setIndexBuffer(indexBuffer, indices.type())
-                pass.drawIndexed(0, 0, geometry.count, 1)
-            }
+            RenderSystem
+                .getDevice()
+                .createCommandEncoder()
+                .createRenderPass(
+                    { "Ethernet" },
+                    requireNotNull(target.colorTextureView),
+                    OptionalInt.empty(),
+                    target.depthTextureView,
+                    OptionalDouble.empty(),
+                ).use { pass ->
+                    pass.setPipeline(RenderPipelines.DEBUG_QUADS)
+                    RenderSystem.bindDefaultUniforms(pass)
+                    pass.setUniform("DynamicTransforms", transform)
+                    pass.setVertexBuffer(0, vertices)
+                    pass.setIndexBuffer(indexBuffer, indices.type())
+                    pass.drawIndexed(0, 0, geometry.count, 1)
+                }
         }
     }
 

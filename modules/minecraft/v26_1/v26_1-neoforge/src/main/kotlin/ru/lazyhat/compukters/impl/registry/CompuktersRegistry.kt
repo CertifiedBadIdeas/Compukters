@@ -177,7 +177,8 @@ object CompuktersRegistry {
 
     fun register(eventBus: IEventBus) {
         blocks.register(eventBus)
-        ru.lazyhat.compukters.impl.terminal.DroneMenu.types.register(eventBus)
+        ru.lazyhat.compukters.impl.terminal.DroneMenu.types
+            .register(eventBus)
         items.register(eventBus)
         blockEntities.register(eventBus)
         creativeTabs.register(eventBus)

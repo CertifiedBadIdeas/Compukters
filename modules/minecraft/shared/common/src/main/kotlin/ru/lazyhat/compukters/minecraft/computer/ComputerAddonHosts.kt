@@ -332,7 +332,10 @@ internal class ComputerWorldBinding(
     val pinned get() = sessions != 0
     val host = ComputerAddonHosts.create(this)
 
-    fun move(position: BlockPos, state: BlockState) {
+    fun move(
+        position: BlockPos,
+        state: BlockState,
+    ) {
         this.position = position.immutable()
         this.state = state
         host.moveRadio(position.x, position.y, position.z)
@@ -353,10 +356,18 @@ internal class ComputerWorldBinding(
     }
 
     companion object {
-        fun wired(level: ServerLevel, position: BlockPos): Boolean {
-            val book = ru.lazyhat.compukters.minecraft.network.EthernetStorage.get(level)
+        fun wired(
+            level: ServerLevel,
+            position: BlockPos,
+        ): Boolean {
+            val book =
+                ru.lazyhat.compukters.minecraft.network.EthernetStorage
+                    .get(level)
             return (0..1).any { socket ->
-                book.at(ru.lazyhat.compukters.core.network.EthernetJack(position.asLong(), socket, false)) != null
+                book.at(
+                    ru.lazyhat.compukters.core.network
+                        .EthernetJack(position.asLong(), socket, false),
+                ) != null
             }
         }
     }

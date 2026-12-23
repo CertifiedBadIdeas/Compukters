@@ -36,9 +36,13 @@ internal class VmBenchmarkAreaCommand(
 
     fun acknowledgedBy(result: String): Boolean =
         when (workload) {
-            VmBenchmarkAreaWorkload.CPU ->
+            VmBenchmarkAreaWorkload.CPU -> {
                 result.startsWith(CHECKSUM) && result.removePrefix(CHECKSUM).toIntOrNull() != null
-            VmBenchmarkAreaWorkload.REDSTONE -> result == "vmbench redstone: acknowledged transitions=${2 * rounds}"
+            }
+
+            VmBenchmarkAreaWorkload.REDSTONE -> {
+                result == "vmbench redstone: acknowledged transitions=${2 * rounds}"
+            }
         }
 
     private companion object {
@@ -78,8 +82,13 @@ internal class VmBenchmarkTerminal(
                 return false
             }
 
-            ProgramComputerState.Closed -> return unavailable()
-            else -> Unit
+            ProgramComputerState.Closed -> {
+                return unavailable()
+            }
+
+            else -> {
+                Unit
+            }
         }
         if (reading || elapsed < nextRead || (startRow != null && !accepted.isDone)) return false
         nextRead = elapsed + READ_INTERVAL
@@ -108,14 +117,19 @@ internal class VmBenchmarkTerminal(
             startRow = row
             send(command.line.toCharArray()).whenComplete { delivered, failure ->
                 when {
-                    failure == null && delivered == true -> accepted.complete(true)
+                    failure == null && delivered == true -> {
+                        accepted.complete(true)
+                    }
+
                     failure != null && failure.admissionBusy() -> {
                         // This request never entered the mailbox. Recheck the prompt before resubmitting.
                         startRow = null
                         revision = -1L
                     }
 
-                    else -> unavailable()
+                    else -> {
+                        unavailable()
+                    }
                 }
             }
         } else if (row > before) {

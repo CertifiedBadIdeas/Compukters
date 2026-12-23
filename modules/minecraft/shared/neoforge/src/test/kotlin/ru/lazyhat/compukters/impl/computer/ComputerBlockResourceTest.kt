@@ -80,8 +80,10 @@ class ComputerBlockResourceTest {
     @Test
     fun `each RJ45 has two light windows inside the upper rim`() {
         for ((block, prefix) in mapOf("compukter" to "pc", "network_switch" to "switch")) {
-            fun elements(name: String) = resourceJson("/assets/compukters/models/block/$name.json")
-                .getAsJsonArray("elements").map { it.asJsonObject }
+            fun elements(name: String) =
+                resourceJson("/assets/compukters/models/block/$name.json")
+                    .getAsJsonArray("elements")
+                    .map { it.asJsonObject }
             val rims = elements(block).filter { it.getAsJsonObject("faces").textureFor("north") == "#steel" }
             assertEquals(if (prefix == "pc") 2 else 4, rims.size)
             for ((index, rim) in rims.withIndex()) {

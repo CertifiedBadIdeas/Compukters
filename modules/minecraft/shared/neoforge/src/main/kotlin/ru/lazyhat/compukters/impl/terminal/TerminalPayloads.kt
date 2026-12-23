@@ -57,7 +57,12 @@ data class TerminalFullPayload(
                 },
                 { buffer ->
                     val identity = TerminalProtocol.readIdentity(buffer)
-                    TerminalFullPayload(identity.position, identity.machineId, TerminalProtocol.readState(buffer), if (buffer.readBoolean()) buffer.readInt() else null)
+                    TerminalFullPayload(
+                        identity.position,
+                        identity.machineId,
+                        TerminalProtocol.readState(buffer),
+                        if (buffer.readBoolean()) buffer.readInt() else null,
+                    )
                 },
             )
     }

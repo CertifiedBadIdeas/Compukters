@@ -24,10 +24,10 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetClockPacket
 import ru.lazyhat.compukters.lang.runtime.vm.FleetClockTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.FleetNetwork
-import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetwork
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
+import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime

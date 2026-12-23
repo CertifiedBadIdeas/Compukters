@@ -17,7 +17,11 @@ interface FleetNetworkTransport : FleetCommandTransport {
 
 /** Server-thread view of one dimension. Material codes follow the fleet network protocol. */
 interface RadioTerrain {
-    fun material(x: Int, y: Int, z: Int): Int = 0
+    fun material(
+        x: Int,
+        y: Int,
+        z: Int,
+    ): Int = 0
 
     /** Emit at most 2048 edits, section invalidations (4), or one dimension reset (5). */
     fun drainChanges(emit: (Int, Int, Int, Int) -> Unit) {}

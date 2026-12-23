@@ -342,7 +342,9 @@ class ProgramRuntimeHostIntegrationTest {
     fun `builtin shell completes commands and arguments at the cursor and lists on second tab`() =
         withShell { host ->
             fun screen() = terminalText(requireNotNull(host.terminalFullState()))
+
             fun tab() = press(host, TerminalKey.TAB)
+
             fun clearLine() = press(host, TerminalKey.U, setOf(TerminalModifier.CONTROL))
 
             submit(host, "sta")
@@ -384,6 +386,7 @@ class ProgramRuntimeHostIntegrationTest {
     fun `builtin shell completes quoted directories executables and nested paths without losing arguments`() =
         withShell { host ->
             fun screen() = terminalText(requireNotNull(host.terminalFullState()))
+
             fun tab() = press(host, TerminalKey.TAB)
             shellCommand(host, "mkdir -p \"notes folder/child\"")
             submit(host, "stat \"not")
@@ -592,14 +595,29 @@ class ProgramRuntimeHostIntegrationTest {
             ProgramAddonRequestPort { request ->
                 val response =
                     when (request.operation) {
-                        7 -> HostResponse.LongSuccess(0)
-                        10 -> HostResponse.IntSuccess((request.arguments.first() as VmValue.I32).value - 1)
+                        7 -> {
+                            HostResponse.LongSuccess(0)
+                        }
+
+                        10 -> {
+                            HostResponse.IntSuccess((request.arguments.first() as VmValue.I32).value - 1)
+                        }
+
                         11 -> {
                             val value = (request.arguments.first() as VmValue.I32).value
                             if (value >= 0) channel = value
-                            HostResponse.IntSuccess(when (value) { -2 -> 81; -3 -> 7; else -> channel })
+                            HostResponse.IntSuccess(
+                                when (value) {
+                                    -2 -> 81
+                                    -3 -> 7
+                                    else -> channel
+                                },
+                            )
                         }
-                        else -> error("Unexpected detached request ${request.operation}")
+
+                        else -> {
+                            error("Unexpected detached request ${request.operation}")
+                        }
                     }
                 replies.addLast(ProgramAddonCompletion(request.identity, response))
                 true

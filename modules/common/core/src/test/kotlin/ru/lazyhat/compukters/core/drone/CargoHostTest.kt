@@ -18,11 +18,16 @@ class CargoHostTest {
     @Test
     fun `invalid requests never resolve a housing and a stationary computer has no hold`() {
         var probes = 0
-        val host = CargoHost {
-            probes++
-            null
-        }
-        fun call(op: Int, vararg args: Int): HostResponse {
+        val host =
+            CargoHost {
+                probes++
+                null
+            }
+
+        fun call(
+            op: Int,
+            vararg args: Int,
+        ): HostResponse {
             val request = ProgramAddonRequest(VmHostRequestIdentity(1, 1), CargoHost.SCHEMA.identity, op, args.map { VmValue.I32(it) }, 1)
             return host.dispatch(request).response
         }

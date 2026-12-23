@@ -18,9 +18,6 @@
 
 package ru.lazyhat.compukters.minecraft.network
 
-import java.lang.ref.WeakReference
-import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicLong
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
@@ -33,6 +30,9 @@ import ru.lazyhat.compukters.core.network.WiredAttachment
 import ru.lazyhat.compukters.core.network.WiredFabric
 import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** Loaded cable generations. Keep the same ID across unrelated block and chunk updates. */
 object ComputerCableMessages {
@@ -52,8 +52,10 @@ object ComputerCableMessages {
             }
         }
 
-    fun interfaceRevision(level: ServerLevel, pos: BlockPos): Long =
-        world(level).interfaces[pos.asLong()] ?: 0L
+    fun interfaceRevision(
+        level: ServerLevel,
+        pos: BlockPos,
+    ): Long = world(level).interfaces[pos.asLong()] ?: 0L
 
     fun segment(
         level: ServerLevel,
@@ -74,11 +76,25 @@ object ComputerCableMessages {
             if (!book.loaded(level, line.id)) return@map null
             val destination = BlockPos.of(remote.block)
             val block = level.getBlockState(destination).block
-            val segment = when {
-                remote.switch && block is NetworkSwitchBlock -> world.panel(remote.block)
-                !remote.switch && block is ComputerBlock -> world.direct.getOrPut(line.id) { nextSegment.getAndIncrement().also { world.cables[it] = line.id } }
-                else -> return@map null
-            }
+            val segment =
+                when {
+                    remote.switch && block is NetworkSwitchBlock -> {
+                        world.panel(remote.block)
+                    }
+
+                    !remote.switch && block is ComputerBlock -> {
+                        world.direct.getOrPut(line.id) {
+                            nextSegment.getAndIncrement().also {
+                                world.cables[it] =
+                                    line.id
+                            }
+                        }
+                    }
+
+                    else -> {
+                        return@map null
+                    }
+                }
             WiredAttachment(segment, if (remote.switch) remote.socket + 1 else 0, line.start.jack == jack) { value ->
                 world.computerLight(position, socket, value)
             }
@@ -100,21 +116,34 @@ object ComputerCableMessages {
         worlds.remove(level)
     }
 
-    fun traffic(level: ServerLevel, id: Long) = worlds[level]?.meters?.get(id)?.read(level.gameTime)
+    fun traffic(
+        level: ServerLevel,
+        id: Long,
+    ) = worlds[level]?.meters?.get(id)?.read(level.gameTime)
 
     @JvmStatic
-    fun blockChanged(level: Level, pos: BlockPos, before: BlockState, after: BlockState) {
+    fun blockChanged(
+        level: Level,
+        pos: BlockPos,
+        before: BlockState,
+        after: BlockState,
+    ) {
         if (level is ServerLevel && level.server.isSameThread) {
             worlds[level]?.obstacles?.changed(pos, before, after)
         }
     }
 
-    private class World(level: ServerLevel) : WiredFabric {
+    private class World(
+        level: ServerLevel,
+    ) : WiredFabric {
         val radioWorld = nextSegment.getAndIncrement()
         val obstacles = RadioObstacles()
 
-        override fun material(x: Int, y: Int, z: Int): Int =
-            obstacles.sample(checkNotNull(owner.get()), BlockPos(x, y, z))
+        override fun material(
+            x: Int,
+            y: Int,
+            z: Int,
+        ): Int = obstacles.sample(checkNotNull(owner.get()), BlockPos(x, y, z))
 
         override fun drainChanges(emit: (Int, Int, Int, Int) -> Unit) = obstacles.drain(emit)
 
@@ -125,7 +154,11 @@ object ComputerCableMessages {
         val cables = hashMapOf<Long, Long>()
         val meters = hashMapOf<Long, CableMeter>()
 
-        override fun traffic(segment: Long, socket: Int, sample: PortTraffic) {
+        override fun traffic(
+            segment: Long,
+            socket: Int,
+            sample: PortTraffic,
+        ) {
             val level = owner.get() ?: return
             val hub = positions[segment]
             if (hub == null) {
@@ -143,18 +176,21 @@ object ComputerCableMessages {
             val backward = if (first) inbound else sample.sent
             meters.getOrPut(line.id, ::CableMeter).add(level.gameTime, PortTraffic(forward, backward, sample.queued, sample.dropped))
         }
+
         private val switches = hashMapOf<Long, Long>()
         private val positions = hashMapOf<Long, BlockPos>()
         override var revision = 0L
             private set
 
-        fun panel(block: Long): Long = switches.getOrPut(block) {
-            nextSegment.getAndIncrement().also { positions[it] = BlockPos.of(block) }
-        }
+        fun panel(block: Long): Long =
+            switches.getOrPut(block) {
+                nextSegment.getAndIncrement().also { positions[it] = BlockPos.of(block) }
+            }
 
         override fun trunks(): Collection<FleetTrunk> {
             val level = owner.get() ?: return emptyList()
             val book = EthernetStorage.get(level)
+
             fun packed(jack: EthernetJack): Long = (panel(jack.block) shl 2) or jack.socket.toLong()
             return book.trunks.mapNotNull { line ->
                 if (!book.loaded(level, line.id)) return@mapNotNull null
@@ -162,12 +198,18 @@ object ComputerCableMessages {
                 val b = requireNotNull(line.end.jack)
                 if (level.getBlockState(BlockPos.of(a.block)).block !is NetworkSwitchBlock ||
                     level.getBlockState(BlockPos.of(b.block)).block !is NetworkSwitchBlock
-                ) return@mapNotNull null
+                ) {
+                    return@mapNotNull null
+                }
                 FleetTrunk(packed(a), packed(b))
             }
         }
 
-        fun computerLight(pos: BlockPos, socket: Int, value: Int) {
+        fun computerLight(
+            pos: BlockPos,
+            socket: Int,
+            value: Int,
+        ) {
             val level = owner.get() ?: return
             if (!level.hasChunkAt(pos)) return
             val state = level.getBlockState(pos)
@@ -176,7 +218,11 @@ object ComputerCableMessages {
             if (state.getValue(led) != value) level.setBlock(pos, state.setValue(led, value), 2)
         }
 
-        override fun lights(segment: Long, links: Int, activity: Int) {
+        override fun lights(
+            segment: Long,
+            links: Int,
+            activity: Int,
+        ) {
             val hub = positions[segment] ?: return
             val level = owner.get() ?: return
             if (!level.hasChunkAt(hub)) return
@@ -185,11 +231,12 @@ object ComputerCableMessages {
             var next = current
             for ((i, port) in NetworkSwitchBlock.PORTS.withIndex()) {
                 val bit = 1 shl i
-                val value = when {
-                    links and bit == 0 -> 0
-                    activity and bit != 0 -> 2
-                    else -> 1
-                }
+                val value =
+                    when {
+                        links and bit == 0 -> 0
+                        activity and bit != 0 -> 2
+                        else -> 1
+                    }
                 next = next.setValue(port, value)
             }
             if (next != current) level.setBlock(hub, next, 2)

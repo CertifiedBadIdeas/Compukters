@@ -27,7 +27,10 @@ class CableSolver(
     edges: List<Pair<CablePoint, CablePoint>>,
     private val boxes: List<Box> = emptyList(),
 ) {
-    data class Box(val low: CablePoint, val high: CablePoint)
+    data class Box(
+        val low: CablePoint,
+        val high: CablePoint,
+    )
 
     companion object {
         const val SLEEVE = .174
@@ -46,37 +49,74 @@ class CableSolver(
     private val forward = from ?: to ?: CablePoint(.0, .0, 1.0)
     private val side = CablePoint(forward.z, .0, -forward.x)
     private val fixed = edges.map { (x, y) -> Edge(Node(x), Node(y)) }
-    private val groups = fixed.chunked(GROUP_SIZE).map { group ->
-        Group(group.minOf { min(it.a.x, it.b.x) } - CLEAR, group.maxOf { max(it.a.x, it.b.x) } + CLEAR,
-            group.minOf { min(it.a.y, it.b.y) } - CLEAR, group.maxOf { max(it.a.y, it.b.y) } + CLEAR,
-            group.minOf { min(it.a.z, it.b.z) } - CLEAR, group.maxOf { max(it.a.z, it.b.z) } + CLEAR, group)
-    }
-    private val depth = edges.maxOfOrNull { (x, y) ->
-        if (abs((x - a).dot(side)) < .75) max((x - start).dot(forward), (y - start).dot(forward)) else .0
-    } ?: .0
+    private val groups =
+        fixed.chunked(GROUP_SIZE).map { group ->
+            Group(
+                group.minOf { min(it.a.x, it.b.x) } - CLEAR,
+                group.maxOf { max(it.a.x, it.b.x) } + CLEAR,
+                group.minOf { min(it.a.y, it.b.y) } - CLEAR,
+                group.maxOf { max(it.a.y, it.b.y) } + CLEAR,
+                group.minOf { min(it.a.z, it.b.z) } - CLEAR,
+                group.maxOf { max(it.a.z, it.b.z) } + CLEAR,
+                group,
+            )
+        }
+    private val depth =
+        edges.maxOfOrNull { (x, y) ->
+            if (abs((x - a).dot(side)) < .75) max((x - start).dot(forward), (y - start).dot(forward)) else .0
+        } ?: .0
 
     /** Mutable solver coordinates never escape this placement. */
-    private class Node(var x: Double = .0, var y: Double = .0, var z: Double = .0) {
+    private class Node(
+        var x: Double = .0,
+        var y: Double = .0,
+        var z: Double = .0,
+    ) {
         constructor(p: CablePoint) : this(p.x, p.y, p.z)
+
         fun point() = CablePoint(x, y, z)
-        fun set(dx: Double, dy: Double, dz: Double): Node {
+
+        fun set(
+            dx: Double,
+            dy: Double,
+            dz: Double,
+        ): Node {
             x = dx
             y = dy
             z = dz
             return this
         }
-        fun diff(a: Node, b: Node) = set(a.x - b.x, a.y - b.y, a.z - b.z)
+
+        fun diff(
+            a: Node,
+            b: Node,
+        ) = set(a.x - b.x, a.y - b.y, a.z - b.z)
+
         fun dot(b: Node) = x * b.x + y * b.y + z * b.z
+
         fun length() = sqrt(dot(this))
+
         fun scale(f: Double) = set(x * f, y * f, z * f)
-        fun add(b: Node, f: Double) = set(x + b.x * f, y + b.y * f, z + b.z * f)
+
+        fun add(
+            b: Node,
+            f: Double,
+        ) = set(x + b.x * f, y + b.y * f, z + b.z * f)
     }
 
-    private class Edge(val a: Node, val b: Node)
+    private class Edge(
+        val a: Node,
+        val b: Node,
+    )
 
     private class Group(
-        var x0: Double, var x1: Double, var y0: Double, var y1: Double,
-        var z0: Double, var z1: Double, val edges: List<Edge>,
+        var x0: Double,
+        var x1: Double,
+        var y0: Double,
+        var y1: Double,
+        var z0: Double,
+        var z1: Double,
+        val edges: List<Edge>,
     ) {
         fun reset(a: Node) {
             x0 = a.x - CLEAR
@@ -96,10 +136,12 @@ class CableSolver(
             z1 = max(z1, a.z + CLEAR)
         }
 
-        fun overlaps(a: Node, b: Node) =
-            max(a.x, b.x) >= x0 && min(a.x, b.x) <= x1 &&
-                max(a.y, b.y) >= y0 && min(a.y, b.y) <= y1 &&
-                max(a.z, b.z) >= z0 && min(a.z, b.z) <= z1
+        fun overlaps(
+            a: Node,
+            b: Node,
+        ) = max(a.x, b.x) >= x0 && min(a.x, b.x) <= x1 &&
+            max(a.y, b.y) >= y0 && min(a.y, b.y) <= y1 &&
+            max(a.z, b.z) >= z0 && min(a.z, b.z) <= z1
     }
 
     fun fit(length: Double): CableSpan? {
@@ -108,18 +150,21 @@ class CableSolver(
         return Chain(free).solve()
     }
 
-    private inner class Chain(val free: Double) {
+    private inner class Chain(
+        val free: Double,
+    ) {
         val n = ceil(free / .055).toInt().coerceIn(4, 380)
         val pitch = free / n
         val last = n + 1
         val firstEdge = if (from == null) 1 else 0
         val lastEdge = if (to == null) n else last
-        val p = Array(n + 3) { Node() }.apply {
-            this[0] = Node(start)
-            this[1] = Node(a)
-            this[last] = Node(b)
-            this[last + 1] = Node(end)
-        }
+        val p =
+            Array(n + 3) { Node() }.apply {
+                this[0] = Node(start)
+                this[1] = Node(a)
+                this[last] = Node(b)
+                this[last + 1] = Node(end)
+            }
         val dirs = Array(n + 1) { Node() }
         val rhs = DoubleArray(n + 1)
         val diag = DoubleArray(n + 1)
@@ -128,6 +173,7 @@ class CableSolver(
         val w = Node()
         val q = Node()
         val delta = Node()
+
         fun mobile(i: Int) = i in 2 until last
 
         fun seed(attempt: Int) {
@@ -156,47 +202,52 @@ class CableSolver(
                 val t = ((f - f0) / (1 - f0 - f1)).coerceIn(.0, 1.0)
                 val mix = minOf(1.0, f / max(1e-9, f0), (1 - f) / max(1e-9, f1))
                 val wave = sin(PI * f)
-                val point = when {
-                    // A marked tail has no second sleeve. Spread its slack sideways above
-                    // the pile before settling, leaving the first attempts for direct paths.
-                    from == null && to != null && attempt >= 4 -> {
-                        val base = a.toward(b, t)
-                        val bed = low + min(4 * CLEAR, slack * .15)
-                        val arc = min(.85, slack * .33) * (if (attempt % 2 == 0) 1 else -1)
-                        base.copy(y = base.y + (bed - base.y) * mix) +
-                            forward * (mix * (.30 + .18 * (attempt / 2 - 2)) + .21 * sin(t * PI * 2 * turns)) +
-                            side * (arc * sin(PI * (t + f) * .5))
+                val point =
+                    when {
+                        // A marked tail has no second sleeve. Spread its slack sideways above
+                        // the pile before settling, leaving the first attempts for direct paths.
+                        from == null && to != null && attempt >= 4 -> {
+                            val base = a.toward(b, t)
+                            val bed = low + min(4 * CLEAR, slack * .15)
+                            val arc = min(.85, slack * .33) * (if (attempt % 2 == 0) 1 else -1)
+                            base.copy(y = base.y + (bed - base.y) * mix) +
+                                forward * (mix * (.30 + .18 * (attempt / 2 - 2)) + .21 * sin(t * PI * 2 * turns)) +
+                                side * (arc * sin(PI * (t + f) * .5))
+                        }
+
+                        // Start above existing coils and approach both sleeves along their own axes.
+                        // Gravity settles the free turns onto the first supporting surfaces.
+                        across && attempt < 4 -> {
+                            val outward = from.toward(to, t)
+                            val base = a.toward(b, t)
+                            val bed = low + min(4 * CLEAR, slack * .15)
+                            val loop = sin(t * PI * 2 * turns) * min(.20, slack * .12)
+                            base.copy(y = base.y + (bed - base.y) * mix) +
+                                outward * ((.42 + .14 * (attempt / 2)) * mix) +
+                                side * ((if (attempt % 2 == 0) 1 else -1) * (loop + .18 * wave))
+                        }
+
+                        coil -> {
+                            val theta = 2 * PI * turns * t
+                            val r = max(.12, free * (1 - f0 - f1) / (2 * PI * turns))
+                            val depth = (.48 + order * .25 + (attempt / 3) * .33) * mix + r * sin(theta)
+                            val base = a.toward(b, t)
+                            base.copy(y = base.y + (floor + .004 + .065 * t * turns - base.y) * mix) +
+                                side * (sign * r * (1 - cos(theta))) + forward * depth
+                        }
+
+                        spare > 0 -> {
+                            val base = a.toward(b, t)
+                            base.copy(y = base.y + (low - base.y) * mix) +
+                                normal * (reach * mix + sin(PI * t) * spare * .4) + side * (offset * wave)
+                        }
+
+                        else -> {
+                            val y = a.y + (b.y - a.y) * f - 2 * (1 - f) * f * (a.y + b.y - 2 * low)
+                            a.toward(b, (t + f) * .5).copy(y = y) +
+                                normal * (min(slack * .4, reach + .08) * wave) + side * (offset * wave)
+                        }
                     }
-                    // Start above existing coils and approach both sleeves along their own axes.
-                    // Gravity settles the free turns onto the first supporting surfaces.
-                    across && attempt < 4 -> {
-                        val outward = from.toward(to, t)
-                        val base = a.toward(b, t)
-                        val bed = low + min(4 * CLEAR, slack * .15)
-                        val loop = sin(t * PI * 2 * turns) * min(.20, slack * .12)
-                        base.copy(y = base.y + (bed - base.y) * mix) +
-                            outward * ((.42 + .14 * (attempt / 2)) * mix) +
-                            side * ((if (attempt % 2 == 0) 1 else -1) * (loop + .18 * wave))
-                    }
-                    coil -> {
-                        val theta = 2 * PI * turns * t
-                        val r = max(.12, free * (1 - f0 - f1) / (2 * PI * turns))
-                        val depth = (.48 + order * .25 + (attempt / 3) * .33) * mix + r * sin(theta)
-                        val base = a.toward(b, t)
-                        base.copy(y = base.y + (floor + .004 + .065 * t * turns - base.y) * mix) +
-                            side * (sign * r * (1 - cos(theta))) + forward * depth
-                    }
-                    spare > 0 -> {
-                        val base = a.toward(b, t)
-                        base.copy(y = base.y + (low - base.y) * mix) +
-                            normal * (reach * mix + sin(PI * t) * spare * .4) + side * (offset * wave)
-                    }
-                    else -> {
-                        val y = a.y + (b.y - a.y) * f - 2 * (1 - f) * f * (a.y + b.y - 2 * low)
-                        a.toward(b, (t + f) * .5).copy(y = y) +
-                            normal * (min(slack * .4, reach + .08) * wave) + side * (offset * wave)
-                    }
-                }
                 p[i + 1] = Node(point)
             }
         }
@@ -251,11 +302,18 @@ class CableSolver(
         var t = .0
 
         // Closest pair on two finite segments, including parallel and endpoint cases.
-        fun distance(x: Node, y: Node, c: Node, d: Node): Double {
+        fun distance(
+            x: Node,
+            y: Node,
+            c: Node,
+            d: Node,
+        ): Double {
             if (max(x.x, y.x) + CLEAR < min(c.x, d.x) || max(c.x, d.x) + CLEAR < min(x.x, y.x) ||
                 max(x.y, y.y) + CLEAR < min(c.y, d.y) || max(c.y, d.y) + CLEAR < min(x.y, y.y) ||
                 max(x.z, y.z) + CLEAR < min(c.z, d.z) || max(c.z, d.z) + CLEAR < min(x.z, y.z)
-            ) return Double.POSITIVE_INFINITY
+            ) {
+                return Double.POSITIVE_INFINITY
+            }
             u.diff(y, x)
             w.diff(d, c)
             q.diff(x, c)
@@ -268,7 +326,11 @@ class CableSolver(
             s = if (det > 1e-14) ((bb * f - cc * e) / det).coerceIn(.0, 1.0) else .0
             t = if (cc > 0) ((bb * s + f) / cc).coerceIn(.0, 1.0) else .0
             s = if (aa > 0) ((bb * t - e) / aa).coerceIn(.0, 1.0) else .0
-            return delta.set(q.x, q.y, q.z).add(u, s).add(w, -t).length()
+            return delta
+                .set(q.x, q.y, q.z)
+                .add(u, s)
+                .add(w, -t)
+                .length()
         }
 
         // A projection may move an earlier edge during the same pass. Grow all
@@ -281,7 +343,10 @@ class CableSolver(
             if (i > 0 && i % GROUP_SIZE == 0) moving[group - 1].include(p[i])
         }
 
-        fun push(i: Int, j: Int) {
+        fun push(
+            i: Int,
+            j: Int,
+        ) {
             val f = if (mobile(i)) 1 - s else .0
             val g = if (mobile(i + 1)) s else .0
             val m = if (mobile(j)) 1 - t else .0
@@ -299,7 +364,13 @@ class CableSolver(
             }
         }
 
-        fun repel(i: Int, j: Int, c: Node, d: Node, check: Boolean): Boolean {
+        fun repel(
+            i: Int,
+            j: Int,
+            c: Node,
+            d: Node,
+            check: Boolean,
+        ): Boolean {
             val length = distance(p[i], p[i + 1], c, d)
             if (check) return length >= GAP - 1e-7
             if (length < CLEAR) {
@@ -311,7 +382,13 @@ class CableSolver(
 
         var lo = .0
         var hi = 1.0
-        fun clip(a: Double, b: Double, low: Double, high: Double): Boolean {
+
+        fun clip(
+            a: Double,
+            b: Double,
+            low: Double,
+            high: Double,
+        ): Boolean {
             if (abs(b - a) < 1e-12) return a > low && a < high
             val l = (low - a) / (b - a)
             val r = (high - a) / (b - a)
@@ -320,7 +397,10 @@ class CableSolver(
             return lo < hi
         }
 
-        fun box(i: Int, box: Box) {
+        fun box(
+            i: Int,
+            box: Box,
+        ) {
             val x = p[i]
             val y = p[i + 1]
             val l = box.low
@@ -330,11 +410,17 @@ class CableSolver(
             hi = 1.0
             if (!clip(x.x, y.x, l.x - r, h.x + r) || !clip(x.y, y.y, l.y - r, h.y + r) ||
                 !clip(x.z, y.z, l.z - r, h.z + r)
-            ) return
+            ) {
+                return
+            }
             s = (lo + hi) / 2
             q.diff(y, x).scale(s).add(x, 1.0)
-            fun shift(value: Double, min: Double, max: Double) =
-                if (value < (min + max) / 2) min - r - value else max + r - value
+
+            fun shift(
+                value: Double,
+                min: Double,
+                max: Double,
+            ) = if (value < (min + max) / 2) min - r - value else max + r - value
             val dx = shift(q.x, l.x, h.x)
             val dy = shift(q.y, l.y, h.y)
             val dz = shift(q.z, l.z, h.z)
@@ -390,7 +476,8 @@ class CableSolver(
                 if (error >= .00045) return Double.POSITIVE_INFINITY
                 energy += pitch * (x.y + y.y) / 2
                 high = max(high, x.y)
-                if (i == last || x.y <= floor + .004 || boxes.any {
+                if (i == last || x.y <= floor + .004 ||
+                    boxes.any {
                         abs(x.y - it.high.y - CableRouting.RADIUS) < .01 &&
                             x.x in it.low.x - CLEAR..it.high.x + CLEAR && x.z in it.low.z - CLEAR..it.high.z + CLEAR
                     } || fixed.any { distance(x, x, it.a, it.b) < CLEAR + .006 && delta.y > 0 }

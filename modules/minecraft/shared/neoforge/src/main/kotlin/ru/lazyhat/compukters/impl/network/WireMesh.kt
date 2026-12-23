@@ -53,6 +53,7 @@ internal class WireMesh(
         val rgb =
             (0xff shl 24) or (((shade shr 16 and 255) * light).toInt() shl 16) or (((shade shr 8 and 255) * light).toInt() shl 8) or
                 ((shade and 255) * light).toInt()
+
         fun emit(p: Vec3) {
             if (sink == null) {
                 vertices += Vertex(p, rgb, .5f, .5f, normal.x.toFloat(), normal.y.toFloat(), normal.z.toFloat())
@@ -136,7 +137,8 @@ internal class WireMesh(
             tangent = direction
             val u = tangent.cross(axis).normalize()
             axis = u.cross(tangent).normalize()
-            val ring = List(sides) { j -> p.add(u.scale(radius * cos(2 * PI * j / sides))).add(axis.scale(radius * sin(2 * PI * j / sides))) }
+            val ring =
+                List(sides) { j -> p.add(u.scale(radius * cos(2 * PI * j / sides))).add(axis.scale(radius * sin(2 * PI * j / sides))) }
             if (i == 0 || i == points.lastIndex) {
                 val end = if (i == 0) ring else ring.asReversed()
                 for (j in 1..(sides - 3) step 2) face(end[0], end[j], end[j + 1], end[j + 2], shade)

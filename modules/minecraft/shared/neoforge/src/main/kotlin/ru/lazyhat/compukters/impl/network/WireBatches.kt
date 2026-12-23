@@ -19,7 +19,12 @@ import kotlin.math.floor
 
 /** A section owns each run once. Its culling bounds include every section crossed by the run. */
 internal class WireBatches {
-    private data class Key(val x: Int, val y: Int, val z: Int, val page: Long)
+    private data class Key(
+        val x: Int,
+        val y: Int,
+        val z: Int,
+        val page: Long,
+    )
 
     private val keys = mutableMapOf<Long, Key>()
     private val groups = mutableMapOf<Key, MutableMap<Long, EthernetRun>>()
@@ -54,11 +59,15 @@ internal class WireBatches {
     }
 
     // Deferred renderers may still be using an older snapshot.
-    fun snapshot(): List<Batch> = frame ?: groups.map { (key, group) ->
-        published.getOrPut(key) { Batch(group.values.toList()) }
-    }.also { frame = it }
+    fun snapshot(): List<Batch> =
+        frame ?: groups
+            .map { (key, group) ->
+                published.getOrPut(key) { Batch(group.values.toList()) }
+            }.also { frame = it }
 
-    class Batch(private val runs: List<EthernetRun>) {
+    class Batch(
+        private val runs: List<EthernetRun>,
+    ) {
         val bounds: AABB
         val origin: Vec3
 
@@ -70,6 +79,7 @@ internal class WireBatches {
             var maxX = p.x
             var maxY = p.y
             var maxZ = p.z
+
             fun include(point: CablePoint) {
                 minX = minOf(minX, point.x)
                 minY = minOf(minY, point.y)
@@ -89,7 +99,10 @@ internal class WireBatches {
             origin = box.center
         }
 
-        fun build(raw: ByteBufferBuilder, sides: Int): MeshData? {
+        fun build(
+            raw: ByteBufferBuilder,
+            sides: Int,
+        ): MeshData? {
             val sink = BufferBuilder(raw, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR)
             for (run in runs) WireMesh.emit(run, sides, origin, sink)
             return sink.build()
@@ -99,7 +112,10 @@ internal class WireBatches {
 
 /** Render-thread ownership. Only one detail level per batch is resident at a time. */
 internal class WireBuffers<T : AutoCloseable> : AutoCloseable {
-    private class Entry<T>(val sides: Int, val buffer: T?)
+    private class Entry<T>(
+        val sides: Int,
+        val buffer: T?,
+    )
 
     private var active: List<WireBatches.Batch>? = null
     private val buffers = mutableMapOf<WireBatches.Batch, Entry<T>>()
@@ -128,19 +144,23 @@ internal class WireBuffers<T : AutoCloseable> : AutoCloseable {
             // Separate enter and exit thresholds avoid repeated uploads at the boundary.
             val near = if (old?.sides == 8) 12 else 10
             val middle = if (old?.sides == 4) 26 else 30
-            val sides = when {
-                distance < near * near -> 8
-                distance < middle * middle -> 6
-                else -> 4
-            }
+            val sides =
+                when {
+                    distance < near * near -> 8
+                    distance < middle * middle -> 6
+                    else -> 4
+                }
             // Crossing a threshold in a large rack must not rebuild every existing buffer at once.
-            val entry = if (old != null && (old.sides == sides || changedDetail)) old else {
-                if (old != null) changedDetail = true
-                val next = Entry(sides, upload(batch, sides))
-                buffers[batch] = next
-                old?.buffer?.close()
-                next
-            }
+            val entry =
+                if (old != null && (old.sides == sides || changedDetail)) {
+                    old
+                } else {
+                    if (old != null) changedDetail = true
+                    val next = Entry(sides, upload(batch, sides))
+                    buffers[batch] = next
+                    old?.buffer?.close()
+                    next
+                }
             entry.buffer?.let { render(it, batch.origin.subtract(camera)) }
         }
     }

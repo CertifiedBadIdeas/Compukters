@@ -63,9 +63,13 @@ internal object ComputerCableGameTestScenario {
         // A settled coil can be slightly above the support. Its centre cannot stand in for terrain.
         val across = ground.copy(x = ground.x - .5, y = ground.y + .006)
         val far = across.copy(x = ground.x + .5)
-        val coil = EthernetRun(
-            901, CableEnd(across, Termination.CUT), CableEnd(far, Termination.CUT), listOf(CableSpan(listOf(across, far))),
-        )
+        val coil =
+            EthernetRun(
+                901,
+                CableEnd(across, Termination.CUT),
+                CableEnd(far, Termination.CUT),
+                listOf(CableSpan(listOf(across, far))),
+            )
         val over = requireNotNull(WireGeometry.Route(outlet, mark, listOf(coil), level).minimum)
         val raised = over.points.last()
         helper.assertTrue(raised.y >= across.y + 2 * CableRouting.RADIUS, "mark entered a coil")

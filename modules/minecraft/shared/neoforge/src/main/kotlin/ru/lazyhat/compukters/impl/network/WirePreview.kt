@@ -14,13 +14,20 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** Client-thread owner of the only outstanding preview. Polling never waits for a solve. */
-internal class WirePreview(private val executor: Executor = worker) {
+internal class WirePreview(
+    private val executor: Executor = worker,
+) {
     companion object {
-        private val worker = ThreadPoolExecutor(
-            0, 1, 15, TimeUnit.SECONDS, ArrayBlockingQueue(1),
-            { task -> Thread(task, "Compukters cable preview").apply { isDaemon = true } },
-            ThreadPoolExecutor.DiscardOldestPolicy(),
-        )
+        private val worker =
+            ThreadPoolExecutor(
+                0,
+                1,
+                15,
+                TimeUnit.SECONDS,
+                ArrayBlockingQueue(1),
+                { task -> Thread(task, "Compukters cable preview").apply { isDaemon = true } },
+                ThreadPoolExecutor.DiscardOldestPolicy(),
+            )
     }
 
     private var request: WireGeometry.Route.Fit? = null
@@ -34,7 +41,10 @@ internal class WirePreview(private val executor: Executor = worker) {
         request = null
     }
 
-    fun ready(route: WireGeometry.Route, length: Double): Boolean {
+    fun ready(
+        route: WireGeometry.Route,
+        length: Double,
+    ): Boolean {
         val fit = request ?: route.Fit(length).also { request = it }
         task?.let {
             if (!it.isDone) return false

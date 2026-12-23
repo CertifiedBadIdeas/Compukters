@@ -60,8 +60,8 @@ import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.CapabilityIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.FleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
-import ru.lazyhat.compukters.lang.runtime.vm.FleetTimer
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTimer
 import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey

@@ -67,8 +67,7 @@ class ComputerPeripheralLookupTest {
         )
     }
 
-    private fun complete(vararg identities: PeripheralDeviceIdentity) =
-        PeripheralDiscovery.Complete(identities.toSet())
+    private fun complete(vararg identities: PeripheralDeviceIdentity) = PeripheralDiscovery.Complete(identities.toSet())
 
     private fun identity(
         providerId: String,

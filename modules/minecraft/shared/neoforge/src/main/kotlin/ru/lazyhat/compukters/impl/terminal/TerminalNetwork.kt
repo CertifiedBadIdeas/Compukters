@@ -19,8 +19,8 @@
 package ru.lazyhat.compukters.impl.terminal
 
 import net.minecraft.core.BlockPos
-import net.minecraft.server.level.ServerLevel
 import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.SimpleMenuProvider
 import net.neoforged.bus.api.SubscribeEvent
@@ -39,7 +39,9 @@ import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 import java.util.UUID
 
 /** The wire address stays fixed while the authoritative block and interaction distance move. */
-internal class TerminalTarget(initial: ComputerBlockEntity) {
+internal class TerminalTarget(
+    initial: ComputerBlockEntity,
+) {
     val address = initial.blockPos
     private val housing = initial.trackHousing()
 
@@ -52,8 +54,10 @@ internal class TerminalTarget(initial: ComputerBlockEntity) {
     }
 
     companion object {
-        fun withinReach(player: ServerPlayer, pos: BlockPos): Boolean =
-            player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) <= 64.0
+        fun withinReach(
+            player: ServerPlayer,
+            pos: BlockPos,
+        ): Boolean = player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) <= 64.0
     }
 }
 
@@ -99,7 +103,11 @@ object TerminalNetwork {
                     // A fresh click may replace an orphaned drone menu, never a newer or unrelated container.
                     val menu = player.containerMenu
                     if (menu !== player.inventoryMenu && (menu !is DroneMenu || menu !== previousMenu)) return@whenComplete
-                    val provider = SimpleMenuProvider({ id, inventory, _ -> DroneMenu(id, inventory, cargo, target) }, Component.translatable("block.compukters.drone"))
+                    val provider =
+                        SimpleMenuProvider(
+                            { id, inventory, _ -> DroneMenu(id, inventory, cargo, target) },
+                            Component.translatable("block.compukters.drone"),
+                        )
                     if (player.openMenu(provider).isEmpty) return@whenComplete
                 }
             }
@@ -144,7 +152,10 @@ object TerminalNetwork {
                     val resources =
                         if (includeResources) {
                             try {
-                                viewer.target.current(player)?.resourceSnapshotAsync()?.awaitServerResult()
+                                viewer.target
+                                    .current(player)
+                                    ?.resourceSnapshotAsync()
+                                    ?.awaitServerResult()
                             } catch (_: Exception) {
                                 null
                             }
@@ -221,14 +232,15 @@ object TerminalNetwork {
             TerminalObservationAction.REOPEN -> {
                 // Returning from the IDE after the drone has left the original block.
                 val menu = player.containerMenu as? DroneMenu
-                val target = if (menu != null) {
-                    menu.terminal?.takeIf { it.address == payload.position } ?: return
-                } else {
-                    if (!TerminalTarget.withinReach(player, payload.position)) return
-                    val entity = player.level().getBlockEntity(payload.position) as? ComputerBlockEntity ?: return
-                    if (entity.cargoInventory() != null) return
-                    TerminalTarget(entity)
-                }
+                val target =
+                    if (menu != null) {
+                        menu.terminal?.takeIf { it.address == payload.position } ?: return
+                    } else {
+                        if (!TerminalTarget.withinReach(player, payload.position)) return
+                        val entity = player.level().getBlockEntity(payload.position) as? ComputerBlockEntity ?: return
+                        if (entity.cargoInventory() != null) return
+                        TerminalTarget(entity)
+                    }
                 openObservation(player, target, openScreen = false)
                 return
             }

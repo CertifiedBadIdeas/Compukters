@@ -74,7 +74,8 @@ abstract class ComputerHousingBlockEntity internal constructor(
         target.computer = running
         setChanged()
         target.setChanged()
-        ru.lazyhat.compukters.minecraft.peripheral.PeripheralNetworkAccess.refresh(target)
+        ru.lazyhat.compukters.minecraft.peripheral.PeripheralNetworkAccess
+            .refresh(target)
         if (running.committedRedstoneOutput != 0) {
             Direction.entries.forEach {
                 notifyOutputNeighbor(it)

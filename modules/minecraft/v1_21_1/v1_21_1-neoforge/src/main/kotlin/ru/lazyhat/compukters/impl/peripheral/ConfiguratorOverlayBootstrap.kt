@@ -22,7 +22,9 @@ import ru.lazyhat.compukters.impl.network.WireClient
 internal object ConfiguratorOverlayBootstrap {
     private val texture = Identifier.fromNamespaceAndPath("compukters", "textures/misc/configurator_outline.png")
 
-    private fun logout(@Suppress("UNUSED_PARAMETER") event: ClientPlayerNetworkEvent.LoggingOut) {
+    private fun logout(
+        @Suppress("UNUSED_PARAMETER") event: ClientPlayerNetworkEvent.LoggingOut,
+    ) {
         installed.close()
     }
 

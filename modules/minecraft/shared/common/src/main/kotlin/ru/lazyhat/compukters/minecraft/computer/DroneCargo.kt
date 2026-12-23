@@ -69,11 +69,22 @@ internal class DroneCargo(
     override fun inspect(slot: Int): String {
         val stack = getItem(slot - 1)
         if (stack.isEmpty) return ""
-        val tags = stack.item.builtInRegistryHolder().tags().map { it.location().toString() }.sorted().toList()
+        val tags =
+            stack.item
+                .builtInRegistryHolder()
+                .tags()
+                .map { it.location().toString() }
+                .sorted()
+                .toList()
         return "${BuiltInRegistries.ITEM.getKey(stack.item)}|${stack.count}|${tags.joinToString(",")}"
     }
 
-    override fun transfer(push: Boolean, side: Int, slot: Int, count: Int): CargoTransfer {
+    override fun transfer(
+        push: Boolean,
+        side: Int,
+        slot: Int,
+        count: Int,
+    ): CargoTransfer {
         val body = housing()
         val level = body.level as? ServerLevel ?: return CargoTransfer(0, CargoStatus.UNAVAILABLE)
         val facing = body.blockState.getValue(ComputerBlock.FACING)
@@ -114,12 +125,13 @@ internal class DroneCargo(
             source.setChanged()
             target.setChanged()
         }
-        val status = when {
-            moved == count -> CargoStatus.SUCCESS
-            push && getItem(slot - 1).isEmpty -> CargoStatus.EMPTY
-            push || full || getItem(slot - 1).count >= getItem(slot - 1).maxStackSize -> CargoStatus.FULL
-            else -> CargoStatus.EMPTY
-        }
+        val status =
+            when {
+                moved == count -> CargoStatus.SUCCESS
+                push && getItem(slot - 1).isEmpty -> CargoStatus.EMPTY
+                push || full || getItem(slot - 1).count >= getItem(slot - 1).maxStackSize -> CargoStatus.FULL
+                else -> CargoStatus.EMPTY
+            }
         return CargoTransfer(moved, status)
     }
 }

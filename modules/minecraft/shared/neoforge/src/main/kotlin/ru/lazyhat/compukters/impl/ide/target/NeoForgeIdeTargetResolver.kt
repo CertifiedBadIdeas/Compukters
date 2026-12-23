@@ -47,14 +47,22 @@ internal class NeoForgeIdeTargetResolver(
         ) {
             return rejected("Target is in another dimension")
         }
-        val entity = when (origin) {
-            is IdeTargetClaimOrigin.Terminal -> TerminalNetwork.viewedComputer(serverPlayer, origin.position, origin.machineId)
-            is IdeTargetClaimOrigin.Crosshair -> {
-                val hit = serverPlayer.pick(serverPlayer.blockInteractionRange(), 1.0f, false) as? BlockHitResult
-                if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != origin.position) return rejected("Target computer is not interactable")
-                serverPlayer.level().getBlockEntity(origin.position) as? ComputerBlockEntity
-            }
-        } ?: return rejected("Target computer is unavailable")
+        val entity =
+            when (origin) {
+                is IdeTargetClaimOrigin.Terminal -> {
+                    TerminalNetwork.viewedComputer(serverPlayer, origin.position, origin.machineId)
+                }
+
+                is IdeTargetClaimOrigin.Crosshair -> {
+                    val hit = serverPlayer.pick(serverPlayer.blockInteractionRange(), 1.0f, false) as? BlockHitResult
+                    if (hit?.type != HitResult.Type.BLOCK ||
+                        hit.blockPos != origin.position
+                    ) {
+                        return rejected("Target computer is not interactable")
+                    }
+                    serverPlayer.level().getBlockEntity(origin.position) as? ComputerBlockEntity
+                }
+            } ?: return rejected("Target computer is unavailable")
         val housing = entity.trackHousing()
         // Starts boot without waiting; target operations are ordered behind it in the actor mailbox.
         entity.prepareTerminalAsync()
@@ -100,7 +108,13 @@ internal class NeoForgeIdeTargetResolver(
                         machineId = { housing().terminalMachineId },
                         fullState = { housing().terminalFullStateAsync().awaitServerResult() },
                         changesSince = { housing().terminalChangesSinceAsync(it).awaitServerResult() },
-                        submitKey = { key, action, modifiers -> housing().submitTerminalKeyAsync(key, action, modifiers).awaitServerResult() },
+                        submitKey = {
+                            key,
+                            action,
+                            modifiers,
+                            ->
+                            housing().submitTerminalKeyAsync(key, action, modifiers).awaitServerResult()
+                        },
                         submitText = { housing().submitTerminalTextAsync(it).awaitServerResult() },
                     ),
                 renamePeripheral = { device, expected, requested ->

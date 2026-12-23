@@ -29,7 +29,9 @@ import java.util.BitSet
 
 /** Server thread only. Watch bits never retain a level, chunk, block state or drone. */
 internal class RadioObstacles {
-    private class Watch(var sampled: Long) {
+    private class Watch(
+        var sampled: Long,
+    ) {
         val cells = BitSet(4096)
     }
 
@@ -39,7 +41,10 @@ internal class RadioObstacles {
     private val invalid = LongOpenHashSet()
     private var reset = false
 
-    fun sample(level: ServerLevel, pos: BlockPos): Int {
+    fun sample(
+        level: ServerLevel,
+        pos: BlockPos,
+    ): Int {
         check(level.server.isSameThread)
         watch(pos)
         return if (level.hasChunkAt(pos)) material(level.getBlockState(pos)) else 0
@@ -64,7 +69,11 @@ internal class RadioObstacles {
         mask.cells.set(index(pos))
     }
 
-    fun changed(pos: BlockPos, before: BlockState, after: BlockState) {
+    fun changed(
+        pos: BlockPos,
+        before: BlockState,
+        after: BlockState,
+    ) {
         if (reset || watched.isEmpty() || watched.get(section(pos))?.cells?.get(index(pos)) != true) return
         val next = material(after)
         if (material(before) != next) {
@@ -73,7 +82,10 @@ internal class RadioObstacles {
         }
     }
 
-    fun chunkChanged(level: ServerLevel, chunk: ChunkPos) {
+    fun chunkChanged(
+        level: ServerLevel,
+        chunk: ChunkPos,
+    ) {
         if (watched.isEmpty()) return
         for (i in 0 until level.sectionsCount) {
             val y = level.getSectionYFromSectionIndex(i) shl 4

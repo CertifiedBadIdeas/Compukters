@@ -12,7 +12,9 @@ import net.minecraft.world.phys.AABB
 import ru.lazyhat.compukters.core.drone.DriveAction
 import ru.lazyhat.compukters.core.drone.DriveResult
 
-internal class DroneDrive(private val binding: ComputerWorldBinding) {
+internal class DroneDrive(
+    private val binding: ComputerWorldBinding,
+) {
     private var readyAt = Long.MIN_VALUE
 
     fun execute(action: DriveAction): DriveResult {

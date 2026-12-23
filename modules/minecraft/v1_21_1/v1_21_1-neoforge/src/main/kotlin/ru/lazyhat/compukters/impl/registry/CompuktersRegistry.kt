@@ -74,7 +74,10 @@ object CompuktersRegistry {
             "drone",
             Supplier {
                 DroneBlock(
-                    BlockBehaviour.Properties.of().strength(2.0f).noOcclusion(),
+                    BlockBehaviour.Properties
+                        .of()
+                        .strength(2.0f)
+                        .noOcclusion(),
                     ::NeoForgeComputerBlockEntity,
                     Supplier { COMPUTER_BLOCK_ENTITY.get() },
                     TerminalNetwork::open,
@@ -198,7 +201,8 @@ object CompuktersRegistry {
 
     fun register(eventBus: IEventBus) {
         blocks.register(eventBus)
-        ru.lazyhat.compukters.impl.terminal.DroneMenu.types.register(eventBus)
+        ru.lazyhat.compukters.impl.terminal.DroneMenu.types
+            .register(eventBus)
         items.register(eventBus)
         blockEntities.register(eventBus)
         creativeTabs.register(eventBus)

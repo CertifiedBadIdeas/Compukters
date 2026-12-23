@@ -58,7 +58,8 @@ internal object ReferenceQuery {
                                     super.visitSimpleNameExpression(expression)
                                     return
                                 }
-                                val resolved: KaSymbol? = expression.resolveSymbol() ?: expression.mainReference.resolveToSymbols().singleOrNull()
+                                val resolved: KaSymbol? =
+                                    expression.resolveSymbol() ?: expression.mainReference.resolveToSymbols().singleOrNull()
                                 if (resolved != null && targets.any { target -> target == resolved }) {
                                     if (found.size >= limits.references) {
                                         throw AnalysisOutputLimitException("references exceed negotiated limit")

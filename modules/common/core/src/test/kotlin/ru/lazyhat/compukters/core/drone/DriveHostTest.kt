@@ -36,7 +36,10 @@ class DriveHostTest {
         host.reset()
         host.programStarted(1)
 
-        fun call(op: Int, vararg args: VmValue): HostResponse {
+        fun call(
+            op: Int,
+            vararg args: VmValue,
+        ): HostResponse {
             val request = ProgramAddonRequest(VmHostRequestIdentity(1, 1), DriveHost.SCHEMA.identity, op, args.toList(), 1)
             return assertIs<ProgramAddonDispatch.Completed>(host.dispatch(request)).response
         }

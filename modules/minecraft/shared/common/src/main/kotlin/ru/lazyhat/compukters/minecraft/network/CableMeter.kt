@@ -13,7 +13,10 @@ class CableMeter {
     private val ticks = LongArray(20) { Long.MIN_VALUE }
     private val slots = Array(20) { PortTraffic(0, 0, 0, 0) }
 
-    fun add(tick: Long, sample: PortTraffic) {
+    fun add(
+        tick: Long,
+        sample: PortTraffic,
+    ) {
         val i = Math.floorMod(tick, 20)
         slots[i] = if (ticks[i] == tick) combine(slots[i], sample) else sample
         ticks[i] = tick
@@ -35,6 +38,8 @@ class CableMeter {
         return if ((received or sent or queued or dropped) == 0) null else PortTraffic(received, sent, queued, dropped)
     }
 
-    private fun combine(a: PortTraffic, b: PortTraffic) =
-        PortTraffic(a.received + b.received, a.sent + b.sent, maxOf(a.queued, b.queued), a.dropped + b.dropped)
+    private fun combine(
+        a: PortTraffic,
+        b: PortTraffic,
+    ) = PortTraffic(a.received + b.received, a.sent + b.sent, maxOf(a.queued, b.queued), a.dropped + b.dropped)
 }

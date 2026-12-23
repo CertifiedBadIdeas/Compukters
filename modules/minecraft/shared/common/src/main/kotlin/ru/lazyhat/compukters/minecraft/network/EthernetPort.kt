@@ -31,7 +31,10 @@ class EthernetPort private constructor(
     val indicator = IntegerProperty.create("port$index", 0, 2)
     private val offset = if (index % 2 == 0) -.16 else .16
 
-    fun centre(pos: BlockPos, face: Direction): Vec3 {
+    fun centre(
+        pos: BlockPos,
+        face: Direction,
+    ): Vec3 {
         val side = face.clockWise
         return Vec3.atCenterOf(pos).add(
             face.stepX * .51 + side.stepX * offset,

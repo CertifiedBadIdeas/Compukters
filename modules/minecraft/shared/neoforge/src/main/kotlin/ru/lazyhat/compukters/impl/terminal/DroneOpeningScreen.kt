@@ -26,10 +26,15 @@ import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent
 
 /** The vanilla open-menu packet precedes the full terminal snapshot, which can include scrollback. */
-internal class DroneOpeningScreen(private val cargo: DroneMenu, title: Component) :
-    Screen(title), MenuAccess<DroneMenu> {
+internal class DroneOpeningScreen(
+    private val cargo: DroneMenu,
+    title: Component,
+) : Screen(title),
+    MenuAccess<DroneMenu> {
     override fun getMenu() = cargo
+
     override fun isPauseScreen() = false
+
     override fun onClose() {
         Minecraft.getInstance().player?.closeContainer()
     }
@@ -41,12 +46,18 @@ internal class DroneOpeningScreen(private val cargo: DroneMenu, title: Component
     }
 }
 
-internal class CargoPanel(val menu: DroneMenu, screen: TerminalRenderGeometry) {
+internal class CargoPanel(
+    val menu: DroneMenu,
+    screen: TerminalRenderGeometry,
+) {
     val left = screen.panel.right + 10
     val top = screen.panel.top
     val bottom = screen.panel.bottom
 
-    fun hit(x: Int, y: Int) = menu.slots.firstOrNull {
+    fun hit(
+        x: Int,
+        y: Int,
+    ) = menu.slots.firstOrNull {
         x - left - it.x in -1..16 && y - top - it.y in -1..16
     }
 

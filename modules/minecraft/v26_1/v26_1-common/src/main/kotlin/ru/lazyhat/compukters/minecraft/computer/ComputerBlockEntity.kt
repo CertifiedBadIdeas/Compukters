@@ -63,7 +63,10 @@ open class ComputerBlockEntity internal constructor(
         (level as? net.minecraft.server.level.ServerLevel)?.neighborChanged(blockPos.relative(direction), blockState.block, null)
     }
 
-    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
+    override fun preRemoveSideEffects(
+        pos: BlockPos,
+        state: BlockState,
+    ) {
         val world = level
         if (world is net.minecraft.server.level.ServerLevel) computer.cargo?.let { Containers.dropContents(world, pos, it) }
         super.preRemoveSideEffects(pos, state)

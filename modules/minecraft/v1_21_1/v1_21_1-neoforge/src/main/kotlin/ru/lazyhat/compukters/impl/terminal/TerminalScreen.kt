@@ -65,7 +65,10 @@ internal class TerminalScreen(
         TerminalRenderGeometry(viewport.width - (if (cargo == null) 0 else CargoPanel.SPACE), viewport.height)
 
     override fun onClose() {
-        val player = net.minecraft.client.Minecraft.getInstance().player
+        val player =
+            net.minecraft.client.Minecraft
+                .getInstance()
+                .player
         if (cargo != null && player != null && player.containerMenu === cargo) player.closeContainer() else super.onClose()
     }
 
@@ -99,11 +102,15 @@ internal class TerminalScreen(
         if (button == 0 && pointerX in header.titleX until header.titleX + font.width(title) &&
             pointerY in header.titleY until header.titleY + font.lineHeight
         ) {
-            net.minecraft.client.Minecraft.getInstance().keyboardHandler.clipboard = deviceNumber
+            net.minecraft.client.Minecraft
+                .getInstance()
+                .keyboardHandler.clipboard = deviceNumber
             return true
         }
         if (cargo != null) {
-            val client = net.minecraft.client.Minecraft.getInstance()
+            val client =
+                net.minecraft.client.Minecraft
+                    .getInstance()
             val player = client.player ?: return true
             val panel = CargoPanel(cargo, header)
             val slot = panel.hit(pointerX, pointerY)
@@ -314,7 +321,12 @@ internal class TerminalScreen(
                 TerminalScreenStyle.RESOURCE_COLOR,
             )
             if (cargo != null) {
-                drawCargo(graphics, CargoPanel(cargo, geometry), viewport.toVirtualX(mouseX.toDouble()).toInt(), viewport.toVirtualY(mouseY.toDouble()).toInt())
+                drawCargo(
+                    graphics,
+                    CargoPanel(cargo, geometry),
+                    viewport.toVirtualX(mouseX.toDouble()).toInt(),
+                    viewport.toVirtualY(mouseY.toDouble()).toInt(),
+                )
             }
             super.render(
                 graphics,
@@ -334,17 +346,36 @@ internal class TerminalScreen(
 
     override fun isPauseScreen(): Boolean = false
 
-    private fun drawCargo(graphics: GuiGraphics, panel: CargoPanel, x: Int, y: Int) {
+    private fun drawCargo(
+        graphics: GuiGraphics,
+        panel: CargoPanel,
+        x: Int,
+        y: Int,
+    ) {
         val left = panel.left
         val top = panel.top
         val right = left + CargoPanel.WIDTH
         graphics.fill(left - 1, top - 1, right + 1, panel.bottom + 1, TerminalScreenStyle.PANEL_BORDER_COLOR)
         graphics.fill(left, top, right, panel.bottom, TerminalScreenStyle.PANEL_COLOR)
-        graphics.drawString(font, Component.translatable("container.compukters.drone"), left + 10, top + 10, TerminalScreenStyle.TITLE_COLOR, false)
+        graphics.drawString(
+            font,
+            Component.translatable("container.compukters.drone"),
+            left + 10,
+            top + 10,
+            TerminalScreenStyle.TITLE_COLOR,
+            false,
+        )
         val modules = Component.translatable("container.compukters.modules")
         graphics.drawString(font, modules, left + 120, top + 10, TerminalScreenStyle.TITLE_COLOR, false)
         graphics.fill(left + 10, top + 139, right - 10, top + 140, TerminalScreenStyle.PANEL_BORDER_COLOR)
-        graphics.drawString(font, Component.translatable("container.inventory"), left + 10, top + 151, TerminalScreenStyle.TITLE_COLOR, false)
+        graphics.drawString(
+            font,
+            Component.translatable("container.inventory"),
+            left + 10,
+            top + 151,
+            TerminalScreenStyle.TITLE_COLOR,
+            false,
+        )
         val hover = panel.hit(x, y)
         for (slot in panel.menu.slots) {
             val sx = left + slot.x

@@ -96,13 +96,20 @@ internal object DeclarationOriginMapper {
             return when (val mapped = map(owner, snapshot)) {
                 is MappedDeclaration.PlatformTarget -> {
                     val klass = mapped.declaration(snapshot) as? KtClass ?: return null
-                    val parameter = klass.primaryConstructorParameters.singleOrNull {
-                        it.hasValOrVar() && it.name == navigableSymbol.name.asString()
-                    } ?: return null
+                    val parameter =
+                        klass.primaryConstructorParameters.singleOrNull {
+                            it.hasValOrVar() && it.name == navigableSymbol.name.asString()
+                        } ?: return null
                     mapped.copy(startUtf16 = parameter.textRange.startOffset, endUtf16 = parameter.textRange.endOffset)
                 }
-                is MappedDeclaration.Location -> mapped.takeIf { it.value is DeclarationLocation.SourceUnavailable }
-                null -> null
+
+                is MappedDeclaration.Location -> {
+                    mapped.takeIf { it.value is DeclarationLocation.SourceUnavailable }
+                }
+
+                null -> {
+                    null
+                }
             }
         }
         val platformDeclaration =
@@ -139,8 +146,9 @@ internal object DeclarationOriginMapper {
         target: MappedDeclaration.PlatformTarget,
         snapshot: AdmittedK2Snapshot,
     ): DeclarationLocation {
-        val declaration = target.declaration(snapshot)
-            ?: return DeclarationLocation.SourceUnavailable(DeclarationOrigin.Platform(target.identity))
+        val declaration =
+            target.declaration(snapshot)
+                ?: return DeclarationLocation.SourceUnavailable(DeclarationOrigin.Platform(target.identity))
         val identifier =
             declaration.nameIdentifier
                 ?: return DeclarationLocation.SourceUnavailable(DeclarationOrigin.Platform(target.identity))

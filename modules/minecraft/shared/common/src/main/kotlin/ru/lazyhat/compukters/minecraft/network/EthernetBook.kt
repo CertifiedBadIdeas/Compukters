@@ -110,7 +110,10 @@ fun releasePlug(
     if (index < 1 && span.points.size > 2) index = span.points.lastIndex - 1
     if (index < 1) return line.copy(end = line.end.copy(jack = null))
     val tip = span.points[index]
-    val kept = CableSpan(span.points.take(index) + if (index < span.points.lastIndex && abs(tip.y - support) <= .012) tip.copy(y = support) else tip)
+    val kept =
+        CableSpan(
+            span.points.take(index) + if (index < span.points.lastIndex && abs(tip.y - support) <= .012) tip.copy(y = support) else tip,
+        )
     val spans = line.spans.dropLast(1) + kept
     return line.copy(
         end = line.end.copy(point = kept.points.last(), jack = null),

@@ -44,7 +44,9 @@ internal class ComputerRuntime(
     private val level get() = body.level
     private val blockPos get() = body.blockPos
     private val blockState get() = body.blockState
+
     private fun setChanged() = body.setChanged()
+
     fun currentHousing() = body
 
     val cargo = if ((blockState.block as? ComputerBlock)?.mobile == true) DroneCargo(::currentHousing) else null
@@ -205,9 +207,12 @@ internal class ComputerRuntime(
             for (housing in listOf(body, empty.body)) {
                 val pos = housing.blockPos
                 if (!world.hasChunkAt(pos) || world.getBlockEntity(pos) !== housing ||
-                    ru.lazyhat.compukters.minecraft.peripheral.PeripheralBlockTransfers.blocksComputer(world, pos) ||
+                    ru.lazyhat.compukters.minecraft.peripheral.PeripheralBlockTransfers
+                        .blocksComputer(world, pos) ||
                     ComputerWorldBinding.wired(world, pos)
-                ) return false
+                ) {
+                    return false
+                }
             }
         } else if (level != null) {
             return false

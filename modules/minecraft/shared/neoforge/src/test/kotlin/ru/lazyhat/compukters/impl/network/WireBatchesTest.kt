@@ -18,7 +18,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WireBatchesTest {
-    private fun cable(id: Long, x: Double): EthernetRun {
+    private fun cable(
+        id: Long,
+        x: Double,
+    ): EthernetRun {
         val a = CablePoint(x, 64.0, .0)
         val b = CablePoint(x + 32, 64.0, .0)
         return EthernetRun(id, CableEnd(a, Termination.PLUG), CableEnd(b, Termination.PLUG), listOf(CableSpan(listOf(a, b))))
@@ -59,6 +62,7 @@ class WireBatchesTest {
         val cache = WireBuffers<AutoCloseable>()
         val uploads = mutableListOf<Int>()
         var closes = 0
+
         fun frame(z: Double) {
             cache.draw(
                 scene.snapshot(),

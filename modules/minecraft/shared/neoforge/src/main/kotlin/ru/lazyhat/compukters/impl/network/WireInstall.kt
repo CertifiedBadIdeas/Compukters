@@ -136,12 +136,20 @@ internal object WireInstall {
     private const val SLACK_KEY = "compukters:cable_slack_mm"
 
     fun savedAllowance(player: ServerPlayer): Int =
-        EthernetStorage.string((player as IEntityExtension).persistentData, SLACK_KEY)
-            .toIntOrNull()?.takeIf { it in 0..reserves.last() && it % 50 == 0 } ?: 0
+        EthernetStorage
+            .string((player as IEntityExtension).persistentData, SLACK_KEY)
+            .toIntOrNull()
+            ?.takeIf { it in 0..reserves.last() && it % 50 == 0 } ?: 0
 
-    internal fun allowance(current: Int, steps: Int?): Int =
-        if (steps == null) reserves.firstOrNull { it > current } ?: 0
-        else (current + 50 * steps.coerceIn(-30, 30)).coerceIn(0, reserves.last())
+    internal fun allowance(
+        current: Int,
+        steps: Int?,
+    ): Int =
+        if (steps == null) {
+            reserves.firstOrNull { it > current } ?: 0
+        } else {
+            (current + 50 * steps.coerceIn(-30, 30)).coerceIn(0, reserves.last())
+        }
 
     fun session(
         player: ServerPlayer,

@@ -42,7 +42,11 @@ internal class WireAllowanceInput {
         wheel = .0
     }
 
-    fun poll(down: Boolean, enabled: Boolean, consumeClick: () -> Boolean): WireInput? {
+    fun poll(
+        down: Boolean,
+        enabled: Boolean,
+        consumeClick: () -> Boolean,
+    ): WireInput? {
         // Drain repeats even when the tool is put away. Otherwise queued clicks
         // become fresh taps on successive ticks after release.
         while (consumeClick()) held = true
@@ -73,6 +77,7 @@ internal object WireClient {
     private var gripped = emptyList<Vertex>()
 
     fun batches() = installed.snapshot()
+
     private var plan: WireSnapshot? = null
     private var fixedRun: EthernetRun? = null
     private var startPlug: WireMesh.StartPlug? = null
@@ -167,9 +172,11 @@ internal object WireClient {
             instruction = null
             lines[kotlin.math.abs(old)]?.let(installed::put)
             gripped = emptyList()
-            if (!onFloor) lines[kotlin.math.abs(heldEnd)]?.let {
-                installed.remove(it.id)
-                gripped = WireMesh.gripped(it, heldEnd)
+            if (!onFloor) {
+                lines[kotlin.math.abs(heldEnd)]?.let {
+                    installed.remove(it.id)
+                    gripped = WireMesh.gripped(it, heldEnd)
+                }
             }
             return
         }
@@ -487,7 +494,8 @@ internal object WireClient {
             }
         }
         val extra = if (cutting) WireGeometry.cutAllowance(target, state.extra, player.isShiftKeyDown) else 0
-        val changed = floorCut.isNotEmpty() || lastTarget != target || lastCutting != cutting || lastOuter != outer || lastAllowance != extra
+        val changed =
+            floorCut.isNotEmpty() || lastTarget != target || lastCutting != cutting || lastOuter != outer || lastAllowance != extra
         lastAllowance = extra
         if (!changed && caption != null) {
             if (player.tickCount % 5 != 0 || preview.current) return
@@ -564,13 +572,14 @@ internal object WireClient {
                 }
 
                 canCut -> {
-                    instruction = Component.translatable(
-                        when {
-                            jack == null -> "message.compukters.wire.cut_here"
-                            extra == 0 -> "message.compukters.wire.cut_port"
-                            else -> "message.compukters.wire.cut_extra"
-                        },
-                    )
+                    instruction =
+                        Component.translatable(
+                            when {
+                                jack == null -> "message.compukters.wire.cut_here"
+                                extra == 0 -> "message.compukters.wire.cut_port"
+                                else -> "message.compukters.wire.cut_extra"
+                            },
+                        )
                     Component.translatable(
                         "message.compukters.wire.lock",
                         metres(used + extra),

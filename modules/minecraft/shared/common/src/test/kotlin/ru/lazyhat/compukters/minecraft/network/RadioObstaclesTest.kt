@@ -35,9 +35,10 @@ class RadioObstaclesTest {
     private val air = Blocks.AIR.defaultBlockState()
     private val stone = Blocks.STONE.defaultBlockState()
 
-    private fun drain() = buildList {
-        cache.drain { x, y, z, kind -> add(BlockPos(x, y, z) to kind) }
-    }
+    private fun drain() =
+        buildList {
+            cache.drain { x, y, z, kind -> add(BlockPos(x, y, z) to kind) }
+        }
 
     @Test
     fun onlyObservedMaterialChangesAreCoalesced() {

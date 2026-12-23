@@ -20,7 +20,6 @@ package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import ru.lazyhat.compukters.minecraft.network.EthernetPort
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
@@ -43,6 +42,7 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.VoxelShape
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
+import ru.lazyhat.compukters.minecraft.network.EthernetPort
 import java.util.function.Supplier
 
 // Input and output sides are independent GPIO, not a passive redstone conductor.
@@ -63,8 +63,7 @@ open class ComputerBlock(
         level: BlockGetter,
         position: BlockPos,
         context: CollisionContext,
-    ): VoxelShape =
-        if (mobile) DroneShape.forFacing(state.getValue(FACING)) else super.getShape(state, level, position, context)
+    ): VoxelShape = if (mobile) DroneShape.forFacing(state.getValue(FACING)) else super.getShape(state, level, position, context)
 
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
         builder.add(FACING)

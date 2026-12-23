@@ -19,12 +19,18 @@ internal object DroneShape {
     fun forFacing(facing: Direction): VoxelShape = if (facing.axis == Direction.Axis.X) eastWest else northSouth
 
     private fun build(swapAxes: Boolean): VoxelShape {
-        fun box(x: Double, y: Double, z: Double, width: Double, height: Double, depth: Double) =
-            if (swapAxes) {
-                Block.box(z, y, x, z + depth, y + height, x + width)
-            } else {
-                Block.box(x, y, z, x + width, y + height, z + depth)
-            }
+        fun box(
+            x: Double,
+            y: Double,
+            z: Double,
+            width: Double,
+            height: Double,
+            depth: Double,
+        ) = if (swapAxes) {
+            Block.box(z, y, x, z + depth, y + height, x + width)
+        } else {
+            Block.box(x, y, z, x + width, y + height, z + depth)
+        }
 
         return Shapes.or(
             box(3.0, 3.0, 0.0, 10.0, 11.7, 16.0),

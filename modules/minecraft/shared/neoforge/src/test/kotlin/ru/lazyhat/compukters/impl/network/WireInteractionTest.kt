@@ -43,15 +43,30 @@ class WireInteractionTest {
     @Test
     fun floorMarkOnThickPileIgnoresSuspendedLinesAndPreservesEarlierSpans() {
         val mark = CablePoint(2.0, .0, .0)
-        fun crossing(id: Long, y: Double): EthernetRun {
+
+        fun crossing(
+            id: Long,
+            y: Double,
+        ): EthernetRun {
             val left = mark.copy(y = y, z = -1.0)
             val right = left.copy(z = 1.0)
-            return EthernetRun(id, CableEnd(left, Termination.CUT), CableEnd(right, Termination.CUT), listOf(CableSpan(listOf(left, right))))
+            return EthernetRun(
+                id,
+                CableEnd(left, Termination.CUT),
+                CableEnd(right, Termination.CUT),
+                listOf(CableSpan(listOf(left, right))),
+            )
         }
         val step = 2 * CableRouting.RADIUS + .005
         for (count in 0..10) {
             val pile = (0 until count).map { crossing(it + 1L, it * step) }.reversed() + crossing(20, .9)
-            val saved = pile.map { it.spans.single().points.toList() }
+            val saved =
+                pile.map {
+                    it.spans
+                        .single()
+                        .points
+                        .toList()
+                }
             val incoming = requireNotNull(WireGeometry.Route(WireTarget(a), WireTarget(mark), pile).minimum)
             val raised = incoming.points.last()
             assertEquals(count * step, raised.y, .00001)
@@ -68,14 +83,15 @@ class WireInteractionTest {
     fun facingCabinetsSettleAboveCrossedLayersWithoutStretching() {
         val floor = CableRouting.RADIUS
         val axis = CablePoint(.0, .0, 1.0)
-        val pile = (0..20).flatMap { i ->
-            val z = .4 + i * .06
-            val x = .5 + i * .06
-            listOf(
-                CablePoint(-1.0, floor, z) to CablePoint(4.0, floor, z),
-                CablePoint(x, floor + .057, .25) to CablePoint(x, floor + .057, 1.75),
-            )
-        }
+        val pile =
+            (0..20).flatMap { i ->
+                val z = .4 + i * .06
+                val x = .5 + i * .06
+                listOf(
+                    CablePoint(-1.0, floor, z) to CablePoint(4.0, floor, z),
+                    CablePoint(x, floor + .057, .25) to CablePoint(x, floor + .057, 1.75),
+                )
+            }
         val start = CablePoint(2.5, 1.4, 2.0)
         val end = CablePoint(.0, 2.34, .0)
         val path = requireNotNull(CableSolver(start, end, axis * -1.0, axis, floor, pile).fit(8.0))
@@ -88,13 +104,14 @@ class WireInteractionTest {
     fun shortReachFromRaisedMarkCanStoreExcessLengthBesideThePort() {
         val mark = CablePoint(.0, CableRouting.RADIUS + .114, .5)
         val socket = CablePoint(.0, 1.4, .0)
-        val pile = (0..12).flatMap { i ->
-            val z = .5 + i * .0625
-            listOf(
-                CablePoint(-1.0, CableRouting.RADIUS, z) to CablePoint(1.0, CableRouting.RADIUS, z),
-                CablePoint(-1.0, CableRouting.RADIUS + .057, z) to CablePoint(1.0, CableRouting.RADIUS + .057, z),
-            )
-        }
+        val pile =
+            (0..12).flatMap { i ->
+                val z = .5 + i * .0625
+                listOf(
+                    CablePoint(-1.0, CableRouting.RADIUS, z) to CablePoint(1.0, CableRouting.RADIUS, z),
+                    CablePoint(-1.0, CableRouting.RADIUS + .057, z) to CablePoint(1.0, CableRouting.RADIUS + .057, z),
+                )
+            }
         val fixed = pile + listOf(mark.copy(x = -.5) to mark.copy(x = -CableRouting.SPACING))
         for (length in listOf(3.0, 3.5, 4.0, 4.5)) {
             val solver = CableSolver(mark, socket, null, CablePoint(.0, .0, 1.0), CableRouting.RADIUS, fixed)
@@ -121,11 +138,12 @@ class WireInteractionTest {
     fun socketDropRoundsOntoThePileAndAvoidsEarlierVerticalLeads() {
         val port = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
         val mark = WireTarget(CablePoint(.34, CableRouting.RADIUS, 2.5))
-        val pile = (0..2).map { i ->
-            val start = CablePoint(.0, CableRouting.RADIUS + i * .057, 1.35)
-            val end = start.copy(x = 1.0)
-            EthernetRun(i + 1L, CableEnd(start, Termination.CUT), CableEnd(end, Termination.CUT), listOf(CableSpan(listOf(start, end))))
-        }
+        val pile =
+            (0..2).map { i ->
+                val start = CablePoint(.0, CableRouting.RADIUS + i * .057, 1.35)
+                val end = start.copy(x = 1.0)
+                EthernetRun(i + 1L, CableEnd(start, Termination.CUT), CableEnd(end, Termination.CUT), listOf(CableSpan(listOf(start, end))))
+            }
         val down = requireNotNull(WireGeometry.Route(port, mark, pile).minimum)
         val up = requireNotNull(WireGeometry.Route(mark, port, pile).minimum)
         for (span in listOf(down, up)) for (run in pile) assertClear(span, run.spans.single())
@@ -537,7 +555,8 @@ class WireInteractionTest {
         val a = WireTarget(CablePoint(.34, .4, 1.01), EthernetJack(0, 0, false))
         val b = WireTarget(CablePoint(.34, .4, 2.99), EthernetJack(BlockPos(0, 0, 3).asLong(), 1, false))
         val cross = CableSpan(listOf(CablePoint(.0, .4, 2.0), CablePoint(1.0, .4, 2.0)))
-        val other = EthernetRun(1, CableEnd(cross.points.first(), Termination.CUT), CableEnd(cross.points.last(), Termination.CUT), listOf(cross))
+        val other =
+            EthernetRun(1, CableEnd(cross.points.first(), Termination.CUT), CableEnd(cross.points.last(), Termination.CUT), listOf(cross))
         val route = requireNotNull(WireGeometry.Route(a, b, listOf(other)).measured)
         assertTrue(route.mm > 1980)
         assertClear(route, cross)
@@ -562,10 +581,17 @@ class WireInteractionTest {
     fun scrollReleaseConsumesQueuedRepeatsWithoutCyclingPresets() {
         val input = WireAllowanceInput()
         var pending = 0
-        fun tick(down: Boolean, clicks: Int = 0, enabled: Boolean = true): WireInput? {
+
+        fun tick(
+            down: Boolean,
+            clicks: Int = 0,
+            enabled: Boolean = true,
+        ): WireInput? {
             pending += clicks
             return input.poll(down, enabled) {
-                if (pending == 0) false else {
+                if (pending == 0) {
+                    false
+                } else {
                     pending--
                     true
                 }

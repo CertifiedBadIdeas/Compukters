@@ -18,20 +18,20 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
-import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.EthernetPort
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.cableLead
 import ru.lazyhat.compukters.minecraft.network.point
 import ru.lazyhat.compukters.minecraft.network.vec
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal data class WireTarget(
     val point: CablePoint,
@@ -45,7 +45,6 @@ internal object WireGeometry {
         selected: Int,
         shift: Boolean,
     ) = if (shift && target?.jack != null) 0 else selected.coerceAtLeast(0)
-
 
     fun target(
         level: Level,
@@ -92,18 +91,27 @@ internal object WireGeometry {
         val obstruction get() = space?.obstruction
         private val left = cableLead(a.point, a.jack)
         private val right = cableLead(b.point, b.jack)
+
         private fun axis(path: List<CablePoint>) = path.getOrNull(1)?.let { (it - path.first()) * (1 / it.distance(path.first())) }
+
         private val from = axis(left)
         private val to = axis(right)
         private val distance = a.point.distance(b.point)
         private val panel = from != null && to != null && to.dot(from) > .99999 && abs(from.dot(b.point - a.point)) < .00001
         private val tight = if (panel) minimumJumperMm(distance) else null
-        private fun support(target: WireTarget, axis: CablePoint?, length: Double): Double? {
+
+        private fun support(
+            target: WireTarget,
+            axis: CablePoint?,
+            length: Double,
+        ): Double? {
             if (axis == null) return target.point.y
             if (level == null) return cableLead(target.point, target.jack).last().y
             return WireTerrain.support(level, target.point + axis * SLEEVE_LENGTH, length)
         }
+
         private val edges by lazy(LazyThreadSafetyMode.NONE) { crossingEdges(listOf(a.point, b.point), near, laid, 2.5) }
+
         private fun accepts(span: CableSpan) = space?.accepts(span) != false
 
         val minimum: CableSpan? by lazy(LazyThreadSafetyMode.NONE) {
@@ -127,6 +135,7 @@ internal object WireGeometry {
             // Each circular fillet trims r*tan(angle/2) off both incident lines.
             // Move the virtual corners until the bridge is tangent to both arcs.
             var direction = gap * (1 / gap.norm())
+
             fun trim(cosine: Double): Double = radius * sqrt((1 - cosine.coerceAtMost(1.0)) / (1 + cosine))
             for (iteration in 0 until 16) {
                 val leftCos = from?.dot(direction) ?: 1.0
@@ -143,21 +152,26 @@ internal object WireGeometry {
                     continue
                 }
 
-                fun lead(origin: CablePoint, axis: CablePoint?, tangent: CablePoint): List<CablePoint> = buildList {
-                    add(origin)
-                    if (axis == null) return@buildList
-                    val sleeve = origin + axis * SLEEVE_LENGTH
-                    add(sleeve)
-                    val cosine = axis.dot(tangent).coerceIn(-1.0, 1.0)
-                    val angle = kotlin.math.acos(cosine)
-                    if (angle < .0001) return@buildList
-                    val normal = (tangent - axis * cosine) * (1 / sin(angle))
-                    val steps = ceil(angle * 24 / PI).toInt()
-                    for (i in 1..steps) {
-                        val t = angle * i / steps
-                        add(sleeve + axis * (radius * sin(t)) + normal * (radius * (1 - cos(t))))
+                fun lead(
+                    origin: CablePoint,
+                    axis: CablePoint?,
+                    tangent: CablePoint,
+                ): List<CablePoint> =
+                    buildList {
+                        add(origin)
+                        if (axis == null) return@buildList
+                        val sleeve = origin + axis * SLEEVE_LENGTH
+                        add(sleeve)
+                        val cosine = axis.dot(tangent).coerceIn(-1.0, 1.0)
+                        val angle = kotlin.math.acos(cosine)
+                        if (angle < .0001) return@buildList
+                        val normal = (tangent - axis * cosine) * (1 / sin(angle))
+                        val steps = ceil(angle * 24 / PI).toInt()
+                        for (i in 1..steps) {
+                            val t = angle * i / steps
+                            add(sleeve + axis * (radius * sin(t)) + normal * (radius * (1 - cos(t))))
+                        }
                     }
-                }
                 return clearSpan(lead(a.point, from, direction) + lead(b.point, endAxis, direction * -1.0).asReversed())
             }
             return null
@@ -171,7 +185,11 @@ internal object WireGeometry {
             val r = MIN_BEND_RADIUS
             val angle = PI / 24
             val straight = (length - distance + 2 * r - 48 * r * sin(angle / 2)) / 2
-            fun turn(origin: CablePoint, sign: Double) = buildList {
+
+            fun turn(
+                origin: CablePoint,
+                sign: Double,
+            ) = buildList {
                 add(origin)
                 add(origin + axis * SLEEVE_LENGTH)
                 for (i in 0..12) {
@@ -184,11 +202,13 @@ internal object WireGeometry {
         }
 
         private fun clearSpan(path: List<CablePoint>): CableSpan? {
-            if (edges.isNotEmpty()) for ((x, y) in path.zipWithNext()) {
-                val n = ceil(x.distance(y) / .025).toInt().coerceAtLeast(1)
-                for (j in 0..n) {
-                    val p = x.toward(y, j.toDouble() / n)
-                    if (edges.any { (u, v) -> p.distance(p.closest(u, v)) < .054 }) return null
+            if (edges.isNotEmpty()) {
+                for ((x, y) in path.zipWithNext()) {
+                    val n = ceil(x.distance(y) / .025).toInt().coerceAtLeast(1)
+                    for (j in 0..n) {
+                        val p = x.toward(y, j.toDouble() / n)
+                        if (edges.any { (u, v) -> p.distance(p.closest(u, v)) < .054 }) return null
+                    }
                 }
             }
             return CableSpan(path).takeIf { accepts(it) }
@@ -223,7 +243,9 @@ internal object WireGeometry {
         }
 
         /** Discover solid shapes on the owning game thread, in the same order on both sides. */
-        inner class Fit(private val length: Double) {
+        inner class Fit(
+            private val length: Double,
+        ) {
             private val support = floor(length)
             private var attempts = 0
             var result: CableSpan? = null
@@ -283,6 +305,7 @@ internal object WireGeometry {
         val right = cableLead(b.point, b.jack)
         val edges = crossingEdges(left + right, near, laid, .65)
         val layers = ArrayList<Double>()
+
         fun support(p: CablePoint): Double? {
             layers.clear()
             for ((u, v) in edges) {
@@ -299,7 +322,10 @@ internal object WireGeometry {
             return height.takeIf { it > p.y }
         }
 
-        fun landing(path: List<CablePoint>, extra: Double): CablePoint? {
+        fun landing(
+            path: List<CablePoint>,
+            extra: Double,
+        ): CablePoint? {
             if (path.size == 1) return path.first()
             val axis = path[1] - path.first()
             val foot = path.last() + axis * (extra / axis.norm())
@@ -316,12 +342,13 @@ internal object WireGeometry {
             val floor = landing(left, depth) ?: continue
             val end = landing(right, depth) ?: continue
             val ground = if (a.jack == null && laid.isNotEmpty()) beneathMark(level, floor, edges) else floor
-            val middle = if (level == null) {
-                if (abs(ground.y - end.y) > .00001) continue
-                listOf(ground, end)
-            } else {
-                WireTerrain.route(level, ground, end) ?: continue
-            }
+            val middle =
+                if (level == null) {
+                    if (abs(ground.y - end.y) > .00001) continue
+                    listOf(ground, end)
+                } else {
+                    WireTerrain.route(level, ground, end) ?: continue
+                }
             val start = if (a.jack == null) a.point else floor.copy(y = support(floor) ?: floor.y)
             val stroke = CableRouting.span(middle, start, true, ::support) ?: continue
             if (onGround) return stroke.takeIf(accepts)
@@ -374,7 +401,9 @@ internal object WireGeometry {
                 if (max(u.x, v.x) < min(a.x, b.x) - LIFT || min(u.x, v.x) > max(a.x, b.x) + LIFT ||
                     max(u.z, v.z) < min(a.z, b.z) - LIFT || min(u.z, v.z) > max(a.z, b.z) + LIFT ||
                     max(u.y, v.y) < min(a.y, b.y) - LIFT || min(u.y, v.y) > max(a.y, b.y) + LIFT
-                ) continue
+                ) {
+                    continue
+                }
                 val steps = ceil(a.distance(b) / .015).toInt().coerceAtLeast(1)
                 for (j in 0..steps) {
                     val p = a.toward(b, j.toDouble() / steps)
@@ -393,10 +422,12 @@ internal object WireGeometry {
         edges: List<Pair<CablePoint, CablePoint>>,
     ): CablePoint {
         var bottom = p.y
-        val layers = edges.mapNotNull { (u, v) ->
-            val q = p.closest(u, v)
-            q.y.takeIf { it < p.y && hypot(p.x - q.x, p.z - q.z) < .054 }
-        }.sortedDescending()
+        val layers =
+            edges
+                .mapNotNull { (u, v) ->
+                    val q = p.closest(u, v)
+                    q.y.takeIf { it < p.y && hypot(p.x - q.x, p.z - q.z) < .054 }
+                }.sortedDescending()
         if (layers.none { abs(it + LIFT - p.y) < .00001 }) return p
         if (level != null) WireTerrain.landing(level, p)?.let { return p.copy(y = it) }
         for (y in layers) {

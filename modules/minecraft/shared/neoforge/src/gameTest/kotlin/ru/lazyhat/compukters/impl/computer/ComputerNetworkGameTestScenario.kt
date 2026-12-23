@@ -24,11 +24,11 @@ import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.Container
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Player
-import net.minecraft.world.level.block.entity.BlockEntity
-import net.minecraft.world.phys.AABB
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.phys.AABB
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import ru.lazyhat.compukters.core.drone.ArmClick
@@ -46,12 +46,12 @@ import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
-import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
-import ru.lazyhat.compukters.minecraft.network.EthernetStorage
-import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.computer.DroneBlock
 import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
+import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
+import ru.lazyhat.compukters.minecraft.network.EthernetStorage
+import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import java.util.concurrent.CompletableFuture
 import java.util.function.Consumer
 
@@ -74,10 +74,17 @@ internal object ComputerNetworkGameTestScenario {
         val c = helper.compuktersComputerBlockEntity(third)
         val fourth = BlockPos(8, 2, 2)
         val origin = BlockPos(8, 2, 3)
-        helper.setBlock(origin, CompuktersRegistry.DRONE.get().defaultBlockState().setValue(ComputerBlock.FACING, Direction.NORTH))
+        helper.setBlock(
+            origin,
+            CompuktersRegistry.DRONE
+                .get()
+                .defaultBlockState()
+                .setValue(ComputerBlock.FACING, Direction.NORTH),
+        )
         helper.setBlock(origin.below(), Blocks.BARREL)
         helper.setBlock(fourth.below(), Blocks.BARREL)
         helper.setBlock(origin.south(), Blocks.FURNACE)
+
         fun barrel(pos: BlockPos) = helper.level.getBlockEntity(helper.absolutePos(pos.below())) as Container
         barrel(origin).setItem(0, ItemStack(Items.STONE, 9))
         val droneState = helper.getBlockState(origin)
@@ -171,11 +178,13 @@ internal object ComputerNetworkGameTestScenario {
                     computer.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS)
                 }.thenAccept { check(it) }
         val binary = requireNotNull(javaClass.getResourceAsStream("/system/programs/cmatrix")).use { it.readAllBytes() }
+
         fun verifyCopy(): CompletableFuture<Void> {
             val path = VmVirtualPath.of("/home/received")
             return b.fileStatAsync(path).thenCompose { stat ->
                 val info = requireNotNull(stat).metadata
                 check(info.logicalBytes == binary.size.toLong() && binary.size > 4000)
+
                 fun compare(at: Int): CompletableFuture<Void> =
                     b.fileReadAsync(path, at.toLong(), 4096, info.generation).thenCompose { result ->
                         val chunk = requireNotNull(result)
@@ -192,23 +201,36 @@ internal object ComputerNetworkGameTestScenario {
             }
         }
 
-        fun expect(index: Int, expected: String) {
+        fun expect(
+            index: Int,
+            expected: String,
+        ) {
             helper.assertTrue(setup!!.isDone, "awaiting $expected")
             setup!!.getNow(null)
             val text = output(index)
             helper.assertTrue(expected in text, "$expected missing in $text")
         }
 
-        fun line(computer: NeoForgeComputerBlockEntity, input: String): CompletableFuture<Void> =
+        fun line(
+            computer: NeoForgeComputerBlockEntity,
+            input: String,
+        ): CompletableFuture<Void> =
             computer.submitCanonicalLineAsync(input.toCharArray()).thenAccept { check(it) { "input rejected: $input" } }
 
         fun tab(input: String) =
-            a.submitTerminalTextAsync(input).thenCompose {
-                a.submitTerminalKeyAsync(TerminalKey.TAB, TerminalKeyAction.PRESS)
-            }.thenAccept { check(it) }
+            a
+                .submitTerminalTextAsync(input)
+                .thenCompose {
+                    a.submitTerminalKeyAsync(TerminalKey.TAB, TerminalKeyAction.PRESS)
+                }.thenAccept { check(it) }
 
         val terminal = TerminalTarget(d)
-        fun observeClick(target: BlockPos, face: Direction, sneak: Boolean): Player {
+
+        fun observeClick(
+            target: BlockPos,
+            face: Direction,
+            sneak: Boolean,
+        ): Player {
             var actor: Player? = null
             val observe = Consumer<PlayerInteractEvent.RightClickBlock> { actor = it.entity }
             NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock::class.java, observe)
@@ -660,13 +682,15 @@ internal object ComputerNetworkGameTestScenario {
                 val registries = level.registryAccess()
                 val saved = body.saveWithFullMetadata(registries)
                 val restored = requireNotNull(BlockEntity.loadStatic(at, body.blockState, saved, registries))
-                helper.assertTrue(saved.contains("Items") && saved.get("Items") == restored.saveWithoutMetadata(registries).get("Items"), "cargo reload")
+                helper.assertTrue(
+                    saved.contains("Items") && saved.get("Items") == restored.saveWithoutMetadata(registries).get("Items"),
+                    "cargo reload",
+                )
                 helper.setBlock(fourth, Blocks.AIR)
                 val drops = level.getEntitiesOfClass(ItemEntity::class.java, AABB(at).inflate(3.0))
                 helper.assertTrue(drops.filter { it.item.item == arm }.sumOf { it.item.count } == 1, "arm dropped exactly once")
                 helper.assertTrue(drops.filter { it.item.item == Items.STONE }.sumOf { it.item.count } == 3, "cargo dropped exactly once")
-            }
-            .thenSucceed()
+            }.thenSucceed()
     }
 
     private fun fixture(name: String): ByteArray =

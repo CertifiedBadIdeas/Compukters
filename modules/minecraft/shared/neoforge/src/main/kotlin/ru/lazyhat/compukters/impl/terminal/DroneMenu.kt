@@ -60,7 +60,10 @@ internal class DroneMenu(
 
     override fun stillValid(player: Player) = cargo.stillValid(player)
 
-    override fun quickMoveStack(player: Player, index: Int): ItemStack {
+    override fun quickMoveStack(
+        player: Player,
+        index: Int,
+    ): ItemStack {
         val slot = slots.getOrNull(index) ?: return ItemStack.EMPTY
         if (!slot.hasItem() || !slot.mayPickup(player)) return ItemStack.EMPTY
         val stack = slot.item
@@ -79,11 +82,15 @@ internal class DroneMenu(
 
     companion object {
         val types = DeferredRegister.create(Registries.MENU, MOD_ID)
-        val type = types.register("drone", Supplier {
-            MenuType<DroneMenu>(
-                { id, inventory -> DroneMenu(id, inventory, SimpleContainer(DroneEquipment.END)) },
-                FeatureFlags.DEFAULT_FLAGS,
+        val type =
+            types.register(
+                "drone",
+                Supplier {
+                    MenuType<DroneMenu>(
+                        { id, inventory -> DroneMenu(id, inventory, SimpleContainer(DroneEquipment.END)) },
+                        FeatureFlags.DEFAULT_FLAGS,
+                    )
+                },
             )
-        })
     }
 }
