@@ -57,13 +57,23 @@ class ReleaseCacheTasksTest {
         val task = project.tasks.create("stageSdk", StageAddonSdk::class.java)
         task.sdkDirectory.set(sdk.toFile())
         task.releaseTools.from(tool.toFile())
-        task.sdkVersion.set("1.2.0")
+        task.sdkVersion.set("9.2")
         task.modVersion.set("0.6.0")
         task.modBuildVersion.set("0.6.0-SNAPSHOT")
         task.stage()
         assertEquals("dependency", dependency.toFile().readText())
         assertEquals("release tool", sdk.resolve("tools/release.py").toFile().readText())
-        assertEquals("format=1\nsdkVersion=1.2.0\nmodVersion=0.6.0\nmodBuildVersion=0.6.0-SNAPSHOT\n", sdk.resolve("sdk.properties").toFile().readText())
+        assertEquals("format=1\nsdkVersion=9.2\nmodVersion=0.6.0\nmodBuildVersion=0.6.0-SNAPSHOT\n", sdk.resolve("sdk.properties").toFile().readText())
+    }
+
+    @Test
+    fun sdkStagingRequiresCanonicalContractAndPatch() {
+        val project = ProjectBuilder.builder().withProjectDir(temporary.toFile()).build()
+        val task = project.tasks.create("stageSdk", StageAddonSdk::class.java)
+        for (invalid in listOf("0.9.0", "9", "0.1", "09.0", "9.01", "9.0-SNAPSHOT")) {
+            task.sdkVersion.set(invalid)
+            assertThrows(IllegalArgumentException::class.java) { task.stage() }
+        }
     }
 
     @Test

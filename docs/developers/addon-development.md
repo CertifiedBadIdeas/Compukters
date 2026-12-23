@@ -12,9 +12,25 @@ A Compukters addon is an ordinary, independently installed NeoForge mod. It owns
 Kotlin declarations and generated `.cagb` bundle. Compukters reads that data bundle when the addon registers it, but
 the base mod never links to or packages the addon implementation.
 
-This guide describes development SDK 0.9.0, versioned independently of the Compukters release. The SDK has its own
-compatibility version: Compukters releases do not require addon authors to update unless the public addon boundary
-changes. All artifacts belonging to one SDK release share that SDK version:
+## SDK versions
+
+The development SDK uses **contract.patch**, starting at **9.0**. Compukters 0.7.0 shipped
+the same contract under the original SDK name `0.9.0`. Keep that exact coordinate when
+using the published 0.7.0 archive. Gradle resolves each version under its own name.
+
+- Increment the contract and reset the patch to zero for any public change, including an API
+  addition. Moving from `9.2` to `10.0` requires a compatibility review and may break existing addons.
+- Increment the patch for implementation changes that preserve the contract. For example,
+  `9.0` to `9.1` can fix a diagnostic while preserving public JVM and Guest APIs, generated
+  bindings, capability ABI, bundle formats and runtime requirements.
+- Use positive contract numbers and nonnegative patches, with no leading zeroes or suffixes.
+  Set `addon-sdk` in `gradle/libs.versions.toml` once for all SDK artifacts.
+
+The SDK version identifies the developer tools and contracts. The development mod JARs and
+the download filename still use the Compukters version. Keep checking the addon's declared
+NeoForge dependency range and Guest build locks independently.
+
+All SDK coordinates below share the version in `sdk.properties`.
 
 | Coordinate | Build role |
 | --- | --- |
@@ -37,7 +53,7 @@ is needed for public assets. The archive contains a local file Maven repository,
 plugin DSL remain unchanged. There is no separate hosted Maven repository for Compukters dependencies.
 Kotlin, NeoForge and other upstream build dependencies still use their normal repositories.
 
-Select SDK 0.9.0 before using the declarations in this guide. For a template targeting an earlier SDK, migrate its
+Use SDK 9.0 for the development examples below. For a template targeting an earlier SDK, migrate its
 handwritten Guest sources using the contract layout below. To develop against local sources, select source mode explicitly:
 
 ```shell
@@ -115,7 +131,7 @@ Then apply the matching Compukters plugin version:
 // build.gradle.kts
 plugins {
     kotlin("jvm") version "2.4.10"
-    id("ru.lazyhat.compukters.addon") version "0.9.0"
+    id("ru.lazyhat.compukters.addon") version "9.0"
     // Apply and configure Loom/NeoForge as usual for the target mod.
 }
 

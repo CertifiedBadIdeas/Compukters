@@ -163,17 +163,18 @@ class ReleaseTest(unittest.TestCase):
         sdk = self.root / 'build/distribution/compukters-addon-development-0.5.0.zip'
         sdk.parent.mkdir(parents=True)
         with zipfile.ZipFile(sdk, 'w') as archive:
-            archive.writestr('sdk.properties', 'format=1\nsdkVersion=0.5.0\nmodVersion=0.5.0\nmodBuildVersion=0.5.0\n')
+            archive.writestr('sdk.properties', 'format=1\nsdkVersion=9.2\nmodVersion=0.5.0\nmodBuildVersion=0.5.0\n')
             for name, extension in [('compukters-addon-gradle-plugin', 'jar'), ('compukters-addon-api', 'jar'),
                                     ('compukters-addon-tooling', 'jar'), ('compukters-guest-platform', 'cpb'),
                                     ('compukters-addon-neoforge-1.21.1', 'jar'),
                                     ('compukters-addon-neoforge-26.1.2', 'jar'),
                                     ('compukters-neoforge-1.21.1-dev', 'jar'),
                                     ('compukters-neoforge-26.1.2-dev', 'jar')]:
-                archive.writestr(f'repository/ru/lazyhat/compukters/{name}/0.5.0/{name}-0.5.0.{extension}', b'SDK fixture')
+                version = '0.5.0' if name.endswith('-dev') else '9.2'
+                archive.writestr(f'repository/ru/lazyhat/compukters/{name}/{version}/{name}-{version}.{extension}', b'SDK fixture')
             marker = 'ru.lazyhat.compukters.addon'
             marker_group = 'ru/lazyhat/compukters/addon'
-            archive.writestr(f'repository/{marker_group}/{marker}.gradle.plugin/0.5.0/{marker}.gradle.plugin-0.5.0.pom', b'plugin marker')
+            archive.writestr(f'repository/{marker_group}/{marker}.gradle.plugin/9.2/{marker}.gradle.plugin-9.2.pom', b'plugin marker')
             archive.writestr('LICENSE', b'license fixture')
             archive.writestr('NOTICE', b'notice fixture')
             archive.writestr('tools/release.py', b'release tool fixture')
@@ -200,7 +201,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(manifest['components']['runtime']['abi'], 21)
         self.assertNotEqual(manifest['components']['runtime']['revision'], manifest['vm_revision'])
         self.assertEqual(len((self.output / 'checksums.sha256').read_text().splitlines()), 11)
-        self.assertEqual(manifest['development'][0]['sdk_version'], '0.5.0')
+        self.assertEqual(manifest['development'][0]['sdk_version'], '9.2')
 
     def test_modified_sdk_prevents_publication(self):
         manifest, _ = self.prepared()
@@ -238,6 +239,18 @@ class ReleaseTest(unittest.TestCase):
         manifest = legacy_inventory(self.output, 2)
         self.assertEqual(release.load_release(self.output), manifest)
 
+    def test_legacy_sdk_coordinates_are_read_only(self):
+        sdk = self.root / 'build/distribution/compukters-addon-development-0.5.0.zip'
+        with zipfile.ZipFile(sdk) as archive:
+            entries = {name.replace('9.2', '0.9.0'): archive.read(name) for name in archive.namelist()}
+        entries['sdk.properties'] = entries['sdk.properties'].replace(b'9.2', b'0.9.0')
+        with zipfile.ZipFile(sdk, 'w') as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        self.assertEqual(release.inspect_sdk(sdk, '0.5.0', legacy=True), '0.9.0')
+        with self.assertRaisesRegex(ValueError, 'SDK identity differs'):
+            self.prepared()
+
     def test_sdk_rejects_snapshot_and_missing_dependency_before_staging(self):
         sdk = self.root / 'build/distribution/compukters-addon-development-0.5.0.zip'
         with zipfile.ZipFile(sdk) as archive:
@@ -251,7 +264,7 @@ class ReleaseTest(unittest.TestCase):
                 elif defect == 'metadata':
                     entries['sdk.properties'] = entries['sdk.properties'].replace(b'modBuildVersion=0.5.0\n', b'')
                 else:
-                    del entries['repository/ru/lazyhat/compukters/compukters-addon-tooling/0.5.0/compukters-addon-tooling-0.5.0.jar']
+                    del entries['repository/ru/lazyhat/compukters/compukters-addon-tooling/9.2/compukters-addon-tooling-9.2.jar']
                 with zipfile.ZipFile(sdk, 'w') as archive:
                     for name, content in entries.items():
                         archive.writestr(name, content)

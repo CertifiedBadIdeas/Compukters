@@ -13,6 +13,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Addon SDK 9.0 adopts `contract.patch`. The first number changes with the public contract.
+  Patches preserve it. Compukters 0.7.0 retains the original SDK 0.9.0 coordinates.
 - CurseForge addon downloads now show the changes for that addon version.
 - GitHub Releases now automatically include the Connected and Aeronautics addons for Minecraft 1.21.1.
 

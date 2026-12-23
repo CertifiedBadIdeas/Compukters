@@ -397,7 +397,7 @@ API transport, discovery without compilation, non-addon project rejection and mi
 
 ## Native addon SDK
 
-SDK **0.9.0** compiles native Guest Kotlin in `src/contract/kotlin`, with executable methods alongside
+SDK **9.0** compiles native Guest Kotlin in `src/contract/kotlin`, with executable methods alongside
 annotated bodyless interface operations. It generates inspectable server plumbing, executable
 CAGB libraries and typed host dispatch from that native model. Generated Kotlin lives under
 `build/generated/sources/compuktersGuest/kotlin` and is retained in source artifacts. The checked-in

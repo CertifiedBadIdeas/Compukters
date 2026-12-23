@@ -104,6 +104,9 @@ abstract class StageAddonSdk : DefaultTask() {
 
     @TaskAction
     fun stage() {
+        require(sdkVersion.get().matches(Regex("[1-9][0-9]*[.](0|[1-9][0-9]*)"))) {
+            "Expected addon SDK contract.patch, got ${sdkVersion.get()}"
+        }
         val directory = sdkDirectory.get()
         fileSystem.copy {
             from(releaseTools)

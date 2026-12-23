@@ -20,7 +20,7 @@ class AddonReleaseTest(unittest.TestCase):
         command(self.root, 'tag', 'v2.0')
         self.sdk = Path(self.temporary.name) / 'sdk'
         self.sdk.mkdir()
-        (self.sdk / 'sdk.properties').write_text('format=1\nsdkVersion=0.5.0\nmodVersion=0.6.0\nmodBuildVersion=0.6.0\n')
+        (self.sdk / 'sdk.properties').write_text('format=1\nsdkVersion=9.0\nmodVersion=0.6.0\nmodBuildVersion=0.6.0\n')
         metadata = ('[[mods]]\nmodId="compukters_create"\nversion="2.0"\n'
                     '[[dependencies.compukters_create]]\nmodId="compukters"\ntype="required"\n'
                     'versionRange="[0.6.0,0.7.0)"\n')
@@ -42,6 +42,7 @@ class AddonReleaseTest(unittest.TestCase):
 
     def test_release_contains_production_and_development_dependencies(self):
         manifest = self.prepare()
+        self.assertEqual(manifest['sdk_version'], '9.0')
         self.assertEqual(manifest, addon_release.verify(self.output))
         self.assertEqual({a['role'] for a in manifest['artifacts']}, {'production', 'development', 'guest'})
         client = GitHubFixture(manifest, self.output)
@@ -51,12 +52,20 @@ class AddonReleaseTest(unittest.TestCase):
         addon_release.publish(self.output, client)
         self.assertEqual(len(client.uploads), 6)
 
+    def test_new_addon_rejects_noncanonical_sdk_versions(self):
+        for version in ('0.9.0', '9.0.0', '09.1', '9.01', '0.1', '9', '9.0-SNAPSHOT'):
+            with self.subTest(version=version):
+                (self.sdk / 'sdk.properties').write_text(
+                    f'format=1\nsdkVersion={version}\nmodVersion=0.6.0\nmodBuildVersion=0.6.0\n')
+                with self.assertRaisesRegex(ValueError, 'invalid SDK metadata'):
+                    self.prepare()
+
     def test_snapshot_sdk_and_untagged_checkout_are_rejected(self):
         command(self.root, 'tag', '-d', 'v2.0')
         with self.assertRaisesRegex(ValueError, 'exact addon tag'):
             self.prepare()
         command(self.root, 'tag', 'v2.0')
-        (self.sdk / 'sdk.properties').write_text('format=1\nsdkVersion=0.5.0\nmodVersion=0.6.0\nmodBuildVersion=0.6.0-SNAPSHOT\n')
+        (self.sdk / 'sdk.properties').write_text('format=1\nsdkVersion=9.0\nmodVersion=0.6.0\nmodBuildVersion=0.6.0-SNAPSHOT\n')
         with self.assertRaisesRegex(ValueError, 'stable Compukters SDK'):
             self.prepare()
 

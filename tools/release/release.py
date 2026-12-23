@@ -192,7 +192,15 @@ def inspect_addon(path, addon, addon_version, mod_version):
                 'addon Compukters dependency mismatch')
 
 
-def inspect_sdk(path, mod_version):
+def valid_sdk_version(version, *, legacy=False):
+    if not isinstance(version, str):
+        return False
+    if legacy and re.fullmatch(r'0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+        return True
+    return re.fullmatch(r'[1-9][0-9]*\.(0|[1-9][0-9]*)', version) is not None
+
+
+def inspect_sdk(path, mod_version, *, legacy=False):
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         require(len(names) == len(set(names)), 'duplicate SDK archive entries')
@@ -206,7 +214,7 @@ def inspect_sdk(path, mod_version):
         sdk = identity.get('sdkVersion', '')
         require(identity.get('format') == '1' and identity.get('modVersion') == mod_version
                 and identity.get('modBuildVersion') == mod_version
-                and re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', sdk), 'SDK identity differs')
+                and valid_sdk_version(sdk, legacy=legacy), 'SDK identity differs')
         required = [f'repository/ru/lazyhat/compukters/{name}/{sdk}/{name}-{sdk}.{extension}'
                     for name, extension in [('compukters-addon-gradle-plugin', 'jar'),
                                             ('compukters-addon-api', 'jar'), ('compukters-addon-tooling', 'jar'),
@@ -271,7 +279,8 @@ def load_release(directory):
         require(sdk['filename'] == f'compukters-addon-development-{manifest["version"]}.zip', 'invalid SDK filename')
         path = directory / sdk['filename']
         require(path.stat().st_size == sdk['bytes'] and digests(path) == sdk['hashes'], 'SDK changed after staging')
-        require(inspect_sdk(path, manifest['version']) == sdk['sdk_version'], 'SDK version differs from inventory')
+        require(inspect_sdk(path, manifest['version'], legacy=True) == sdk['sdk_version'],
+                'SDK version differs from inventory')
     expected_files = sorted(['release.json', 'release-notes.md']
                             + [a['filename'] for a in manifest['artifacts'] + addons + development])
     expected_checksums = ''.join(f'{hashlib.sha256((directory / name).read_bytes()).hexdigest()}  {name}\n'

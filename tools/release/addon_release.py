@@ -19,6 +19,7 @@ def verify(directory):
     release.require(re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)', manifest['version'])
                     and manifest['tag'] == 'v' + manifest['version'], 'invalid addon version/tag')
     release.require(re.fullmatch(r'[0-9a-f]{40}', manifest['revision']), 'invalid addon revision')
+    release.require(release.valid_sdk_version(manifest.get('sdk_version'), legacy=True), 'invalid addon SDK version')
     assets = manifest['artifacts']
     release.require(len(assets) == 3 and {a['role'] for a in assets} == {'production', 'development', 'guest'},
                     'incomplete addon artifacts')
@@ -62,7 +63,7 @@ def prepare(root, output, addon, sdk, repository):
     mod_version = identity['modVersion']
     release.require(identity.get('format') == '1'
                     and re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', mod_version)
-                    and re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', identity['sdkVersion']),
+                    and release.valid_sdk_version(identity.get('sdkVersion')),
                     'invalid SDK metadata')
     release.require(identity['modBuildVersion'] == mod_version, 'tagged addon requires a stable Compukters SDK')
     line = '.'.join(mod_version.split('.')[:2])

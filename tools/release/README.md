@@ -45,6 +45,10 @@ their entries record addon identity, target Compukters line, Minecraft version,
 loader, filename, byte length and SHA-256/SHA-512. Their packaged mod identity,
 Guest bundle and Compukters dependency range are verified before staging.
 The `development` entry records the SDK version, archive filename, byte length and hashes.
+New SDKs use `contract.patch` (for example, `9.0`). The plugin marker, plugin, tooling, APIs and
+platform bundle use that exact coordinate. The SDK ZIP filename and both development JARs keep
+the three-part Compukters version. Verification accepts historical `0.x.y` SDK coordinates
+when reading an existing inventory. See the [SDK version policy](../../docs/developers/addon-development.md#sdk-versions).
 The SDK ZIP contains a file Maven repository with the plugin marker, plugin, compiler tooling, platform bundle,
 host contracts, both adapters and both development mod JARs, plus metadata, licenses and shared tag-only addon release tools.
 GitHub receives all eight JARs and the SDK; Modrinth receives the two base-mod artifacts,
