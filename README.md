@@ -1,5 +1,7 @@
 # Compukters
 
+[Website](https://certifiedbadideas.github.io/Compukters-Website/) · [Downloads](https://certifiedbadideas.github.io/Compukters-Website/#downloads) · [Addon catalog](https://certifiedbadideas.github.io/Compukters-Website/#addons)
+
 <img src="modules/minecraft/shared/neoforge/src/main/resources/assets/compukters/textures/block/compukter/front.png" width="128" alt="Compukters logo">
 
 **Programmable computers for Minecraft with an integrated Kotlin IDE and deterministic, resource-bounded execution.**

@@ -1,5 +1,7 @@
 # Compukters
 
+[Website](https://certifiedbadideas.github.io/Compukters-Website/) · [Downloads](https://certifiedbadideas.github.io/Compukters-Website/#downloads) · [Addon catalog](https://certifiedbadideas.github.io/Compukters-Website/#addons)
+
 **Program computers in Minecraft with Kotlin, right in the game.**
 
 Compukters lets you write Kotlin projects in an in-game IDE, run them on computers, automate redstone, and show text on

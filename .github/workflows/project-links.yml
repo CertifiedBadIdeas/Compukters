@@ -1,0 +1,40 @@
+name: Update Modrinth project links
+on: workflow_dispatch
+permissions: {}
+jobs:
+  links:
+    if: github.repository == 'CertifiedBadIdeas/Compukters' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    environment: mod-release
+    timeout-minutes: 5
+    steps:
+      - name: Update website and source links on existing projects
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          token = os.environ["MODRINTH_TOKEN"]
+          if not token:
+              raise SystemExit("Missing Modrinth token")
+          site = "https://certifiedbadideas.github.io/Compukters-Website/"
+          repo = "https://github.com/CertifiedBadIdeas/Compukters"
+          projects = {"xriOD3eh": "", "VERm1VwA": "create", "HynbEemN": "sable", "oBFBPKke": "propulsion"}
+          headers = {"Authorization": token, "User-Agent": "CertifiedBadIdeas/Compukters (" + repo + ")",
+                     "Content-Type": "application/json"}
+          for project, module in projects.items():
+              url = "https://api.modrinth.com/v2/project/" + project
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as response:
+                  current = json.load(response)
+              if current["id"] != project:
+                  raise SystemExit("Project ID mismatch")
+              fields = {"wiki_url": site + ("addons/" + module + "/" if module else "")}
+              if module:
+                  fields["source_url"] = repo + "-Addons/tree/main/" + module
+              if all(current.get(k) == v for k, v in fields.items()):
+                  print(project, "already current")
+                  continue
+              req = urllib.request.Request(url, method="PATCH", data=json.dumps(fields).encode(), headers=headers)
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  print(project, response.status)
+          PY
