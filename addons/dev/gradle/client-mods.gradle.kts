@@ -39,16 +39,16 @@ repositories {
 dependencies {
     // These jars contain early ModLauncher services, so runtimeOnly is insufficient.
     "forgeRuntimeLibrary"("org.sinytra:connector:2.0.0-beta.17+1.21.1:full") { isTransitive = false }
-    "forgeRuntimeLibrary"("maven.modrinth:sodium:uMOpc5uV") { isTransitive = false }
+    "forgeRuntimeLibrary"("maven.modrinth:sodium:npJ9iftz") { isTransitive = false }
 
     // Use Maven metadata to include all API modules, remapped by Loom.
-    "modRuntimeOnly"("org.sinytra.forgified-fabric-api:forgified-fabric-api:0.116.15+2.3.5+1.21.1")
+    "modRuntimeOnly"("org.sinytra.forgified-fabric-api:forgified-fabric-api:0.116.15+2.3.6+1.21.1")
 
     // This fork is still a Fabric jar: Connector must receive its intermediary names.
     "runtimeOnly"("me.cortex.voxy.neoforge:voxy:0.2.15") { isTransitive = false }
 
     // NeoForge Worldgen and its configuration UI dependencies (Modrinth version IDs).
     "modRuntimeOnly"("maven.modrinth:voxy-worldgen:PzNUZlWw") { isTransitive = false } // 2.4.2
-    "modRuntimeOnly"("maven.modrinth:cloth-config:izKINKFg") { isTransitive = false } // 15.0.140
-    "modRuntimeOnly"("maven.modrinth:better-modlist:ZID4kkto") { isTransitive = false } // 21.1.4
+    "modRuntimeOnly"("maven.modrinth:cloth-config:hKRoaPL6") { isTransitive = false } // 15.0.166
+    "modRuntimeOnly"("maven.modrinth:better-modlist:QRL2q28j") { isTransitive = false } // 21.1.5
 }

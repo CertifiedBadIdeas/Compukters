@@ -18,6 +18,12 @@
 
 package ru.lazyhat.compukters.development;
 
+import java.io.File;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GlobalTestReporter;
+import net.minecraft.gametest.framework.JUnitLikeTestReporter;
+import net.minecraft.gametest.framework.LogTestReporter;
+import net.minecraft.gametest.framework.TestReporter;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
@@ -34,6 +40,22 @@ public final class AddonsDevMod {
         try {
             event.register(Class.forName("ru.lazyhat.compukters.development.gametest.DebugChunkLoadingGameTests"));
             event.register(Class.forName("ru.lazyhat.compukters.development.gametest.HibernationLifecycleGameTests"));
+            var log = new LogTestReporter();
+            var xml = new JUnitLikeTestReporter(new File("addon-tests.xml"));
+            GlobalTestReporter.replaceWith(new TestReporter() {
+                @Override public void onTestFailed(GameTestInfo test) {
+                    log.onTestFailed(test);
+                    xml.onTestFailed(test);
+                }
+                @Override public void onTestSuccess(GameTestInfo test) {
+                    log.onTestSuccess(test);
+                    xml.onTestSuccess(test);
+                }
+                @Override public void finish() {
+                    log.finish();
+                    xml.finish();
+                }
+            });
         } catch (ClassNotFoundException ignored) {
             if (System.getProperty("neoforge.enabledGameTestNamespaces") != null) {
                 throw new IllegalStateException("Development chunk-loading GameTest sources are missing", ignored);

@@ -18,6 +18,7 @@
 
 import dev.architectury.loom.forge.minecraft.MinecraftPatchedProvider
 import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     java
@@ -245,6 +246,24 @@ tasks.register("verifyAddons") {
 tasks.configureEach {
     if (name == "runClient" || name == "runServer") dependsOn(verifyPhysicsMods)
     if (name == "runGameTestServer") dependsOn(addonGameTestMods.values, verifyGameTestPhysicsMods, verifyGameTestClasspath)
+}
+
+// A mod-loading failure can exit with status zero before any GameTest runs.
+val addonTestReport = layout.projectDirectory.file("run/gameTestServer/addon-tests.xml").asFile
+tasks.named("runGameTestServer") {
+    val report = addonTestReport
+    doFirst {
+        if (report.exists()) check(report.delete()) { "Cannot clear previous report: $report" }
+    }
+    doLast {
+        check(report.isFile) { "Missing addon GameTest report. Check the NeoForge startup log." }
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(report)
+        val count = document.getElementsByTagName("testcase").length
+        check(count > 0 && listOf("failure", "error", "skipped").all { document.getElementsByTagName(it).length == 0 }) {
+            "Incomplete addon GameTests: $report"
+        }
+        logger.lifecycle("Verified $count addon GameTests")
+    }
 }
 
 listOf(false, true).forEach { release ->
