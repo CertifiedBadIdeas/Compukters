@@ -24,6 +24,7 @@ REPOSITORY = 'CertifiedBadIdeas/Compukters'
 TARGETS = [('1.21.1', 'v1_21_1', 'jni'), ('26.1.2', 'v26_1', 'ffi')]
 LEGACY_ADDONS = ['create', 'sable', 'propulsion']
 SCHEMA_5_ADDONS = ['create', 'createaddition', 'sable', 'propulsion']
+CURSEFORGE_ADDONS = SCHEMA_5_ADDONS
 ADDONS = SCHEMA_5_ADDONS + ['connected', 'aeronautics']
 TOOLING = 'tooling/workers/k2-tooling-workers'
 MAX_ARTIFACT = 256 * 1024 * 1024
@@ -62,6 +63,14 @@ def changelog(root, version):
     require(match is not None, f'changelog section missing for {version}')
     require(match[1] != 'In development', 'release changelog is still In development')
     return match[2].strip() + '\n'
+
+
+def addon_changelog(root, addon, version):
+    path = root / 'config/addon-notes' / addon / f'{version}.md'
+    require(path.is_file() and not path.is_symlink(), f'missing addon notes: {path}')
+    notes = path.read_text(encoding='utf-8').strip()
+    require(notes, f'empty addon notes: {path}')
+    return notes + '\n'
 
 
 def inspect_bundled(path, transport):
@@ -135,9 +144,12 @@ def prepare(root, output, tag):
         filename = f'compukters-{addon}-1.21.1-neoforge-{line}-{addon_version}.jar'
         source = root / 'dist/1.21.1' / filename
         inspect_addon(source, addon, addon_version, version)
-        addons.append({'addon': addon, 'version': addon_version, 'compukters_line': line,
-                       'filename': filename, 'source': source, 'minecraft': '1.21.1', 'loader': 'neoforge',
-                       'bytes': source.stat().st_size, 'hashes': digests(source)})
+        artifact = {'addon': addon, 'version': addon_version, 'compukters_line': line,
+                    'filename': filename, 'source': source, 'minecraft': '1.21.1', 'loader': 'neoforge',
+                    'bytes': source.stat().st_size, 'hashes': digests(source)}
+        if addon in CURSEFORGE_ADDONS:
+            artifact['changelog'] = addon_changelog(root, addon, addon_version)
+        addons.append(artifact)
     sdk_source = root / 'build/distribution' / f'compukters-addon-development-{version}.zip'
     sdk_version = inspect_sdk(sdk_source, version)
     development = [{'kind': 'addon-sdk', 'sdk_version': sdk_version, 'filename': sdk_source.name,
@@ -146,7 +158,7 @@ def prepare(root, output, tag):
     output.mkdir(parents=True)
     for artifact in artifacts + addons + development:
         shutil.copyfile(artifact.pop('source'), output / artifact['filename'])
-    manifest = {'schema': 6, 'repository': REPOSITORY, 'modrinth_project': PROJECT,
+    manifest = {'schema': 7, 'repository': REPOSITORY, 'modrinth_project': PROJECT,
                 'tag': tag, 'version': version, 'revision': git(root, 'rev-parse', 'HEAD'),
                 'vm_revision': git(root / 'host/compukter-vm', 'rev-parse', 'HEAD'),
                 'components': {'tooling': tooling, 'runtime': runtime}, 'artifacts': artifacts,
@@ -214,7 +226,7 @@ def inspect_sdk(path, mod_version):
 
 def load_release(directory):
     manifest = json.loads((directory / 'release.json').read_text())
-    require(manifest['schema'] in (1, 2, 3, 4, 5, 6) and manifest['repository'] == REPOSITORY,
+    require(manifest['schema'] in (1, 2, 3, 4, 5, 6, 7) and manifest['repository'] == REPOSITORY,
             'unsupported release manifest')
     require(manifest['modrinth_project'] == PROJECT, 'unexpected destination project')
     require(re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', manifest['version']),
@@ -234,13 +246,16 @@ def load_release(directory):
             require(inspect_runtime(path) == manifest['components']['runtime'], 'Runtime composition differs from inventory')
     addons = manifest['addons'] if manifest['schema'] >= 2 else []
     require(manifest['schema'] >= 2 or 'addons' not in manifest, 'schema 1 cannot declare addons')
-    expected_addons = {1: [], 5: SCHEMA_5_ADDONS, 6: ADDONS}.get(manifest['schema'], LEGACY_ADDONS)
+    expected_addons = {1: [], 5: SCHEMA_5_ADDONS, 6: ADDONS, 7: ADDONS}.get(manifest['schema'], LEGACY_ADDONS)
     require([a['addon'] for a in addons] == expected_addons,
             'missing or extra release addons')
     line = '.'.join(manifest['version'].split('.')[:2])
     for artifact in addons:
         addon, addon_version = artifact['addon'], artifact['version']
         require(re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)', addon_version), 'invalid addon version')
+        if manifest['schema'] >= 7 and addon in CURSEFORGE_ADDONS:
+            notes = artifact.get('changelog')
+            require(isinstance(notes, str) and notes.strip(), f'missing addon changelog: {addon}')
         require(artifact['filename'] == f'compukters-{addon}-1.21.1-neoforge-{line}-{addon_version}.jar'
                 and artifact['minecraft'] == '1.21.1' and artifact['loader'] == 'neoforge'
                 and artifact['compukters_line'] == line, 'unsupported addon composition')

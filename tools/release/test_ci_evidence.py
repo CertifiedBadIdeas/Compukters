@@ -19,7 +19,7 @@ class EvidenceTest(unittest.TestCase):
         self.output = self.root / 'build/verified'
         fixtures.command(self.root, 'tag', '-d', 'v0.5.0')
         config = self.root / 'config/runtime-release.properties'
-        config.parent.mkdir()
+        config.parent.mkdir(exist_ok=True)
         config.write_text('version=0.21.2\nvmCommit=' + 'b' * 40 + '\n')
         fixtures.command(self.root, 'add', '.')
         fixtures.command(self.root, 'commit', '-qm', 'CI identity fixture')

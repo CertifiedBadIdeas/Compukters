@@ -150,6 +150,9 @@ def metadata_for(manifest, artifact, notes):
                 'gameVersionNames': [artifact['minecraft'], 'NeoForge', 'Client', 'Server']}
     if 'addon' in artifact:
         _, title, dependencies = ADDONS[artifact['addon']]
+        # Older upload journals include the original metadata digest.
+        if manifest['schema'] >= 7:
+            metadata['changelog'] = artifact['changelog']
         metadata['displayName'] = (f'Compukters: {title} {artifact["version"]} / '
                                    f'{artifact["minecraft"]} NeoForge / Compukters {artifact["compukters_line"]}')
         metadata['relations'] = {'projects': [

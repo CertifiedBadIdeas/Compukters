@@ -63,8 +63,8 @@ and cannot be used with these transports. Tagged packaging validates the identit
 contents of both Linux and Windows bundles.
 Check the selected version and commit against `config/runtime-release.properties` when preparing a candidate.
 Both mod JARs record the selected native release at `META-INF/compukters/runtime.properties`.
-Inventory schema 6 adds Connected and Aeronautics to GitHub only. It records the packaged Runtime revision
-separately from the source submodule revision. The transfer tool retains readers for inventories 1 through 5 when resuming their publication.
+Inventory schema 7 includes separate CurseForge addon notes. Connected and Aeronautics remain GitHub-only. It records the packaged Runtime revision
+separately from the source submodule revision. The transfer tool retains readers for inventories 1 through 6 when resuming their publication.
 
 ## Prepare and validate a candidate
 
@@ -136,7 +136,11 @@ version. Never change the release contents, move the tag, or overwrite assets to
 make a retry pass. A changed release requires a new version.
 
 CurseForge submissions use the [author upload API](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-api)
-and the same verified inventory and markdown notes. Schemas 5 and 6 submit both base JARs and the four addons listed above. Earlier schemas submit both base JARs only.
+and the verified inventory. The two base JARs use the current section of `docs/CHANGELOG.md`.
+For each of the four CurseForge addons, write Markdown in `config/addon-notes/<addon>/<addonVersion>.md`
+before tagging. For example, Propulsion 4.0 uses `config/addon-notes/propulsion/4.0.md`.
+Use the version in the addon's `gradle.properties`. Keep notes specific to that version, including any
+migration steps. An unchanged addon version reuses its notes. Missing or blank notes stop staging.
 The tool checks the available
 Minecraft/NeoForge/environment names before uploading. A returned file ID means
 **accepted for processing**, not approved or visible; check the project's author

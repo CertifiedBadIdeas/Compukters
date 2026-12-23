@@ -31,7 +31,9 @@ def init_repository(root):
 
 def legacy_inventory(directory, schema):
     manifest = json.loads((directory / 'release.json').read_text())
-    retained = [] if schema == 1 else release.SCHEMA_5_ADDONS if schema == 5 else release.LEGACY_ADDONS
+    retained = {1: [], 5: release.SCHEMA_5_ADDONS, 6: release.ADDONS}.get(schema, release.LEGACY_ADDONS)
+    for artifact in manifest['addons']:
+        artifact.pop('changelog', None)
     removed = [a for a in manifest['addons'] if a['addon'] not in retained]
     manifest['addons'] = [a for a in manifest['addons'] if a not in removed]
     if schema == 1:
@@ -146,6 +148,10 @@ class ReleaseTest(unittest.TestCase):
             addon_version = '1.0' if addon == 'sable' else '2.0'
             properties = self.root / 'addons' / addon / 'gradle.properties'
             properties.parent.mkdir(parents=True)
+            if addon in ('create', 'createaddition', 'sable', 'propulsion'):
+                folder = self.root / 'config/addon-notes' / addon
+                folder.mkdir(parents=True)
+                (folder / f'{addon_version}.md').write_text(f'Changes for {addon} {addon_version}.\n')
             properties.write_text(f'addonVersion = {addon_version}\n')
             path = self.root / 'dist/1.21.1' / f'compukters-{addon}-1.21.1-neoforge-0.5-{addon_version}.jar'
             with zipfile.ZipFile(path, 'w') as archive:
@@ -189,7 +195,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(manifest['components']['tooling']['delivery'], 'bundled')
         self.assertEqual((self.output / 'release-notes.md').read_text(), 'New capability.\n')
         self.assertEqual([a['addon'] for a in manifest['addons']], release.ADDONS)
-        self.assertEqual(manifest['schema'], 6)
+        self.assertEqual(manifest['schema'], 7)
         self.assertEqual(manifest['components']['runtime']['version'], '0.21.2')
         self.assertEqual(manifest['components']['runtime']['abi'], 21)
         self.assertNotEqual(manifest['components']['runtime']['revision'], manifest['vm_revision'])

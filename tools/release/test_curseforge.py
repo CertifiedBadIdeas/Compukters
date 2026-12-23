@@ -84,7 +84,9 @@ class TransferTest(unittest.TestCase):
             self.assertEqual(metadata['gameVersionNames'], [artifact['minecraft'], 'NeoForge', 'Client', 'Server'])
             self.assertEqual(metadata['releaseType'], 'release')
             self.assertEqual(metadata['changelogType'], 'markdown')
-            self.assertEqual(metadata['changelog'], 'New capability.\n')
+            expected = (f"Changes for {artifact['addon']} {artifact['version']}.\n"
+                        if 'addon' in artifact else 'New capability.\n')
+            self.assertEqual(metadata['changelog'], expected)
         self.assertEqual(len(journal.attempts), 6)
 
     def test_ambiguous_second_upload_blocks_retry_until_manually_reconciled(self):
@@ -144,6 +146,33 @@ class TransferTest(unittest.TestCase):
             self.assertTrue(all(r['type'] == 'requiredDependency' for r in relations))
             self.assertIn(artifact['version'], metadata['displayName'])
         self.assertTrue(all('relations' not in metadata for metadata, _, _ in client.files[:2]))
+
+    def test_missing_or_empty_addon_notes_block_preparation(self):
+        path = self.root / 'config/addon-notes/create/2.0.md'
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, 'missing addon notes.*create/2.0.md'):
+            release.addon_changelog(self.root, 'create', '2.0')
+        path.write_text('   ')
+        with self.assertRaisesRegex(ValueError, 'empty addon notes.*create/2.0.md'):
+            release.addon_changelog(self.root, 'create', '2.0')
+
+    def test_missing_staged_notes_block_all_uploads(self):
+        manifest, client, journal = self.prepared()
+        del manifest['addons'][0]['changelog']
+        (self.output / 'release.json').write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, 'missing addon changelog'):
+            curseforge.publish(self.output, client, journal)
+        self.assertEqual(client.files, [])
+
+    def test_legacy_retries_keep_original_metadata(self):
+        self.prepared()
+        for schema in (6, 5):
+            manifest = fixtures.legacy_inventory(self.output, schema)
+            client, journal = Uploads(), MemoryJournal(manifest)
+            curseforge.publish(self.output, client, journal)
+            self.assertEqual(len(client.files), 6)
+            for metadata, _, _ in client.files:
+                self.assertEqual(metadata['changelog'], 'New capability.\n')
 
     def test_legacy_inventories_keep_base_only_submission_and_retry(self):
         self.prepared()

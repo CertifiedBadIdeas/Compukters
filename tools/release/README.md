@@ -24,7 +24,7 @@ versions for conflicts before any upload and resumes missing targets on retry.
 There is no automatic POST retry after an ambiguous transport failure: rerun the
 command to reconcile remote versions first.
 
-## Inventory schema 6
+## Inventory schema 7
 
 `release.json` has `schema`, `repository`, `modrinth_project`, `tag`, `version`,
 `revision`, `vm_revision`, `components`, `artifacts`, `addons`, and `development`. Revisions identify the
@@ -50,6 +50,9 @@ host contracts, both adapters and both development mod JARs, plus metadata, lice
 GitHub receives all eight JARs and the SDK; Modrinth receives the two base-mod artifacts,
 and CurseForge receives both base-mod JARs and all four selected addon JARs. Cosmonautics
 remains available in local development collections but is excluded from this release.
+Schema 7 stores Markdown from `config/addon-notes/<addon>/<addonVersion>.md` in the
+`changelog` field of each CurseForge addon entry. This keeps the text covered by the inventory
+checksum and available to the upload job without checking out addon sources.
 Schema 6 adds Connected and Aeronautics for GitHub only. Schema 5 adds CreateAddition to the ordered addon set. Readers accept schema 4 with the
 original three addons and SDK, schema 3 without development assets, schema 1 without addons
 and schema 2 without a native component identity
@@ -68,7 +71,8 @@ missing files, and publish only the complete release. It never uses `--clobber`.
 project `1528063` and the four addon JARs to their reviewed projects using `CURSEFORGE_TOKEN`
 (author upload API) and the authenticated
 `gh` CLI (read contents, write deployments). Destination and loader mapping are
-fixed in reviewed source. Schemas 5 and 6 upload six JARs; schemas 1–4 retain base-only CurseForge
+fixed in reviewed source. Schemas 5 through 7 upload six JARs. Schemas 5 and 6 retain the original shared notes for journal retries.
+Schemas 1–4 retain base-only CurseForge
 publication so recovery never introduces new addon submissions. Each upload uses
 markdown notes, release type `release` and exact `gameVersionNames` for its Minecraft
 target plus NeoForge, Client and Server. The API names are preflighted before any intent.

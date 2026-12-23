@@ -13,6 +13,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- CurseForge addon downloads now show the changes for that addon version.
 - GitHub Releases now automatically include the Connected and Aeronautics addons for Minecraft 1.21.1.
 
 ## 0.7.0 — 2026-12-23
