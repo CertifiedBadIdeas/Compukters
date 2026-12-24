@@ -14,7 +14,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 ## 0.8.0 — In development
 
 - Guest Kotlin programs can use `Result` and both forms of `runCatching` to handle exceptions, including
-  callbacks that return `Unit` or always throw.
+  callbacks that return `Unit` or always throw. Results support covariance and compare by value or exception.
 
 - Official integrations now ship independently from [Compukters-Addons](https://github.com/CertifiedBadIdeas/Compukters-Addons/releases).
   Choose the production JAR for each integration you use. Core releases include the two Minecraft targets and the development SDK.

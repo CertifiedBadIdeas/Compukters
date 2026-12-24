@@ -13,6 +13,8 @@ import kotlin.contracts.contract
 
 /**
  * A successful value of type [T], including null, or a failure carrying a [Throwable].
+ * Widening the result preserves the original instance. Successes compare by value and
+ * failures compare by exception. A successful throwable differs from a failure carrying it.
  * Use [isSuccess] to distinguish a successful null from a failure.
  *
  * ```kotlin
@@ -20,33 +22,53 @@ import kotlin.contracts.contract
  * println(result.getOrThrow())
  * ```
  */
-public class Result<T> private constructor(
-    private val value: T?,
-    private val failure: Throwable?,
-) {
+public sealed interface Result<out T> {
     /** True when the operation returned normally, even if it returned null. */
-    public val isSuccess: Boolean get() = failure == null
+    public val isSuccess: Boolean
 
     /** True when the operation threw an exception. */
-    public val isFailure: Boolean get() = failure != null
+    public val isFailure: Boolean
 
     /** Returns the successful value or null on failure. */
-    public fun getOrNull(): T? = value
+    public fun getOrNull(): T?
 
     /** Returns the original exception or null on success. */
-    public fun exceptionOrNull(): Throwable? = failure
+    public fun exceptionOrNull(): Throwable?
 
     /** Factories for outcomes that are already known. */
     public companion object {
         /** Wraps [value] as a success, even when it is itself a throwable. */
-        public fun <T> success(value: T): Result<T> = Result<T>(value, null)
+        public fun <T> success(value: T): Result<T> = Outcome<T>(value, null)
 
         /** Retains [exception] for inspection or rethrowing. */
-        public fun <T> failure(exception: Throwable): Result<T> = Result<T>(null, exception)
+        public fun <T> failure(exception: Throwable): Result<T> = Outcome<T>(null, exception)
     }
+}
 
-    /** Formats this outcome as Success(value) or Failure(exception). */
-    public override fun toString(): String = if (isSuccess) "Success($value)" else "Failure($failure)"
+// Compare different specializations without an unchecked cast of the payload.
+private interface ResultComponents {
+    val payload: Any?
+    val exception: Throwable?
+}
+
+private class Outcome<T>(
+    private val value: T?,
+    override val exception: Throwable?,
+) : Result<T>, ResultComponents {
+    override val payload: Any? get() = value
+    override val isSuccess: Boolean get() = exception == null
+    override val isFailure: Boolean get() = exception != null
+
+    override fun getOrNull(): T? = value
+
+    override fun exceptionOrNull(): Throwable? = exception
+
+    override fun equals(other: Any?): Boolean =
+        other is ResultComponents && exception == other.exception && payload == other.payload
+
+    override fun hashCode(): Int = if (isSuccess) payload.hashCode() else exception.hashCode()
+
+    override fun toString(): String = if (isSuccess) "Success($value)" else "Failure($exception)"
 }
 
 /** Runs [block] once and captures any Guest exception it throws. */

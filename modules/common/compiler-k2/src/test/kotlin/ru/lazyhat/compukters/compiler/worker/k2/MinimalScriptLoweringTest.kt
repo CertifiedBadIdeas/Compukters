@@ -1416,6 +1416,38 @@ class MinimalScriptLoweringTest {
                 fun <T> capture(block: () -> T): Result<T> =
                     try { Result.success(block()) } catch (e: Throwable) { Result.failure<T>(e) }
 
+                fun exerciseResultViews() {
+                    val nullResult = runCatching { null }
+                    val nullable: Result<String?> = nullResult
+                    check(nullable.isSuccess && nullable.getOrThrow() == null)
+                    val narrow = Result.success(42)
+                    val wide: Result<Number> = narrow
+                    val any: Result<Any?> = wide
+                    check(wide.getOrThrow().toInt() == 42)
+                    check(any.getOrNull() == 42)
+                    check(any === narrow)
+                    check(narrow == Result.success(42))
+                    check(any == Result.success<Any?>(42))
+                    check(narrow.hashCode() == Result.success<Any?>(42).hashCode())
+                    check(narrow != Result.success(41))
+                    val none = Result.success<String?>(null)
+                    check(none == Result.success<String?>(null))
+                    check(none.hashCode() == 0)
+                    val error = IllegalStateException("failed")
+                    val failed: Result<Int> = Result.failure(error)
+                    check(failed.hashCode() == Result.failure<Any>(error).hashCode())
+                    check(failed == Result.failure<Int>(error))
+                    check(failed != Result.failure<Int>(IllegalStateException("failed")))
+                    check(Result.success<Any>(error) != Result.failure<Any>(error))
+                    val failure = runCatching { error("fail") }
+                    val widenedFailure: Result<String> = failure
+                    check(widenedFailure.exceptionOrNull() === failure.exceptionOrNull())
+                    check(widenedFailure.getOrNull() == null)
+                    val results = HashSet<Result<Any?>>()
+                    check(results.add(narrow))
+                    check(!results.add(Result.success<Any?>(42)))
+                }
+
                 fun exerciseResults() {
                     val number: kotlin.Result<Int> = runCatching { 42 }
                     require(number.getOrThrow() == 42)
@@ -1452,6 +1484,7 @@ class MinimalScriptLoweringTest {
 
                 fun main() {
                     exerciseResults()
+                    exerciseResultViews()
                     var calls = 0
                     val box = Box(1).apply { value = 2 }.also { it.value += 3 }
                     require(box.value == 5)

@@ -273,7 +273,10 @@ internal class CovariantInterfaceBridges private constructor(
                             // parent edges. Forward the original reference through the normal conversion.
                             val actualDeclaration = ((actual as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner
                             val expectedDeclaration = ((expected as? IrSimpleType)?.classifier as? IrClassSymbol)?.owner
-                            val referenceForwarding =
+                            // Nothing? is stored as Any?. A narrower nullable return descriptor needs
+                            // a bridge even though null is the only value the delegate can produce.
+                            val nullableBottom = actual.isNullable() && actualDeclaration?.symbol == context.irBuiltIns.nothingClass
+                            val interfaceForwarding =
                                 actualDeclaration?.kind == ClassKind.INTERFACE && (
                                     expectedDeclaration?.fqNameWhenAvailable?.asString() == "kotlin.Any" ||
                                         (
@@ -281,6 +284,7 @@ internal class CovariantInterfaceBridges private constructor(
                                                 setOf("kotlin.collections.List", "kotlin.collections.Collection")
                                         )
                                 )
+                            val referenceForwarding = nullableBottom || interfaceForwarding
                             val scalarResult =
                                 GuestPrimitive.scalar(actual) != null || actual == context.irBuiltIns.unitType ||
                                     actualDeclaration?.isValue == true
