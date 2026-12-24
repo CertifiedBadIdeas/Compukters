@@ -1388,6 +1388,15 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `runCatching does not guarantee assignment after a throwing callback`() =
+        withAdapter { adapter ->
+            val source = "fun main() { val x: Int; runCatching { check(false); x = 1 }; println(x) }"
+            val result = adapter.compile(request(source))
+            assertNull(result.artifact)
+            assertTrue(result.diagnostics.any { it.code == "UNINITIALIZED_VARIABLE" }, result.diagnostics.toString())
+        }
+
+    @Test
     fun `stdlib scope functions execute with inline receiver and nullable semantics`() =
         withAdapter { adapter ->
             val source =
@@ -1404,7 +1413,45 @@ class MinimalScriptLoweringTest {
                     return -1
                 }
                 fun earlyRepeat(): Int { repeat(5) { if (it == 2) return it }; return -1 }
+                fun <T> capture(block: () -> T): Result<T> =
+                    try { Result.success(block()) } catch (e: Throwable) { Result.failure<T>(e) }
+
+                fun exerciseResults() {
+                    val number: kotlin.Result<Int> = runCatching { 42 }
+                    require(number.getOrThrow() == 42)
+                    require(number.exceptionOrNull() == null)
+                    require("abc".runCatching { length }.getOrNull() == 3)
+                    val empty: Result<String?> = runCatching { null }
+                    require(empty.isSuccess && empty.getOrDefault("fallback") == null)
+                    var calls = 0
+                    val unit = capture { calls += 1 }
+                    unit.onSuccess { require(calls == 1) }.onFailure { error("unexpected failure") }
+                    require(unit.isSuccess && calls == 1)
+                    unit.getOrThrow()
+                    runCatching { calls += 1 }.getOrThrow()
+                    require(calls == 2)
+                    val failure = runCatching { error("boom") }
+                    require(failure.isFailure && failure.exceptionOrNull()?.message == "boom")
+                    require(failure.getOrElse { 3 } == 3)
+                    val cause = IllegalStateException("failure")
+                    val failed = Result.failure<Int>(cause)
+                    require(failed.getOrNull() == null)
+                    require(failed.getOrElse { 7 } == 7)
+                    require(failed.fold({ it }, { 9 }) == 9)
+                    require(number.map { it + 1 }.getOrThrow() == 43)
+                    require(failed.map { it + 1 }.exceptionOrNull() === cause)
+                    require(number.mapCatching { error("bad") }.isFailure)
+                    require(failed.recover { 5 }.getOrThrow() == 5)
+                    require(failed.recoverCatching { error("again") }.exceptionOrNull()?.message == "again")
+                    failed.onSuccess { error("unexpected success") }.onFailure { require(it === cause) }
+                    number.onSuccess { calls += it }.onFailure { error("unexpected failure") }
+                    require(calls == 44)
+                    try { failed.getOrThrow(); error("expected failure") }
+                    catch (e: IllegalStateException) { require(e === cause) }
+                }
+
                 fun main() {
+                    exerciseResults()
                     var calls = 0
                     val box = Box(1).apply { value = 2 }.also { it.value += 3 }
                     require(box.value == 5)

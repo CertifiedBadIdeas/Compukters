@@ -1339,6 +1339,10 @@ private fun mapGuestValueType(
     }
     primitiveSupertypeImport(type)?.let { return ValueType.Ref(type.isNullable(), it.imported) }
     if (type.isNullableUnit()) return ValueType.Ref(true, RuntimeImports.unit.imported)
+    // Parameters and inline temporaries need a physical slot even for a zero-slot call result.
+    if (element is IrValueDeclaration && (type.isUnit() || type.isNothing())) {
+        return ValueType.Ref(false, RuntimeImports.unit.imported)
+    }
     if (type.isNullable() && (type as? IrSimpleType)?.classifier == pluginContext.irBuiltIns.nothingClass) {
         return ValueType.Ref(true, RuntimeImports.any.imported)
     }
@@ -2769,9 +2773,9 @@ internal object KotlinProjectLowering {
                     }
             val ownerClass = (function.parent as? IrClass)?.takeUnless { function.symbol in localFunctions }
             val memberOwner =
-                instance.ownerClass?.takeUnless { inlineValueClasses.contains(it.declaration.symbol) }?.let { owner ->
-                    TypeRef.Local(requireNotNull(classInstanceTypeIds[owner]))
-                }
+                instance.ownerClass
+                    ?.takeUnless { it.declaration.kind == ClassKind.OBJECT || inlineValueClasses.contains(it.declaration.symbol) }
+                    ?.let { owner -> TypeRef.Local(requireNotNull(classInstanceTypeIds[owner])) }
                     ?: ownerClass
                         ?.takeIf { it.symbol in classLayoutsBySymbol && !inlineValueClasses.contains(it.symbol) }
                         ?.let { TypeRef.Local(requireNotNull(classTypeIds[it.symbol])) }
@@ -4407,7 +4411,8 @@ internal object KotlinProjectLowering {
         fun isSupported(sourceType: IrType): Boolean {
             val type = instance.substitute(sourceType)
             if (GuestPrimitive.scalar(type) != null || GuestPrimitive.array(type) != null ||
-                functionTypes.forType(type) != null || type.isNullableUnit()
+                functionTypes.forType(type) != null || type.isNullableUnit() ||
+                (type as? IrSimpleType)?.classifier == pluginContext.irBuiltIns.nothingClass
             ) {
                 return true
             }
@@ -5824,7 +5829,7 @@ private class FunctionCompiler(
         }
         val source =
             if (resolvedType(expression.type) == unitType &&
-                expectedType?.let { resolvedType(it).isKotlinAny() || resolvedType(it).isNullableUnit() } == true
+                expectedType?.let(::resolvedType)?.let { it.isKotlinAny() || it.isNullableUnit() || it.isUnit() } == true
             ) {
                 if (expression !is IrGetObjectValue) compileStatement(expression)
                 loadUnitReference()
@@ -6031,7 +6036,12 @@ private class FunctionCompiler(
 
             is IrReturnableBlock -> {
                 compileReturnableBlock(expression)
-                    ?: throw UnsupportedKotlinIr(expression, "Unit or Nothing inline block used as a value")
+                    ?: if (isTerminated()) {
+                        // A throwing inline argument has no normal exit and never writes a value.
+                        unreachableValue(expectedType, expression)
+                    } else {
+                        loadUnitReference()
+                    }
             }
 
             is IrBlock -> {
@@ -7428,7 +7438,7 @@ private class FunctionCompiler(
                     },
                 )
             }
-            if (target.returnType.isNothing()) emit(Instruction.Unreachable)
+            if (target.returnType.isNothing() || resolvedType(call.type).isNothing()) emit(Instruction.Unreachable)
             return (destination as? Destination.Register)?.id
         }
         if ((target.parent as? IrClass)?.fqNameWhenAvailable?.asString() == RuntimeImports.charSequence.name) {
@@ -7603,7 +7613,7 @@ private class FunctionCompiler(
                 }
             emit(instruction)
         }
-        if (target.returnType.isNothing()) emit(Instruction.Unreachable)
+        if (target.returnType.isNothing() || resolvedType(call.type).isNothing()) emit(Instruction.Unreachable)
         return (destination as? Destination.Register)?.id
     }
 
@@ -10118,6 +10128,7 @@ private class FunctionCompiler(
         val owner = (target.parent as? IrClass)?.takeUnless { target.symbol in localFunctions }
         val receiver =
             owner?.let {
+                if (it.kind == ClassKind.OBJECT) return@let GuestClassInstance(it, emptyList())
                 resolveClassInstance(call.dispatchReceiver?.type)?.let { instance -> resolveMemberOwner(instance, it) }
                     ?: throw UnsupportedKotlinIr(call, "generic method receiver has no concrete class instance")
             }
@@ -10313,7 +10324,12 @@ private class FunctionCompiler(
         if (context == null && statement.returnTargetSymbol != function.symbol) {
             throw UnsupportedKotlinIr(statement, "return target is outside the current function or inline block")
         }
-        val type = context?.type ?: function.returnType
+        val type = resolvedType(context?.type ?: function.returnType)
+        if (type.isNothing()) {
+            compileStatement(statement.value)
+            emit(Instruction.Unreachable)
+            return
+        }
         if (statement.value.type.isNothing()) {
             compileStatement(statement.value)
             return
@@ -10588,8 +10604,16 @@ private class FunctionCompiler(
                 ?: throw UnsupportedKotlinIr(block, "value block has no result expression")
         block.statements.dropLast(1).forEach(::compileStatement)
         if (!isTerminated() && result.type.isNothing()) compileStatement(result)
-        if (isTerminated()) return allocate(valueType(expectedType ?: block.type, block))
+        if (isTerminated()) return unreachableValue(expectedType, block)
         return compileExpression(result, expectedType ?: block.type)
+    }
+
+    private fun unreachableValue(
+        expectedType: IrType?,
+        expression: IrExpression,
+    ): RegisterId {
+        val type = valueType(expectedType ?: expression.type, expression)
+        return allocate(if (type == ValueType.Unit) ValueType.Ref(false, RuntimeImports.unit.imported) else type)
     }
 
     private fun trustedIntrinsic(function: IrSimpleFunction): LoweredCapabilityOperation? = resolveTrustedIntrinsic(function, session)
@@ -10638,7 +10662,10 @@ private class FunctionCompiler(
         type: IrType,
         element: IrElement,
     ): Destination =
-        if (type == unitType || type.isNothing()) Destination.Unit else Destination.Register(allocate(valueType(type, element)))
+        when (val result = valueType(type, element)) {
+            ValueType.Unit -> Destination.Unit
+            else -> Destination.Register(allocate(result))
+        }
 
     private fun scalarType(
         type: IrType,
