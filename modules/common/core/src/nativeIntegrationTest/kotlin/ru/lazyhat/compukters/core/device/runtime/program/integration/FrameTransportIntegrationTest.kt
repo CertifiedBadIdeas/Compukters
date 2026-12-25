@@ -66,7 +66,7 @@ class FrameTransportIntegrationTest {
                 }
                 error("No boundary after network wait")
             }
-            for (op in listOf(9, 10)) {
+            for (op in listOf(9, 10, 12)) {
                 val request = assertIs<VmOutcome.HostRequestBatch>(next()).requests.single()
                 assertEquals(op, request.operation)
                 vm.resumeFailure(request.identity, HostFailureKind.UNAVAILABLE, "detached")
@@ -80,6 +80,13 @@ class FrameTransportIntegrationTest {
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, true)
+    }
+
+    @Test
+    fun `network events preserve secondary frames and expire on the link clock`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("events", "events"), secondary = true)
     }
 
     @Test
@@ -108,6 +115,7 @@ class FrameTransportIntegrationTest {
         singleGrant: Boolean,
         roles: List<String> = if (singleGrant) listOf("turn", "turn") else listOf("parent", "peer"),
         cascaded: Boolean = false,
+        secondary: Boolean = false,
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
@@ -140,7 +148,14 @@ class FrameTransportIntegrationTest {
                             trunks = listOf(FleetTrunk(5, 9), FleetTrunk(10, 13)),
                         )
                     } else {
-                        network.configure(machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) })
+                        val ports = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) }
+                        network.configure(
+                            if (secondary) {
+                                ports + machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 2, i + 3L, index = 1) }
+                            } else {
+                                ports
+                            },
+                        )
                     }
                     if (singleGrant) {
                         machines.forEach { fleet.grantFrame(it, 1, 131072, 1_000_000_000L, deadline) }

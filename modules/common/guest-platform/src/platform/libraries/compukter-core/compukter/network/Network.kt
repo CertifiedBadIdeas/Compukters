@@ -125,7 +125,80 @@ public object Network {
     }
 }
 
+/**
+ * Reusable set of interfaces for one event loop. IPC and process stop are always watched.
+ * After [NetworkReady.linkChanged], refresh that interface with [watch] before waiting again.
+ * A wait only observes readiness. Read frames and IPC separately, using nonblocking calls.
+ */
+public class NetworkEvents {
+    private var mask = 0
+    private var primary = 0L
+    private var secondary = 0L
+    private var radio = 0L
+
+    /** Start watching [nic] or acknowledge its current connection. Returns the sampled generation. */
+    public fun watch(nic: Int): Long {
+        require(nic in 0..2)
+        val generation = Network.generation(nic)
+        when (nic) {
+            0 -> primary = generation
+            1 -> secondary = generation
+            else -> radio = generation
+        }
+        mask = mask or (1 shl nic)
+        return generation
+    }
+
+    /** Stop watching [nic] without closing it or discarding frames. */
+    public fun unwatch(nic: Int) {
+        require(nic in 0..2)
+        mask = mask and (1 shl nic).inv()
+    }
+
+    /** Wait without a deadline. An empty set still watches local mail and stop. */
+    public fun await(): NetworkReady = waitForEvents(-1L)
+
+    /** Wait until an absolute [Network.tick] deadline. Zero polls once. */
+    public fun awaitUntil(deadline: Long): NetworkReady {
+        require(deadline >= 0L)
+        return waitForEvents(deadline)
+    }
+
+    private fun waitForEvents(deadline: Long): NetworkReady {
+        try {
+            return NetworkReady(NetworkBindings.awaitEvents(mask, deadline, primary, secondary, radio))
+        } catch (unavailable: IllegalStateException) {
+            throw IOException(unavailable.message, unavailable)
+        }
+    }
+}
+
+/** Snapshot of the events that woke one [NetworkEvents] wait. */
+public value class NetworkReady internal constructor(private val flags: Int) {
+    /** True when the deadline elapsed without a ready event. */
+    public val timedOut: Boolean get() = flags == 0
+
+    /** Local mail can be read from the process mailbox. */
+    public val ipc: Boolean get() = flags and 64 != 0
+
+    /** The process is stopping. Queued mail takes precedence over stop. */
+    public val stopping: Boolean get() = flags and 128 != 0
+
+    /** True if a frame was queued for [nic] on the watched connection. */
+    public fun readable(nic: Int): Boolean {
+        require(nic in 0..2)
+        return flags and (1 shl nic) != 0
+    }
+
+    /** True if [nic] joined, left or changed connection since the last watch. */
+    public fun linkChanged(nic: Int): Boolean {
+        require(nic in 0..2)
+        return flags and (8 shl nic) != 0
+    }
+}
+
 private object NetworkBindings {
+    external fun awaitEvents(mask: Int, deadline: Long, primary: Long, secondary: Long, radio: Long): Int
     external fun radio(channel: Int): Int
     external fun connected(): Boolean
     external fun send(message: ByteArray)

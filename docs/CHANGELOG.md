@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest network services can wait for frames on multiple interfaces, link changes, local messages
+  and stop requests together, with an optional deadline in link ticks.
+
 - Guest Kotlin programs can use `Result` and both forms of `runCatching` to handle exceptions, including
   callbacks that return `Unit` or always throw. Results support covariance and compare by value or exception.
 

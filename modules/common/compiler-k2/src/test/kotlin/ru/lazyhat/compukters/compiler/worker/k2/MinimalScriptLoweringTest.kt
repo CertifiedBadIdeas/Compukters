@@ -12726,7 +12726,36 @@ class MinimalScriptLoweringTest {
                                 check(failure.message == "detached" && failure.cause is IllegalStateException)
                                 interrupted++
                             }
-                            check(interrupted == 2)
+                            try {
+                                compukter.network.NetworkEvents().await()
+                            } catch (failure: IOException) {
+                                check(failure.message == "detached" && failure.cause is IllegalStateException)
+                                interrupted++
+                            }
+                            check(interrupted == 3)
+                        }
+                        """.trimIndent(),
+                    "netd-events" to
+                        """
+                        import compukter.network.Network
+                        import compukter.network.NetworkEvents
+
+                        fun main() {
+                            val events = NetworkEvents()
+                            check(events.watch(0) != 0L)
+                            check(events.watch(1) != 0L)
+                            check(events.watch(2) == 0L)
+                            if (Network.mac(0) == 1L) {
+                                val ready = events.awaitUntil(Network.tick + 200)
+                                check(ready.readable(1) && !ready.readable(0))
+                                check(events.awaitUntil(0).readable(1))
+                                check(Network.read(1, 0)[10].toInt() == 42)
+                                val deadline = Network.tick + 3
+                                check(events.awaitUntil(deadline).timedOut)
+                                check(Network.tick >= deadline)
+                            } else {
+                                Network.flood(1, byteArrayOf(42))
+                            }
                         }
                         """.trimIndent(),
                     "netd-turn" to
@@ -12746,13 +12775,25 @@ class MinimalScriptLoweringTest {
                                 check(Ipc.sendText(child, "ping"))
                                 check(Network.awaitMessage(50, child) == 50)
                                 check(Ipc.receive(false)!!.text() == "pong")
+                                check(Ipc.sendText(child, "finish"))
                                 check(Network.awaitMessage(50, child) == -2)
                                 check(Process.status(child) == 0)
                             } else {
                                 check(Ipc.sendText(1, "ready"))
-                                check(Network.readOrMessage(0, 50).size == 0)
+                                val events = compukter.network.NetworkEvents()
+                                check(events.watch(0) != 0L)
+                                events.watch(1)
+                                events.watch(2)
+                                events.unwatch(2)
+                                val ready = events.awaitUntil(Network.tick + 50)
+                                check(ready.ipc && !ready.stopping && !ready.timedOut)
+                                check(!ready.readable(0) && !ready.linkChanged(1))
+                                check(events.awaitUntil(0).ipc)
                                 check(Ipc.receive(false)!!.text() == "ping")
+                                check(events.awaitUntil(0).timedOut)
                                 check(Ipc.sendText(1, "pong"))
+                                check(Network.readOrMessage(0, 50).size == 0)
+                                check(Ipc.receive(false)!!.text() == "finish")
                             }
                         }
                         """.trimIndent(),
