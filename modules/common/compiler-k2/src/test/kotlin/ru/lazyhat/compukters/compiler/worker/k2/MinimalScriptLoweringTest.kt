@@ -12628,6 +12628,144 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-relay" to
+                        """
+                        import compukter.network.Network
+                        import compukter.network.NetworkEvents
+
+                        fun main() {
+                            val events = NetworkEvents()
+                            events.watch(0)
+                            events.watch(1)
+                            var data = 0
+                            var acks = 0
+                            var replay = ByteArray(0)
+                            val end = Network.tick + 330
+                            while (Network.tick < end) {
+                                val ready = events.awaitUntil(end)
+                                for (nic in 0..1) {
+                                    if (!ready.readable(nic)) continue
+                                    val frame = Network.read(nic, 0)
+                                    if (frame.size <= 10) continue
+                                    val ip = ByteArray(frame.size - 10)
+                                    frame.copyInto(ip, 0, 10, frame.size)
+                                    if (ip.size >= 36 && (ip[9].toInt() and 255) == 253) {
+                                        if (nic == 0) {
+                                            data++
+                                            if (data == 1) continue
+                                            replay = ip
+                                        } else {
+                                            check(ip[23].toInt() == 12)
+                                            acks++
+                                            // Drop the first receipt and all receipts for the next command.
+                                            if (acks == 3) {
+                                                // A receipt for a different operation must not satisfy this send.
+                                                ip[31] = (ip[31].toInt() xor 1).toByte()
+                                            } else if (acks != 2) continue
+                                        }
+                                    }
+                                    Network.flood(1 - nic, ip)
+                                }
+                            }
+                            check(data >= 5 && acks >= 4)
+                            // The last DATA has now expired even if its receipt was reclaimed.
+                            replay[31] = (replay[31].toInt() xor 1).toByte()
+                            Network.flood(1, replay)
+                        }
+                        """.trimIndent(),
+                    "netd-reliable" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(20)
+                                Messages.send("door", "open")
+                                val start = Network.tick
+                                try {
+                                    Messages.send("gate", "close")
+                                    error("all receipts were dropped")
+                                } catch (failure: IOException) {
+                                    check(failure.message == "Message delivery unknown: No receipt")
+                                    check(Network.tick - start in 128L..155L)
+                                }
+                            } else {
+                                val door = Messages.open("door")
+                                val gate = Messages.open("gate")
+                                check(door.receive(150)!!.text() == "open")
+                                door.close()
+                                val replacement = Messages.open("door")
+                                check(gate.receive(150)!!.text() == "close")
+                                check(gate.receive(270) == null)
+                                check(replacement.receive(0) == null)
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
+                    "netd-full" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val nic = if (Network.generation(0) == 0L) 2 else 0
+                            if (nic == 2) Network.tuneRadio(7)
+                            val id = Network.mac(nic).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd" + nic + ".conf"), "static 10.0.0." + id + "/24")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(20)
+                                for (i in 0..7) Messages.send("door", "open")
+                                try {
+                                    Messages.send("door", "overflow")
+                                    error("admission to full inbox")
+                                } catch (failure: IOException) {
+                                    check(failure.message == "Message delivery unknown: No receipt")
+                                }
+                                Tasks.sleepTicks(145)
+                                Messages.send("door", "close")
+                            } else {
+                                val door = Messages.open("door")
+                                Tasks.sleepTicks(290)
+                                for (i in 0..7) check(door.receive(10)!!.text() == "open")
+                                check(door.receive(220)!!.text() == "close")
+                                door.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-cache-client" to
                         """
                         import compukter.network.Messages

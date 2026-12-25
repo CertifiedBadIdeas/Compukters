@@ -37,6 +37,14 @@ internal object Wire {
 
     fun get32(b: ByteArray, p: Int): Int = (get16(b, p) shl 16) or get16(b, p + 2)
 
+    fun put64(b: ByteArray, p: Int, x: Long) {
+        put32(b, p, (x ushr 32).toInt())
+        put32(b, p + 4, x.toInt())
+    }
+
+    fun get64(b: ByteArray, p: Int): Long =
+        (get32(b, p).toLong() shl 32) or (get32(b, p + 4).toLong() and 4294967295L)
+
     fun mask(prefix: Int): Int {
         require(prefix in 0..32)
         return if (prefix == 0) 0 else (-1 shl (32 - prefix))
@@ -58,13 +66,15 @@ public class IpStack(public val nic: Int) {
     private var collision = false
     private val neighbors = ArrayList<Neighbor>()
     private val pending = ArrayList<Ipv4Packet>()
+    // The managed link pumps exactly one frame before dispatching its protocols.
+    internal var message: Ipv4Packet? = null
     internal val echoes = ArrayList<Echo>()
     private var sequence = Network.tick.toInt()
     private val sockets = ArrayList<UdpSocket>()
     internal var forwarding = false
-    // A UDP service never consumes raw IP packets. Bound its shared receive
+    // Managed links dispatch supported protocols directly. Bound their shared receive
     // memory even when all sixteen ports are receiving maximum-size frames.
-    internal var udpOnly = false
+    internal var managed = false
     internal var queuedBytes = 0
 
     public val address: Int get() = local
@@ -91,6 +101,7 @@ public class IpStack(public val nic: Int) {
     private fun reset() {
         neighbors.clear()
         pending.clear()
+        message = null
         for (socket in sockets) socket.clear()
     }
 
@@ -272,6 +283,10 @@ public class IpStack(public val nic: Int) {
         val mine = packet.destination == local || packet.destination == -1
         if (!mine && !forwarding) return
         if (packet.destination == local && packet.protocol == 1 && Icmp.accept(this, packet, echoes)) return
+        if (managed && packet.destination == local && packet.protocol == 253) {
+            message = packet
+            return
+        }
         if (mine && packet.protocol == 17 && (sockets.size > 0 || forwarding)) {
             val data = packet.payload
             if (data.size < 8 || Wire.get16(data, 4) != data.size || Wire.get16(data, 6) != 0) return
@@ -285,7 +300,7 @@ public class IpStack(public val nic: Int) {
             if (packet.destination == local) Icmp.error(this, packet, 3, 3)
             return
         }
-        if (!udpOnly && pending.size < 16) pending.add(packet)
+        if (!managed && pending.size < 16) pending.add(packet)
     }
 
     public fun receive(): Ipv4Packet {
@@ -302,7 +317,7 @@ public class IpStack(public val nic: Int) {
     public fun bind(port: Int): UdpSocket {
         require(port in 1..65535)
         for (socket in sockets) if (socket.port == port) throw IOException("UDP port in use")
-        if (sockets.size >= (if (udpOnly) 17 else 16)) throw IOException("Too many sockets")
+        if (sockets.size >= (if (managed) 17 else 16)) throw IOException("Too many sockets")
         val socket = UdpSocket(this, port)
         sockets.add(socket)
         return socket
@@ -329,14 +344,23 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
         queue.clear()
     }
 
+    internal var managedService = false
+
+    private fun fits(size: Int): Boolean = queue.size < 8 && (!stack.managed || stack.queuedBytes + size <= 49152)
+
+    internal fun enqueue(d: Datagram): Boolean {
+        if (!fits(d.payload.size)) return false
+        stack.queuedBytes += d.payload.size
+        queue.add(d)
+        return true
+    }
+
     internal fun offer(packet: Ipv4Packet) {
-        if (queue.size >= 8) return
         val b = packet.payload
-        if (stack.udpOnly && stack.queuedBytes + b.size - 8 > 49152) return
+        if (managedService || !fits(b.size - 8)) return
         val payload = ByteArray(b.size - 8)
-        stack.queuedBytes += payload.size
         b.copyInto(payload, 0, 8, b.size)
-        queue.add(Datagram(packet.source, Wire.get16(b, 0), payload, packet.peer))
+        enqueue(Datagram(packet.source, Wire.get16(b, 0), payload, packet.peer))
     }
 
     internal fun encode(remotePort: Int, payload: ByteArray): ByteArray {
@@ -359,6 +383,8 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
         stack.queuedBytes -= datagram.payload.size
         return datagram
     }
+
+    internal fun peek(): Datagram? = if (queue.size == 0) null else queue[0]
 
     internal fun poll(): Datagram? = if (queue.size == 0) null else take()
 

@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 13.10.0 makes `Messages.send` wait for the remote service queue to accept
+  text or bytes. Retries reuse one command identity. If confirmation is lost, the command
+  may already have run. Update both daemons and rebuild clients together.
 - Guest core 13.9.0 resolves individual computers and services for Messages, ping, probe
   and remote connections, even when the full LAN directory would overflow. Rebuild the
   clients and `netd` together and update peers to respond to targeted queries.

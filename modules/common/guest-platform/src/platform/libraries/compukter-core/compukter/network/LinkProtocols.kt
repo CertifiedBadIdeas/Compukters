@@ -88,6 +88,10 @@ internal class LinkProtocols {
             net.beginEcho(Wire.get32(b, 13), 64, pid, id)
             return
         }
+        if (op == NetProtocol.DELIVER) {
+            directory!!.delivery.submit(pid, id, b)
+            return
+        }
         if (op == NetProtocol.RESOLVE) {
             if (b.size !in (NetProtocol.HEADER + 1)..(NetProtocol.HEADER + 65)) throw IOException("Invalid LAN target")
             directory!!.resolver.resolve(pid, id, decodeUtf8(NetProtocol.payload(b), "LAN"))
@@ -105,6 +109,7 @@ internal class LinkProtocols {
             }
             val local = if (port == 0) freePort() else port
             val socket = net.bind(local)
+            socket.managedService = service.isNotEmpty()
             val token = nextHandle++
             if (Ipc.send(pid, NetProtocol.packet(op, id, token, local, 0, empty))) {
                 clients.add(Binding(pid, token, socket, service))
@@ -172,11 +177,11 @@ internal class LinkProtocols {
             if (!net.trySend(c.destination, 17, out, probe, 64)) return
             Ipc.send(c.owner, NetProtocol.packet(NetProtocol.SEND, c.request, c.handle, 0, 0, ByteArray(0)))
         } else {
-            val d = c.socket.poll()
+            val d = c.socket.peek()
             if (d != null) {
                 val reply = NetProtocol.packet(NetProtocol.RECEIVE, c.request, c.handle, d.port, d.source, d.payload)
                 NetProtocol.putLong(reply, d.peer)
-                Ipc.send(c.owner, reply)
+                if (Ipc.send(c.owner, reply)) c.socket.poll()
             } else if (now >= c.deadline) {
                 Ipc.send(c.owner, NetProtocol.packet(NetProtocol.TIMEOUT, c.request, c.handle, 0, 0, ByteArray(0)))
             } else return
@@ -233,8 +238,10 @@ internal class LinkProtocols {
         while (i < clients.size) {
             if (Process.status(clients[i].owner) != -1) release(i) else i++
         }
+        directory!!.delivery.receive()
         directory!!.progress()
         dispatch(net, batch)
+        directory!!.delivery.progress()
         progressEchoes(net)
         directory!!.announce()
         for (c in clients) {

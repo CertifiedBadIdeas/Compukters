@@ -37,6 +37,7 @@ internal object NetProtocol {
     val RENAMED: Int get() = 9
     val ECHO: Int get() = 10
     val RESOLVE: Int get() = 11
+    val DELIVER: Int get() = 12
     val HEADER: Int get() = 25
 
     fun name(nic: Int): String {
@@ -45,7 +46,9 @@ internal object NetProtocol {
     }
 
     fun packet(op: Int, id: Int, handle: Int, port: Int, ip: Int, bytes: ByteArray): ByteArray {
-        require(bytes.size <= 4058)
+        // Delivery carries an eight-byte peer and link generation in addition
+        // to the message. Even at 4050 bytes the IPC request fits in 4092.
+        require(bytes.size <= 4058 || (op == DELIVER && bytes.size <= 4066))
         val frame = ByteArray(HEADER + bytes.size)
         frame[0] = 78
         frame[1] = 1
@@ -71,7 +74,8 @@ internal object NetProtocol {
     }
 
     fun valid(frame: ByteArray): Boolean =
-        frame.size >= HEADER && frame.size <= HEADER + 4058 && frame[0].toInt() == 78 && frame[1].toInt() == 1
+        frame.size >= HEADER && (frame.size <= HEADER + 4058 ||
+            (frame.size <= HEADER + 4066 && (frame[2].toInt() and 63) == DELIVER)) && frame[0].toInt() == 78 && frame[1].toInt() == 1
 
     fun payload(frame: ByteArray): ByteArray {
         val data = ByteArray(frame.size - HEADER)
@@ -80,12 +84,10 @@ internal object NetProtocol {
     }
 
     fun putLong(frame: ByteArray, bits: Long) {
-        Wire.put32(frame, 17, (bits ushr 32).toInt())
-        Wire.put32(frame, 21, bits.toInt())
+        Wire.put64(frame, 17, bits)
     }
 
-    fun longValue(frame: ByteArray): Long =
-        (Wire.get32(frame, 17).toLong() shl 32) or (Wire.get32(frame, 21).toLong() and 4294967295L)
+    fun longValue(frame: ByteArray): Long = Wire.get64(frame, 17)
 }
 
 public class NetworkInfo internal constructor(
@@ -159,7 +161,10 @@ public class Sockets {
     private var sequence = 0
     private var busy = false
 
-    internal fun request(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray): ByteArray {
+    internal fun request(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray): ByteArray =
+        exchange(nic, pid, op, handle, port, ip, payload, 0L)
+
+    internal fun exchange(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray, start: Long): ByteArray {
         if (busy) throw IOException("Concurrent socket request")
         if (deferred.size >= 8) throw IOException("Drain IPC mailbox before using sockets")
         busy = true
@@ -180,6 +185,10 @@ public class Sockets {
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
             NetProtocol.route(request, nic)
             var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
+            if (op == NetProtocol.DELIVER) {
+                NetProtocol.putLong(request, start)
+                remaining = Lan.LIFETIME + 16
+            }
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
             if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")
@@ -195,6 +204,8 @@ public class Sockets {
                     if (NetProtocol.valid(b) && Wire.get32(b, 3) == id) {
                         val code = b[2].toInt()
                         if (code == NetProtocol.ERROR) throw IOException(decodeUtf8(NetProtocol.payload(b), "netd"))
+                        if (code == NetProtocol.DELIVER && (NetProtocol.longValue(b) != start ||
+                            Wire.get32(b, 7) != handle || Wire.get32(b, 13) != ip)) continue
                         if (code == op || (op == NetProtocol.RECEIVE && code == NetProtocol.TIMEOUT)) return b
                         throw IOException("Invalid network reply")
                     }

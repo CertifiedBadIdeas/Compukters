@@ -22,7 +22,6 @@ import compukter.filesystem.decodeUtf8
 import compukter.filesystem.encodeUtf8
 import compukter.io.IOException
 import compukter.process.Ipc
-import compukter.process.Process
 
 /** Private Guest protocol, not DNS. All wire packets start with CM, version, kind and a transaction ID. */
 internal object Lan {
@@ -35,8 +34,11 @@ internal object Lan {
     val BYTES: Int get() = 6
     val CHANGED: Int get() = 7
 
-    val FIND: Int get() = 8
-    val FOUND: Int get() = 9
+    // Versioned separately so legacy discovery cannot offer an unconfirmed service.
+    val FIND: Int get() = 10
+    val FOUND: Int get() = 11
+    val ACCEPTED: Int get() = 12
+    val LIFETIME: Int get() = 128
 
     // service, host/service or host/ for an address-only lookup.
     fun validKey(key: String): Boolean {
@@ -51,13 +53,17 @@ internal object Lan {
     fun frame(kind: Int, id: Int, payload: ByteArray): ByteArray {
         require(payload.size <= 4050)
         val b = ByteArray(8 + payload.size)
+        header(b, kind, id)
+        payload.copyInto(b, 8)
+        return b
+    }
+
+    fun header(b: ByteArray, kind: Int, id: Int) {
         b[0] = 67
         b[1] = 77
         b[2] = 1
         b[3] = kind.toByte()
         Wire.put32(b, 4, id)
-        payload.copyInto(b, 8)
-        return b
     }
 
     fun kind(b: ByteArray): Int {
@@ -97,6 +103,12 @@ internal object Lan {
 }
 
 internal class ScanRequest(private val pid: Int, private val id: Int) {
+    fun resolved(data: ByteArray, peer: Long) {
+        val frame = NetProtocol.packet(NetProtocol.RESOLVE, id, 0, 0, 0, data)
+        NetProtocol.putLong(frame, peer)
+        Ipc.send(pid, frame)
+    }
+
     fun answer(op: Int, data: ByteArray) {
         Ipc.send(pid, NetProtocol.packet(op, id, 0, 0, 0, data))
     }
@@ -106,7 +118,8 @@ internal class ScanRequest(private val pid: Int, private val id: Int) {
 internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
     private val control = net.bind(Lan.PORT)
     val resolver = LanResolver(control)
-    val deadline: Long get() = resolver.nextDeadline(scanDeadline)
+    val delivery = ReliableMessages(net, clients)
+    val deadline: Long get() = delivery.nextDeadline(resolver.nextDeadline(scanDeadline))
     private val waiting = ArrayList<ScanRequest>()
     private val peers = ArrayList<Long>()
     private var records = ""
@@ -180,7 +193,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         var entry = ""
         for (c in clients) {
             if (c.service.isNotEmpty() && c.service == service) {
-                entry = " " + service + ":" + c.socket.port + ":" + Lan.token(Process.pid, c.handle)
+                entry = " " + service + ":" + c.socket.port + ":" + delivery.token(c.handle)
                 break
             }
         }
@@ -212,7 +225,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         } else if (kind == Lan.QUERY && d.port == Lan.PORT && b.size == 8) {
             var text = Messages.name()
             for (c in clients) {
-                if (c.service.isNotEmpty()) text += " " + c.service + ":" + c.socket.port + ":" + Lan.token(Process.pid, c.handle)
+                if (c.service.isNotEmpty()) text += " " + c.service + ":" + c.socket.port + ":" + delivery.token(c.handle)
             }
             reply(d, Lan.RESPONSE, id, text)
         } else if (kind == Lan.RESPONSE && d.port == Lan.PORT && id == transaction && waiting.size > 0) {
@@ -261,6 +274,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     }
 
     fun disconnect() {
+        delivery.disconnect()
         resolver.disconnect()
         for (request in waiting) {
             request.answer(NetProtocol.ERROR, encodeUtf8("Link changed", "LAN"))

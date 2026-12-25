@@ -54,7 +54,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
 
     private fun open(): IpStack {
         val net = IpStack(nic)
-        net.udpOnly = true
+        net.managed = true
         if (address == 0) net.autoConfigure()
         else if (address == -1) Dhcp.acquire(net)
         else net.configure(address, prefix, gateway, dns)

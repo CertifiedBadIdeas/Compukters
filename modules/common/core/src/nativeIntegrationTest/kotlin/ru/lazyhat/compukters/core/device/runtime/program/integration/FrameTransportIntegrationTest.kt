@@ -42,6 +42,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
+import ru.lazyhat.compukters.lang.runtime.vm.RadioTerrain
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
@@ -133,12 +134,34 @@ class FrameTransportIntegrationTest {
         runNetworkPair(temp, false, listOf("cache", "cache"), expectedFrames = 8L)
     }
 
+    @Test
+    fun `messages survive lost data and receipts without redelivery after close or expiry`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("reliable", "reliable", "relay"))
+    }
+
+    @Test
+    fun `messages acknowledge eight queued commands but withhold acceptance on overflow`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("full", "full"))
+    }
+
+    @Test
+    fun `radio messages confirm admission and recover after queue pressure`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("full", "full"), wireless = true)
+    }
+
     private fun runNetworkPair(
         temp: Path,
         singleGrant: Boolean,
         roles: List<String> = if (singleGrant) listOf("turn", "turn") else listOf("parent", "peer"),
         cascaded: Boolean = false,
         secondary: Boolean = false,
+        wireless: Boolean = false,
         expectedFrames: Long? = null,
     ) {
         installFfmRuntime()
@@ -173,7 +196,25 @@ class FrameTransportIntegrationTest {
                 val deadline = System.nanoTime() + if (large) 45_000_000_000L else 15_000_000_000L
                 val halted = mutableSetOf<Long>()
                 try {
-                    if (cascaded) {
+                    val worlds = mapOf(1L to object : RadioTerrain {})
+                    if (wireless) {
+                        // Fleet ownership requires a primary port. Keep each cable isolated.
+                        val cables = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, i + 2L, i + 3L) }
+                        val radios =
+                            machines.mapIndexed { i, machine ->
+                                FleetNetworkPort(machine, 1, i + 1L, directional = true, index = 2, radio = RadioPosition(1, i * 16, 0, 0))
+                            }
+                        network.configure(cables + radios)
+                    } else if (roles.last() == "relay") {
+                        network.configure(
+                            listOf(
+                                FleetNetworkPort(machines[0], 1, 1),
+                                FleetNetworkPort(machines[1], 2, 2),
+                                FleetNetworkPort(machines[2], 1, 3),
+                                FleetNetworkPort(machines[2], 2, 4, index = 1),
+                            ),
+                        )
+                    } else if (cascaded) {
                         network.configure(
                             machines.mapIndexed { i, machine -> FleetNetworkPort(machine, i + 1L, i + 1L, branch = 1) },
                             trunks = listOf(FleetTrunk(5, 9), FleetTrunk(10, 13)),
@@ -204,6 +245,7 @@ class FrameTransportIntegrationTest {
                     }
                     var observed = 0L
                     for (tick in 1L..750L) {
+                        if (wireless) network.sampleRadio(worlds)
                         network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
                             observed += (sample and 65535) + ((sample ushr 16) and 65535)
                         }

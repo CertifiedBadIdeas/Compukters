@@ -22,12 +22,12 @@ import compukter.filesystem.decodeUtf8
 import compukter.filesystem.encodeUtf8
 import compukter.io.IOException
 
-private class Resolved(private val key: String, private val record: ByteArray, private val until: Long) {
+private class Resolved(private val key: String, private val record: ByteArray, private val peer: Long, private val until: Long) {
     fun expired(now: Long): Boolean = now >= until
 
     fun answer(target: String, request: ScanRequest): Boolean {
         if (key != target) return false
-        request.answer(NetProtocol.RESOLVE, record)
+        request.resolved(record, peer)
         return true
     }
 }
@@ -137,8 +137,8 @@ internal class LanResolver(private val control: UdpSocket) {
         else {
             val bytes = encodeUtf8(query.record, "LAN")
             if (cache.size >= 64) cache.removeAt(0)
-            cache.add(Resolved(query.key, bytes, Network.tick + 60L))
-            query.answer(NetProtocol.RESOLVE, bytes)
+            cache.add(Resolved(query.key, bytes, query.peer, Network.tick + 60L))
+            for (caller in query.callers) caller.resolved(bytes, query.peer)
         }
     }
 

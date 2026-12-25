@@ -26,7 +26,7 @@ import compukter.io.IOException
 import compukter.process.Ipc
 
 public class LanService internal constructor(public val name: String, public val port: Int, private val token: Int) {
-    internal fun packet(kind: Int, data: ByteArray): ByteArray = Lan.frame(kind, token, data)
+    internal fun bindingId(): Int = token
 }
 
 public class LanHost internal constructor(
@@ -92,9 +92,10 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         return hosts
     }
 
-    private fun resolve(key: String): LanHost {
-        val pid = Ipc.lookup(NetProtocol.name(nic))
-        val response = sockets.request(nic, pid, NetProtocol.RESOLVE, 0, 0, 0, encodeUtf8(key, "LAN"))
+    private fun resolve(pid: Int, key: String): ByteArray =
+        sockets.request(nic, pid, NetProtocol.RESOLVE, 0, 0, 0, encodeUtf8(key, "LAN"))
+
+    private fun record(response: ByteArray): LanHost {
         val row = decodeUtf8(NetProtocol.payload(response), "LAN")
         val ip = row.substringBefore(' ').toIntOrNull() ?: throw IOException("Invalid LAN address")
         return Lan.parse(ip, row.substringAfter(' ')) ?: throw IOException("Invalid LAN record")
@@ -103,7 +104,7 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     /** Resolve a single computer on this interface, without enumerating the LAN. */
     public fun resolveHost(name: String): Int {
         require(Lan.valid(name))
-        return resolve(name + "/").address
+        return record(resolve(Ipc.lookup(NetProtocol.name(nic)), name + "/")).address
     }
 
     public fun probe(name: String): Long = probe(resolveHost(name))
@@ -136,6 +137,7 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         }
     }
 
+    /** Wait for queue admission. An unconfirmed command may already have run. */
     public fun send(target: String, text: String) { deliver(target, Lan.TEXT, encodeUtf8(text, "message")) }
     public fun send(target: String, bytes: ByteArray) { deliver(target, Lan.BYTES, bytes) }
 
@@ -143,14 +145,21 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         val name = target.substringAfter('/')
         require(data.size <= 4050 && Lan.valid(name))
         require(Lan.validKey(target))
-        val host = resolve(target)
+        val start = Network.tick
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val generation = Network.generation(nic)
+        val response = resolve(pid, target)
+        val host = record(response)
         if (host.services.size != 1 || host.services[0].name != name) throw IOException("Invalid LAN service")
-        val destination = host.services[0]
-        val socket = sockets.bind(nic, 0)
+        // Preserve the resolved link peer as well as its IP and service incarnation.
+        val payload = ByteArray(16 + data.size)
+        Wire.put64(payload, 0, NetProtocol.longValue(response))
+        Wire.put64(payload, 8, generation)
+        data.copyInto(payload, 16)
         try {
-            socket.send(host.address, destination.port, destination.packet(kind, data))
-        } finally {
-            socket.close()
+            sockets.exchange(nic, pid, NetProtocol.DELIVER, host.services[0].bindingId(), kind, host.address, payload, start)
+        } catch (failure: IOException) {
+            throw IOException("Message delivery unknown: " + failure.message)
         }
     }
 }
@@ -159,6 +168,7 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
 public object Messages {
     private fun client(): MessageClient = MessageClient(Sockets(), Network.defaultInterface())
     public fun open(service: String): MessageChannel = client().open(service)
+    /** Wait for queue admission. An unconfirmed command may already have run. */
     public fun send(target: String, text: String) { client().send(target, text) }
     public fun send(target: String, bytes: ByteArray) { client().send(target, bytes) }
     public fun resolveHost(name: String): Int = client().resolveHost(name)
