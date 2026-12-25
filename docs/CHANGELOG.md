@@ -13,9 +13,12 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 13.9.0 resolves individual computers and services for Messages, ping, probe
+  and remote connections, even when the full LAN directory would overflow. Rebuild the
+  clients and `netd` together and update peers to respond to targeted queries.
 - One `netd` service manages both Ethernet ports and the radio. Use `netd off eth1` and
   `service restart netd` to reserve a port for raw frames. Disable old numbered services and
-  enable `netd` on existing installations. Recompile socket clients with Guest core 13.8.0.
+  enable `netd` on existing installations. Recompile socket clients with the current Guest core.
 - Guest network services can wait for frames on multiple interfaces, link changes, local messages
   and stop requests together, with an optional deadline in link ticks.
 

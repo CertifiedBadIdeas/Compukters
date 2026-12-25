@@ -436,16 +436,8 @@ internal fun remote(args: Array<String>) {
     val sockets = Sockets()
     val target = args[1]
     val server = target == "serve"
-    var address = 0
-    if (!server) {
-        for (host in MessageClient(sockets, nic).discover()) {
-            if (host.name == target) {
-                if (address != 0) throw IOException("Ambiguous name")
-                address = host.address
-            }
-        }
-        if (address == 0) address = ip(target)
-    }
+    val address = if (server) 0 else if (target.indexOf('.') >= 0) ip(target)
+        else MessageClient(sockets, nic).resolveHost(target)
     val socket = sockets.bind(nic, if (server) PORT else 0)
     try {
         if (server) serve(socket) else Client(socket, address).run()

@@ -36,6 +36,7 @@ internal object NetProtocol {
     val DISCOVER: Int get() = 8
     val RENAMED: Int get() = 9
     val ECHO: Int get() = 10
+    val RESOLVE: Int get() = 11
     val HEADER: Int get() = 25
 
     fun name(nic: Int): String {

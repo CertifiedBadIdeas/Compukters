@@ -12628,6 +12628,124 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-cache-client" to
+                        """
+                        import compukter.network.Messages
+
+                        fun main() {
+                            check(Messages.resolveHost("station") == 0x0a000002)
+                        }
+                        """.trimIndent(),
+                    "netd-cache" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            if (id == 2) Messages.setName("station")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(15)
+                                val child = Process.spawn(Path("/bin/cache-client"))
+                                check(child > 0)
+                                check(Messages.resolveHost("station") == 0x0a000002)
+                                while (Process.status(child) == -1) Tasks.sleepTicks(1)
+                                check(Process.status(child) == 0)
+                                check(Messages.resolveHost("station") == 0x0a000002)
+                                Tasks.sleepTicks(65)
+                                check(Messages.resolveHost("station") == 0x0a000002)
+                            } else Tasks.sleepTicks(200)
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
+                    "netd-resolve" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            Messages.setName(if (id == 65) "warehouse" else if (id == 2 || id == 3) "twin" else "miner-" + id)
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(55)
+                                check(Messages.resolveHost("warehouse") == 0x0a000041)
+                                val hit = Network.tick
+                                check(Messages.resolveHost("warehouse") == 0x0a000041)
+                                check(Network.tick - hit < 32)
+                                try {
+                                    Messages.send("twin/private", "wrong")
+                                    error("duplicate hostname")
+                                } catch (expected: IOException) {
+                                    check(expected.message == "Ambiguous computer name")
+                                }
+                                try {
+                                    Messages.send("storage", ByteArray(4051))
+                                    error("oversized message")
+                                } catch (expected: IllegalArgumentException) {
+                                    // Reject before resolution or submission.
+                                }
+                                val payload = ByteArray(4050)
+                                payload[4049] = 42
+                                Messages.send("storage", payload)
+                                val warm = Network.tick
+                                Messages.send("storage", "second")
+                                check(Network.tick - warm < 32)
+                                Tasks.sleepTicks(12)
+                                Messages.send("storage", "rebound")
+                                Tasks.sleepTicks(65)
+                                try {
+                                    Messages.resolveHost("warehouse")
+                                    error("expired host")
+                                } catch (expected: IOException) {
+                                    check(expected.message == "Computer not found")
+                                }
+                            } else if (id == 65) {
+                                val first = Messages.open("storage")
+                                val payload = first.receive(280)!!.bytes
+                                check(payload.size == 4050 && payload[4049].toInt() == 42)
+                                check(first.receive(80)!!.text() == "second")
+                                first.close()
+                                val next = Messages.open("storage")
+                                check(next.receive(110)!!.text() == "rebound")
+                                next.close()
+                            } else {
+                                if (id == 2) Messages.open("private")
+                                Tasks.sleepTicks(320)
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-lan" to
                         """
                         import compukter.concurrent.Tasks
@@ -12664,9 +12782,12 @@ class MinimalScriptLoweringTest {
                                 Messages.send("pc-2/door", "открыть")
                                 val response = inbox.receive(100)!!
                                 check(!response.isText && response.bytes[0].toInt() == 42)
-                                // A new name and binding must invalidate the earlier snapshot.
                                 Messages.send("station/gate", "confirm")
                                 check(inbox.receive(100)!!.text() == "done")
+                                // A targeted send no longer populates the full snapshot.
+                                // Keep the station alive until the scan has actually completed.
+                                check(Messages.discover().size == 2)
+                                Messages.send("station/gate", "retire")
                                 Tasks.sleepTicks(5)
                                 check(Messages.discover().size == 2)
                                 Tasks.sleepTicks(70)
@@ -12687,7 +12808,7 @@ class MinimalScriptLoweringTest {
                                 } catch (expected: IOException) {
                                     check(Sockets().info(0).sockets == 1)
                                 }
-                                val request = door.receive(350)!!
+                                val request = door.receive(600)!!
                                 check(request.isText)
                                 door.close()
                                 if (id == 2) {
@@ -12697,8 +12818,9 @@ class MinimalScriptLoweringTest {
                                     Messages.setName("station")
                                     val gate = Messages.open("gate")
                                     Messages.send("reply", reply)
-                                    check(gate.receive(100)!!.text() == "confirm")
+                                    check(gate.receive(160)!!.text() == "confirm")
                                     Messages.send("reply", "done")
+                                    check(gate.receive(160)!!.text() == "retire")
                                     // Leave without explicitly withdrawing gate to test expiry.
                                 } else check(request.text() == "stop")
                             }

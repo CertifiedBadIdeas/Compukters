@@ -88,6 +88,11 @@ internal class LinkProtocols {
             net.beginEcho(Wire.get32(b, 13), 64, pid, id)
             return
         }
+        if (op == NetProtocol.RESOLVE) {
+            if (b.size !in (NetProtocol.HEADER + 1)..(NetProtocol.HEADER + 65)) throw IOException("Invalid LAN target")
+            directory!!.resolver.resolve(pid, id, decodeUtf8(NetProtocol.payload(b), "LAN"))
+            return
+        }
         if (op == NetProtocol.DISCOVER) {
             directory!!.discover(pid, id)
             return

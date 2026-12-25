@@ -35,6 +35,16 @@ internal object Lan {
     val BYTES: Int get() = 6
     val CHANGED: Int get() = 7
 
+    val FIND: Int get() = 8
+    val FOUND: Int get() = 9
+
+    // service, host/service or host/ for an address-only lookup.
+    fun validKey(key: String): Boolean {
+        val slash = key.indexOf('/')
+        if (slash < 0) return valid(key)
+        return valid(key.substringBefore('/')) && (slash == key.length - 1 || valid(key.substringAfter('/')))
+    }
+
     // A restarted daemon can reuse the same local handle and UDP port.
     fun token(pid: Int, handle: Int): Int = ((pid * 65537 + handle) and 1073741823) + 1
 
@@ -95,6 +105,8 @@ internal class ScanRequest(private val pid: Int, private val id: Int) {
 /** Per-link snapshot. No timer or broadcast when nobody is looking for peers. */
 internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
     private val control = net.bind(Lan.PORT)
+    val resolver = LanResolver(control)
+    val deadline: Long get() = resolver.nextDeadline(scanDeadline)
     private val waiting = ArrayList<ScanRequest>()
     private val peers = ArrayList<Long>()
     private var records = ""
@@ -104,7 +116,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     private var retry = false
     private var changed = false
     private var stale = false
-    var deadline = -1L
+    private var scanDeadline = -1L
 
     fun invalidatePeers() {
         changed = true
@@ -146,7 +158,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             overflow = false
             peers.clear()
             retry = true
-            deadline = now + 16
+            scanDeadline = now + 16
         }
         waiting.add(ScanRequest(pid, id))
     }
@@ -157,6 +169,29 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         Network.unicast(net.nic, d.peer, Ipv4.encode(net.address, d.source, 17, 1, packet))
     }
 
+    private fun find(d: Datagram, id: Int) {
+        val b = d.payload
+        if (b.size !in 9..73) return
+        for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
+        val key = decodeUtf8(Lan.body(b), "LAN")
+        if (!Lan.validKey(key)) return
+        val service = key.substringAfter('/')
+        val qualified = service != key
+        var entry = ""
+        for (c in clients) {
+            if (c.service.isNotEmpty() && c.service == service) {
+                entry = " " + service + ":" + c.socket.port + ":" + Lan.token(Process.pid, c.handle)
+                break
+            }
+        }
+        if (!qualified && entry.isEmpty()) return
+        val name = Messages.name()
+        // Report a matching hostname even without the service, so duplicate
+        // hostnames cannot silently select whichever computer has the port.
+        if (qualified && key.substringBefore('/') != name) return
+        reply(d, Lan.FOUND, id, name + entry)
+    }
+
     private fun accept(d: Datagram) {
         val b = d.payload
         val kind = Lan.kind(b)
@@ -164,9 +199,14 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         val id = Wire.get32(b, 4)
         if (kind == Lan.CHANGED && b.size == 8 && d.port == Lan.PORT) {
             expires = 0L
+            resolver.changed(d.peer)
             if (waiting.size > 0) {
                 for (peer in peers) if (peer == d.peer) stale = true
             }
+        } else if (kind == Lan.FIND && d.port == Lan.PORT) {
+            find(d, id)
+        } else if (kind == Lan.FOUND && d.port == Lan.PORT) {
+            resolver.accept(d, id)
         } else if (kind == Lan.PING && b.size == 8) {
             reply(d, Lan.PONG, id, "")
         } else if (kind == Lan.QUERY && d.port == Lan.PORT && b.size == 8) {
@@ -200,11 +240,12 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
                 // A failed best-effort reply must not disconnect local clients.
             }
         }
-        if (deadline >= 0L && Network.tick >= deadline) {
+        resolver.progress()
+        if (scanDeadline >= 0L && Network.tick >= scanDeadline) {
             // A second round covers late responders. Keep the transaction and deduplicate by MAC.
-            if (retry && !stale && !overflow && Network.tick < deadline + 16) {
+            if (retry && !stale && !overflow && Network.tick < scanDeadline + 16) {
                 retry = false
-                deadline += 16
+                scanDeadline += 16
                 try {
                     control.send(-1, Lan.PORT, Lan.frame(Lan.QUERY, transaction, ByteArray(0)))
                 } catch (failure: IOException) {
@@ -212,7 +253,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
                 }
                 return
             }
-            deadline = -1L
+            scanDeadline = -1L
             expires = if (stale) 0L else Network.tick + 60
             for (request in waiting) answer(request)
             waiting.clear()
@@ -220,6 +261,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     }
 
     fun disconnect() {
+        resolver.disconnect()
         for (request in waiting) {
             request.answer(NetProtocol.ERROR, encodeUtf8("Link changed", "LAN"))
         }

@@ -92,21 +92,23 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         return hosts
     }
 
-    private fun find(hosts: List<LanHost>, name: String): LanHost {
-        require(Lan.valid(name))
-        var found: LanHost? = null
-        for (host in hosts) {
-            if (host.name == name) {
-                if (found != null) throw IOException("Ambiguous computer name")
-                found = host
-            }
-        }
-        return found ?: throw IOException("Computer not found")
+    private fun resolve(key: String): LanHost {
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val response = sockets.request(nic, pid, NetProtocol.RESOLVE, 0, 0, 0, encodeUtf8(key, "LAN"))
+        val row = decodeUtf8(NetProtocol.payload(response), "LAN")
+        val ip = row.substringBefore(' ').toIntOrNull() ?: throw IOException("Invalid LAN address")
+        return Lan.parse(ip, row.substringAfter(' ')) ?: throw IOException("Invalid LAN record")
     }
 
-    public fun probe(name: String): Long = probe(find(discover(), name).address)
+    /** Resolve a single computer on this interface, without enumerating the LAN. */
+    public fun resolveHost(name: String): Int {
+        require(Lan.valid(name))
+        return resolve(name + "/").address
+    }
 
-    public fun ping(name: String): Long = ping(find(discover(), name).address)
+    public fun probe(name: String): Long = probe(resolveHost(name))
+
+    public fun ping(name: String): Long = ping(resolveHost(name))
 
     public fun ping(address: Int): Long {
         val pid = Ipc.lookup(NetProtocol.name(nic))
@@ -140,24 +142,13 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     private fun deliver(target: String, kind: Int, data: ByteArray) {
         val name = target.substringAfter('/')
         require(data.size <= 4050 && Lan.valid(name))
-        val hosts = discover()
-        val qualified = if (name == target) null else find(hosts, target.substringBefore('/'))
-        var address = 0
-        var match: LanService? = null
-        for (host in hosts) {
-            if (qualified != null && qualified.address != host.address) continue
-            for (service in host.services) {
-                if (service.name == name) {
-                    if (match != null) throw IOException("Ambiguous service")
-                    address = host.address
-                    match = service
-                }
-            }
-        }
-        val destination = match ?: throw IOException("Service not found")
+        require(Lan.validKey(target))
+        val host = resolve(target)
+        if (host.services.size != 1 || host.services[0].name != name) throw IOException("Invalid LAN service")
+        val destination = host.services[0]
         val socket = sockets.bind(nic, 0)
         try {
-            socket.send(address, destination.port, destination.packet(kind, data))
+            socket.send(host.address, destination.port, destination.packet(kind, data))
         } finally {
             socket.close()
         }
@@ -170,6 +161,7 @@ public object Messages {
     public fun open(service: String): MessageChannel = client().open(service)
     public fun send(target: String, text: String) { client().send(target, text) }
     public fun send(target: String, bytes: ByteArray) { client().send(target, bytes) }
+    public fun resolveHost(name: String): Int = client().resolveHost(name)
     public fun discover(): List<LanHost> = client().discover()
     public fun ping(name: String): Long = client().ping(name)
     public fun ping(address: Int): Long = client().ping(address)

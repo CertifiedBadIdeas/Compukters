@@ -42,6 +42,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetTrunk
 import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
+import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import ru.lazyhat.compukters.lang.runtime.vm.VmSession
@@ -117,21 +118,44 @@ class FrameTransportIntegrationTest {
         runNetworkPair(temp, false, listOf("lan", "lan", "lan"), cascaded = true)
     }
 
+    @Test
+    fun `targeted resolution reaches the last of 64 peers caches and refreshes the binding`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(65) { "resolve" })
+    }
+
+    @Test
+    fun `two clients share a lookup and positive hits expire without change announcements`(
+        @TempDir temp: Path,
+    ) {
+        // Cold lookup and one refresh, each with two query and reply pairs.
+        runNetworkPair(temp, false, listOf("cache", "cache"), expectedFrames = 8L)
+    }
+
     private fun runNetworkPair(
         temp: Path,
         singleGrant: Boolean,
         roles: List<String> = if (singleGrant) listOf("turn", "turn") else listOf("parent", "peer"),
         cascaded: Boolean = false,
         secondary: Boolean = false,
+        expectedFrames: Long? = null,
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
         val root = Path.of(requireNotNull(System.getProperty("compukters.services.directory")))
         val daemon = Path.of(requireNotNull(System.getProperty("compukters.netdRuntime.artifact"))).readBytes()
-        val config = FleetConfig(2, 64, 64, 131072, 131072, 64, 128, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        val large = roles.size > 32
+        val config =
+            if (large) {
+                FleetConfig(8, 256, 512, 131072, 131072, 64, 128, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+            } else {
+                FleetConfig(2, 64, 64, 131072, 131072, 64, 128, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+            }
         val rom =
             testSystemImage(
                 listOf(
+                    "/bin/cache-client" to root.resolve("netd-cache-client.cpkt").readBytes(),
                     "/bin/client" to root.resolve("netd-client.cpkt").readBytes(),
                     "/bin/netd" to daemon,
                     "/bin/turn" to root.resolve("netd-turn.cpkt").readBytes(),
@@ -146,7 +170,7 @@ class FrameTransportIntegrationTest {
                         VmSession.openInStore(app, store, id, rom, listOf(WiredNetworkHost.SCHEMA)).use { it.transferToFleet(fleet) }
                     }
                 val network = FleetNetwork(fleet as FleetNetworkTransport)
-                val deadline = System.nanoTime() + 15_000_000_000L
+                val deadline = System.nanoTime() + if (large) 45_000_000_000L else 15_000_000_000L
                 val halted = mutableSetOf<Long>()
                 try {
                     if (cascaded) {
@@ -179,11 +203,22 @@ class FrameTransportIntegrationTest {
                         return
                     }
                     var observed = 0L
-                    for (tick in 1L..500L) {
+                    for (tick in 1L..750L) {
                         network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
                             observed += (sample and 65535) + ((sample ushr 16) and 65535)
                         }
-                        machines.filterNot { it in halted }.forEach { fleet.grantFrame(it, tick, 131072, 1_000_000_000L, deadline) }
+                        for (machine in machines) {
+                            if (machine in halted) continue
+                            while (true) {
+                                try {
+                                    fleet.grantFrame(machine, tick, 131072, 1_000_000_000L, deadline)
+                                    break
+                                } catch (busy: VmFleetBusyException) {
+                                    if (System.nanoTime() >= deadline) throw busy
+                                    Thread.sleep(1)
+                                }
+                            }
+                        }
                         // A pure native link wait intentionally emits no quiescent event.
                         // Drive the link clock independently, as the server does.
                         Thread.sleep(10)
@@ -208,6 +243,7 @@ class FrameTransportIntegrationTest {
                         if (halted.size == machines.size) break
                     }
                     assertEquals(machines.toSet(), halted, network.status().toString())
+                    if (expectedFrames != null) assertEquals(expectedFrames, network.status().delivered)
                     if (cascaded) check(observed > 0) { "No trunk activity" }
                 } finally {
                     machines.forEach { fleet.stop(it) }
