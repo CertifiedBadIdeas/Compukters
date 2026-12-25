@@ -131,6 +131,12 @@ internal class LinkProtocols {
                     return
                 }
                 if (c.waiting) throw IOException("Socket busy")
+                if (op == NetProtocol.REPLY) {
+                    if (c.service.isEmpty()) throw IOException("Not a service")
+                    directory!!.delivery.reply(handle, Wire.get32(b, 13), port, NetProtocol.payload(b))
+                    Ipc.send(pid, NetProtocol.packet(op, id, handle, 0, 0, empty))
+                    return
+                }
                 val now = Network.tick
                 if (op == NetProtocol.SEND) {
                     if (port == 0) throw IOException("Invalid UDP port")

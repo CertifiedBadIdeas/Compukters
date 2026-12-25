@@ -39,7 +39,21 @@ public class LanMessage internal constructor(
     public val source: Int,
     public val bytes: ByteArray,
     public val isText: Boolean,
+    private val channel: Socket?,
+    private val ticket: Int,
 ) {
+    public val isRequest: Boolean get() = channel != null
+
+    /** Commit one application reply to the local daemon while the channel is open. */
+    public fun reply(text: String) { respond(Lan.REPLY_TEXT, encodeUtf8(text, "reply")) }
+    public fun reply(bytes: ByteArray) { respond(Lan.REPLY_BYTES, bytes) }
+
+    private fun respond(kind: Int, data: ByteArray) {
+        val socket = channel ?: throw IOException("Not a request")
+        require(data.size <= 4050)
+        socket.reply(ticket, kind, data)
+    }
+
     public fun text(): String {
         if (!isText) throw IOException("Binary message")
         return decodeUtf8(bytes, "message")
@@ -55,7 +69,10 @@ public class MessageChannel internal constructor(private val socket: Socket) {
             val d = socket.receive(left) ?: return null
             val kind = Lan.kind(d.payload)
             if ((kind == Lan.TEXT || kind == Lan.BYTES) && Wire.get32(d.payload, 4) == socket.bindingId()) {
-                return LanMessage(d.source, Lan.body(d.payload), kind == Lan.TEXT)
+                return LanMessage(d.source, Lan.body(d.payload), kind == Lan.TEXT, null, 0)
+            }
+            if (Lan.isRequest(kind)) {
+                return LanMessage(d.source, Lan.body(d.payload), kind == Lan.REQUEST_TEXT, socket, Wire.get32(d.payload, 4))
             }
             left = (until - Network.tick).toInt()
             if (left <= 0) return null
@@ -141,7 +158,20 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     public fun send(target: String, text: String) { deliver(target, Lan.TEXT, encodeUtf8(text, "message")) }
     public fun send(target: String, bytes: ByteArray) { deliver(target, Lan.BYTES, bytes) }
 
-    private fun deliver(target: String, kind: Int, data: ByteArray) {
+    /** Wait for an explicit application reply within the original 128-link-tick window. */
+    public fun request(target: String, text: String): LanMessage =
+        ask(target, Lan.REQUEST_TEXT, encodeUtf8(text, "request"))
+
+    public fun request(target: String, bytes: ByteArray): LanMessage = ask(target, Lan.REQUEST_BYTES, bytes)
+
+    private fun ask(target: String, kind: Int, data: ByteArray): LanMessage {
+        val response = deliver(target, kind, data)
+        val reply = Wire.get16(response, 11)
+        if (!Lan.isReply(reply)) throw IOException("Missing application reply")
+        return LanMessage(Wire.get32(response, 13), NetProtocol.payload(response), reply == Lan.REPLY_TEXT, null, 0)
+    }
+
+    private fun deliver(target: String, kind: Int, data: ByteArray): ByteArray {
         val name = target.substringAfter('/')
         require(data.size <= 4050 && Lan.valid(name))
         require(Lan.validKey(target))
@@ -157,8 +187,9 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         Wire.put64(payload, 8, generation)
         data.copyInto(payload, 16)
         try {
-            sockets.exchange(nic, pid, NetProtocol.DELIVER, host.services[0].bindingId(), kind, host.address, payload, start)
+            return sockets.exchange(nic, pid, NetProtocol.DELIVER, host.services[0].bindingId(), kind, host.address, payload, start)
         } catch (failure: IOException) {
+            if (Lan.isRequest(kind)) throw IOException("Request outcome unknown: " + failure.message)
             throw IOException("Message delivery unknown: " + failure.message)
         }
     }
@@ -171,6 +202,9 @@ public object Messages {
     /** Wait for queue admission. An unconfirmed command may already have run. */
     public fun send(target: String, text: String) { client().send(target, text) }
     public fun send(target: String, bytes: ByteArray) { client().send(target, bytes) }
+    /** Return the handler's reply. A timeout does not cancel the original request. */
+    public fun request(target: String, text: String): LanMessage = client().request(target, text)
+    public fun request(target: String, bytes: ByteArray): LanMessage = client().request(target, bytes)
     public fun resolveHost(name: String): Int = client().resolveHost(name)
     public fun discover(): List<LanHost> = client().discover()
     public fun ping(name: String): Long = client().ping(name)

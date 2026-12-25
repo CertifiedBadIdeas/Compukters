@@ -12628,6 +12628,187 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-replies" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.MessageClient
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(20)
+                                val result = Messages.request("door", "open")
+                                check(result.text() == "signal set" && !result.isRequest)
+                                try {
+                                    result.reply("wrong")
+                                    error("reply to answer")
+                                } catch (failure: IOException) {
+                                    check(failure.message == "Not a request")
+                                }
+                                val client = MessageClient(Sockets(), 0)
+                                val data = ByteArray(4050)
+                                data[4049] = 45
+                                val response = client.request("echo", data)
+                                check(!response.isText && response.bytes.size == 4050 && response.bytes[4049].toInt() == 46)
+                                client.send("echo", "ordinary")
+                                val start = Network.tick
+                                try {
+                                    client.request("echo", "silent")
+                                    error("queue receipt completed a request")
+                                } catch (failure: IOException) {
+                                    check(Network.tick - start >= 128L)
+                                    check(failure.message == "Request outcome unknown: Admitted but no application reply")
+                                }
+                            } else {
+                                val door = Messages.open("door")
+                                val echo = Messages.open("echo")
+                                val open = door.receive(140)!!
+                                check(open.isRequest && open.text() == "open")
+                                open.reply("signal set")
+                                try {
+                                    open.reply("other")
+                                    error("second reply")
+                                } catch (failure: IOException) {
+                                    check(failure.message == "Already replied")
+                                }
+                                door.close()
+                                val binary = echo.receive(180)!!
+                                check(binary.isRequest && !binary.isText && binary.bytes[4049].toInt() == 45)
+                                binary.bytes[4049] = 46
+                                binary.reply(binary.bytes)
+                                val ordinary = echo.receive(90)!!
+                                check(!ordinary.isRequest && ordinary.text() == "ordinary")
+                                try {
+                                    ordinary.reply("wrong")
+                                    error("reply to send")
+                                } catch (failure: IOException) {
+                                    check(failure.message == "Not a request")
+                                }
+                                val silent = echo.receive(90)!!
+                                check(silent.isRequest && silent.text() == "silent")
+                                check(echo.receive(135) == null)
+                                try {
+                                    silent.reply("late")
+                                    error("expired reply")
+                                } catch (failure: IOException) {
+                                    check(failure.message == "Expired request")
+                                }
+                                echo.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
+                    "netd-reply-relay" to
+                        """
+                        import compukter.network.Network
+                        import compukter.network.NetworkEvents
+
+                        fun main() {
+                            val events = NetworkEvents()
+                            events.watch(0)
+                            events.watch(1)
+                            var requests = 0
+                            var replies = 0
+                            var probe = false
+                            var dropReceipt = false
+                            val end = Network.tick + 340
+                            while (Network.tick < end) {
+                                val ready = events.awaitUntil(end)
+                                for (nic in 0..1) {
+                                    if (!ready.readable(nic)) continue
+                                    val frame = Network.read(nic, 0)
+                                    if (frame.size <= 10) continue
+                                    val ip = ByteArray(frame.size - 10)
+                                    frame.copyInto(ip, 0, 10, frame.size)
+                                    if (ip.size >= 36 && (ip[9].toInt() and 255) == 253) {
+                                        val kind = ip[23].toInt()
+                                        if (nic == 0 && kind == 15) requests++
+                                        if (nic == 0 && kind == 16) dropReceipt = true
+                                        if (nic == 1 && kind == 12 && dropReceipt) {
+                                            dropReceipt = false
+                                            continue
+                                        }
+                                        if (nic == 0 && kind == 13 && requests == 1) probe = true
+                                        if (nic == 1 && kind == 17) {
+                                            replies++
+                                            // Drop the first answer. Then offer an unrelated reply before the real one.
+                                            if (replies == 1) continue
+                                            if (replies == 2) {
+                                                check(probe)
+                                                ip[31] = (ip[31].toInt() xor 1).toByte()
+                                                ip[36] = 0
+                                            }
+                                        }
+                                    }
+                                    Network.flood(1 - nic, ip)
+                                }
+                            }
+                            check(requests == 2 && replies >= 3)
+                        }
+                        """.trimIndent(),
+                    "netd-dispatch" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            Messages.setName(if (id == 1) "station" else "miner-" + id)
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(70)
+                                for (miner in 2..33) {
+                                    val target = "miner-" + miner + "/jobs"
+                                    Messages.send(target, "section-" + miner)
+                                    val status = Messages.request(target, "status")
+                                    check(status.source == 0x0a000000 + miner)
+                                    check(!status.isRequest && status.text() == "section-" + miner)
+                                }
+                            } else {
+                                val jobs = Messages.open("jobs")
+                                val task = jobs.receive(2100)!!
+                                check(!task.isRequest && task.text() == "section-" + id)
+                                val query = jobs.receive(160)!!
+                                check(query.isRequest && query.text() == "status")
+                                query.reply(task.text())
+                                check(jobs.receive(10) == null)
+                                jobs.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-checkpoint" to
                         """
                         import compukter.concurrent.Tasks
@@ -12654,7 +12835,10 @@ class MinimalScriptLoweringTest {
                             if (mac < 10) {
                                 Tasks.sleepTicks(20)
                                 val start = Network.tick
-                                try {
+                                if (mode == 7) {
+                                    check(Messages.request("door", "open").text() == "signal set")
+                                    check(Network.tick >= 90L)
+                                } else try {
                                     Messages.send("door", "open")
                                     check(mode <= 2 && Network.tick >= 90L)
                                 } catch (failure: IOException) {
@@ -12664,8 +12848,10 @@ class MinimalScriptLoweringTest {
                                 }
                             } else {
                                 val door = Messages.open("door")
-                                if (mode == 1 || mode == 3 || mode == 5) {
-                                    check(door.receive(75)!!.text() == "open")
+                                if (mode == 1 || mode == 3 || mode == 5 || mode == 7) {
+                                    val message = door.receive(75)!!
+                                    check(message.text() == "open")
+                                    if (mode == 7) message.reply("signal set")
                                     door.close()
                                     // The old receipt must work even after the one-shot channel closes.
                                     if (mode != 5) check(Messages.open("door").receive(240) == null)
@@ -12686,6 +12872,7 @@ class MinimalScriptLoweringTest {
                     "netd-checkpoint-relay" to
                         """
                         import compukter.concurrent.Tasks
+                        import compukter.io.IOException
                         import compukter.network.Network
 
                         fun main() {
@@ -12693,6 +12880,7 @@ class MinimalScriptLoweringTest {
                             var probe = false
                             var first = false
                             var receipt = false
+                            var answer = false
                             while (Network.tick < 250L) {
                                 for (nic in 0..1) {
                                     if (Network.generation(nic) == 0L) continue
@@ -12706,21 +12894,30 @@ class MinimalScriptLoweringTest {
                                             check(mode != 3 && Network.tick >= 90L)
                                             probe = true
                                         } else if (nic == 0) {
-                                            check(kind == 5 && mode != 6)
+                                            check(kind == (if (mode == 7) 15 else 5) && mode != 6)
                                             if (Network.tick >= 90L) check(probe && mode == 2)
                                             first = true
                                             if (!probe && (mode == 2 || mode == 4)) continue
+                                        } else if (kind == 17 && mode == 7 && !probe) {
+                                            answer = true
+                                            continue
                                         } else if (kind == 12) {
                                             receipt = true
                                             if (!probe) continue
                                         }
                                     }
-                                    if (Network.generation(1 - nic) != 0L) Network.flood(1 - nic, ip)
+                                    try {
+                                        if (Network.generation(1 - nic) != 0L) Network.flood(1 - nic, ip)
+                                    } catch (failure: IOException) {
+                                        // Detaching the sender can interrupt a pending relay write.
+                                        if (failure.message != "Detached frame port") throw failure
+                                    }
                                 }
                                 if (mode == 5 && receipt) return
                                 Tasks.sleepTicks(1)
                             }
                             if (mode != 6) check(first)
+                            if (mode == 7) check(answer && probe)
                             if (mode == 1 || mode == 2 || mode == 4) check(probe)
                             if (mode == 1 || mode == 2 || mode == 3 || mode == 5) check(receipt)
                         }

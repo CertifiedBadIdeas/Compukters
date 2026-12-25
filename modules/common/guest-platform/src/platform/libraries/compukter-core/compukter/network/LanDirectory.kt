@@ -40,7 +40,14 @@ internal object Lan {
     val ACCEPTED: Int get() = 12
     val RESUME: Int get() = 13
     val RETRY: Int get() = 14
+    val REQUEST_TEXT: Int get() = 15
+    val REQUEST_BYTES: Int get() = 16
+    val REPLY_TEXT: Int get() = 17
+    val REPLY_BYTES: Int get() = 18
     val LIFETIME: Int get() = 128
+
+    fun isRequest(kind: Int): Boolean = kind == REQUEST_TEXT || kind == REQUEST_BYTES
+    fun isReply(kind: Int): Boolean = kind == REPLY_TEXT || kind == REPLY_BYTES
 
     // service, host/service or host/ for an address-only lookup.
     fun validKey(key: String): Boolean {

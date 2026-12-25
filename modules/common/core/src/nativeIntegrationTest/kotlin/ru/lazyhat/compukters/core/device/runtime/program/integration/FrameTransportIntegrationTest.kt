@@ -155,6 +155,20 @@ class FrameTransportIntegrationTest {
         runNetworkPair(temp, false, listOf("full", "full"), wireless = true)
     }
 
+    @Test
+    fun `dispatcher verifies a distinct assignment with each of 32 miners`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(33) { "dispatch" }, tickLimit = 2200L)
+    }
+
+    @Test
+    fun `requests recover a lost reply after close and reject unrelated duplicate or late replies`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("replies", "replies", "reply-relay"))
+    }
+
     private fun runNetworkPair(
         temp: Path,
         singleGrant: Boolean,
@@ -163,6 +177,7 @@ class FrameTransportIntegrationTest {
         secondary: Boolean = false,
         wireless: Boolean = false,
         expectedFrames: Long? = null,
+        tickLimit: Long = 750L,
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
@@ -205,7 +220,7 @@ class FrameTransportIntegrationTest {
                                 FleetNetworkPort(machine, 1, i + 1L, directional = true, index = 2, radio = RadioPosition(1, i * 16, 0, 0))
                             }
                         network.configure(cables + radios)
-                    } else if (roles.last() == "relay") {
+                    } else if (roles.last() == "relay" || roles.last() == "reply-relay") {
                         network.configure(
                             listOf(
                                 FleetNetworkPort(machines[0], 1, 1),
@@ -244,7 +259,7 @@ class FrameTransportIntegrationTest {
                         return
                     }
                     var observed = 0L
-                    for (tick in 1L..750L) {
+                    for (tick in 1L..tickLimit) {
                         if (wireless) network.sampleRadio(worlds)
                         network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
                             observed += (sample and 65535) + ((sample ushr 16) and 65535)

@@ -29,6 +29,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetwork
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkTransport
+import ru.lazyhat.compukters.lang.runtime.vm.FleetTimer
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
@@ -44,6 +45,11 @@ class MessagesCheckpointIntegrationTest {
     fun `restore recovers a receipt after the one shot service closed`(
         @TempDir temp: Path,
     ) = scenario(temp, 1)
+
+    @Test
+    fun `restore recovers the application reply after the one shot service closed`(
+        @TempDir temp: Path,
+    ) = scenario(temp, 7)
 
     @Test
     fun `restore retries lost data only after the same binding answers`(
@@ -64,13 +70,15 @@ class MessagesCheckpointIntegrationTest {
     fun `a new fleet cannot authorize replay even at the same clock reading`(
         @TempDir temp: Path,
     ) {
-        scenario(temp, 5)
-        scenario(temp, 6)
+        val timers = mutableListOf<FleetTimer>()
+        scenario(temp, 5, timers)
+        scenario(temp, 6, timers)
     }
 
     private fun scenario(
         temp: Path,
         mode: Int,
+        timers: MutableList<FleetTimer> = mutableListOf(),
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
@@ -97,7 +105,7 @@ class MessagesCheckpointIntegrationTest {
                     val restored = requireNotNull(VmSession.restoreInStore(store, senderId, rom, schemas))
                     return restored.session.use {
                         store.discardCheckpoint(senderId)
-                        it.transferToFleet(fleet, tick, emptyList())
+                        it.transferToFleet(fleet, tick, timers)
                     }
                 }
 
@@ -110,7 +118,7 @@ class MessagesCheckpointIntegrationTest {
                 fun connect() {
                     network.configure(
                         listOf(
-                            FleetNetworkPort(sender, 1, minOf(mode, 5).toLong()),
+                            FleetNetworkPort(sender, 1, if (mode == 6) 5L else mode.toLong()),
                             FleetNetworkPort(receiver, 2, mode + 10L),
                             FleetNetworkPort(relay, 1, mode + 20L),
                             FleetNetworkPort(relay, 2, mode + 30L, index = 1),
@@ -131,7 +139,7 @@ class MessagesCheckpointIntegrationTest {
                             check(sender !in halted)
                             val previous = sender
                             sender = -1L
-                            save(fleet, previous, tick, store, senderId, deadline)
+                            timers.addAll(save(fleet, previous, tick, store, senderId, deadline))
                             if (mode == 5) {
                                 assertEquals(setOf(receiver, relay), halted)
                                 return
@@ -188,7 +196,7 @@ class MessagesCheckpointIntegrationTest {
         store: WorldFileSystemStore,
         id: ComputerId,
         deadline: Long,
-    ) {
+    ): List<FleetTimer> {
         fleet.detachForCheckpoint(sender, tick)
         while (true) {
             check(System.nanoTime() < deadline)
@@ -199,9 +207,9 @@ class MessagesCheckpointIntegrationTest {
             }
             if (event is FleetEvent.Quiescent) continue
             val detached = assertIs<FleetEvent.Detached>(event)
-            check(detached.timers.isEmpty()) { detached.timers }
-            break
+            VmSession.restoreFromFleet(fleet, sender).use { it.checkpoint(store, id, ByteArray(0)) }
+            // A timer can reach zero just before detach and still need delivery on restore.
+            return detached.timers
         }
-        VmSession.restoreFromFleet(fleet, sender).use { it.checkpoint(store, id, ByteArray(0)) }
     }
 }

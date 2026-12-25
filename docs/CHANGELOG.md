@@ -13,7 +13,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
-- Guest core 13.10.1 makes `Messages.send` wait for the remote service queue to accept
+- Guest core 13.11.0 adds `Messages.request` and `MessageClient.request` for text and
+  binary commands that need an application response. Check `message.isRequest` and call
+  `message.reply` once. The daemon keeps the answer until the request expires, even
+  after the channel closes.
+- `Messages.send` now waits for the remote service queue to accept
   text or bytes. Retries reuse one command identity. If confirmation is lost, the command
   may already have run. After sender hibernation the daemon asks the original peer
   about the command before resending. The original deadline still applies. Update

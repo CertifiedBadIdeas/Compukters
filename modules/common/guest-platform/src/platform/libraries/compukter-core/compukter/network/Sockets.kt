@@ -38,6 +38,7 @@ internal object NetProtocol {
     val ECHO: Int get() = 10
     val RESOLVE: Int get() = 11
     val DELIVER: Int get() = 12
+    val REPLY: Int get() = 13
     val HEADER: Int get() = 25
 
     fun name(nic: Int): String {
@@ -110,6 +111,11 @@ public class Socket internal constructor(
     private var closed = false
 
     internal fun bindingId(): Int = Lan.token(owner, handle)
+
+    internal fun reply(ticket: Int, kind: Int, bytes: ByteArray) {
+        if (closed) throw IOException("Socket closed")
+        client.request(nic, owner, NetProtocol.REPLY, handle, kind, ticket, bytes)
+    }
 
     public fun send(destination: Int, remotePort: Int, payload: ByteArray) {
         if (closed) throw IOException("Socket closed")

@@ -32,10 +32,12 @@ private class Delivery(
     val sequence: Int,
     val start: Long,
     val packet: ByteArray,
+    val wantsReply: Boolean,
 ) {
     var due = start
     var sent = false
     var probing = false
+    var admitted = false
 
     fun probe(generation: Long): ByteArray {
         val body = ByteArray(24)
@@ -48,20 +50,49 @@ private class Delivery(
 
     fun answer(accepted: Boolean) {
         val op = if (accepted) NetProtocol.DELIVER else NetProtocol.ERROR
-        val data = if (accepted) ByteArray(0) else encodeUtf8("No receipt", "LAN")
-        val response = NetProtocol.packet(op, request, token, 0, ip, data)
+        val reason = if (admitted) "Admitted but no application reply" else "No receipt"
+        finish(op, 0, if (accepted) ByteArray(0) else encodeUtf8(reason, "LAN"))
+    }
+
+    fun finish(op: Int, kind: Int, data: ByteArray) {
+        val response = NetProtocol.packet(op, request, token, kind, ip, data)
         NetProtocol.putLong(response, start)
         Ipc.send(pid, response)
     }
 }
 
 private class Receipt(
-    private val peer: Long,
+    val peer: Long,
     private val ip: Int,
     private val token: Int,
     private val sequence: Int,
     private val start: Int,
+    val ticket: Int,
 ) {
+    private var response: ByteArray? = null
+
+    fun owns(binding: Int, key: Int): Boolean = ticket != 0 && ticket == key && token == binding
+
+    fun reply(net: IpStack, kind: Int, data: ByteArray): ByteArray {
+        if (response != null) throw IOException("Already replied")
+        val body = ByteArray(data.size + 16)
+        Lan.header(body, kind, token)
+        Wire.put32(body, 8, sequence)
+        Wire.put32(body, 12, start)
+        data.copyInto(body, 16)
+        // Commit before transmission. A later probe can recover a lost reply.
+        val packet = Ipv4.encode(net.address, ip, 253, 1, body)
+        response = packet
+        return packet
+    }
+
+    fun cachedReply(): ByteArray? = response
+
+    fun deadline(now: Long, other: Long): Long {
+        val end = now + Lan.LIFETIME - (now.toInt() - start)
+        return if (other < 0L || end < other) end else other
+    }
+
     fun expired(now: Int): Boolean = now - start >= Lan.LIFETIME
 
     fun matches(p: Ipv4Packet, target: Int, id: Int, stamp: Int): Boolean =
@@ -80,6 +111,20 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
     private val epoch = (generation xor (generation ushr 32)).toInt() xor (Process.pid * 65537)
     private var sequence = epoch
     private var bytes = 0
+    private var nextTicket = 0
+    private var replySlots = 0
+    private var expiry = -1L
+
+    fun reply(handle: Int, ticket: Int, kind: Int, data: ByteArray) {
+        if (!Lan.isReply(kind) || data.size > 4050) throw IOException("Invalid reply")
+        for (r in receipts) {
+            if (r.owns(token(handle), ticket) && !r.expired(Network.tick.toInt())) {
+                transmit(r.peer, r.reply(net, kind, data))
+                return
+            }
+        }
+        throw IOException("Expired request")
+    }
 
     fun token(handle: Int): Int = ((epoch + handle) and 1073741823) + 1
 
@@ -109,7 +154,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         val target = Wire.get32(b, 7)
         val kind = Wire.get16(b, 11)
         val ip = Wire.get32(b, 13)
-        if (b.size < NetProtocol.HEADER + 16 || target <= 0 || (kind != Lan.TEXT && kind != Lan.BYTES) ||
+        if (b.size < NetProtocol.HEADER + 16 || target <= 0 || (kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) ||
             !net.onLink(ip) || ip == net.address || ip == 0 || ip == -1) throw IOException("Invalid message")
         if (Wire.get64(b, NetProtocol.HEADER + 8) != generation) throw IOException("Link changed")
         val size = b.size - NetProtocol.HEADER
@@ -121,7 +166,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         Wire.put32(body, 8, sequence)
         Wire.put32(body, 12, start.toInt())
         val packet = Ipv4.encode(net.address, ip, 253, 1, body)
-        outgoing.add(Delivery(pid, request, peer, ip, target, sequence, start, packet))
+        outgoing.add(Delivery(pid, request, peer, ip, target, sequence, start, packet, Lan.isRequest(kind)))
         bytes += packet.size
     }
 
@@ -131,12 +176,13 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
     }
 
     fun nextDeadline(other: Long): Long {
-        var next = other
+        var next = if (expiry >= 0L && (other < 0L || expiry < other)) expiry else other
         for (d in outgoing) if (next < 0L || d.due < next) next = d.due
         return next
     }
 
     fun progress() {
+        if (expiry >= 0L && Network.tick >= expiry) expire()
         var i = 0
         while (i < outgoing.size) {
             val d: Delivery = outgoing[i]
@@ -154,21 +200,13 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
                 val end = d.start + Lan.LIFETIME
                 d.due = if (retry < end) retry else end
                 net.checkLink()
-                try {
-                    if (d.probing) {
-                        Network.unicast(net.nic, d.peer, Ipv4.encode(net.address, d.ip, 253, 1, d.probe(generation)))
-                    } else {
-                        // A checkpoint can interrupt the write after transmission.
-                        // A matching receipt is valid even without a local completion.
-                        d.sent = true
-                        Network.unicast(net.nic, d.peer, d.packet)
-                    }
-                } catch (failure: IOException) {
-                    // A transient send failure uses the same bounded retry window.
-                } catch (interrupted: IllegalStateException) {
-                    // Hibernation settles a blocked native write as unavailable.
-                    // Finish the worker turn so the coordinator can rebind this link.
-                    if (Network.generation(net.nic) == generation) throw interrupted
+                if (d.probing) {
+                    transmit(d.peer, Ipv4.encode(net.address, d.ip, 253, 1, d.probe(generation)))
+                } else {
+                    // A checkpoint can interrupt the write after transmission.
+                    // A matching receipt is valid even without a local completion.
+                    d.sent = true
+                    transmit(d.peer, d.packet)
                 }
                 outgoing.removeAt(i)
                 outgoing.add(d)
@@ -177,29 +215,44 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         }
     }
 
-    private fun admitted(p: Ipv4Packet, token: Int, id: Int, stamp: Int): Boolean {
-        val now = Network.tick.toInt()
+    private fun expire() {
+        val now = Network.tick
+        expiry = -1L
         var i = 0
         while (i < receipts.size) {
-            val receipt = receipts[i]
-            if (receipt.expired(now)) receipts.removeAt(i)
-            else if (receipt.matches(p, token, id, stamp)) return true
-            else i++
+            val r: Receipt = receipts[i]
+            if (r.expired(now.toInt())) {
+                if (r.ticket != 0) replySlots--
+                receipts.removeAt(i)
+            } else {
+                if (r.ticket != 0) expiry = r.deadline(now, expiry)
+                i++
+            }
         }
-        return false
     }
 
     private fun admit(p: Ipv4Packet, kind: Int, token: Int, id: Int, stamp: Int): Boolean {
         // Never evict a live receipt. A full inbox or replay table withholds
         // acceptance, allowing another attempt within the same lifetime.
-        if (receipts.size >= 128) return false
+        // Each request reserves one maximum-size response until expiry.
+        // Allocate the actual packet only when the handler commits a reply.
+        if (receipts.size >= 128 || replySlots >= 32) expire()
+        if (receipts.size >= 128 || (Lan.isRequest(kind) && replySlots >= 32)) return false
         for (c in clients) {
             if (c.service.isEmpty() || token(c.handle) != token) continue
             val data = ByteArray(p.payload.size - 16)
             p.payload.copyInto(data, 0, 16, p.payload.size)
-            val payload = Lan.frame(kind, Lan.token(Process.pid, c.handle), data)
+            val ticket = if (!Lan.isRequest(kind)) 0 else if (nextTicket == -1) 1 else nextTicket + 1
+            val key = if (ticket != 0) ticket else Lan.token(Process.pid, c.handle)
+            val payload = Lan.frame(kind, key, data)
             if (!c.socket.enqueue(Datagram(p.source, Lan.PORT, payload, p.peer))) return false
-            receipts.add(Receipt(p.peer, p.source, token, id, stamp))
+            val receipt = Receipt(p.peer, p.source, token, id, stamp, ticket)
+            receipts.add(receipt)
+            if (ticket != 0) {
+                nextTicket = ticket
+                replySlots++
+                expiry = receipt.deadline(Network.tick, expiry)
+            }
             return true
         }
         return false
@@ -216,15 +269,26 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         val stamp = Wire.get32(b, 12)
         val age = Network.tick.toInt() - stamp
         if (age < 0 || age >= Lan.LIFETIME) return
-        if ((kind == Lan.ACCEPTED && b.size == 16) || (kind == Lan.RETRY && b.size == 24)) {
+        if (Lan.isReply(kind) || (kind == Lan.ACCEPTED && b.size == 16) || (kind == Lan.RETRY && b.size == 24)) {
             for (i in 0 until outgoing.size) {
                 val d: Delivery = outgoing[i]
                 if (d.peer != p.peer || d.ip != p.source || d.token != token ||
                     d.sequence != id || d.start.toInt() != stamp) continue
-                if (kind == Lan.ACCEPTED && d.sent) {
+                if (Lan.isReply(kind) && d.wantsReply && d.sent) {
+                    val data = ByteArray(b.size - 16)
+                    b.copyInto(data, 0, 16, b.size)
                     remove(i)
-                    d.answer(true)
-                } else if (kind == Lan.RETRY && d.probing && Wire.get64(b, 16) == generation) {
+                    d.finish(NetProtocol.DELIVER, kind, data)
+                } else if (kind == Lan.ACCEPTED && d.sent) {
+                    if (d.wantsReply) {
+                        // Only ask about the result from now on, never repeat admitted work.
+                        d.admitted = true
+                        d.probing = true
+                    } else {
+                        remove(i)
+                        d.answer(true)
+                    }
+                } else if (kind == Lan.RETRY && d.probing && !d.admitted && Wire.get64(b, 16) == generation) {
                     d.probing = false
                     d.due = Network.tick
                 }
@@ -233,10 +297,15 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
             return
         }
         val probe = kind == Lan.RESUME && b.size == 24
-        if (!probe && kind != Lan.TEXT && kind != Lan.BYTES) return
-        if (admitted(p, token, id, stamp)) {
-            respond(p, Lan.ACCEPTED, 16)
-        } else if (probe) {
+        if (!probe && kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) return
+        for (r in receipts) {
+            if (r.matches(p, token, id, stamp)) {
+                val cached = r.cachedReply()
+                if (cached == null) respond(p, Lan.ACCEPTED, 16) else transmit(p.peer, cached)
+                return
+            }
+        }
+        if (probe) {
             // A probe never queues data. A replacement service cannot authorize
             // this operation, even if it has exactly the same name and port.
             for (c in clients) {
@@ -254,10 +323,18 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         val reply = ByteArray(size)
         p.payload.copyInto(reply, 0, 0, size)
         reply[3] = kind.toByte()
+        transmit(p.peer, Ipv4.encode(net.address, p.source, 253, 1, reply))
+    }
+
+    private fun transmit(peer: Long, packet: ByteArray) {
         try {
-            Network.unicast(net.nic, p.peer, Ipv4.encode(net.address, p.source, 253, 1, reply))
+            Network.unicast(net.nic, peer, packet)
         } catch (failure: IOException) {
-            // A retry can recover a lost response.
+            // The caller can retry within the original window.
+        } catch (interrupted: IllegalStateException) {
+            // Hibernation settles a blocked native write as unavailable.
+            // Finish this worker turn so the coordinator can rebind the link.
+            if (Network.generation(net.nic) == generation) throw interrupted
         }
     }
 
