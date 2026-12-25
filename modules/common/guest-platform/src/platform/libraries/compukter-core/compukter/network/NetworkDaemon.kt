@@ -69,15 +69,24 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
     private fun turn(batch: ArrayList<ByteArray>, read: Boolean) {
         try {
             val net = stack ?: open()
-            if (read) net.pump(0) else net.checkLink()
+            // Dispatch local calls (especially a handler's reply) before a blocking
+            // write for another incoming request. Still read at least one ready frame.
+            val local = batch.size > 0
+            if (read && !local) net.pump(0) else net.checkLink()
             protocols.progressLink(net, batch)
             // Drain a bounded burst without a coordinator handoff per frame.
             // Never replay the IPC batch or keep queued local work waiting.
             if (read) {
                 batch.clear()
-                for (i in 1 until 8) {
-                    if (pending.size != 0 || Process.isStopping || !net.pump(0, false)) break
+                val consumed = if (local) 0 else 1
+                for (i in consumed until 8) {
+                    if (i > 0 && pending.size != 0) break
+                    if (Process.isStopping || !net.pump(0, false)) break
+                    // Yield after one additional reliable frame so the handler
+                    // can drain the inbox even when the link is saturated.
+                    val reliable = net.message != null
                     protocols.progressLink(net, batch)
+                    if (reliable) break
                 }
             }
             due = protocols.nextDeadline(net)

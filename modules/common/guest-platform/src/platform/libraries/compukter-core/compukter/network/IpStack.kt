@@ -344,18 +344,26 @@ public class Datagram internal constructor(
 public class UdpSocket internal constructor(private val stack: IpStack, public val port: Int) {
     private val queue = ArrayList<Datagram>()
     private var closed = false
+    private var inboxBytes = 0
 
     internal fun clear() {
-        for (datagram in queue) stack.queuedBytes -= datagram.payload.size
+        stack.queuedBytes -= inboxBytes
+        inboxBytes = 0
         queue.clear()
     }
 
     internal var managedService = false
 
-    private fun fits(size: Int): Boolean = queue.size < 8 && (!stack.managed || stack.queuedBytes + size <= 49152)
+    private fun fits(size: Int): Boolean {
+        if (stack.managed && stack.queuedBytes + size > 49152) return false
+        // Services can buffer more short commands within the old eight-packet byte budget.
+        if (managedService) return queue.size < 32 && inboxBytes + size <= 8 * 4058
+        return queue.size < 8
+    }
 
     internal fun enqueue(d: Datagram): Boolean {
         if (!fits(d.payload.size)) return false
+        inboxBytes += d.payload.size
         stack.queuedBytes += d.payload.size
         queue.add(d)
         return true
@@ -386,6 +394,7 @@ public class UdpSocket internal constructor(private val stack: IpStack, public v
 
     private fun take(): Datagram {
         val datagram = queue.removeAt(0)
+        inboxBytes -= datagram.payload.size
         stack.queuedBytes -= datagram.payload.size
         return datagram
     }

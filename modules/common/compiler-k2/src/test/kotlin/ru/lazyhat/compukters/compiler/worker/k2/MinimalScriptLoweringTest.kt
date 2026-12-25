@@ -12671,9 +12671,71 @@ class MinimalScriptLoweringTest {
         }
         """.trimIndent()
 
+    private fun fullInbox(large: Boolean): String =
+        """
+        import compukter.concurrent.Tasks
+        import compukter.filesystem.FileSystem
+        import compukter.filesystem.Path
+        import compukter.io.IOException
+        import compukter.network.Messages
+        import compukter.network.Network
+        import compukter.process.Ipc
+        import compukter.process.Process
+
+        fun main() {
+            val nic = if (Network.generation(0) == 0L) 2 else 0
+            if (nic == 2) Network.tuneRadio(7)
+            val id = Network.mac(nic).toInt()
+            FileSystem.createDirectories(Path("/etc"))
+            FileSystem.writeText(Path("/etc/netd" + nic + ".conf"), "static 10.0.0." + id + "/24")
+            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+            check(daemon > 0)
+            while (Ipc.lookup("system.netd") != daemon) {
+                check(Process.status(daemon) == -1)
+                Tasks.sleepTicks(1)
+            }
+
+            val large = $large
+            val count = if (large) 8 else 32
+            val size = if (large) 4050 else 1
+            if (id == 1) {
+                Tasks.sleepTicks(20)
+                for (i in 0 until count) {
+                    val data = ByteArray(size)
+                    data[0] = i.toByte()
+                    Messages.send("door", data)
+                }
+                try {
+                    Messages.send("door", "overflow")
+                    error("admission to full inbox")
+                } catch (failure: IOException) {
+                    check(failure.message == "Message delivery unknown: No receipt")
+                }
+                check(Messages.request("gate", "drain").text() == "done")
+                Messages.send("door", "close")
+            } else {
+                val door = Messages.open("door")
+                val gate = Messages.open("gate")
+                val drain = gate.receive(900)!!
+                for (i in 0 until count) {
+                    val data = door.receive(10)!!.bytes
+                    check(data.size == size && data[0].toInt() == i)
+                }
+                drain.reply("done")
+                check(door.receive(220)!!.text() == "close")
+                gate.close()
+                door.close()
+            }
+            check(Process.terminate(daemon))
+            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+            check(Process.status(daemon) == 0)
+        }
+        """.trimIndent()
+
     private fun jobRequests(
         miners: Int,
         burst: Boolean,
+        hold: Boolean = false,
     ): String =
         """
         import compukter.concurrent.Tasks
@@ -12698,6 +12760,7 @@ class MinimalScriptLoweringTest {
         fun main() {
             val miners = $miners
             val burst = $burst
+            val hold = $hold
             val id = Network.mac(0).toInt()
             FileSystem.createDirectories(Path("/etc"))
             FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
@@ -12713,12 +12776,11 @@ class MinimalScriptLoweringTest {
                 val jobs = Messages.open("jobs")
                 val assigned = ByteArray(miners + 2)
                 var count = 0
-                val end = first + ((miners - 1) / 4) * 48L + 150L
+                val end = if (hold) 350L else first + ((miners - 1) / 4) * 48L + 150L
                 while (true) {
                     val left = end - Network.tick
                     if (left <= 0L) break
-                    val request = jobs.receive(left.toInt()) ?: break
-                    // At least one miner must succeed before the recovery window.
+                    val request = jobs.receive(if (hold && count >= 4) 20 else left.toInt()) ?: break
                     if (burst && count == 0) check(Network.tick < first)
                     val miner = request.source - 0x0a000000
                     check(request.isRequest && miner in 2..(miners + 1))
@@ -12727,19 +12789,25 @@ class MinimalScriptLoweringTest {
                     if (assigned[miner].toInt() == 0) {
                         assigned[miner] = miner.toByte()
                         count++
-                    } else check(burst)
+                    } else check(burst && !hold && Network.tick >= first)
+                    // Hold the handler after four short replies. The remaining requests
+                    // can use space released by the short replies while the handler sleeps.
+                    if (hold && count == 33) break
+                    if (hold && count > 4) continue
                     try {
                         request.reply("section-" + (assigned[miner].toInt() and 255))
                     } catch (failure: IOException) {
-                        if (!burst || failure.message != "Expired request") throw failure
+                        if (!burst || hold || failure.message != "Expired request") throw failure
                     }
+                    if (hold && count == 4) Tasks.sleepTicks(300)
                 }
-                check(count == miners)
+                if (hold && count < 33) error("Only " + count + " requests admitted")
+                if (!hold) check(count == miners)
                 jobs.close()
             } else {
                 var done = false
                 if (burst) {
-                    waitForSlot(80L)
+                    waitForSlot(if (hold) 80L + (id - 2) * 2L else 80L)
                     try {
                         requestJob(id)
                         done = true
@@ -12747,7 +12815,7 @@ class MinimalScriptLoweringTest {
                         // This handler is idempotent for a given miner.
                     }
                 }
-                if (!done) {
+                if (!done && !hold) {
                     val start = first + ((id - 2) / 4) * 48L
                     waitForSlot(start)
                     requestJob(id)
@@ -12902,6 +12970,7 @@ class MinimalScriptLoweringTest {
                         """.trimIndent(),
                     "netd-lookup" to coldLookup(false),
                     "netd-mixed" to coldLookup(true),
+                    "netd-hold" to jobRequests(48, burst = true, hold = true),
                     "netd-burst" to jobRequests(128, true),
                     "netd-paced" to jobRequests(128, false),
                     "netd-dispatch" to
@@ -13154,52 +13223,8 @@ class MinimalScriptLoweringTest {
                             check(Process.status(daemon) == 0)
                         }
                         """.trimIndent(),
-                    "netd-full" to
-                        """
-                        import compukter.concurrent.Tasks
-                        import compukter.filesystem.FileSystem
-                        import compukter.filesystem.Path
-                        import compukter.io.IOException
-                        import compukter.network.Messages
-                        import compukter.network.Network
-                        import compukter.process.Ipc
-                        import compukter.process.Process
-
-                        fun main() {
-                            val nic = if (Network.generation(0) == 0L) 2 else 0
-                            if (nic == 2) Network.tuneRadio(7)
-                            val id = Network.mac(nic).toInt()
-                            FileSystem.createDirectories(Path("/etc"))
-                            FileSystem.writeText(Path("/etc/netd" + nic + ".conf"), "static 10.0.0." + id + "/24")
-                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
-                            check(daemon > 0)
-                            while (Ipc.lookup("system.netd") != daemon) {
-                                check(Process.status(daemon) == -1)
-                                Tasks.sleepTicks(1)
-                            }
-                            if (id == 1) {
-                                Tasks.sleepTicks(20)
-                                for (i in 0..7) Messages.send("door", "open")
-                                try {
-                                    Messages.send("door", "overflow")
-                                    error("admission to full inbox")
-                                } catch (failure: IOException) {
-                                    check(failure.message == "Message delivery unknown: No receipt")
-                                }
-                                Tasks.sleepTicks(145)
-                                Messages.send("door", "close")
-                            } else {
-                                val door = Messages.open("door")
-                                Tasks.sleepTicks(290)
-                                for (i in 0..7) check(door.receive(10)!!.text() == "open")
-                                check(door.receive(220)!!.text() == "close")
-                                door.close()
-                            }
-                            check(Process.terminate(daemon))
-                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
-                            check(Process.status(daemon) == 0)
-                        }
-                        """.trimIndent(),
+                    "netd-full" to fullInbox(false),
+                    "netd-large" to fullInbox(true),
                     "netd-cache-client" to
                         """
                         import compukter.network.Messages

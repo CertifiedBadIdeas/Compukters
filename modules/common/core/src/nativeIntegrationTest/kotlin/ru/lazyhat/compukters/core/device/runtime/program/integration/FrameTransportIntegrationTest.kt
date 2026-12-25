@@ -143,17 +143,24 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
-    fun `messages acknowledge eight queued commands but withhold acceptance on overflow`(
+    fun `services accept 32 short commands and recover from overflow`(
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, listOf("full", "full"))
     }
 
     @Test
+    fun `eight maximum messages exhaust the service byte budget`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("large", "large"))
+    }
+
+    @Test
     fun `radio messages confirm admission and recover after queue pressure`(
         @TempDir temp: Path,
     ) {
-        runNetworkPair(temp, false, listOf("full", "full"), wireless = true)
+        runNetworkPair(temp, false, listOf("full", "full"), wireless = true, tickLimit = 1200L)
     }
 
     @Test
@@ -172,6 +179,15 @@ class FrameTransportIntegrationTest {
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, List(35) { "mixed" })
+    }
+
+    @Test
+    fun `short replies free reservations while retaining more than 32 live receipts`(
+        @TempDir temp: Path,
+    ) {
+        // Isolate retained capacity from the dispatcher's throughput. Give the
+        // Guest several frames per link tick only in this test.
+        runNetworkPair(temp, false, List(49) { "hold" }, framesPerTick = 3, tickLimit = 1200L)
     }
 
     @Test
@@ -212,6 +228,7 @@ class FrameTransportIntegrationTest {
         expectedFrames: Long? = null,
         maxCopies: Long? = null,
         tickLimit: Long = 750L,
+        framesPerTick: Int = 1,
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
@@ -316,8 +333,10 @@ class FrameTransportIntegrationTest {
                     var observed = 0L
                     for (tick in 1L..tickLimit) {
                         if (wireless) network.sampleRadio(worlds)
-                        network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
-                            observed += (sample and 65535) + ((sample ushr 16) and 65535)
+                        if ((tick - 1) % framesPerTick == 0L) {
+                            network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
+                                observed += (sample and 65535) + ((sample ushr 16) and 65535)
+                            }
                         }
                         for (machine in machines) {
                             if (machine in halted) continue

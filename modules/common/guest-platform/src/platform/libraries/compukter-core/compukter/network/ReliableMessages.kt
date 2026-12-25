@@ -35,6 +35,7 @@ private class Delivery(
     val wantsReply: Boolean,
 ) {
     var due = start
+    var retries = 0
     var sent = false
     var probing = false
     var admitted = false
@@ -112,14 +113,18 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
     private var sequence = epoch
     private var bytes = 0
     private var nextTicket = 0
-    private var replySlots = 0
+    // Reserve a full IPv4 packet until reply commits, then charge only the cached bytes.
+    private val maxReply = 20 + 16 + 4050
+    private var replyBytes = 0
     private var expiry = -1L
 
     fun reply(handle: Int, ticket: Int, kind: Int, data: ByteArray) {
         if (!Lan.isReply(kind) || data.size > 4050) throw IOException("Invalid reply")
         for (r in receipts) {
             if (r.owns(token(handle), ticket) && !r.expired(Network.tick.toInt())) {
-                transmit(r.peer, r.reply(net, kind, data))
+                val packet = r.reply(net, kind, data)
+                replyBytes -= maxReply - packet.size
+                transmit(r.peer, packet)
                 return
             }
         }
@@ -196,7 +201,14 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
                 i++
             } else {
                 // Yield to inbound frames and IPC between transmissions.
-                val retry = now + 12L + (d.sequence and 7)
+                var retry = now + 12L + (d.sequence and 7)
+                if (d.wantsReply && net.nic != 2 && !d.probing) {
+                    // After a lost receipt spread retries from synchronized callers.
+                    val sender = (net.mac xor (net.mac ushr 32)).toInt()
+                    val jitter = (sender * 1640531527 + d.sequence + d.retries * 1103515245) ushr 28
+                    retry = now + (if (d.retries == 0) 12L else 28L) + jitter
+                    d.retries++
+                }
                 val end = d.start + Lan.LIFETIME
                 d.due = if (retry < end) retry else end
                 net.checkLink()
@@ -222,7 +234,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         while (i < receipts.size) {
             val r: Receipt = receipts[i]
             if (r.expired(now.toInt())) {
-                if (r.ticket != 0) replySlots--
+                if (r.ticket != 0) replyBytes -= r.cachedReply()?.size ?: maxReply
                 receipts.removeAt(i)
             } else {
                 if (r.ticket != 0) expiry = r.deadline(now, expiry)
@@ -234,10 +246,9 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
     private fun admit(p: Ipv4Packet, kind: Int, token: Int, id: Int, stamp: Int): Boolean {
         // Never evict a live receipt. A full inbox or replay table withholds
         // acceptance, allowing another attempt within the same lifetime.
-        // Each request reserves one maximum-size response until expiry.
-        // Allocate the actual packet only when the handler commits a reply.
-        if (receipts.size >= 128 || replySlots >= 32) expire()
-        if (receipts.size >= 128 || (Lan.isRequest(kind) && replySlots >= 32)) return false
+        // A pending request must always have room for a maximum-size response.
+        if (receipts.size >= 128 || (expiry >= 0L && Network.tick >= expiry)) expire()
+        if (receipts.size >= 128 || (Lan.isRequest(kind) && replyBytes + maxReply > 32 * maxReply)) return false
         for (c in clients) {
             if (c.service.isEmpty() || token(c.handle) != token) continue
             val data = ByteArray(p.payload.size - 16)
@@ -250,7 +261,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
             receipts.add(receipt)
             if (ticket != 0) {
                 nextTicket = ticket
-                replySlots++
+                replyBytes += maxReply
                 expiry = receipt.deadline(Network.tick, expiry)
             }
             return true
@@ -342,6 +353,8 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         for (d in outgoing) d.answer(false)
         outgoing.clear()
         receipts.clear()
+        replyBytes = 0
+        expiry = -1L
         bytes = 0
     }
 }
