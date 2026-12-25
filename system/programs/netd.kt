@@ -136,16 +136,17 @@ private fun radio(args: Array<String>) {
         require((enable && args.size <= 4) || (args[2] == "off" && args.size == 3))
         val channel = if (args.size == 4) args[3].toIntOrNull() ?: 0 else 1
         require(channel in 1..255)
-        val action = if (enable) "start" else "stop"
-        if (Ipc.lookup("system.init") != 1 || !Ipc.sendText(1, action + "\nnetd2")) {
-            throw IOException("init unavailable or busy")
-        }
-        while (true) {
-            val reply = Ipc.receive()
-            if (reply != null && reply.sender == 1) {
-                val status = reply.text()
-                if (enable && !status.startsWith("netd2 running")) throw IOException(status)
-                break
+        if (enable && Ipc.lookup("system.netd") == 0) {
+            if (Ipc.lookup("system.init") != 1 || !Ipc.sendText(1, "start\nnetd")) {
+                throw IOException("init unavailable or busy")
+            }
+            while (true) {
+                val reply = Ipc.receive()
+                if (reply != null && reply.sender == 1) {
+                    val status = reply.text()
+                    if (!status.startsWith("netd running")) throw IOException(status)
+                    break
+                }
             }
         }
         Network.tuneRadio(if (enable) channel else 0)
@@ -243,24 +244,40 @@ private fun command(args: Array<String>) {
         simple(args)
         return
     }
+    if (args.size == 1 && args[0] == "serve") {
+        require(Process.parentPid == 1)
+        val daemon = NetworkDaemon()
+        for (index in 0..2) {
+            val file = Path("/etc/netd" + index + ".conf")
+            try {
+                val text = if (FileSystem.statOrNull(file) == null) "auto" else FileSystem.readText(file, 256).trim()
+                if (text != "off") {
+                    val cfg = parse(text)
+                    daemon.manage(index, cfg.address, cfg.prefix, cfg.gateway, cfg.dns)
+                }
+            } catch (failure: Exception) {
+                println(device(index) + " invalid settings")
+            }
+        }
+        daemon.run()
+        return
+    }
     require(args.size >= 2)
     val nic = interfaceNumber(args[1])
     val path = Path("/etc/netd" + nic + ".conf")
     val action = args[0]
-    if (action == "serve" || action == "status") {
+    if (action == "off") {
+        require(args.size == 2)
+        FileSystem.writeText(path, "off\n")
+        println("apply with service restart netd")
+    } else if (action == "status") {
         require(args.size == 2)
         val mode = if (FileSystem.statOrNull(path) == null) "auto" else FileSystem.readText(path, 256).trim()
-        val config = parse(mode)
-        if (action == "serve") {
-            require(Process.parentPid == 1)
-            NetworkDaemon(nic).run(config.address, config.prefix, config.gateway, config.dns)
-        } else {
-            println(args[1] + " saved " + config.text())
-            val info = Sockets().info(nic)
-            println("active " + format(info.address) + "/" + info.prefixLength + " sockets " + info.sockets)
-            println("gateway " + format(info.gateway) + " dns " + format(info.dns))
-            if (info.leaseUntil != 0L) println("lease until tick " + info.leaseUntil)
-        }
+        println(args[1] + " saved " + if (mode == "off") mode else parse(mode).text())
+        val info = Sockets().info(nic)
+        println("active " + format(info.address) + "/" + info.prefixLength + " sockets " + info.sockets)
+        println("gateway " + format(info.gateway) + " dns " + format(info.dns))
+        if (info.leaseUntil != 0L) println("lease until tick " + info.leaseUntil)
     } else if (action == "lookup") {
         require(args.size == 3)
         val value = Sockets().lookup(nic, args[2])
@@ -273,7 +290,7 @@ private fun command(args: Array<String>) {
         val config = parse(text)
         FileSystem.writeText(path, config.text() + "\n")
         println("saved " + args[1] + " " + config.text())
-        println("apply with service restart netd" + nic)
+        println("apply with service restart netd")
     }
 }
 
@@ -285,7 +302,7 @@ fun main(args: Array<String>) {
         println("net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP")
         println("ifconfig [eth0|eth1|wlan0] | route [eth0|eth1|wlan0]")
         println("ping [-w|--watch] [IFACE] HOST|IP")
-        println("netd status|auto|dhcp eth0|eth1|wlan0")
+        println("netd status|auto|dhcp|off eth0|eth1|wlan0")
         println("netd static ethN IP/PREFIX [GATEWAY [DNS]]")
         println("netd lookup ethN NAME")
         Process.exit(1)

@@ -12644,9 +12644,9 @@ class MinimalScriptLoweringTest {
                             val id = Network.mac(0).toInt()
                             FileSystem.createDirectories(Path("/etc"))
                             Messages.setName("pc-" + id)
-                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve", "eth0"))
+                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
                             check(pid > 0)
-                            while (Ipc.lookup("system.netd0") != pid) {
+                            while (Ipc.lookup("system.netd") != pid) {
                                 check(Process.status(pid) == -1)
                                 Tasks.sleepTicks(1)
                             }
@@ -12733,6 +12733,71 @@ class MinimalScriptLoweringTest {
                                 interrupted++
                             }
                             check(interrupted == 3)
+                        }
+                        """.trimIndent(),
+                    "netd-multi" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.Network
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        private fun start(): Int {
+                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(pid > 0)
+                            while (Ipc.lookup("system.netd") != pid) {
+                                check(Process.status(pid) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            return pid
+                        }
+
+                        private fun stop(pid: Int) {
+                            check(Process.terminate(pid))
+                            while (Process.status(pid) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(pid) == 0)
+                        }
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            FileSystem.writeText(Path("/etc/netd1.conf"), "dhcp")
+                            val api = Sockets()
+                            val first = start()
+                            val before = Network.tick
+                            val live = api.bind(0, 9001)
+                            check(live.receive(3) == null)
+                            check(Network.tick >= before + 3 && Network.tick < before + 80)
+                            stop(first)
+                            check(Network.tick < before + 100)
+                            FileSystem.writeText(Path("/etc/netd1.conf"), "static 10.1.0." + id + "/24")
+                            val second = start()
+                            val a = api.bind(0, 9001)
+                            val b = api.bind(1, 9001)
+                            check(api.info(0).address == 0x0a000000 + id)
+                            check(api.info(1).address == 0x0a010000 + id)
+                            for (i in 0 until 64) {
+                                check(api.info(i % 2).sockets == 1)
+                            }
+                            a.close()
+                            check(api.info(0).sockets == 0 && api.info(1).sockets == 1)
+                            b.close()
+                            stop(second)
+                            FileSystem.writeText(Path("/etc/netd1.conf"), "off")
+                            val third = start()
+                            try {
+                                api.info(1)
+                                error("disabled interface acquired")
+                            } catch (expected: IOException) {
+                                check(expected.message == "Interface offline")
+                            }
+                            check(api.info(0).address == 0x0a000000 + id)
+                            stop(third)
                         }
                         """.trimIndent(),
                     "netd-events" to
@@ -12835,7 +12900,7 @@ class MinimalScriptLoweringTest {
                             close[1] = 1
                             close[2] = 4
                             close[10] = 1
-                            check(Ipc.send(Ipc.lookup("system.netd0"), close))
+                            check(Ipc.send(Ipc.lookup("system.netd"), close))
                             check(Ipc.receive()!!.payload()[2].toInt() == 6)
                             try {
                                 api.bind(0, 9001)
@@ -12868,9 +12933,9 @@ class MinimalScriptLoweringTest {
                         import compukter.process.Process
 
                         private fun start(): Int {
-                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve", "eth0"))
+                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
                             check(pid > 0)
-                            while (Ipc.lookup("system.netd0") != pid) {
+                            while (Ipc.lookup("system.netd") != pid) {
                                 check(Process.status(pid) == -1)
                                 Tasks.sleepTicks(1)
                             }

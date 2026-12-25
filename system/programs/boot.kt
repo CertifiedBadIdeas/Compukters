@@ -241,14 +241,11 @@ private class Supervisor {
             FileSystem.createDirectories(Path("/etc/services"))
             FileSystem.createDirectories(Path("/etc/autostart"))
             if (FileSystem.statOrNull(Path("/bin/netd")) != null) {
-                for (nic in 0..2) {
-                    val device = if (nic == 2) "wlan0" else "eth" + nic
-                    val file = definition("netd" + nic)
-                    if (FileSystem.statOrNull(file) == null) {
-                        FileSystem.writeText(file, "exec = \"/bin/netd\"\nargs = [\"serve\", \"" + device + "\"]\n")
-                    }
+                val file = definition("netd")
+                if (FileSystem.statOrNull(file) == null) {
+                    FileSystem.writeText(file, "exec = \"/bin/netd\"\nargs = [\"serve\"]\n")
                 }
-                if (fresh) FileSystem.writeText(marker("netd0"), "")
+                if (fresh) FileSystem.writeText(marker("netd"), "")
             }
             discover()
             for (i in 0 until services.size) {

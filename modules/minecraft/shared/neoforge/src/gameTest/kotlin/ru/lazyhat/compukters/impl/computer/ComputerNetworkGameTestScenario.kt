@@ -503,14 +503,6 @@ internal object ComputerNetworkGameTestScenario {
                 setup!!.getNow(null)
             }.thenExecute {
                 link(first, 1, fourth, 1, false)
-                setup = CompletableFuture.allOf(command(a, "service start netd1"), command(d, "service start netd1"))
-            }.thenWaitUntil {
-                helper.assertTrue(setup!!.isDone, "starting secondary interfaces")
-                setup!!.getNow(null)
-                helper.assertTrue("netd1 running" in output(0), "first secondary interface pending")
-            }.thenWaitUntil {
-                helper.assertTrue("netd1 running" in output(3), "second secondary interface pending")
-                helper.assertTrue(prompts.ready(), "secondary interfaces pending")
             }.thenIdle(40)
             .thenExecute {
                 setup = command(a, "net discover eth1")
@@ -521,24 +513,18 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue("eth1 peers: 1 (self excluded)" in text && "beacon" in text, text)
                 helper.assertTrue(prompts.ready(), "secondary discovery pending")
             }.thenExecute {
-                setup = CompletableFuture.allOf(command(a, "service stop netd1"), command(d, "service stop netd1"))
-            }.thenWaitUntil {
-                helper.assertTrue(setup!!.isDone, "stopping secondary interfaces")
-                setup!!.getNow(null)
-                helper.assertTrue(prompts.ready(), "secondary interfaces still in use")
-            }.thenExecute {
                 book.remove(links.removeAt(links.lastIndex))
                 // Raw-frame programs require exclusive ownership of eth0 on fresh installations.
                 setup =
                     CompletableFuture.allOf(
-                        *computers.map { command(it, "service disable --now netd0") }.toTypedArray(),
+                        *computers.map { command(it, "service disable --now netd") }.toTypedArray(),
                     )
             }.thenWaitUntil {
                 helper.assertTrue(setup?.isDone == true, "service commands pending")
                 setup!!.getNow(null)
                 for (i in computers.indices) {
-                    if ("netd0 stopped no" !in lastOutput[i]) output(i)
-                    helper.assertTrue("netd0 stopped no" in lastOutput[i], "eth0 still in use: ${lastOutput[i]}")
+                    if ("netd stopped no" !in lastOutput[i]) output(i)
+                    helper.assertTrue("netd stopped no" in lastOutput[i], "eth0 still in use: ${lastOutput[i]}")
                 }
                 helper.assertTrue(prompts.ready(), "shells pending")
             }.thenExecute {

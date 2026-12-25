@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- One `netd` service manages both Ethernet ports and the radio. Use `netd off eth1` and
+  `service restart netd` to reserve a port for raw frames. Disable old numbered services and
+  enable `netd` on existing installations. Recompile socket clients with Guest core 13.8.0.
 - Guest network services can wait for frames on multiple interfaces, link changes, local messages
   and stop requests together, with an optional deadline in link ticks.
 

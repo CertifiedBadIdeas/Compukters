@@ -190,7 +190,11 @@ public object Messages {
         FileSystem.writeText(Path("/etc/hostname"), name + "\n")
         for (nic in 0..2) {
             val pid = Ipc.lookup(NetProtocol.name(nic))
-            if (pid > 0) Ipc.send(pid, NetProtocol.packet(NetProtocol.RENAMED, 0, 0, 0, 0, ByteArray(0)))
+            if (pid > 0) {
+                val request = NetProtocol.packet(NetProtocol.RENAMED, 0, 0, 0, 0, ByteArray(0))
+                NetProtocol.route(request, nic)
+                Ipc.send(pid, request)
+            }
         }
     }
 }

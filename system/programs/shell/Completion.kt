@@ -142,7 +142,7 @@ private fun candidates(m: Matches, args: Array<String>, remote: Boolean) {
             }
         }
         "netd" -> {
-            if (n == 1) m.options("auto dhcp lookup static status")
+            if (n == 1) m.options("auto dhcp lookup off static status")
             if (n == 2) m.options(interfaces)
         }
         "ping" -> {

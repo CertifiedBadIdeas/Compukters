@@ -595,6 +595,15 @@ class ProgramRuntimeHostIntegrationTest {
             ProgramAddonRequestPort { request ->
                 val response =
                     when (request.operation) {
+                        6 -> {
+                            HostResponse.LongSuccess(0)
+                        }
+
+                        12 -> {
+                            // This detached adapter has no native mailbox listener.
+                            HostResponse.IntSuccess(64)
+                        }
+
                         7 -> {
                             HostResponse.LongSuccess(0)
                         }
@@ -644,8 +653,7 @@ class ProgramRuntimeHostIntegrationTest {
                 }
                 error(terminalText(requireNotNull(host.terminalFullState())))
             }
-            command("service status netd0", "netd0 running yes")
-            command("service status netd2", "netd2 stopped no")
+            command("service status netd", "netd running yes")
             command("net radio on 256", "invalid settings")
             assertEquals(0, channel)
             command("net radio on", "wlan0 channel 1")
@@ -661,7 +669,7 @@ class ProgramRuntimeHostIntegrationTest {
             command("route eth0", "eth0 Interface offline")
             command("net info", "Interface offline")
             command("netd status eth0", "Interface offline")
-            command("service disable --now netd0", "netd0 stopped no")
+            command("service disable --now netd", "netd stopped no")
             command("netd status eth0", "Network service unavailable")
         }
     }
@@ -694,8 +702,7 @@ class ProgramRuntimeHostIntegrationTest {
                 val output = shellCommand(host, command)
                 assertTrue(output.contains(result), output)
             }
-            expect("service status netd0", "netd0 stopped no")
-            expect("service status netd1", "netd1 stopped no")
+            expect("service status netd", "netd stopped no")
             expect("net name station", "name station")
             expect("net name bad/name", "invalid settings")
             expect("cat /etc/hostname", "station")
@@ -711,8 +718,8 @@ class ProgramRuntimeHostIntegrationTest {
             expect("netd status eth0", "eth0 saved static 10.1.0.2/24 10.1.0.1 10.1.0.3")
             expect("netd dhcp eth1", "saved eth1 dhcp")
             expect("netd auto eth1", "saved eth1 auto")
-            expect("service enable netd0", "netd0 stopped yes")
-            expect("service disable netd0", "netd0 stopped no")
+            expect("service enable netd", "netd stopped yes")
+            expect("service disable netd", "netd stopped no")
         }
 
     @Test

@@ -187,7 +187,7 @@ private fun commandUsage(command: String): String =
         "route" -> "route [eth0|eth1|wlan0]"
         "ping" -> "ping [-w|--watch] [IFACE] HOST|IP (Ctrl+C stops watch)"
         "remote" -> "remote serve [IFACE] | remote HOST [IFACE]\nTrusted networks only. Session: get put exit"
-        "netd" -> "netd status|auto|dhcp eth0|eth1|wlan0\nnetd static ethN IP/PREFIX [GATEWAY [DNS]]\nnetd lookup ethN NAME"
+        "netd" -> "netd status|auto|dhcp|off eth0|eth1|wlan0\nnetd static ethN IP/PREFIX [GATEWAY [DNS]]\nnetd lookup ethN NAME"
         "service" -> "service list | add NAME /path | start|stop|restart|status|logs NAME | enable|disable [--now] NAME"
         "echo" -> "echo [words...]"
         "clear" -> "clear"

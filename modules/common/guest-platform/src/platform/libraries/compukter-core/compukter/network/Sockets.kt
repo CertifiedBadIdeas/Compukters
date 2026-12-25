@@ -40,7 +40,7 @@ internal object NetProtocol {
 
     fun name(nic: Int): String {
         require(nic in 0..2)
-        return "system.netd" + nic
+        return "system.netd"
     }
 
     fun packet(op: Int, id: Int, handle: Int, port: Int, ip: Int, bytes: ByteArray): ByteArray {
@@ -55,6 +55,18 @@ internal object NetProtocol {
         Wire.put32(frame, 13, ip)
         bytes.copyInto(frame, HEADER)
         return frame
+    }
+
+    // The top two operation bits select the NIC on requests only. Keep the
+    // version, transaction ID and maximum UDP payload unchanged.
+    fun route(request: ByteArray, nic: Int) {
+        request[2] = (request[2].toInt() or (nic shl 6)).toByte()
+    }
+
+    fun takeRoute(request: ByteArray): Int {
+        val op = request[2].toInt()
+        request[2] = (op and 63).toByte()
+        return (op ushr 6) and 3
     }
 
     fun valid(frame: ByteArray): Boolean =
@@ -165,6 +177,7 @@ public class Sockets {
             sequence++
             val id = sequence
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
+            NetProtocol.route(request, nic)
             var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
             if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)

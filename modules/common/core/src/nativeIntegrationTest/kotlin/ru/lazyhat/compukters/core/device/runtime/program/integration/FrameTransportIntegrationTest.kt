@@ -83,6 +83,13 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `one daemon isolates DHCP waits timers and identical UDP ports on two links`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("multi", "multi"), secondary = true)
+    }
+
+    @Test
     fun `network events preserve secondary frames and expire on the link clock`(
         @TempDir temp: Path,
     ) {
