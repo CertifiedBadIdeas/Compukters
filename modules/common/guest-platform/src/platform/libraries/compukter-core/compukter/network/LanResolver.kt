@@ -32,14 +32,33 @@ private class Resolved(private val key: String, private val record: ByteArray, p
     }
 }
 
-private class Lookup(val key: String, val transaction: Int, var due: Long) {
+private class Lookup(val key: String, val transaction: Int, val start: Long) {
     val callers = ArrayList<ScanRequest>()
-    var retry = true
+    var end = start + 16L
+    var sendAt = -1L
+    var shared = false
+    private var observed = 0
     var first: LanHost? = null
     var peer = 0L
     var record = ""
     var ambiguous = false
     var stale = false
+
+    // A bit for each tick in this lookup. Never accept unsolicited records.
+    fun join(stamp: Int) {
+        val offset = stamp - start.toInt()
+        if (offset !in 0..31) return
+        observed = observed or (1 shl offset)
+        shared = true
+        if (offset >= (end - start).toInt() - 16) sendAt = -1L
+    }
+
+    fun heard(stamp: Int): Boolean {
+        val offset = stamp - start.toInt()
+        return offset in 0..31 && (observed and (1 shl offset)) != 0
+    }
+
+    fun due(): Long = if (sendAt < 0L || sendAt > end) end else sendAt
 
     fun answer(op: Int, data: ByteArray) {
         for (request in callers) request.answer(op, data)
@@ -51,20 +70,44 @@ private class Lookup(val key: String, val transaction: Int, var due: Long) {
 }
 
 /** Per-link positive cache. Keep one candidate and an ambiguity bit per lookup. */
-internal class LanResolver(private val control: UdpSocket) {
+internal class LanResolver(private val control: UdpSocket, private val net: IpStack) {
     private val cache = ArrayList<Resolved>()
     private val pending = ArrayList<Lookup>()
     private var sequence = 0
 
     fun nextDeadline(scan: Long): Long {
         var next = scan
-        for (query in pending) if (next < 0L || query.due < next) next = query.due
+        for (query in pending) {
+            val due = query.due()
+            if (next < 0L || due < next) next = due
+        }
         return next
     }
 
+    // Spread first attempts within the existing round. Sparse early slots
+    // let peers hear one another before the bulk of a synchronized fleet sends.
+    private fun schedule(query: Lookup, start: Long) {
+        val salt = (net.mac xor (net.mac ushr 32)).toInt() xor query.transaction xor start.toInt()
+        // Six high bits of a multiplicative hash give 64 ranks across 12 slots.
+        val rank = (salt * 1640531527) ushr 26
+        val slot = if (rank < 6) rank else 6 + (rank - 6) / 10
+        query.sendAt = start + slot
+    }
+
+    fun observe(key: String, stamp: Int, group: Boolean) {
+        for (query in pending) {
+            if (query.key != key) continue
+            if (group) query.join(stamp) else query.shared = true
+        }
+    }
+
     private fun send(query: Lookup) {
-        val frame = Lan.frame(Lan.FIND, query.transaction, encodeUtf8(query.key, "LAN"))
-        control.send(-1, Lan.PORT, frame)
+        query.sendAt = -1L
+        val group = query.shared
+        val id = if (group) Network.tick.toInt() else query.transaction
+        if (group) query.join(id)
+        val kind = if (group) Lan.GROUP_FIND else Lan.FIND
+        control.send(-1, Lan.PORT, Lan.frame(kind, id, encodeUtf8(query.key, "LAN")))
     }
 
     fun resolve(pid: Int, id: Int, key: String) {
@@ -91,8 +134,8 @@ internal class LanResolver(private val control: UdpSocket) {
             return
         }
         sequence++
-        val query = Lookup(key, sequence, now + 16L)
-        send(query)
+        val query = Lookup(key, sequence, now)
+        if (net.nic == 2) send(query) else schedule(query, now)
         query.callers.add(request)
         pending.add(query)
     }
@@ -103,13 +146,21 @@ internal class LanResolver(private val control: UdpSocket) {
         for (query in pending) if (query.first != null && query.peer == peer) query.stale = true
     }
 
-    fun accept(d: Datagram, transaction: Int) {
+    fun accept(d: Datagram, transaction: Int, group: Boolean) {
+        if (pending.size == 0) return
+        val b = d.payload
+        if (b.size !in 9..156) return
+        for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
+        val body = decodeUtf8(Lan.body(b), "LAN")
+        if (group && body.indexOf(' ') !in 1..65) return
+        val key = if (group) body.substringBefore(' ') else ""
+        val text = if (group) body.substringAfter(' ') else body
+        if (text.length !in 1..82) return
         for (query in pending) {
-            if (query.transaction != transaction || query.ambiguous || query.stale) continue
-            val b = d.payload
-            if (b.size !in 9..90) return
-            for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
-            val text = decodeUtf8(Lan.body(b), "LAN")
+            if (query.ambiguous || query.stale) continue
+            if (group) {
+                if (key != query.key || !query.heard(transaction)) continue
+            } else if (query.transaction != transaction) continue
             val host = Lan.parse(d.source, text) ?: return
             val service = query.key.substringAfter('/')
             val qualified = query.key != service
@@ -148,23 +199,25 @@ internal class LanResolver(private val control: UdpSocket) {
         var i = 0
         while (i < pending.size) {
             val query = pending[i]
-            if (now < query.due) {
-                i++
-                continue
+            if (now >= query.end) {
+                if (query.end == query.start + 16L && !query.ambiguous && !query.stale && now < query.start + 32L) {
+                    // Uncontended lookups keep the full second round for replies.
+                    if (query.shared) schedule(query, query.end) else query.sendAt = query.end
+                    query.end += 16L
+                } else {
+                    pending.removeAt(i)
+                    finish(query)
+                    continue
+                }
             }
-            if (query.retry && !query.ambiguous && !query.stale && now < query.due + 16L) {
-                query.retry = false
-                query.due += 16L
+            if (query.sendAt >= 0L && now >= query.sendAt) {
                 try {
                     send(query)
                 } catch (failure: IOException) {
-                    // The first round may still produce a valid answer.
+                    // Another client or the second round can still supply an answer.
                 }
-                i++
-            } else {
-                pending.removeAt(i)
-                finish(query)
             }
+            i++
         }
     }
 

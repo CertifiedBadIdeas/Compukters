@@ -12623,6 +12623,54 @@ class MinimalScriptLoweringTest {
             }
         }
 
+    private fun coldLookup(mixed: Boolean): String =
+        """
+        import compukter.concurrent.Tasks
+        import compukter.filesystem.FileSystem
+        import compukter.filesystem.Path
+        import compukter.io.IOException
+        import compukter.network.Messages
+        import compukter.network.Network
+        import compukter.process.Ipc
+        import compukter.process.Process
+
+        fun main() {
+            val id = Network.mac(0).toInt()
+            FileSystem.createDirectories(Path("/etc"))
+            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+            val mixed = $mixed
+            val station = if (mixed) 3 else 1
+            if (id < station) Messages.setName("twin")
+            if (id == station) Messages.setName("station")
+            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+            check(daemon > 0)
+            while (Ipc.lookup("system.netd") != daemon) {
+                check(Process.status(daemon) == -1)
+                Tasks.sleepTicks(1)
+            }
+            if (id <= station) {
+                if (mixed && id == 1) check(Messages.open("jobs").receive(175) == null)
+                else Tasks.sleepTicks(175)
+            } else {
+                val delay = 80L - Network.tick
+                if (delay > 0L) Tasks.sleepTicks(delay.toInt())
+                if (!mixed || id % 2 == 0) {
+                    check(Messages.resolveHost("station") == 0x0a000000 + station)
+                } else {
+                    try {
+                        Messages.send("twin/jobs", "wrong")
+                        error("selected a duplicate host")
+                    } catch (expected: IOException) {
+                        check(expected.message == "Ambiguous computer name")
+                    }
+                }
+            }
+            check(Process.terminate(daemon))
+            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+            check(Process.status(daemon) == 0)
+        }
+        """.trimIndent()
+
     private fun jobRequests(
         miners: Int,
         burst: Boolean,
@@ -12852,6 +12900,8 @@ class MinimalScriptLoweringTest {
                             check(requests == 2 && replies >= 3)
                         }
                         """.trimIndent(),
+                    "netd-lookup" to coldLookup(false),
+                    "netd-mixed" to coldLookup(true),
                     "netd-burst" to jobRequests(128, true),
                     "netd-paced" to jobRequests(128, false),
                     "netd-dispatch" to

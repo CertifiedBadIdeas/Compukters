@@ -44,6 +44,8 @@ internal object Lan {
     val REQUEST_BYTES: Int get() = 16
     val REPLY_TEXT: Int get() = 17
     val REPLY_BYTES: Int get() = 18
+    val GROUP_FIND: Int get() = 19
+    val GROUP_FOUND: Int get() = 20
     val LIFETIME: Int get() = 128
 
     fun isRequest(kind: Int): Boolean = kind == REQUEST_TEXT || kind == REQUEST_BYTES
@@ -126,7 +128,7 @@ internal class ScanRequest(private val pid: Int, private val id: Int) {
 /** Per-link snapshot. No timer or broadcast when nobody is looking for peers. */
 internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
     private val control = net.bind(Lan.PORT)
-    val resolver = LanResolver(control)
+    val resolver = LanResolver(control, net)
     val delivery = ReliableMessages(net, clients)
     val deadline: Long get() = delivery.nextDeadline(resolver.nextDeadline(scanDeadline))
     private val waiting = ArrayList<ScanRequest>()
@@ -140,6 +142,9 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     private var stale = false
     private var scanDeadline = -1L
 
+    // Peers asking for the same key on the same link tick share one answer.
+    private var groupKey = ""
+    private var groupTick = 0
     private var hostname = ""
     private var nameUntil = -1L
 
@@ -203,12 +208,15 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         Network.unicast(net.nic, d.peer, Ipv4.encode(net.address, d.source, 17, 1, packet))
     }
 
-    private fun find(d: Datagram, id: Int) {
+    private fun find(d: Datagram, id: Int, group: Boolean) {
         val b = d.payload
         if (b.size !in 9..73) return
         for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
         val key = decodeUtf8(Lan.body(b), "LAN")
         if (!Lan.validKey(key)) return
+        if (group && Network.tick.toInt() - id !in 0..31) return
+        if (net.nic != 2) resolver.observe(key, id, group)
+        if (group && groupKey == key && groupTick == id) return
         val service = key.substringAfter('/')
         val qualified = service != key
         var entry = ""
@@ -223,7 +231,12 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         // Report a matching hostname even without the service, so duplicate
         // hostnames cannot silently select whichever computer has the port.
         if (qualified && key.substringBefore('/') != name) return
-        reply(d, Lan.FOUND, id, name + entry)
+        if (group) {
+            val text = key + " " + name + entry
+            control.send(-1, Lan.PORT, Lan.frame(Lan.GROUP_FOUND, id, encodeUtf8(text, "LAN")))
+            groupKey = key
+            groupTick = id
+        } else reply(d, Lan.FOUND, id, name + entry)
     }
 
     private fun accept(d: Datagram) {
@@ -238,9 +251,13 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
                 for (peer in peers) if (peer == d.peer) stale = true
             }
         } else if (kind == Lan.FIND && d.port == Lan.PORT) {
-            find(d, id)
+            find(d, id, false)
+        } else if (kind == Lan.GROUP_FIND && d.port == Lan.PORT && net.nic != 2) {
+            find(d, id, true)
+        } else if (kind == Lan.GROUP_FOUND && d.port == Lan.PORT && net.nic != 2) {
+            resolver.accept(d, id, true)
         } else if (kind == Lan.FOUND && d.port == Lan.PORT) {
-            resolver.accept(d, id)
+            resolver.accept(d, id, false)
         } else if (kind == Lan.PING && b.size == 8) {
             reply(d, Lan.PONG, id, "")
         } else if (kind == Lan.QUERY && d.port == Lan.PORT && b.size == 8) {

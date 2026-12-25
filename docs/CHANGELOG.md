@@ -13,7 +13,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
-- Guest core 13.11.1 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.2 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes.
@@ -29,7 +29,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   `service restart netd` to reserve a port for raw frames. Disable old numbered services and
   enable `netd` on existing installations. Recompile socket clients with the current Guest core.
   On busy links, the daemon processes small batches of queued frames and reuses the local
-  hostname across lookups. Stagger requests from large fleets to avoid overloading discovery.
+  hostname across lookups. Wired clients searching for the same destination can share
+  a lookup. Stagger job requests from large fleets to avoid overloading the dispatcher.
 - Guest network services can wait for frames on multiple interfaces, link changes, local messages
   and stop requests together, with an optional deadline in link ticks.
 

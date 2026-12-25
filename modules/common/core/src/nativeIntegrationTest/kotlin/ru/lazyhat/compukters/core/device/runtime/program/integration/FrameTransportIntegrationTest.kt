@@ -47,6 +47,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import ru.lazyhat.compukters.lang.runtime.vm.VmSession
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.readBytes
 import kotlin.test.Test
@@ -156,6 +157,24 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `cold find scales across simultaneous wired clients`(
+        @TempDir temp: Path,
+    ) {
+        for (miners in listOf(32, 64, 128)) {
+            val store = Files.createDirectory(temp.resolve("miners-$miners"))
+            // Bound total copies, including full inbox drops, as the fleet grows.
+            runNetworkPair(store, false, List(miners + 1) { "lookup" }, maxCopies = 32L * miners)
+        }
+    }
+
+    @Test
+    fun `cold find separates overlapping keys and rejects a duplicate host missing the service`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(35) { "mixed" })
+    }
+
+    @Test
     fun `128 miners recover from simultaneous cold requests with one staggered retry each`(
         @TempDir temp: Path,
     ) {
@@ -191,6 +210,7 @@ class FrameTransportIntegrationTest {
         secondary: Boolean = false,
         wireless: Boolean = false,
         expectedFrames: Long? = null,
+        maxCopies: Long? = null,
         tickLimit: Long = 750L,
     ) {
         installFfmRuntime()
@@ -272,28 +292,8 @@ class FrameTransportIntegrationTest {
                         assertEquals(0L, network.status().receiving)
                         return
                     }
-                    var observed = 0L
-                    for (tick in 1L..tickLimit) {
-                        if (wireless) network.sampleRadio(worlds)
-                        network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
-                            observed += (sample and 65535) + ((sample ushr 16) and 65535)
-                        }
-                        for (machine in machines) {
-                            if (machine in halted) continue
-                            while (true) {
-                                try {
-                                    fleet.grantFrame(machine, tick, 131072, 1_000_000_000L, deadline)
-                                    break
-                                } catch (busy: VmFleetBusyException) {
-                                    if (System.nanoTime() >= deadline) throw busy
-                                    Thread.sleep(1)
-                                }
-                            }
-                        }
-                        // A pure native link wait intentionally emits no quiescent event.
-                        // Drive the link clock independently, as the server does.
-                        Thread.sleep(10)
-                        check(System.nanoTime() < deadline) { "Timed out at tick $tick, ${network.status()}" }
+
+                    fun drainEvents(tick: Long) {
                         while (true) {
                             when (val event = fleet.poll() ?: break) {
                                 is FleetEvent.Quiescent -> {
@@ -311,9 +311,42 @@ class FrameTransportIntegrationTest {
                                 }
                             }
                         }
+                    }
+
+                    var observed = 0L
+                    for (tick in 1L..tickLimit) {
+                        if (wireless) network.sampleRadio(worlds)
+                        network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->
+                            observed += (sample and 65535) + ((sample ushr 16) and 65535)
+                        }
+                        for (machine in machines) {
+                            if (machine in halted) continue
+                            while (true) {
+                                try {
+                                    fleet.grantFrame(machine, tick, 131072, 1_000_000_000L, deadline)
+                                    break
+                                } catch (busy: VmFleetBusyException) {
+                                    // Let workers publish outcomes while their input queue is full.
+                                    drainEvents(tick)
+                                    if (machine in halted) break
+                                    if (System.nanoTime() >= deadline) throw busy
+                                    Thread.sleep(1)
+                                }
+                            }
+                        }
+                        // A pure native link wait intentionally emits no quiescent event.
+                        // Drive the link clock independently, as the server does.
+                        Thread.sleep(10)
+                        check(System.nanoTime() < deadline) { "Timed out at tick $tick, ${network.status()}" }
+                        drainEvents(tick)
                         if (halted.size == machines.size) break
                     }
                     assertEquals(machines.toSet(), halted, network.status().toString())
+                    if (maxCopies != null) {
+                        val status = network.status()
+                        val copies = status.delivered + status.dropped + status.pendingCopies
+                        check(copies <= maxCopies) { "Too many frame copies: $status" }
+                    }
                     if (expectedFrames != null) assertEquals(expectedFrames, network.status().delivered)
                     if (cascaded) check(observed > 0) { "No trunk activity" }
                 } finally {
