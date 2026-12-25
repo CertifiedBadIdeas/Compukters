@@ -38,6 +38,8 @@ internal object Lan {
     val FIND: Int get() = 10
     val FOUND: Int get() = 11
     val ACCEPTED: Int get() = 12
+    val RESUME: Int get() = 13
+    val RETRY: Int get() = 14
     val LIFETIME: Int get() = 128
 
     // service, host/service or host/ for an address-only lookup.
@@ -274,7 +276,6 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     }
 
     fun disconnect() {
-        delivery.disconnect()
         resolver.disconnect()
         for (request in waiting) {
             request.answer(NetProtocol.ERROR, encodeUtf8("Link changed", "LAN"))

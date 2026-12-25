@@ -38,6 +38,7 @@ internal class Binding(val owner: Int, val handle: Int, val socket: UdpSocket, v
 internal class LinkProtocols {
     private val clients = ArrayList<Binding>()
     private var directory: LanDirectory? = null
+    private var suspended: ReliableMessages? = null
     private var nextHandle = 1
     private var ephemeral = 49152
 
@@ -46,7 +47,11 @@ internal class LinkProtocols {
     }
 
     fun connect(net: IpStack) {
-        directory = LanDirectory(net, clients)
+        val fresh = LanDirectory(net, clients)
+        val old = suspended
+        if (old != null) fresh.delivery.resume(old)
+        suspended = null
+        directory = fresh
     }
 
     private fun release(index: Int) {
@@ -257,7 +262,15 @@ internal class LinkProtocols {
         }
     }
 
-    fun disconnect(net: IpStack?) {
+    fun disconnect(net: IpStack?, reconnect: Boolean) {
+        val delivery = directory?.delivery
+        if (reconnect && delivery != null) {
+            suspended = delivery
+        } else {
+            delivery?.disconnect()
+            suspended?.disconnect()
+            suspended = null
+        }
         if (net != null) {
             for (echo in net.echoes) problem(echo.owner, echo.request, "Interface offline")
         }

@@ -12628,6 +12628,103 @@ class MinimalScriptLoweringTest {
         withAdapter { adapter ->
             val programs =
                 mapOf(
+                    "netd-checkpoint" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.io.IOException
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val mac = Network.mac(0).toInt()
+                            val mode = mac % 10
+                            FileSystem.createDirectories(Path("/etc"))
+                            val ip = if (mac < 10) 1 else 2
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + ip + "/24")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (mac < 10) {
+                                Tasks.sleepTicks(20)
+                                val start = Network.tick
+                                try {
+                                    Messages.send("door", "open")
+                                    check(mode <= 2 && Network.tick >= 90L)
+                                } catch (failure: IOException) {
+                                    if (mode < 3) error(failure.message ?: "Missing receipt")
+                                    check(failure.message!!.startsWith("Message delivery unknown"))
+                                    if (mode != 5) check(Network.tick - start >= 128L)
+                                }
+                            } else {
+                                val door = Messages.open("door")
+                                if (mode == 1 || mode == 3 || mode == 5) {
+                                    check(door.receive(75)!!.text() == "open")
+                                    door.close()
+                                    // The old receipt must work even after the one-shot channel closes.
+                                    if (mode != 5) check(Messages.open("door").receive(240) == null)
+                                } else if (mode == 2) {
+                                    check(door.receive(190)!!.text() == "open")
+                                    check(door.receive(80) == null)
+                                } else if (mode == 4) {
+                                    Tasks.sleepTicks(68)
+                                    door.close()
+                                    check(Messages.open("door").receive(190) == null)
+                                } else check(door.receive(190) == null)
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
+                    "netd-checkpoint-relay" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.network.Network
+
+                        fun main() {
+                            val mode = Network.mac(0).toInt() - 20
+                            var probe = false
+                            var first = false
+                            var receipt = false
+                            while (Network.tick < 250L) {
+                                for (nic in 0..1) {
+                                    if (Network.generation(nic) == 0L) continue
+                                    val frame = Network.read(nic, 0)
+                                    if (frame.size <= 10) continue
+                                    val ip = ByteArray(frame.size - 10)
+                                    frame.copyInto(ip, 0, 10, frame.size)
+                                    if (ip.size >= 36 && (ip[9].toInt() and 255) == 253) {
+                                        val kind = ip[23].toInt()
+                                        if (nic == 0 && kind == 13) {
+                                            check(mode != 3 && Network.tick >= 90L)
+                                            probe = true
+                                        } else if (nic == 0) {
+                                            check(kind == 5 && mode != 6)
+                                            if (Network.tick >= 90L) check(probe && mode == 2)
+                                            first = true
+                                            if (!probe && (mode == 2 || mode == 4)) continue
+                                        } else if (kind == 12) {
+                                            receipt = true
+                                            if (!probe) continue
+                                        }
+                                    }
+                                    if (Network.generation(1 - nic) != 0L) Network.flood(1 - nic, ip)
+                                }
+                                if (mode == 5 && receipt) return
+                                Tasks.sleepTicks(1)
+                            }
+                            if (mode != 6) check(first)
+                            if (mode == 1 || mode == 2 || mode == 4) check(probe)
+                            if (mode == 1 || mode == 2 || mode == 3 || mode == 5) check(receipt)
+                        }
+                        """.trimIndent(),
                     "netd-relay" to
                         """
                         import compukter.network.Network

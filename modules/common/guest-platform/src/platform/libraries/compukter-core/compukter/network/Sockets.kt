@@ -191,11 +191,24 @@ public class Sockets {
             }
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
             if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
+            var waitingOn = if (op == NetProtocol.DELIVER) Wire.get64(payload, 8) else 0L
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")
             while (remaining > 0) {
                 // The worker checks already queued mail before parking, including
                 // replies that raced with submission. Do not poll before the wait.
-                remaining = Network.awaitMessage(remaining, pid)
+                try {
+                    remaining = Network.awaitMessage(remaining, pid)
+                } catch (interrupted: IOException) {
+                    // Checkpoint settlement interrupts the native wait. Rejoin the
+                    // same IPC operation only once per new connection, never resubmit.
+                    if (op != NetProtocol.DELIVER || Process.isStopping) throw interrupted
+                    val current = Network.generation(nic)
+                    val elapsed = Network.tick - start
+                    if (current == 0L || current == waitingOn || elapsed < 0L || elapsed >= Lan.LIFETIME) throw interrupted
+                    waitingOn = current
+                    remaining = Lan.LIFETIME + 16 - elapsed.toInt()
+                    continue
+                }
                 if (remaining == -2) throw IOException("Network service stopped")
                 if (remaining < 0) break
                 val message = pollFrom(pid)

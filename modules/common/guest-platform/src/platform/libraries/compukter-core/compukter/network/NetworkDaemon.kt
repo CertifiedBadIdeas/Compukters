@@ -46,8 +46,8 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         else protocols.problem(message.sender, id, "Network service busy")
     }
 
-    private fun disconnect() {
-        protocols.disconnect(stack)
+    private fun disconnect(reconnect: Boolean) {
+        protocols.disconnect(stack, reconnect)
         stack = null
         due = -1L
     }
@@ -73,7 +73,9 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             protocols.progressLink(net, batch)
             due = protocols.nextDeadline(net)
         } catch (failure: IOException) {
-            disconnect()
+            val current = Network.generation(nic)
+            disconnect(current != 0L && current != generation)
+            generation = current
             protocols.dispatch(null, batch)
             retry = Network.tick + 10L
             due = retry
@@ -121,7 +123,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             busy = false
             val token = events.watch(nic)
             if (generation != token) {
-                disconnect()
+                disconnect(token != 0L)
                 generation = token
                 retry = -1L
             }
@@ -137,7 +139,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             retry = -1L
             generation = events.watch(nic)
             if (generation == 0L) {
-                disconnect()
+                disconnect(false)
                 protocols.dispatch(null, pending)
                 pending.clear()
                 return -1L
