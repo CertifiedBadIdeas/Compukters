@@ -140,7 +140,19 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     private var stale = false
     private var scanDeadline = -1L
 
+    private var hostname = ""
+    private var nameUntil = -1L
+
+    private fun localName(): String {
+        if (Network.tick >= nameUntil) {
+            hostname = Messages.name()
+            nameUntil = Network.tick + 60L
+        }
+        return hostname
+    }
+
     fun invalidatePeers() {
+        nameUntil = -1L
         changed = true
     }
 
@@ -207,7 +219,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             }
         }
         if (!qualified && entry.isEmpty()) return
-        val name = Messages.name()
+        val name = localName()
         // Report a matching hostname even without the service, so duplicate
         // hostnames cannot silently select whichever computer has the port.
         if (qualified && key.substringBefore('/') != name) return
@@ -232,7 +244,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         } else if (kind == Lan.PING && b.size == 8) {
             reply(d, Lan.PONG, id, "")
         } else if (kind == Lan.QUERY && d.port == Lan.PORT && b.size == 8) {
-            var text = Messages.name()
+            var text = localName()
             for (c in clients) {
                 if (c.service.isNotEmpty()) text += " " + c.service + ":" + c.socket.port + ":" + delivery.token(c.handle)
             }

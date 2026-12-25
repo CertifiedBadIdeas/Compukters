@@ -156,6 +156,20 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `128 miners recover from simultaneous cold requests with one staggered retry each`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(129) { "burst" }, tickLimit = 2200L)
+    }
+
+    @Test
+    fun `128 miners requesting jobs in small groups receive their assignments without retrying`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(129) { "paced" }, tickLimit = 2000L)
+    }
+
+    @Test
     fun `dispatcher verifies a distinct assignment with each of 32 miners`(
         @TempDir temp: Path,
     ) {

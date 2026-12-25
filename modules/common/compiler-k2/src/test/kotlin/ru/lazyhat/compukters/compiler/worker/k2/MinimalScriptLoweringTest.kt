@@ -12623,6 +12623,94 @@ class MinimalScriptLoweringTest {
             }
         }
 
+    private fun jobRequests(
+        miners: Int,
+        burst: Boolean,
+    ): String =
+        """
+        import compukter.concurrent.Tasks
+        import compukter.filesystem.FileSystem
+        import compukter.filesystem.Path
+        import compukter.io.IOException
+        import compukter.network.Messages
+        import compukter.network.Network
+        import compukter.process.Ipc
+        import compukter.process.Process
+
+        fun waitForSlot(tick: Long) {
+            val left = tick - Network.tick
+            if (left > 0L) Tasks.sleepTicks(left.toInt())
+        }
+
+        fun requestJob(id: Int) {
+            val reply = Messages.request("station/jobs", "ready-" + id)
+            check(reply.source == 0x0a000001 && reply.text() == "section-" + id)
+        }
+
+        fun main() {
+            val miners = $miners
+            val burst = $burst
+            val id = Network.mac(0).toInt()
+            FileSystem.createDirectories(Path("/etc"))
+            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+            if (id == 1) Messages.setName("station")
+            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+            check(daemon > 0)
+            while (Ipc.lookup("system.netd") != daemon) {
+                check(Process.status(daemon) == -1)
+                Tasks.sleepTicks(1)
+            }
+            val first = if (burst) 288L else 80L
+            if (id == 1) {
+                val jobs = Messages.open("jobs")
+                val assigned = ByteArray(miners + 2)
+                var count = 0
+                val end = first + ((miners - 1) / 4) * 48L + 150L
+                while (true) {
+                    val left = end - Network.tick
+                    if (left <= 0L) break
+                    val request = jobs.receive(left.toInt()) ?: break
+                    // At least one miner must succeed before the recovery window.
+                    if (burst && count == 0) check(Network.tick < first)
+                    val miner = request.source - 0x0a000000
+                    check(request.isRequest && miner in 2..(miners + 1))
+                    check(request.text() == "ready-" + miner)
+                    // A retry is a new operation. Reuse the assignment even if the first reply expired.
+                    if (assigned[miner].toInt() == 0) {
+                        assigned[miner] = miner.toByte()
+                        count++
+                    } else check(burst)
+                    try {
+                        request.reply("section-" + (assigned[miner].toInt() and 255))
+                    } catch (failure: IOException) {
+                        if (!burst || failure.message != "Expired request") throw failure
+                    }
+                }
+                check(count == miners)
+                jobs.close()
+            } else {
+                var done = false
+                if (burst) {
+                    waitForSlot(80L)
+                    try {
+                        requestJob(id)
+                        done = true
+                    } catch (failure: IOException) {
+                        // This handler is idempotent for a given miner.
+                    }
+                }
+                if (!done) {
+                    val start = first + ((id - 2) / 4) * 48L
+                    waitForSlot(start)
+                    requestJob(id)
+                }
+            }
+            check(Process.terminate(daemon))
+            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+            check(Process.status(daemon) == 0)
+        }
+        """.trimIndent()
+
     @Test
     fun `service and virtual device client run as independent processes`() =
         withAdapter { adapter ->
@@ -12764,6 +12852,8 @@ class MinimalScriptLoweringTest {
                             check(requests == 2 && replies >= 3)
                         }
                         """.trimIndent(),
+                    "netd-burst" to jobRequests(128, true),
+                    "netd-paced" to jobRequests(128, false),
                     "netd-dispatch" to
                         """
                         import compukter.concurrent.Tasks

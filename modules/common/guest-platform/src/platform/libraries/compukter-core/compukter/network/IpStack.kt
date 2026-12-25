@@ -267,13 +267,19 @@ public class IpStack(public val nic: Int) {
 
     public fun pump(ticks: Int) { pump(ticks, false) }
 
-    internal fun pump(ticks: Int, interruptible: Boolean) {
+    internal fun pump(ticks: Int, interruptible: Boolean): Boolean {
         checkLink()
         val remaining = if (expiry == 0L) ticks.toLong() else expiry - Network.tick
         val wait = if (remaining < ticks) remaining.toInt() else ticks
         if (wait < 0) throw IOException("Lease expired")
         val b = if (interruptible) Network.readOrMessage(nic, wait) else Network.read(nic, wait)
         if (expiry != 0L) checkLink()
+        if (b.size == 0) return false
+        acceptFrame(b)
+        return true
+    }
+
+    private fun acceptFrame(b: ByteArray) {
         if (b.size < 10 || b[1].toInt() != 1) return
         if (b.size == 21 && b[10].toInt() == 8 && b[11].toInt() == 6) {
             handleArp(b)

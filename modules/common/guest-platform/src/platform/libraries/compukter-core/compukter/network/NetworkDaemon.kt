@@ -71,6 +71,15 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             val net = stack ?: open()
             if (read) net.pump(0) else net.checkLink()
             protocols.progressLink(net, batch)
+            // Drain a bounded burst without a coordinator handoff per frame.
+            // Never replay the IPC batch or keep queued local work waiting.
+            if (read) {
+                batch.clear()
+                for (i in 1 until 8) {
+                    if (pending.size != 0 || Process.isStopping || !net.pump(0, false)) break
+                    protocols.progressLink(net, batch)
+                }
+            }
             due = protocols.nextDeadline(net)
         } catch (failure: IOException) {
             val current = Network.generation(nic)
