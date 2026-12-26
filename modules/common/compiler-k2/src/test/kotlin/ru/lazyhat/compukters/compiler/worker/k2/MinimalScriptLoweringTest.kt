@@ -13782,6 +13782,52 @@ class MinimalScriptLoweringTest {
                             check(interrupted == 3)
                         }
                         """.trimIndent(),
+                    "netd-hotplug" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.Network
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            FileSystem.writeText(Path("/etc/netd1.conf"), "static 10.1.0." + id + "/24")
+                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(pid > 0)
+                            while (Ipc.lookup("system.netd") != pid) {
+                                check(Process.status(pid) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            val api = Sockets()
+                            val primary = api.bind(0, 9001)
+                            check(Network.generation(1) == 0L)
+                            // Keep a pending receive across each topology change.
+                            check(primary.receive(80) == null)
+                            check(Network.generation(1) != 0L)
+                            val secondary = api.bind(1, 9001)
+                            check(secondary.receive(2) == null)
+                            check(primary.receive(80) == null)
+                            check(Network.generation(1) == 0L)
+                            if (id == 1) {
+                                while (Network.tick < 220L) Tasks.sleepTicks(1)
+                                primary.send(0x0a000002, 9001, byteArrayOf(42))
+                                check(primary.receive(100)!!.payload[0].toInt() == 43)
+                            } else {
+                                val packet = primary.receive(160)!!
+                                check(packet.payload[0].toInt() == 42)
+                                primary.send(packet.source, packet.port, byteArrayOf(43))
+                            }
+                            primary.close()
+                            check(Process.terminate(pid))
+                            while (Process.status(pid) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(pid) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-multi" to
                         """
                         import compukter.concurrent.Tasks

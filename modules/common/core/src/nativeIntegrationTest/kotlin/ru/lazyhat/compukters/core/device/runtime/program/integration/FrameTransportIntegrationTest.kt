@@ -95,6 +95,19 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `a primary socket survives adding and removing a second active link`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("hotplug", "hotplug")) { tick, network, machines ->
+            if (tick == 60L || tick == 140L) {
+                val primary = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) }
+                val extra = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 2, i + 3L, index = 1) }
+                network.configure(if (tick == 60L) primary + extra else primary)
+            }
+        }
+    }
+
+    @Test
     fun `one daemon isolates DHCP waits timers and identical UDP ports on two links`(
         @TempDir temp: Path,
     ) {
@@ -268,6 +281,7 @@ class FrameTransportIntegrationTest {
         maxCopies: Long? = null,
         tickLimit: Long = 750L,
         framesPerTick: Int = 1,
+        beforeTick: ((Long, FleetNetwork, List<Long>) -> Unit)? = null,
     ) {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
@@ -371,6 +385,7 @@ class FrameTransportIntegrationTest {
 
                     var observed = 0L
                     for (tick in 1L..tickLimit) {
+                        beforeTick?.invoke(tick, network, machines)
                         if (wireless) network.sampleRadio(worlds)
                         if ((tick - 1) % framesPerTick == 0L) {
                             network.advanceWithTraffic(setOf(1L, 2L, 3L), { _, _ -> }) { _, _, sample ->

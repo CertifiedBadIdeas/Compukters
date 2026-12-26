@@ -30,8 +30,8 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
     private var stack: IpStack? = null
     private var generation = 0L
     private var retry = -1L
-    // Only the coordinator writes the tail. While busy, only this link's
-    // worker consumes the head, even across a suspended frame write.
+    // Only the coordinator writes the tail. A running turn owns the head,
+    // even across a suspended frame write.
     private val pending = arrayOfNulls<ByteArray>(8)
     private var head = 0
     private var tail = 0
@@ -88,8 +88,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         return net
     }
 
-    // Only this task can read or mutate the active stack. Blocking transmission
-    // and address acquisition suspend this link independently of other links.
+    // The coordinator and the worker never enter a turn concurrently.
     private fun turn(read: Boolean) {
         try {
             val net = stack ?: open()
@@ -126,7 +125,8 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             generation = current
             protocols.dispatch(null, work)
             work.clear()
-            retry = Network.tick + 10L
+            // A detached interface must remain watched for its next generation.
+            retry = if (current == 0L) -1L else Network.tick + 10L
             due = retry
             if (!Process.isStopping) println(failure.message ?: "Network offline")
         }
@@ -161,7 +161,9 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         return retryWake
     }
 
-    fun schedule(events: NetworkEvents, changed: Boolean, read: Boolean, now: Long): Long {
+    fun active(): Boolean = busy || generation != 0L || retry >= 0L
+
+    fun schedule(events: NetworkEvents, changed: Boolean, read: Boolean, now: Long, alone: Boolean): Long {
         if (busy && !finished) {
             // Mail may have been drained before the worker entered await().
             if (requested) return if (now >= retryWake) notifyWorker(now) else retryWake
@@ -193,6 +195,14 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         }
         if (stack == null || read || pending[head] != null || (due >= 0L && due <= now)) {
             takePending(pending.size)
+            // With one established cable the event loop can own the turn.
+            // Keep the generation watched across the turn. Address acquisition,
+            // radio and concurrent links still need independently suspended workers.
+            if (alone && nic != 2 && stack != null) {
+                turn(read)
+                if (retry >= 0L) events.unwatch(nic)
+                return due
+            }
             events.unwatch(nic)
             readFrame = read
             finished = false
@@ -249,8 +259,16 @@ public class NetworkDaemon {
                 if (ready.ipc) route()
                 val now = Network.tick
                 var deadline = -1L
+                // Decide before scheduling any link. A second cable may have
+                // appeared in the same snapshot as traffic on the first one.
+                var active = 0
                 for (link in links) {
-                    val due = link.schedule(events, initial || ready.linkChanged(link.nic), ready.readable(link.nic), now)
+                    if (link.active() || ready.linkChanged(link.nic)) active++
+                }
+                val alone = !initial && active == 1
+                for (link in links) {
+                    val changed = initial || ready.linkChanged(link.nic)
+                    val due = link.schedule(events, changed, ready.readable(link.nic), now, alone)
                     if (due >= 0L && (deadline < 0L || due < deadline)) deadline = due
                 }
                 initial = false
