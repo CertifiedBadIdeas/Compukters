@@ -12821,6 +12821,27 @@ class MinimalScriptLoweringTest {
             if (id == 1) {
                 Tasks.sleepTicks(80)
                 if ($mixed) {
+                    // A malformed named request and an obsolete link generation must
+                    // both be rejected before the daemon can start discovery.
+                    val invalid = ByteArray(34)
+                    invalid[0] = 78
+                    invalid[1] = 1
+                    invalid[2] = 14
+                    invalid[10] = 2
+                    invalid[12] = 5
+                    invalid[33] = 97
+                    check(Ipc.send(daemon, invalid))
+                    check(Network.awaitMessage(16, daemon) >= 0)
+                    val rejected = Ipc.receive(false)!!
+                    check(rejected.sender == daemon && rejected.payload()[2].toInt() == 6)
+                    check(rejected.payload()[10].toInt() == 0 && rejected.text().endsWith("Invalid message"))
+                    invalid[10] = 1
+                    invalid[25] = 1
+                    check(Ipc.send(daemon, invalid))
+                    check(Network.awaitMessage(16, daemon) >= 0)
+                    val stale = Ipc.receive(false)!!
+                    check(stale.sender == daemon && stale.payload()[2].toInt() == 6)
+                    check(stale.payload()[10].toInt() == 0 && stale.text().endsWith("Link changed"))
                     val sockets = Sockets()
                     val client = MessageClient(sockets, 0)
                     check(client.sendAll(emptyList()).size == 0)
@@ -12842,6 +12863,17 @@ class MinimalScriptLoweringTest {
                     check(results[2].exceptionOrNull()?.message == "Ambiguous computer name")
                     check(results[3].isSuccess && results[4].isFailure && results[5].isFailure)
                     check(sockets.receiveMessage(false)!!.text() == "unrelated")
+                    // With an 11-byte name, 4048 bytes fill a 4092-byte IPC
+                    // request exactly. Only the larger command needs a second pass.
+                    val exact = ByteArray(4048)
+                    exact[4047] = 42
+                    val large = ByteArray(4050)
+                    large[4049] = 43
+                    val boundary = client.sendAll(listOf(
+                        LanCommand.bytes("node-2/jobs", exact),
+                        LanCommand.bytes("node-2/jobs", large)
+                    ))
+                    check(boundary.size == 2 && boundary[0].isSuccess && boundary[1].isSuccess)
                     client.send("node-2/jobs", "after")
                 } else {
                     val commands = ArrayList<LanCommand>()
@@ -12866,6 +12898,12 @@ class MinimalScriptLoweringTest {
                         val text = if (first.isText) first else second
                         val binary = if (first.isText) second else first
                         check(text.text() == "second" && !binary.isText && binary.bytes[0].toInt() == 42)
+                        val a = jobs.receive(300)!!.bytes
+                        val b = jobs.receive(300)!!.bytes
+                        val exact = if (a.size == 4048) a else b
+                        val large = if (a.size == 4050) a else b
+                        check(exact.size == 4048 && exact[4047].toInt() == 42)
+                        check(large.size == 4050 && large[4049].toInt() == 43)
                         check(jobs.receive(300)!!.text() == "after")
                     }
                     check(jobs.receive(250) == null)

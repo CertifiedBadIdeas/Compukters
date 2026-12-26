@@ -100,10 +100,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         control.send(-1, Lan.PORT, Lan.frame(kind, id, encodeUtf8(query.key, "LAN")))
     }
 
-    fun resolve(pid: Int, id: Int, key: String) {
+    fun resolve(request: ScanRequest, key: String, now: Long) {
         if (!Lan.validKey(key)) throw IOException("Invalid LAN target")
-        val request = ScanRequest(pid, id)
-        val now = Network.tick
         if (cache.answer(key, request, now)) return
         var count = 0
         var shared: Lookup? = null
@@ -173,7 +171,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             val bytes = encodeUtf8(query.record, "LAN")
             val token = if (match.services.size == 0) 0 else match.services[0].bindingId()
             cache.remember(query.key, bytes, query.peer, match.address, token, Network.tick)
-            for (caller in query.callers) caller.resolved(bytes, query.peer)
+            for (caller in query.callers) caller.resolved(bytes, query.peer, match.address, token)
         }
     }
 

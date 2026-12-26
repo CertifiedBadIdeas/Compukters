@@ -40,7 +40,16 @@ internal object NetProtocol {
     val RESOLVE: Int get() = 11
     val DELIVER: Int get() = 12
     val REPLY: Int get() = 13
+    val DISPATCH: Int get() = 14
     val HEADER: Int get() = 25
+    // ASCII target plus data, following the link generation.
+    val NAMED_LIMIT: Int get() = 4092 - HEADER - 8
+
+    private fun limit(op: Int): Int {
+        if (op == DISPATCH) return 8 + NAMED_LIMIT
+        if (op == DELIVER) return 16 + 4050
+        return 4058
+    }
 
     fun name(nic: Int): String {
         require(nic in 0..2)
@@ -50,7 +59,7 @@ internal object NetProtocol {
     fun packet(op: Int, id: Int, handle: Int, port: Int, ip: Int, bytes: ByteArray): ByteArray {
         // Delivery carries an eight-byte peer and link generation in addition
         // to the message. Even at 4050 bytes the IPC request fits in 4092.
-        require(bytes.size <= 4058 || (op == DELIVER && bytes.size <= 4066))
+        require(bytes.size <= limit(op))
         val frame = ByteArray(HEADER + bytes.size)
         frame[0] = 78
         frame[1] = 1
@@ -76,8 +85,8 @@ internal object NetProtocol {
     }
 
     fun valid(frame: ByteArray): Boolean =
-        frame.size >= HEADER && (frame.size <= HEADER + 4058 ||
-            (frame.size <= HEADER + 4066 && (frame[2].toInt() and 63) == DELIVER)) && frame[0].toInt() == 78 && frame[1].toInt() == 1
+        frame.size >= HEADER && frame.size <= HEADER + limit(frame[2].toInt() and 63) &&
+            frame[0].toInt() == 78 && frame[1].toInt() == 1
 
     fun payload(frame: ByteArray): ByteArray {
         val data = ByteArray(frame.size - HEADER)
@@ -170,8 +179,8 @@ public class Sockets {
 
     // Keep a single reader for the whole window. No extra tasks, reply
     // mailbox or retransmission of an application command are needed.
-    internal fun exchangeWindow(nic: Int, pid: Int, op: Int, start: Long, calls: List<LanCall>) {
-        require(calls.size in 1..Lan.RESOLVE_LIMIT && (op == NetProtocol.RESOLVE || op == NetProtocol.DELIVER))
+    internal fun exchangeWindow(nic: Int, pid: Int, start: Long, link: Long, calls: List<LanCall>, resolving: Boolean) {
+        require(calls.size in 1..Lan.RESOLVE_LIMIT)
         if (busy) throw IOException("Concurrent socket request")
         busy = true
         try {
@@ -182,16 +191,14 @@ public class Sockets {
             sequence += calls.size
             var waiting = 0
             var pauses = 0
-            var generation = 0L
+            var generation = link
             for (i in 0 until calls.size) {
                 val call = calls[i]
-                if (call.failure != null) continue
+                if (call.failure != null || call.response != null) continue
+                val op = call.op
                 val request = NetProtocol.packet(op, first + i, call.binding, call.kind, call.address, call.payload)
                 NetProtocol.route(request, nic)
-                if (op == NetProtocol.DELIVER) {
-                    NetProtocol.putLong(request, start)
-                    if (waiting == 0) generation = Wire.get64(call.payload, 8)
-                }
+                if (op != NetProtocol.RESOLVE) NetProtocol.putLong(request, start)
                 // netd also sends itself wakeups. Its eight-slot, 16 KiB mailbox
                 // can fill even with a single client. Only retry a refused enqueue,
                 // with a shared wait budget for this window. Never replay a send.
@@ -203,17 +210,18 @@ public class Sockets {
                     accepted = Ipc.send(pid, request)
                 }
                 if (accepted) {
-                    call.deliverySubmitted = op == NetProtocol.DELIVER
+                    call.deliverySubmitted = op != NetProtocol.RESOLVE
                     waiting++
                 } else call.failure = IOException("Network service busy")
             }
-            var remaining = if (op == NetProtocol.DELIVER) Lan.LIFETIME + 16 else 128
+            var remaining = if (resolving) 128 else Lan.LIFETIME + 16
             while (waiting > 0) {
                 if (remaining <= 0) throw IOException("Network service timeout")
                 try {
                     remaining = Network.awaitMessage(remaining, pid)
                 } catch (interrupted: IOException) {
-                    generation = rejoin(nic, op, start, generation, interrupted)
+                    if (resolving) throw interrupted
+                    generation = rejoin(nic, start, generation, interrupted)
                     remaining = Lan.LIFETIME + 16 - (Network.tick - start).toInt()
                     continue
                 }
@@ -229,7 +237,17 @@ public class Sockets {
                 val call = calls[index]
                 if (call.failure != null || call.response != null) continue
                 try {
-                    call.response = checkedReply(b, op, start, call.binding, call.address) ?: continue
+                    val code = b[2].toInt()
+                    if (code == NetProtocol.ERROR && Wire.get32(b, 7) == 0) {
+                        // netd rejected the command before admission to its outgoing queue.
+                        call.deliverySubmitted = false
+                    } else if (call.deliverySubmitted && (code == NetProtocol.DELIVER || code == NetProtocol.ERROR)) {
+                        if (NetProtocol.longValue(b) != start || Wire.get32(b, 7) <= 0) continue
+                        if (call.op == NetProtocol.DELIVER &&
+                            (Wire.get32(b, 7) != call.binding || Wire.get32(b, 13) != call.address)) continue
+                    }
+                    val expected = if (call.op == NetProtocol.DISPATCH) NetProtocol.DELIVER else call.op
+                    call.response = checkedReply(b, expected)
                 } catch (failure: IOException) {
                     call.failure = failure
                 }
@@ -244,29 +262,24 @@ public class Sockets {
         }
     }
 
-    private fun checkedReply(b: ByteArray, op: Int, start: Long, handle: Int, ip: Int): ByteArray? {
+    private fun checkedReply(b: ByteArray, op: Int): ByteArray {
         val code = b[2].toInt()
         if (code == NetProtocol.ERROR) throw IOException(decodeUtf8(NetProtocol.payload(b), "netd"))
-        if (code == NetProtocol.DELIVER && (NetProtocol.longValue(b) != start ||
-            Wire.get32(b, 7) != handle || Wire.get32(b, 13) != ip)) return null
         if (code == op || (op == NetProtocol.RECEIVE && code == NetProtocol.TIMEOUT)) return b
         throw IOException("Invalid network reply")
     }
 
     // Checkpoint settlement interrupts the native wait. Rejoin the same IPC
     // operation only once per new connection, never resubmit.
-    private fun rejoin(nic: Int, op: Int, start: Long, generation: Long, interrupted: IOException): Long {
-        if (op != NetProtocol.DELIVER || Process.isStopping) throw interrupted
+    private fun rejoin(nic: Int, start: Long, generation: Long, interrupted: IOException): Long {
+        if (Process.isStopping) throw interrupted
         val current = Network.generation(nic)
         val elapsed = Network.tick - start
         if (current == 0L || current == generation || elapsed < 0L || elapsed >= Lan.LIFETIME) throw interrupted
         return current
     }
 
-    internal fun request(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray): ByteArray =
-        exchange(nic, pid, op, handle, port, ip, payload, 0L)
-
-    internal fun exchange(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray, start: Long): ByteArray {
+    internal fun request(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray): ByteArray {
         if (busy) throw IOException("Concurrent socket request")
         if (deferred.size >= 8) throw IOException("Drain IPC mailbox before using sockets")
         busy = true
@@ -287,31 +300,20 @@ public class Sockets {
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
             NetProtocol.route(request, nic)
             var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
-            if (op == NetProtocol.DELIVER) {
-                NetProtocol.putLong(request, start)
-                remaining = Lan.LIFETIME + 16
-            }
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
             if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
-            var waitingOn = if (op == NetProtocol.DELIVER) Wire.get64(payload, 8) else 0L
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")
             while (remaining > 0) {
                 // The worker checks already queued mail before parking, including
                 // replies that raced with submission. Do not poll before the wait.
-                try {
-                    remaining = Network.awaitMessage(remaining, pid)
-                } catch (interrupted: IOException) {
-                    waitingOn = rejoin(nic, op, start, waitingOn, interrupted)
-                    remaining = Lan.LIFETIME + 16 - (Network.tick - start).toInt()
-                    continue
-                }
+                remaining = Network.awaitMessage(remaining, pid)
                 if (remaining == -2) throw IOException("Network service stopped")
                 if (remaining < 0) break
                 val message = pollFrom(pid)
                 if (message != null) {
                     val b = message.payload()
                     if (NetProtocol.valid(b) && Wire.get32(b, 3) == id) {
-                        return checkedReply(b, op, start, handle, ip) ?: continue
+                        return checkedReply(b, op)
                     }
                 }
                 if (Process.isStopping || Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")

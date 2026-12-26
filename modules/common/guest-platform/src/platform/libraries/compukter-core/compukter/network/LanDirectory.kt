@@ -115,8 +115,24 @@ internal object Lan {
     }
 }
 
-internal class ScanRequest(private val pid: Int, private val id: Int) {
-    fun resolved(data: ByteArray, peer: Long) {
+internal class ScanRequest(
+    private val pid: Int,
+    private val id: Int,
+    private val delivery: ReliableMessages? = null,
+    private val command: ByteArray? = null,
+) {
+    fun resolved(data: ByteArray, peer: Long, ip: Int, token: Int) {
+        val message = command
+        if (message != null) {
+            // A coalesced lookup can have several independent commands. Failure
+            // to queue one must not abort the others or restart the lookup.
+            try {
+                delivery!!.submitNamed(pid, id, message, peer, ip, token)
+            } catch (failure: IOException) {
+                answer(NetProtocol.ERROR, encodeUtf8(failure.message ?: "Network error", "LAN"))
+            }
+            return
+        }
         val frame = NetProtocol.packet(NetProtocol.RESOLVE, id, 0, 0, 0, data)
         NetProtocol.putLong(frame, peer)
         Ipc.send(pid, frame)

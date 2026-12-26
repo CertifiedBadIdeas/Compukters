@@ -253,20 +253,53 @@ internal class ReliableMessages(
         old.bytes = 0
     }
 
-    fun submit(pid: Int, request: Int, b: ByteArray) {
-        val start = NetProtocol.longValue(b)
-        val now = Network.tick
+    private fun checkLifetime(start: Long, now: Long) {
         if (start > now || now - start >= Lan.LIFETIME) throw IOException("Expired message")
-        val target = Wire.get32(b, 7)
+    }
+
+    private fun validate(b: ByteArray, generationOffset: Int) {
         val kind = Wire.get16(b, 11)
-        val ip = Wire.get32(b, 13)
-        if (b.size < NetProtocol.HEADER + 16 || target <= 0 || (kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) ||
-            !net.onLink(ip) || ip == net.address || ip == 0 || ip == -1) throw IOException("Invalid message")
-        if (Wire.get64(b, NetProtocol.HEADER + 8) != generation) throw IOException("Link changed")
-        val size = b.size - NetProtocol.HEADER
+        if (kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) throw IOException("Invalid message")
+        if (Wire.get64(b, generationOffset) != generation) throw IOException("Link changed")
+    }
+
+    // One bounded IPC request carries both the service name and the payload.
+    // Keep the original frame through discovery, then copy only the user data.
+    fun dispatch(pid: Int, request: Int, b: ByteArray, resolver: LanResolver) {
+        val length = Wire.get32(b, 7)
+        val offset = NetProtocol.HEADER + 8
+        if (length !in 1..65 || b.size - offset - length !in 0..4050) throw IOException("Invalid message")
+        validate(b, NetProtocol.HEADER)
+        val now = Network.tick
+        checkLifetime(NetProtocol.longValue(b), now)
+        val name = CharArray(length)
+        for (i in 0 until length) name[i] = b[offset + i].toInt().toChar()
+        val key = String(name, 0, length)
+        if (!Lan.valid(key.substringAfter('/'))) throw IOException("Invalid LAN target")
+        resolver.resolve(ScanRequest(pid, request, this, b), key, now)
+    }
+
+    fun submitNamed(pid: Int, request: Int, b: ByteArray, peer: Long, ip: Int, target: Int) {
+        enqueue(pid, request, b, peer, ip, target, NetProtocol.HEADER + 8 + Wire.get32(b, 7))
+    }
+
+    fun submit(pid: Int, request: Int, b: ByteArray) {
+        if (b.size < NetProtocol.HEADER + 16) throw IOException("Invalid message")
+        validate(b, NetProtocol.HEADER + 8)
+        enqueue(pid, request, b, Wire.get64(b, NetProtocol.HEADER), Wire.get32(b, 13), Wire.get32(b, 7), NetProtocol.HEADER + 16)
+    }
+
+    private fun enqueue(pid: Int, request: Int, b: ByteArray, peer: Long, ip: Int, target: Int, offset: Int) {
+        if (target <= 0 || !net.onLink(ip) || ip == net.address || ip == 0 || ip == -1) throw IOException("Invalid message")
+        val size = 16 + b.size - offset
         if (outgoing.size >= 32 || bytes + size + 20 > 49152) throw IOException("Message queue full")
-        val peer = Wire.get64(b, NetProtocol.HEADER)
-        val body = NetProtocol.payload(b)
+        val start = NetProtocol.longValue(b)
+        val kind = Wire.get16(b, 11)
+        // A cold lookup consumes the original delivery window.
+        val now = Network.tick
+        checkLifetime(start, now)
+        val body = ByteArray(size)
+        b.copyInto(body, 16, offset, b.size)
         sequence++
         Lan.header(body, kind, target)
         Wire.put32(body, 8, sequence)

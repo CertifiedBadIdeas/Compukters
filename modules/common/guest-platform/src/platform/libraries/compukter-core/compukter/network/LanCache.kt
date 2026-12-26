@@ -31,7 +31,7 @@ private class Resolved(
     var next: Resolved? = null
 
     fun answer(request: ScanRequest): Boolean {
-        request.resolved(record, peer)
+        request.resolved(record, peer, ip, token)
         return true
     }
 
