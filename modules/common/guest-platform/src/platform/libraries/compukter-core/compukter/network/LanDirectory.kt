@@ -131,7 +131,7 @@ internal class ScanRequest(private val pid: Int, private val id: Int) {
 internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
     private val control = net.bind(Lan.PORT)
     val resolver = LanResolver(control, net)
-    val delivery = ReliableMessages(net, clients)
+    val delivery = ReliableMessages(net, clients, resolver.cache)
     val deadline: Long get() = delivery.nextDeadline(resolver.nextDeadline(scanDeadline))
     private val waiting = ArrayList<ScanRequest>()
     private val peers = ArrayList<Long>()

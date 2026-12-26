@@ -31,6 +31,7 @@ private class Delivery(
     val token: Int,
     val sequence: Int,
     val start: Long,
+    val submitted: Long,
     val packet: ByteArray,
     val wantsReply: Boolean,
 ) {
@@ -206,7 +207,11 @@ private class ReceiptIndex {
  * of the original link tick occupy 16 bytes, leaving 4050 for the application.
  * Both endpoints use the same fleet clock. A new connection must prove continuity before replay.
  */
-internal class ReliableMessages(private val net: IpStack, private val clients: List<Binding>) {
+internal class ReliableMessages(
+    private val net: IpStack,
+    private val clients: List<Binding>,
+    private val cache: LanCache,
+) {
     private val outgoing = ArrayList<Delivery>()
     private var receipts: ReceiptIndex? = null
     private val generation = Network.generation(net.nic)
@@ -267,7 +272,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         Wire.put32(body, 8, sequence)
         Wire.put32(body, 12, start.toInt())
         val packet = Ipv4.encode(net.address, ip, 253, 1, body)
-        outgoing.add(Delivery(pid, request, peer, ip, target, sequence, start, packet, Lan.isRequest(kind)))
+        outgoing.add(Delivery(pid, request, peer, ip, target, sequence, start, now, packet, Lan.isRequest(kind)))
         bytes += packet.size
     }
 
@@ -293,6 +298,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
             if (Process.status(d.pid) != -1) {
                 remove(i)
             } else if (now < d.start || now >= d.start + Lan.LIFETIME) {
+                if (d.sent && !d.admitted) cache.feedback(d.peer, d.ip, d.token, d.submitted, now, false)
                 d.answer(false)
                 remove(i)
             } else if (now < d.due) {
@@ -372,11 +378,13 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
                 if (d.peer != p.peer || d.ip != p.source || d.token != token ||
                     d.sequence != id || d.start.toInt() != stamp) continue
                 if (Lan.isReply(kind) && d.wantsReply && d.sent) {
+                    cache.feedback(d.peer, d.ip, d.token, d.submitted, now, true)
                     val data = ByteArray(b.size - 16)
                     b.copyInto(data, 0, 16, b.size)
                     remove(i)
                     d.finish(NetProtocol.DELIVER, kind, data)
                 } else if (kind == Lan.ACCEPTED && d.sent) {
+                    if (!d.admitted) cache.feedback(d.peer, d.ip, d.token, d.submitted, now, true)
                     if (d.wantsReply) {
                         // Only ask about the result from now on, never repeat admitted work.
                         d.admitted = true

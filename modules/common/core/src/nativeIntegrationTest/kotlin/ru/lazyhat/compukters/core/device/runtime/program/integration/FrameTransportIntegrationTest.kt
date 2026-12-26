@@ -137,6 +137,13 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `confirmed commands and requests keep service bindings warm without extending host lookups`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("confirmed", "confirmed"))
+    }
+
+    @Test
     fun `two clients share a lookup and positive hits expire without change announcements`(
         @TempDir temp: Path,
     ) {

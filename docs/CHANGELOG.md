@@ -20,7 +20,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   own per-tick allowance so they leave room for server actions such as redstone updates.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
-- Guest core 13.11.7 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.8 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.
@@ -32,6 +32,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 - `Messages.sendAll` and `MessageClient.sendAll` resolve and send groups of up to eight
   `LanCommand.text` or `LanCommand.bytes` entries at a time. Results report queue admission
   in input order. A missing or ambiguous name only fails its own entry.
+- `netd` caches up to 256 LAN destinations per link. Confirmed deliveries and replies
+  keep service addresses warm for up to 1,200 ticks from confirmation and 2,400 ticks
+  from discovery. Change announcements still invalidate cached names immediately.
+  After an unconfirmed delivery times out, the next call can look up the service again.
 - `Messages.send` now waits for the remote service queue to accept
   text or bytes. Retries reuse one command identity. If confirmation is lost, the command
   may already have run. After sender hibernation the daemon asks the original peer

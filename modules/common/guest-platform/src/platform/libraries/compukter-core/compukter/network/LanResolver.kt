@@ -22,16 +22,6 @@ import compukter.filesystem.decodeUtf8
 import compukter.filesystem.encodeUtf8
 import compukter.io.IOException
 
-private class Resolved(private val key: String, private val record: ByteArray, private val peer: Long, private val until: Long) {
-    fun expired(now: Long): Boolean = now >= until
-
-    fun answer(target: String, request: ScanRequest): Boolean {
-        if (key != target) return false
-        request.resolved(record, peer)
-        return true
-    }
-}
-
 private class Lookup(val key: String, val transaction: Int, val start: Long) {
     val callers = ArrayList<ScanRequest>()
     var end = start + 16L
@@ -71,7 +61,7 @@ private class Lookup(val key: String, val transaction: Int, val start: Long) {
 
 /** Per-link positive cache. Keep one candidate and an ambiguity bit per lookup. */
 internal class LanResolver(private val control: UdpSocket, private val net: IpStack) {
-    private val cache = ArrayList<Resolved>()
+    val cache = LanCache()
     private val pending = ArrayList<Lookup>()
     private var sequence = 0
 
@@ -114,13 +104,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         if (!Lan.validKey(key)) throw IOException("Invalid LAN target")
         val request = ScanRequest(pid, id)
         val now = Network.tick
-        var i = 0
-        while (i < cache.size) {
-            val hit = cache[i]
-            if (hit.expired(now)) cache.removeAt(i)
-            else if (hit.answer(key, request)) return
-            else i++
-        }
+        if (cache.answer(key, request, now)) return
         var count = 0
         var shared: Lookup? = null
         for (query in pending) {
@@ -187,8 +171,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         else if (match.services.size == 0 && query.key.substringAfter('/').isNotEmpty()) query.fail("Service not found")
         else {
             val bytes = encodeUtf8(query.record, "LAN")
-            if (cache.size >= 64) cache.removeAt(0)
-            cache.add(Resolved(query.key, bytes, query.peer, Network.tick + 60L))
+            val token = if (match.services.size == 0) 0 else match.services[0].bindingId()
+            cache.remember(query.key, bytes, query.peer, match.address, token, Network.tick)
             for (caller in query.callers) caller.resolved(bytes, query.peer)
         }
     }

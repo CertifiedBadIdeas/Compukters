@@ -13443,6 +13443,59 @@ class MinimalScriptLoweringTest {
                             check(Process.status(daemon) == 0)
                         }
                         """.trimIndent(),
+                    "netd-confirmed" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.Messages
+                        import compukter.network.Network
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            if (id == 2) Messages.setName("station")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(30)
+                                check(Messages.resolveHost("station") == 0x0a000002)
+                                Messages.send("station/jobs", "first")
+                                check(Messages.request("status", "ready").text() == "yes")
+                                Tasks.sleepTicks(65)
+                                val warm = Network.tick
+                                Messages.send("station/jobs", "second")
+                                check(Messages.request("status", "ready").text() == "yes")
+                                check(Network.tick - warm < 32)
+                                // Service receipts cannot renew an address-only lookup on the same peer.
+                                val cold = Network.tick
+                                check(Messages.resolveHost("station") == 0x0a000002)
+                                check(Network.tick - cold >= 32)
+                                Messages.send("station/jobs", "close")
+                            } else {
+                                val jobs = Messages.open("jobs")
+                                val status = Messages.open("status")
+                                check(jobs.receive(180)!!.text() == "first")
+                                status.receive(100)!!.reply("yes")
+                                check(jobs.receive(180)!!.text() == "second")
+                                status.receive(100)!!.reply("yes")
+                                check(jobs.receive(100)!!.text() == "close")
+                                Tasks.sleepTicks(10)
+                                status.close()
+                                jobs.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-resolve" to
                         """
                         import compukter.concurrent.Tasks
