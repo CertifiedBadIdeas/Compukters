@@ -13182,6 +13182,76 @@ class MinimalScriptLoweringTest {
                     "netd-wave" to jobRequests(16, burst = true, retry = false),
                     "netd-burst" to jobRequests(128, true),
                     "netd-paced" to jobRequests(128, false),
+                    "netd-sliding" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.*
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(40)
+                                for (i in 0 until 32) Messages.send("slow", "fill")
+                                Messages.send("fast-service", "ready")
+                                val commands = ArrayList<LanCommand>()
+                                commands.add(LanCommand.text("slow", "last"))
+                                for (i in 0 until 7) commands.add(LanCommand.text("fast-service", "next"))
+                                commands.add(LanCommand.bytes("fast-service", ByteArray(4050)))
+                                commands.add(LanCommand.text("bad/name/jobs", "never"))
+                                commands.add(LanCommand.text("fast-service", "next"))
+                                val results = Messages.sendAll(commands)
+                                check(results.size == 11)
+                                for (i in 0 until 11) {
+                                    if (i == 9) check(results[i].isFailure) else results[i].getOrThrow()
+                                }
+                                // The slow queue is full again. Only its entry should expire.
+                                val blocked = Messages.sendAll(listOf(
+                                    LanCommand.text("slow", "never"),
+                                    LanCommand.text("fast-service", "ok")
+                                ))
+                                check(blocked[0].exceptionOrNull()?.message == "Message delivery unknown: No receipt")
+                                blocked[1].getOrThrow()
+                                Messages.send("fast-service", "done")
+                            } else {
+                                val slow = Messages.open("slow")
+                                val fast = Messages.open("fast-service")
+                                check(fast.receive(450)!!.text() == "ready")
+                                // The first command cannot finish until the ninth arrives.
+                                var large = 0
+                                for (i in 0 until 9) {
+                                    val next = fast.receive(100)!!
+                                    if (next.isText) check(next.text() == "next") else {
+                                        check(next.bytes.size == 4050)
+                                        large++
+                                    }
+                                }
+                                check(large == 1)
+                                check(slow.receive(100)!!.text() == "fill")
+                                check(fast.receive(100)!!.text() == "ok")
+                                check(fast.receive(220)!!.text() == "done")
+                                for (i in 0 until 31) check(slow.receive(100)!!.text() == "fill")
+                                check(slow.receive(100)!!.text() == "last")
+                                check(slow.receive(10) == null && fast.receive(10) == null)
+                                fast.close()
+                                slow.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-batch" to batchCommands(false),
                     "netd-batch-errors" to batchCommands(true),
                     "netd-dispatch" to

@@ -250,6 +250,13 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `a full service queue cannot block the ninth command to another service`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("sliding", "sliding"))
+    }
+
+    @Test
     fun `batch results isolate missing ambiguous and invalid targets while preserving unrelated mail`(
         @TempDir temp: Path,
     ) {

@@ -104,18 +104,67 @@ public class MessageChannel internal constructor(private val socket: Socket) {
     public fun close() { socket.close() }
 }
 
-// A delivery window can mix named commands and previously resolved destinations.
-// Slots stay in input order even if netd answers them out of order.
-internal class LanCall(val op: Int, val binding: Int, val kind: Int, val address: Int, val payload: ByteArray) {
-    var response: ByteArray? = null
-    var failure: IOException? = null
-    var deliverySubmitted = false
+private fun lanRecord(response: ByteArray): LanHost {
+    val row = decodeUtf8(NetProtocol.payload(response), "LAN")
+    val ip = row.substringBefore(' ').toIntOrNull() ?: throw IOException("Invalid LAN address")
+    return Lan.parse(ip, row.substringAfter(' ')) ?: throw IOException("Invalid LAN record")
+}
 
-    fun error(): IOException? {
-        val cause = failure ?: return null
-        if (!deliverySubmitted) return cause
-        val prefix = if (Lan.isRequest(kind)) "Request outcome unknown: " else "Message delivery unknown: "
-        return IOException(prefix + cause.message)
+// A slot retains the command's original clock and link through both phases of
+// an oversized send. Each phase gets a fresh IPC ID so late replies cannot match.
+internal class LanCall(val index: Int, val command: LanCommand, val start: Long, val generation: Long) {
+    var id = 0
+    var resolving = false
+    var submitted = false
+    private var binding = 0
+    private var address = 0
+
+    fun initial(): ByteArray {
+        val key = command.target
+        if (key.length + command.data.size > NetProtocol.NAMED_LIMIT) {
+            resolving = true
+            return NetProtocol.packet(NetProtocol.RESOLVE, id, 0, 0, 0, encodeUtf8(key, "LAN"))
+        }
+        val payload = ByteArray(8 + key.length + command.data.size)
+        Wire.put64(payload, 0, generation)
+        for (i in 0 until key.length) payload[8 + i] = key[i].code.toByte()
+        command.data.copyInto(payload, 8 + key.length)
+        return NetProtocol.packet(NetProtocol.DISPATCH, id, key.length, command.kind, 0, payload)
+    }
+
+    fun resolved(response: ByteArray): ByteArray {
+        val key = command.target
+        val host = lanRecord(response)
+        if (key.indexOf('/') >= 0 && key.substringBefore('/') != host.name) throw IOException("Invalid LAN host")
+        if (host.services.size != 1 || host.services[0].name != key.substringAfter('/')) throw IOException("Invalid LAN service")
+        binding = host.services[0].bindingId()
+        address = host.address
+        resolving = false
+        val payload = ByteArray(16 + command.data.size)
+        Wire.put64(payload, 0, NetProtocol.longValue(response))
+        Wire.put64(payload, 8, generation)
+        command.data.copyInto(payload, 16)
+        return NetProtocol.packet(NetProtocol.DELIVER, id, binding, command.kind, address, payload)
+    }
+
+    fun matches(b: ByteArray): Boolean {
+        val code = b[2].toInt()
+        val handle = Wire.get32(b, 7)
+        if (code == NetProtocol.ERROR && handle == 0) {
+            // The daemon rejected this operation before admitting a delivery.
+            submitted = false
+            return true
+        }
+        if (resolving) return code == NetProtocol.RESOLVE
+        if (code != NetProtocol.DELIVER && code != NetProtocol.ERROR) return false
+        if (NetProtocol.longValue(b) != start || handle <= 0) return false
+        return binding == 0 || (handle == binding && Wire.get32(b, 13) == address)
+    }
+
+    fun failure(cause: IOException): Result<Unit> {
+        if (!submitted) return Result.failure<Unit>(cause)
+        val prefix = if (Lan.isRequest(command.kind)) "Request outcome unknown: " else "Message delivery unknown: "
+        return Result.failure<Unit>(IOException(prefix + cause.message))
     }
 }
 
@@ -142,16 +191,10 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     private fun resolve(pid: Int, key: String): ByteArray =
         sockets.request(nic, pid, NetProtocol.RESOLVE, 0, 0, 0, encodeUtf8(key, "LAN"))
 
-    private fun record(response: ByteArray): LanHost {
-        val row = decodeUtf8(NetProtocol.payload(response), "LAN")
-        val ip = row.substringBefore(' ').toIntOrNull() ?: throw IOException("Invalid LAN address")
-        return Lan.parse(ip, row.substringAfter(' ')) ?: throw IOException("Invalid LAN record")
-    }
-
     /** Resolve a single computer on this interface, without enumerating the LAN. */
     public fun resolveHost(name: String): Int {
         require(Lan.valid(name))
-        return record(resolve(Ipc.lookup(NetProtocol.name(nic)), name + "/")).address
+        return lanRecord(resolve(Ipc.lookup(NetProtocol.name(nic)), name + "/")).address
     }
 
     public fun probe(name: String): Long = probe(resolveHost(name))
@@ -189,73 +232,15 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     public fun send(target: String, bytes: ByteArray) { deliver(target, Lan.BYTES, bytes) }
 
     /**
-     * Resolve and send up to eight commands at a time through this IPC reader.
+     * Keep up to eight commands in flight. Each completion frees a slot for the next command.
      * Results are in input order. Delivery order is unspecified. Each success
      * confirms admission to the remote queue, before application processing.
      * An unknown delivery may already have run. Repeated entries are distinct commands.
      */
     public fun sendAll(commands: List<LanCommand>): List<Result<Unit>> {
         val results = ArrayList<Result<Unit>>()
-        var offset = 0
-        while (offset < commands.size) {
-            val window = ArrayList<LanCommand>()
-            while (window.size < Lan.RESOLVE_LIMIT && offset < commands.size) {
-                window.add(commands[offset])
-                offset++
-            }
-            for (call in dispatch(window)) {
-                val failure = call.error()
-                if (failure == null) results.add(Result.success(Unit))
-                else results.add(Result.failure<Unit>(failure))
-            }
-        }
+        if (commands.size > 0) sockets.exchangeWindow(nic, commands, results)
         return results
-    }
-
-    private fun dispatch(commands: List<LanCommand>): List<LanCall> {
-        val start = Network.tick
-        val pid = Ipc.lookup(NetProtocol.name(nic))
-        val generation = Network.generation(nic)
-        val calls = ArrayList<LanCall>()
-        var split = false
-        for (command in commands) {
-            val key = command.target
-            if (command.data.size > 4050 || !Lan.validKey(key) || !Lan.valid(key.substringAfter('/'))) {
-                val invalid = LanCall(NetProtocol.DISPATCH, 0, 0, 0, ByteArray(0))
-                invalid.failure = IOException("Invalid LAN command")
-                calls.add(invalid)
-            } else if (key.length + command.data.size > NetProtocol.NAMED_LIMIT) {
-                // Only this entry needs two IPC exchanges to fit the mailbox.
-                calls.add(LanCall(NetProtocol.RESOLVE, 0, 0, 0, encodeUtf8(key, "LAN")))
-                split = true
-            } else {
-                val payload = ByteArray(8 + key.length + command.data.size)
-                Wire.put64(payload, 0, generation)
-                for (i in 0 until key.length) payload[8 + i] = key[i].code.toByte()
-                command.data.copyInto(payload, 8 + key.length)
-                calls.add(LanCall(NetProtocol.DISPATCH, key.length, command.kind, 0, payload))
-            }
-        }
-        if (split) {
-            // Resolve the oversized entries first. A lost receipt for a short
-            // command must not hold back the larger ones until their deadline.
-            val lookups = ArrayList<LanCall>()
-            for (call in calls) if (call.op == NetProtocol.RESOLVE) lookups.add(call)
-            sockets.exchangeWindow(nic, pid, start, generation, lookups, true)
-            for (i in 0 until calls.size) {
-                val call = calls[i]
-                if (call.op != NetProtocol.RESOLVE) continue
-                val resolved = call.response ?: continue
-                val command = commands[i]
-                try {
-                    calls[i] = delivery(command.target, command.kind, command.data, generation, resolved)
-                } catch (failure: IOException) {
-                    call.failure = failure
-                }
-            }
-        }
-        sockets.exchangeWindow(nic, pid, start, generation, calls, false)
-        return calls
     }
 
     /** Wait for an explicit application reply within the original 128-link-tick window. */
@@ -275,23 +260,10 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         val name = target.substringAfter('/')
         require(data.size <= 4050 && Lan.valid(name))
         require(Lan.validKey(target))
-        val call = dispatch(listOf(LanCommand(target, kind, data)))[0]
-        val failure = call.error()
-        if (failure != null) throw failure
-        return call.response ?: throw IOException("Missing network reply")
-    }
-
-    private fun delivery(target: String, kind: Int, data: ByteArray, generation: Long, response: ByteArray): LanCall {
-        val name = target.substringAfter('/')
-        val host = record(response)
-        if (target.indexOf('/') >= 0 && target.substringBefore('/') != host.name) throw IOException("Invalid LAN host")
-        if (host.services.size != 1 || host.services[0].name != name) throw IOException("Invalid LAN service")
-        // Preserve the resolved link peer as well as its IP and service incarnation.
-        val payload = ByteArray(16 + data.size)
-        Wire.put64(payload, 0, NetProtocol.longValue(response))
-        Wire.put64(payload, 8, generation)
-        data.copyInto(payload, 16)
-        return LanCall(NetProtocol.DELIVER, host.services[0].bindingId(), kind, host.address, payload)
+        val results = ArrayList<Result<Unit>>()
+        val reply = sockets.exchangeWindow(nic, listOf(LanCommand(target, kind, data)), results)
+        results[0].getOrThrow()
+        return reply ?: throw IOException("Missing network reply")
     }
 }
 
@@ -303,7 +275,7 @@ public object Messages {
     public fun send(target: String, text: String) { client().send(target, text) }
     public fun send(target: String, bytes: ByteArray) { client().send(target, bytes) }
     /**
-     * Send addressed commands in bounded groups. Success confirms remote queue admission.
+     * Send addressed commands with up to eight in flight. Success confirms remote queue admission.
      * Results match input order. An unconfirmed command may already have run.
      * Programs using other IPC should share a [Sockets] reader via [MessageClient].
      *

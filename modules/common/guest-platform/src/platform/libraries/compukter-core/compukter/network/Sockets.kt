@@ -177,89 +177,114 @@ public class Sockets {
     private var sequence = 0
     private var busy = false
 
-    // Keep a single reader for the whole window. No extra tasks, reply
-    // mailbox or retransmission of an application command are needed.
-    internal fun exchangeWindow(nic: Int, pid: Int, start: Long, link: Long, calls: List<LanCall>, resolving: Boolean) {
-        require(calls.size in 1..Lan.RESOLVE_LIMIT)
+    // Retry only refused IPC submissions. Once accepted, netd owns retries.
+    private fun submit(nic: Int, pid: Int, call: LanCall, packet: ByteArray): Boolean {
+        NetProtocol.route(packet, nic)
+        if (!call.resolving) NetProtocol.putLong(packet, call.start)
+        var pauses = 0
+        while (!Ipc.send(pid, packet)) {
+            if (pauses >= 4) return false
+            Tasks.sleepTicks(1)
+            pauses++
+            if (Process.isStopping || Ipc.lookup(NetProtocol.name(nic)) != pid) throw IOException("Network service restarted")
+        }
+        call.submitted = !call.resolving
+        return true
+    }
+
+    // Only the result list grows with the input. Active calls stay in start
+    // order even when their replies arrive in a different order.
+    internal fun exchangeWindow(nic: Int, commands: List<LanCommand>, results: ArrayList<Result<Unit>>): ByteArray? {
         if (busy) throw IOException("Concurrent socket request")
+        val active = ArrayList<LanCall>()
+        var reply: ByteArray? = null
         busy = true
         try {
             if (deferred.size >= 8) throw IOException("Drain IPC mailbox before using sockets")
             val endpoint = NetProtocol.name(nic)
-            if (pid == 0 || Ipc.lookup(endpoint) != pid) throw IOException("Network service unavailable")
-            val first = sequence + 1
-            sequence += calls.size
-            var waiting = 0
-            var pauses = 0
-            var generation = link
-            for (i in 0 until calls.size) {
-                val call = calls[i]
-                if (call.failure != null || call.response != null) continue
-                val op = call.op
-                val request = NetProtocol.packet(op, first + i, call.binding, call.kind, call.address, call.payload)
-                NetProtocol.route(request, nic)
-                if (op != NetProtocol.RESOLVE) NetProtocol.putLong(request, start)
-                // netd also sends itself wakeups. Its eight-slot, 16 KiB mailbox
-                // can fill even with a single client. Only retry a refused enqueue,
-                // with a shared wait budget for this window. Never replay a send.
-                var accepted = Ipc.send(pid, request)
-                while (!accepted && pauses < 4) {
-                    Tasks.sleepTicks(1)
-                    pauses++
-                    if (Process.isStopping || Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
-                    accepted = Ipc.send(pid, request)
+            val pid = Ipc.lookup(endpoint)
+            if (pid == 0) throw IOException("Network service unavailable")
+            var generation = 0L
+            while (true) {
+                if (results.size < commands.size) generation = Network.generation(nic)
+                while (active.size < Lan.RESOLVE_LIMIT && results.size < commands.size) {
+                    val index = results.size
+                    val command = commands[index]
+                    val key = command.target
+                    if (command.data.size > 4050 || !Lan.validKey(key) || !Lan.valid(key.substringAfter('/'))) {
+                        results.add(Result.failure<Unit>(IOException("Invalid LAN command")))
+                        continue
+                    }
+                    val call = LanCall(index, command, Network.tick, generation)
+                    sequence++
+                    call.id = sequence
+                    if (submit(nic, pid, call, call.initial())) {
+                        // Reserve the input position. Every failure replaces this
+                        // result, including a daemon exit while the slot is live.
+                        results.add(Result.success(Unit))
+                        active.add(call)
+                    } else {
+                        results.add(Result.failure<Unit>(IOException("Network service busy")))
+                        // Give queued replies a turn before spending another four
+                        // ticks retrying a full daemon mailbox.
+                        if (active.size > 0) break
+                    }
                 }
-                if (accepted) {
-                    call.deliverySubmitted = op != NetProtocol.RESOLVE
-                    waiting++
-                } else call.failure = IOException("Network service busy")
-            }
-            var remaining = if (resolving) 128 else Lan.LIFETIME + 16
-            while (waiting > 0) {
-                if (remaining <= 0) throw IOException("Network service timeout")
-                try {
-                    remaining = Network.awaitMessage(remaining, pid)
-                } catch (interrupted: IOException) {
-                    if (resolving) throw interrupted
-                    generation = rejoin(nic, start, generation, interrupted)
-                    remaining = Lan.LIFETIME + 16 - (Network.tick - start).toInt()
-                    continue
+                if (active.size == 0) break
+                val oldest = active[0]
+                val elapsed = Network.tick - oldest.start
+                if (elapsed < 0L) throw IOException("Network clock changed")
+                var remaining = 0
+                if (elapsed >= Lan.LIFETIME + 16) {
+                    remaining = -1
+                } else if (active.size == Lan.RESOLVE_LIMIT || results.size == commands.size) {
+                    try {
+                        remaining = Network.awaitMessage(Lan.LIFETIME + 16 - elapsed.toInt(), pid)
+                    } catch (interrupted: IOException) {
+                        // An older command expiring during unload must not cancel newer ones.
+                        generation = rejoin(nic, active[active.size - 1].start, generation, interrupted)
+                        continue
+                    }
                 }
                 if (remaining == -2) throw IOException("Network service stopped")
-                if (remaining < 0) throw IOException("Network service timeout")
+                if (remaining < 0) {
+                    results[oldest.index] = oldest.failure(IOException("Network service timeout"))
+                    active.removeAt(0)
+                    continue
+                }
                 val message = pollFrom(pid)
                 if (Process.isStopping || Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
                 if (message == null) continue
                 val b = message.payload()
                 if (!NetProtocol.valid(b)) continue
-                val index = Wire.get32(b, 3) - first
-                if (index !in 0 until calls.size) continue
-                val call = calls[index]
-                if (call.failure != null || call.response != null) continue
+                val id = Wire.get32(b, 3)
+                var slot = 0
+                while (slot < active.size && active[slot].id != id) slot++
+                if (slot == active.size) continue
+                val call = active[slot]
+                if (!call.matches(b)) continue
                 try {
-                    val code = b[2].toInt()
-                    if (code == NetProtocol.ERROR && Wire.get32(b, 7) == 0) {
-                        // netd rejected the command before admission to its outgoing queue.
-                        call.deliverySubmitted = false
-                    } else if (call.deliverySubmitted && (code == NetProtocol.DELIVER || code == NetProtocol.ERROR)) {
-                        if (NetProtocol.longValue(b) != start || Wire.get32(b, 7) <= 0) continue
-                        if (call.op == NetProtocol.DELIVER &&
-                            (Wire.get32(b, 7) != call.binding || Wire.get32(b, 13) != call.address)) continue
+                    if (call.resolving) {
+                        checkedReply(b, NetProtocol.RESOLVE)
+                        sequence++
+                        call.id = sequence
+                        val packet = call.resolved(b)
+                        if (submit(nic, pid, call, packet)) continue
+                        throw IOException("Network service busy")
                     }
-                    val expected = if (call.op == NetProtocol.DISPATCH) NetProtocol.DELIVER else call.op
-                    call.response = checkedReply(b, expected)
+                    reply = checkedReply(b, NetProtocol.DELIVER)
                 } catch (failure: IOException) {
-                    call.failure = failure
+                    results[call.index] = call.failure(failure)
                 }
-                waiting--
+                active.removeAt(slot)
             }
         } catch (failure: IOException) {
-            for (call in calls) {
-                if (call.failure == null && call.response == null) call.failure = failure
-            }
+            for (call in active) results[call.index] = call.failure(failure)
+            while (results.size < commands.size) results.add(Result.failure<Unit>(failure))
         } finally {
             busy = false
         }
+        return reply
     }
 
     private fun checkedReply(b: ByteArray, op: Int): ByteArray {
