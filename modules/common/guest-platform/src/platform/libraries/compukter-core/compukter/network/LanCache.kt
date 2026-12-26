@@ -26,7 +26,7 @@ private class Resolved(
     val token: Int,
     val created: Long,
 ) {
-    var until = created + 60L
+    var until = created + 200L
     var confirmed = -1L
     var next: Resolved? = null
 

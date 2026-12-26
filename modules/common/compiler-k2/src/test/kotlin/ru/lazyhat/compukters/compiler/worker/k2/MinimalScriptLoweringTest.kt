@@ -13435,9 +13435,16 @@ class MinimalScriptLoweringTest {
                                 while (Process.status(child) == -1) Tasks.sleepTicks(1)
                                 check(Process.status(child) == 0)
                                 check(Messages.resolveHost("station") == 0x0a000002)
-                                Tasks.sleepTicks(65)
+                                Tasks.sleepTicks(180)
+                                val warm = Network.tick
                                 check(Messages.resolveHost("station") == 0x0a000002)
-                            } else Tasks.sleepTicks(200)
+                                check(Network.tick - warm < 32)
+                                // A hit must not restart the original 200-tick lifetime.
+                                Tasks.sleepTicks(25)
+                                val cold = Network.tick
+                                check(Messages.resolveHost("station") == 0x0a000002)
+                                check(Network.tick - cold >= 32)
+                            } else Tasks.sleepTicks(360)
                             check(Process.terminate(daemon))
                             while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
                             check(Process.status(daemon) == 0)
@@ -13469,7 +13476,7 @@ class MinimalScriptLoweringTest {
                                 check(Messages.resolveHost("station") == 0x0a000002)
                                 Messages.send("station/jobs", "first")
                                 check(Messages.request("status", "ready").text() == "yes")
-                                Tasks.sleepTicks(65)
+                                Tasks.sleepTicks(205)
                                 val warm = Network.tick
                                 Messages.send("station/jobs", "second")
                                 check(Messages.request("status", "ready").text() == "yes")
@@ -13484,7 +13491,7 @@ class MinimalScriptLoweringTest {
                                 val status = Messages.open("status")
                                 check(jobs.receive(180)!!.text() == "first")
                                 status.receive(100)!!.reply("yes")
-                                check(jobs.receive(180)!!.text() == "second")
+                                check(jobs.receive(340)!!.text() == "second")
                                 status.receive(100)!!.reply("yes")
                                 check(jobs.receive(100)!!.text() == "close")
                                 Tasks.sleepTicks(10)
@@ -13544,7 +13551,7 @@ class MinimalScriptLoweringTest {
                                 check(Network.tick - warm < 32)
                                 Tasks.sleepTicks(12)
                                 Messages.send("storage", "rebound")
-                                Tasks.sleepTicks(65)
+                                Tasks.sleepTicks(205)
                                 try {
                                     Messages.resolveHost("warehouse")
                                     error("expired host")
