@@ -165,7 +165,15 @@ public class IpStack(public val nic: Int) {
         val target = Wire.get32(b, 17)
         if (op != 1 && op != 2) return
         if (probing != 0 && (source == probing || (source == 0 && target == probing && peer < mac))) collision = true
-        if (op == 1 && local != 0 && target == local) arp(2, local, source, peer)
+        if (op == 1 && local != 0 && target == local) {
+            try {
+                arp(2, local, source, peer)
+            } catch (failure: IOException) {
+                // A lost reply can be probed again. Preserve bindings on a live
+                // link and still check for a conflicting address below.
+                checkLink()
+            }
+        }
         if (source != 0 && source == local && peer != mac && peer < mac && probing == 0) {
             local = 0
             reset()

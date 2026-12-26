@@ -13508,6 +13508,55 @@ class MinimalScriptLoweringTest {
                             check(Process.status(pid) == 0)
                         }
                         """.trimIndent(),
+                    "netd-pressure" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.IpStack
+                        import compukter.network.Network
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        private fun waitUntil(tick: Long) {
+                            val left = tick - Network.tick
+                            if (left > 0L) Tasks.sleepTicks(left.toInt())
+                        }
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            if (id == 1) {
+                                FileSystem.createDirectories(Path("/etc"))
+                                FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0.1/24")
+                                val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                                check(pid > 0)
+                                while (Ipc.lookup("system.netd") != pid) {
+                                    check(Process.status(pid) == -1)
+                                    Tasks.sleepTicks(1)
+                                }
+                                val socket = Sockets().bind(0, 7171)
+                                check(Network.tick < 80L)
+                                val packet = socket.receive(250) ?: error("No datagram after ARP burst")
+                                check(packet.source == 0x0a000002 && packet.payload[0].toInt() == 77)
+                                check(Process.terminate(pid))
+                                while (Process.status(pid) == -1) Tasks.sleepTicks(1)
+                                check(Process.status(pid) == 0)
+                            } else {
+                                // Fill the copy allowance while the reply to the first probe is pending.
+                                if (id <= 34) {
+                                    waitUntil(if (id == 2) 80L else 81L)
+                                    Network.flood(0, byteArrayOf(8, 6, 1, 10, 0, 0, id.toByte(), 10, 0, 0, 1))
+                                }
+                                waitUntil(150L)
+                                if (id == 2) {
+                                    val peer = IpStack(0)
+                                    peer.configure(0x0a000002, 24, 0, 0)
+                                    peer.bind(7172).send(-1, 7171, byteArrayOf(77))
+                                }
+                            }
+                        }
+                        """.trimIndent(),
                     "netd-interrupt" to
                         """
                         import compukter.io.IOException

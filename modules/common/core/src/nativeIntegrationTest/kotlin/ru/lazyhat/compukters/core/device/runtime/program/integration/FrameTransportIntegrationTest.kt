@@ -57,6 +57,14 @@ import kotlin.test.assertSame
 
 class FrameTransportIntegrationTest {
     @Test
+    fun `netd keeps a bound UDP socket after ARP reply capacity is exhausted`(
+        @TempDir temp: Path,
+    ) {
+        // 32 simultaneous floods to 128 peers exhaust 4096 copies in one tick.
+        runNetworkPair(temp, false, List(129) { "pressure" })
+    }
+
+    @Test
     fun `netd wait interruptions reach Guest IO handlers with their original cause`() {
         installFfmRuntime()
         VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
