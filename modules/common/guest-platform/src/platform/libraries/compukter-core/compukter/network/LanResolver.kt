@@ -120,7 +120,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         }
         sequence++
         val query = Lookup(key, sequence, now)
-        if (net.nic == 2) send(query) else schedule(query, now)
+        if (net.nic == 2) query.sendAt = now else schedule(query, now)
         query.callers.add(request)
         pending.add(query)
     }
@@ -204,13 +204,17 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         if (pending.size == 0) return
         val now = Network.tick
         var next: Lookup? = null
+        // Radio serializes each probe and reply on the same channel. Allow
+        // queued probes more time, keeping 32 ticks of the command lifetime
+        // for data and confirmation. Uncontended rounds still take 16 each.
+        val queueLimit = if (net.nic == 2) Lan.LIFETIME - 32 else 64
         var i = 0
         while (i < pending.size) {
             val query = pending[i]
-            // A queued wired transmission may still be waiting for its turn.
-            // Do not skip its round merely because earlier broadcasts took time.
-            val direct = net.nic != 2 && !query.shared
-            val overdue = direct && now >= query.start + 64L
+            // A queued lookup keeps its turn even if the round deadline passes.
+            // Shared discoveries still use a fixed 32-tick observation mask.
+            val direct = !query.shared
+            val overdue = direct && now >= query.start + queueLimit
             if (overdue && (!query.second || query.sendAt >= 0L)) query.stale = true
             if (now >= query.end && (!direct || query.sendAt < 0L || overdue)) {
                 if (!query.second && !query.ambiguous && !query.stale && (direct || now < query.start + 32L)) {
@@ -225,15 +229,14 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                 }
             }
             if (query.sendAt >= 0L && now >= query.sendAt) {
-                if (net.nic == 2) attempt(query)
-                else if (next == null || query.sendAt < next.sendAt) next = query
+                if (next == null || query.sendAt < next.sendAt) next = query
             }
             i++
         }
         // A broadcast suspends until emission. Pick the oldest due transmission
         // and let the next turn drain replies before another broadcast.
         val ready = next ?: return
-        if (pending.size > 1 && !ready.shared && batch(ready)) return
+        if (net.nic != 2 && pending.size > 1 && !ready.shared && batch(ready)) return
         attempt(ready)
         if (!ready.shared) listen(ready, Network.tick + 4L)
     }

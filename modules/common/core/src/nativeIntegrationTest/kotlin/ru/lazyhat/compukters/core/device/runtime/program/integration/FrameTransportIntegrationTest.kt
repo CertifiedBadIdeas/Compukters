@@ -193,6 +193,13 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `radio dispatch drains receipts and discovery replies while refilling the command window`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(25) { "radio-window" }, wireless = true)
+    }
+
+    @Test
     fun `cold find scales across simultaneous wired clients`(
         @TempDir temp: Path,
     ) {
@@ -345,7 +352,10 @@ class FrameTransportIntegrationTest {
                         val cables = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, i + 2L, i + 3L) }
                         val radios =
                             machines.mapIndexed { i, machine ->
-                                FleetNetworkPort(machine, 1, i + 1L, directional = true, index = 2, radio = RadioPosition(1, i * 16, 0, 0))
+                                // Keep the entire fleet in one collision domain.
+                                val spacing = if (machines.size == 2) 16 else 4
+                                val position = RadioPosition(1, i % 5 * spacing, 0, i / 5 * spacing)
+                                FleetNetworkPort(machine, 1, i + 1L, directional = true, index = 2, radio = position)
                             }
                         network.configure(cables + radios)
                     } else if (roles.last() == "relay" || roles.last() == "reply-relay") {

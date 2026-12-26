@@ -67,7 +67,7 @@ internal class LinkProtocols {
     private fun release(index: Int) {
         val c = clients.removeAt(index)
         c.socket.close()
-        if (c.service.isNotEmpty()) directory?.invalidatePeers()
+        if (c.service.isNotEmpty()) directory?.invalidatePeers(registering = false)
         if (c.waiting) problem(c.owner, c.request, "Socket disconnected")
     }
 
@@ -133,7 +133,7 @@ internal class LinkProtocols {
             val token = nextHandle++
             if (Ipc.send(pid, NetProtocol.packet(op, id, token, local, 0, empty))) {
                 clients.add(Binding(pid, token, socket, service))
-                if (service.isNotEmpty()) directory?.invalidatePeers()
+                if (service.isNotEmpty()) directory?.invalidatePeers(registering = true)
             } else socket.close()
             return
         }
@@ -187,7 +187,7 @@ internal class LinkProtocols {
             val pid = message.sender
             val id = Wire.get32(b, 3)
             if (b[2].toInt() == NetProtocol.RENAMED) {
-                directory?.invalidatePeers()
+                directory?.invalidatePeers(registering = false)
                 continue
             }
             if (net == null) {
@@ -273,12 +273,22 @@ internal class LinkProtocols {
         while (i < clients.size) {
             if (Process.status(clients[i].owner) != -1) release(i) else i++
         }
-        directory!!.delivery.receive()
-        directory!!.progress()
+        val lan = directory!!
+        if (net.nic == 2) {
+            // A radio write suspends until emission. Even a timer or IPC wake can
+            // have replies waiting behind it. Consume each frame before reading
+            // another, and bound the drain so local calls and timers still run.
+            for (i in 0 until 8) {
+                if (Process.isStopping || !net.pump(0, false)) break
+                lan.receive()
+            }
+        } else lan.receive()
+        lan.progress()
         dispatch(net, batch)
-        directory!!.delivery.progress()
+        if (net.nic == 2) lan.resolver.progress()
+        lan.delivery.progress()
         progressEchoes(net)
-        directory!!.announce()
+        lan.announce(force = false)
         for (c in clients) {
             if (c.waiting) {
                 try {

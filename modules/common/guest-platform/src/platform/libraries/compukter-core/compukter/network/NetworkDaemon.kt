@@ -88,37 +88,43 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         return net
     }
 
+    private fun wiredTurn(net: IpStack, read: Boolean) {
+        // A local reply or receive can wake the worker while its port
+        // is unwatched. Poll wired input in that turn too, keeping the
+        // same limits of eight local calls and eight frames.
+        var remaining = pending.size - work.size
+        val local = work.size > 0
+        if (read && !local) net.pump(0) else net.checkLink()
+        protocols.progressLink(net, work)
+        work.clear()
+        if (read || local) {
+            val consumed = if (local) 0 else 1
+            for (i in consumed until 8) {
+                if (Process.isStopping) break
+                while (remaining > 0 && pending[head] != null) {
+                    net.checkLink()
+                    takePending(remaining)
+                    remaining -= work.size
+                    protocols.progressLink(net, work)
+                    work.clear()
+                }
+                if (i > 0 && pending[head] != null) break
+                if (!net.pump(0, false)) break
+                protocols.progressLink(net, work)
+            }
+        }
+        protocols.finishWiredLookups()
+    }
+
     // The coordinator and the worker never enter a turn concurrently.
     private fun turn(read: Boolean) {
         try {
             val net = stack ?: open()
-            // A local reply or receive can wake the worker while its port
-            // is unwatched. Poll wired input in that turn too, keeping the
-            // same limits of eight local calls and eight frames.
-            var remaining = pending.size - work.size
-            val local = work.size > 0
-            if (read && !local) net.pump(0) else net.checkLink()
-            protocols.progressLink(net, work)
-            work.clear()
-            if (read || (local && nic != 2)) {
-                val consumed = if (local) 0 else 1
-                for (i in consumed until 8) {
-                    if (Process.isStopping) break
-                    while (nic != 2 && remaining > 0 && pending[head] != null) {
-                        net.checkLink()
-                        takePending(remaining)
-                        remaining -= work.size
-                        protocols.progressLink(net, work)
-                        work.clear()
-                    }
-                    if (i > 0 && pending[head] != null) break
-                    if (!net.pump(0, false)) break
-                    val reliable = net.message != null
-                    protocols.progressLink(net, work)
-                    if (reliable && nic == 2) break
-                }
-            }
-            if (nic != 2) protocols.finishWiredLookups()
+            if (nic == 2) {
+                net.checkLink()
+                protocols.progressLink(net, work)
+                work.clear()
+            } else wiredTurn(net, read)
             due = protocols.nextDeadline(net)
         } catch (failure: IOException) {
             val current = Network.generation(nic)

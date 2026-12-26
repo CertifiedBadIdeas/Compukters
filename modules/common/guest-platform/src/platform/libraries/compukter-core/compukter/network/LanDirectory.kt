@@ -148,12 +148,16 @@ internal class ScanRequest(
     }
 }
 
-/** Per-link snapshot. No timer or broadcast when nobody is looking for peers. */
+/** Per-link discovery, service announcements and confirmed delivery. */
 internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
     private val control = net.bind(Lan.PORT)
     val resolver = LanResolver(control, net)
     val delivery = ReliableMessages(net, clients, resolver.cache)
-    val deadline: Long get() = delivery.nextDeadline(resolver.nextDeadline(scanDeadline))
+    val deadline: Long get() {
+        val due = delivery.nextDeadline(resolver.nextDeadline(scanDeadline))
+        if (announceAt >= 0L && (due < 0L || announceAt < due)) return announceAt
+        return due
+    }
     private val waiting = ArrayList<ScanRequest>()
     private val peers = ArrayList<Long>()
     private var records = ""
@@ -161,7 +165,9 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     private var expires = 0L
     private var transaction = 0
     private var retry = false
-    private var changed = false
+    private var announceAt = -1L
+    private var firstBind = true
+    private var startupHints = 0
     private var stale = false
     private var scanDeadline = -1L
 
@@ -179,15 +185,23 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         return hostname
     }
 
-    fun invalidatePeers() {
+    // Distinct bits of the same stable rank spread even consecutive MACs.
+    private fun radioRank(): Int = (net.mac xor (net.mac ushr 32)).toInt() * 1640531527
+
+    fun invalidatePeers(registering: Boolean) {
         nameUntil = -1L
-        changed = true
+        // Every radio that boots into the same channel may bind in the same
+        // tick. Spread only the first registration. Later changes are urgent.
+        if (registering && firstBind && net.nic == 2) {
+            announceAt = Network.tick + (radioRank() ushr 28)
+        } else announceAt = 0L
+        firstBind = false
     }
 
     // Coalesce local registration and name changes from the same dispatch batch.
-    fun announce() {
-        if (!changed) return
-        changed = false
+    fun announce(force: Boolean) {
+        if (announceAt < 0L || (!force && Network.tick < announceAt)) return
+        announceAt = -1L
         try {
             control.send(-1, Lan.PORT, Lan.frame(Lan.CHANGED, 0, ByteArray(0)))
         } catch (failure: IOException) {
@@ -226,6 +240,8 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     }
 
     private fun reply(d: Datagram, kind: Int, id: Int, text: String) {
+        // Never let our delayed change invalidate the record we just supplied.
+        if (announceAt > 0L && (kind == Lan.FOUND || kind == Lan.RESPONSE)) announce(true)
         // Reply directly on the incoming link. Blocking on ARP would stall unrelated sockets.
         val packet = control.encode(d.port, Lan.frame(kind, id, encodeUtf8(text, "LAN")))
         Network.unicast(net.nic, d.peer, Ipv4.encode(net.address, d.source, 17, 1, packet))
@@ -318,6 +334,12 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         if (kind == Lan.CHANGED && b.size == 8 && d.port == Lan.PORT) {
             expires = 0L
             resolver.changed(d.peer)
+            // Hearing two other registrations while waiting indicates a burst.
+            // Back off once, without extending the delay on subsequent traffic.
+            if (announceAt > 0L && startupHints < 2) {
+                startupHints++
+                if (startupHints == 2) announceAt += (radioRank() ushr 20) and 255
+            }
             if (waiting.size > 0) {
                 for (peer in peers) if (peer == d.peer) stale = true
             }
@@ -355,7 +377,8 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         }
     }
 
-    fun progress() {
+    fun receive() {
+        delivery.receive()
         val d = control.poll()
         if (d != null) {
             try {
@@ -364,7 +387,9 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
                 // A failed best-effort reply must not disconnect local clients.
             }
         }
-        if (net.nic == 2) resolver.progress()
+    }
+
+    fun progress() {
         if (scanDeadline >= 0L && Network.tick >= scanDeadline) {
             // A second round covers late responders. Keep the transaction and deduplicate by MAC.
             if (retry && !stale && !overflow && Network.tick < scanDeadline + 16) {

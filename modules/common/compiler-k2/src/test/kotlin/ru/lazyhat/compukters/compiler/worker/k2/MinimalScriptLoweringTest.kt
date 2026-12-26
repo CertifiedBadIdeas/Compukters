@@ -13652,6 +13652,48 @@ class MinimalScriptLoweringTest {
                             check(Process.status(daemon) == 0)
                         }
                         """.trimIndent(),
+                    "netd-radio-window" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.*
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            Network.tuneRadio(7)
+                            val id = Network.mac(2).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd2.conf"), "static 10.0.0." + id + "/24")
+                            Messages.setName("node-" + id)
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(90)
+                                val commands = ArrayList<LanCommand>()
+                                for (i in 2..25) commands.add(LanCommand.text("node-" + i + "/jobs", "job-" + i))
+                                commands.add(LanCommand.text("absent/jobs", "never"))
+                                val results = Messages.sendAll(commands)
+                                check(results.size == 25)
+                                for (i in 0 until 24) results[i].getOrThrow()
+                                check(results[24].exceptionOrNull()?.message == "Computer not found")
+                            } else {
+                                val jobs = Messages.open("jobs")
+                                check(jobs.receive(500)!!.text() == "job-" + id)
+                                // Keep the service registered through the remaining lookups.
+                                check(jobs.receive(180) == null)
+                                jobs.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-full" to fullInbox(false),
                     "netd-large" to fullInbox(true),
                     "netd-cache-client" to

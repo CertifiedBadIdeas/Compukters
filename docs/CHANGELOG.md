@@ -23,7 +23,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   keeps its turn for the next tick.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
-- Guest core 13.11.16 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.17 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.
@@ -37,7 +37,11 @@ headings so this page has one stable URL that can be shared outside the reposito
   sends its cached reply. A successful `reply()` confirms the local commit only.
 - `Messages.sendAll` and `MessageClient.sendAll` keep up to eight commands in flight.
   Each completion frees a slot for the next command. A slow service can no longer
-  hold up a whole group. Results report queue admission in input order. On cables,
+  hold up a whole group. Results report queue admission in input order. On radio,
+  the daemon drains incoming replies before checking discovery deadlines and
+  retrying commands. Queued lookups get a chance to transmit in each round.
+  Radios stagger their first service announcements during simultaneous startup.
+  A direct lookup can still reach a service while its announcement is pending. On cables,
   the sender can start looking up upcoming `host/service` names before their
   commands enter the window. One wired discovery frame can look up the same
   service on up to eight computers. Upgrade all daemons on the cable together
