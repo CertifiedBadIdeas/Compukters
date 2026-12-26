@@ -14,7 +14,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 ## 0.8.0 — In development
 
 - Programs with several active tasks can keep using the rest of the tick after
-  the VM answers a pending local call. This reduces delays in busy services such as `netd`.
+  the VM answers a pending local call. A program can also keep running after checking
+  a process ID, status or endpoint if no other process is ready. This reduces delays
+  in busy services such as `netd`.
 - Guest core 13.11.5 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
