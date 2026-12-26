@@ -30,20 +30,44 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
     private var stack: IpStack? = null
     private var generation = 0L
     private var retry = -1L
-    private var pending = ArrayList<ByteArray>()
+    // Only the coordinator writes the tail. While busy, only this link's
+    // worker consumes the head, even across a suspended frame write.
+    private val pending = arrayOfNulls<ByteArray>(8)
+    private var head = 0
+    private var tail = 0
     private var started = false
     private var busy = false
     private var requested = false
     private var retryWake = -1L
     private var finished = false
     private var readFrame = false
-    private var work = ArrayList<ByteArray>()
+    private val work = ArrayList<ByteArray>()
     private var due = -1L
     private val protocols = LinkProtocols()
 
     fun enqueue(message: Message, id: Int) {
-        if (pending.size < 8) pending.add(message.data)
-        else protocols.problem(message.sender, id, "Network service busy")
+        if (pending[tail] != null) {
+            protocols.problem(message.sender, id, "Network service busy")
+            return
+        }
+        pending[tail] = message.data
+        tail = (tail + 1) % pending.size
+    }
+
+    // Consume only into an empty batch. Each message belongs to one turn.
+    private fun takePending(limit: Int) {
+        while (work.size < limit) {
+            val message = pending[head] ?: return
+            work.add(message)
+            pending[head] = null
+            head = (head + 1) % pending.size
+        }
+    }
+
+    private fun rejectPending() {
+        takePending(pending.size)
+        protocols.dispatch(null, work)
+        work.clear()
     }
 
     private fun disconnect(reconnect: Boolean) {
@@ -66,27 +90,33 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
 
     // Only this task can read or mutate the active stack. Blocking transmission
     // and address acquisition suspend this link independently of other links.
-    private fun turn(batch: ArrayList<ByteArray>, read: Boolean) {
+    private fun turn(read: Boolean) {
         try {
             val net = stack ?: open()
-            // Dispatch local calls (especially a handler's reply) before a blocking
-            // write for another incoming request. Still read at least one ready frame.
-            val local = batch.size > 0
+            // A wired service can reply during the receipt write, then wait
+            // for its next request during the reply write. Drain those calls
+            // within the same eight-call budget, alongside at most eight frames.
+            var remaining = pending.size - work.size
+            val local = work.size > 0
             if (read && !local) net.pump(0) else net.checkLink()
-            protocols.progressLink(net, batch)
-            // Drain a bounded burst without a coordinator handoff per frame.
-            // Never replay the IPC batch or keep queued local work waiting.
+            protocols.progressLink(net, work)
+            work.clear()
             if (read) {
-                batch.clear()
                 val consumed = if (local) 0 else 1
                 for (i in consumed until 8) {
-                    if (i > 0 && pending.size != 0) break
-                    if (Process.isStopping || !net.pump(0, false)) break
-                    // Yield after one additional reliable frame so the handler
-                    // can drain the inbox even when the link is saturated.
+                    if (Process.isStopping) break
+                    while (nic != 2 && remaining > 0 && pending[head] != null) {
+                        net.checkLink()
+                        takePending(remaining)
+                        remaining -= work.size
+                        protocols.progressLink(net, work)
+                        work.clear()
+                    }
+                    if (i > 0 && pending[head] != null) break
+                    if (!net.pump(0, false)) break
                     val reliable = net.message != null
-                    protocols.progressLink(net, batch)
-                    if (reliable) break
+                    protocols.progressLink(net, work)
+                    if (reliable && nic == 2) break
                 }
             }
             due = protocols.nextDeadline(net)
@@ -94,7 +124,8 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             val current = Network.generation(nic)
             disconnect(current != 0L && current != generation)
             generation = current
-            protocols.dispatch(null, batch)
+            protocols.dispatch(null, work)
+            work.clear()
             retry = Network.tick + 10L
             due = retry
             if (!Process.isStopping) println(failure.message ?: "Network offline")
@@ -109,8 +140,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         while (!Process.isStopping) {
             if (requested) {
                 requested = false
-                turn(work, readFrame)
-                work.clear()
+                turn(readFrame)
                 finished = true
                 Ipc.send(Process.pid, byteArrayOf(0))
             } else {
@@ -147,8 +177,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             }
         }
         if (generation == 0L || now < retry) {
-            protocols.dispatch(null, pending)
-            pending.clear()
+            rejectPending()
             // An unread frame during backoff would otherwise wake us continuously.
             if (now < retry) events.unwatch(nic)
             return due
@@ -158,15 +187,12 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
             generation = events.watch(nic)
             if (generation == 0L) {
                 disconnect(false)
-                protocols.dispatch(null, pending)
-                pending.clear()
+                rejectPending()
                 return -1L
             }
         }
-        if (stack == null || read || pending.size > 0 || (due >= 0L && due <= now)) {
-            val empty = work
-            work = pending
-            pending = empty
+        if (stack == null || read || pending[head] != null || (due >= 0L && due <= now)) {
+            takePending(pending.size)
             events.unwatch(nic)
             readFrame = read
             finished = false

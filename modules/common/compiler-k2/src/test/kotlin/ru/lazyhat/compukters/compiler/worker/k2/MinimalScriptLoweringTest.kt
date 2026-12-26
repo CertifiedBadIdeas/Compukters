@@ -12736,6 +12736,7 @@ class MinimalScriptLoweringTest {
         miners: Int,
         burst: Boolean,
         hold: Boolean = false,
+        retry: Boolean = true,
     ): String =
         """
         import compukter.concurrent.Tasks
@@ -12761,6 +12762,7 @@ class MinimalScriptLoweringTest {
             val miners = $miners
             val burst = $burst
             val hold = $hold
+            val retry = $retry
             val id = Network.mac(0).toInt()
             FileSystem.createDirectories(Path("/etc"))
             FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
@@ -12799,6 +12801,7 @@ class MinimalScriptLoweringTest {
                     } catch (failure: IOException) {
                         if (!burst || hold || failure.message != "Expired request") throw failure
                     }
+                    if (!retry && count == miners) break
                     if (hold && count == 4) Tasks.sleepTicks(300)
                 }
                 if (hold && count < 33) error("Only " + count + " requests admitted")
@@ -12812,6 +12815,7 @@ class MinimalScriptLoweringTest {
                         requestJob(id)
                         done = true
                     } catch (failure: IOException) {
+                        if (!retry) throw failure
                         // This handler is idempotent for a given miner.
                     }
                 }
@@ -12971,6 +12975,7 @@ class MinimalScriptLoweringTest {
                     "netd-lookup" to coldLookup(false),
                     "netd-mixed" to coldLookup(true),
                     "netd-hold" to jobRequests(48, burst = true, hold = true),
+                    "netd-wave" to jobRequests(16, burst = true, retry = false),
                     "netd-burst" to jobRequests(128, true),
                     "netd-paced" to jobRequests(128, false),
                     "netd-dispatch" to

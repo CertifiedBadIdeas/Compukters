@@ -32,6 +32,16 @@ internal class Binding(val owner: Int, val handle: Int, val socket: UdpSocket, v
     var destination = 0
     var outbound: ByteArray? = null
     var probeAt = 0L
+
+    fun deliverQueued(): Boolean {
+        if (!waiting || outbound != null) return false
+        val d = socket.peek() ?: return false
+        val reply = NetProtocol.packet(NetProtocol.RECEIVE, request, handle, d.port, d.source, d.payload)
+        NetProtocol.putLong(reply, d.peer)
+        if (Ipc.send(owner, reply)) socket.poll()
+        waiting = false
+        return true
+    }
 }
 
 /** Per-interface UDP bindings, ICMP transactions and LAN discovery. */
@@ -133,8 +143,14 @@ internal class LinkProtocols {
                 if (c.waiting) throw IOException("Socket busy")
                 if (op == NetProtocol.REPLY) {
                     if (c.service.isEmpty()) throw IOException("Not a service")
-                    directory!!.delivery.reply(handle, Wire.get32(b, 13), port, NetProtocol.payload(b))
-                    Ipc.send(pid, NetProtocol.packet(op, id, handle, 0, 0, empty))
+                    val delivery = directory!!.delivery
+                    val receipt = delivery.commitReply(handle, Wire.get32(b, 13), port, NetProtocol.payload(b))
+                    // reply() promises a local commit. The handler can start
+                    // its next receive while the cached reply is in flight.
+                    val committed = NetProtocol.packet(op, id, handle, 0, 0, empty)
+                    if (net.nic != 2) Ipc.send(pid, committed)
+                    delivery.sendReply(receipt)
+                    if (net.nic == 2) Ipc.send(pid, committed)
                     return
                 }
                 val now = Network.tick
@@ -188,12 +204,8 @@ internal class LinkProtocols {
             if (!net.trySend(c.destination, 17, out, probe, 64)) return
             Ipc.send(c.owner, NetProtocol.packet(NetProtocol.SEND, c.request, c.handle, 0, 0, ByteArray(0)))
         } else {
-            val d = c.socket.peek()
-            if (d != null) {
-                val reply = NetProtocol.packet(NetProtocol.RECEIVE, c.request, c.handle, d.port, d.source, d.payload)
-                NetProtocol.putLong(reply, d.peer)
-                if (Ipc.send(c.owner, reply)) c.socket.poll()
-            } else if (now >= c.deadline) {
+            if (c.deliverQueued()) return
+            if (now >= c.deadline) {
                 Ipc.send(c.owner, NetProtocol.packet(NetProtocol.TIMEOUT, c.request, c.handle, 0, 0, ByteArray(0)))
             } else return
         }

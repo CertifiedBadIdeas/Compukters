@@ -191,6 +191,15 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `a full wired inbox of simultaneous requests gets distinct replies without application retries`(
+        @TempDir temp: Path,
+    ) {
+        // Exercise repeated receive/reply handoffs and closing the service
+        // immediately after the final local reply commit.
+        runNetworkPair(temp, false, List(17) { "wave" })
+    }
+
+    @Test
     fun `128 miners recover from simultaneous cold requests with one staggered retry each`(
         @TempDir temp: Path,
     ) {

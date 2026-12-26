@@ -62,7 +62,7 @@ private class Delivery(
     }
 }
 
-private class Receipt(
+internal class Receipt(
     val peer: Long,
     private val ip: Int,
     private val token: Int,
@@ -118,17 +118,20 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
     private var replyBytes = 0
     private var expiry = -1L
 
-    fun reply(handle: Int, ticket: Int, kind: Int, data: ByteArray) {
+    fun commitReply(handle: Int, ticket: Int, kind: Int, data: ByteArray): Receipt {
         if (!Lan.isReply(kind) || data.size > 4050) throw IOException("Invalid reply")
         for (r in receipts) {
             if (r.owns(token(handle), ticket) && !r.expired(Network.tick.toInt())) {
                 val packet = r.reply(net, kind, data)
                 replyBytes -= maxReply - packet.size
-                transmit(r.peer, packet)
-                return
+                return r
             }
         }
         throw IOException("Expired request")
+    }
+
+    fun sendReply(receipt: Receipt) {
+        transmit(receipt.peer, receipt.cachedReply()!!)
     }
 
     fun token(handle: Int): Int = ((epoch + handle) and 1073741823) + 1
@@ -263,6 +266,9 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
                 nextTicket = ticket
                 replyBytes += maxReply
                 expiry = receipt.deadline(Network.tick, expiry)
+                // Admission is committed. Let a waiting service prepare its
+                // answer while the worker is suspended sending the receipt.
+                if (net.nic != 2) c.deliverQueued()
             }
             return true
         }
