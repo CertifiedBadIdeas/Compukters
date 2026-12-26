@@ -11603,6 +11603,37 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `direct integral membership lowers to scalar comparisons without range calls`() =
+        withAdapter { adapter ->
+            val source =
+                """
+                import kotlin.ranges.*
+
+                fun closed(x: Int, low: Int, high: Int): Boolean = x in low..high
+                fun open(x: Long): Boolean = x !in -1L..<20L
+                fun narrow(x: Int): Boolean = x in 1.toByte() until 4.toShort()
+                fun unsigned(x: UInt): Boolean = x in 0u..10u
+                fun wide(x: ULong): Boolean = x in 0u..<10uL
+                fun letter(x: Char): Boolean = x in 'a'..'z'
+                fun main() {
+                    require(closed(2, 1, 2) && open(20L) && narrow(2))
+                    require(unsigned(5u) && wide(1uL) && letter('a'))
+                }
+                """.trimIndent()
+            val result = adapter.compile(request(source))
+            val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+            val app = ArtifactReader.read(bytes).modules.single { it.kind == ModuleKind.APPLICATION }
+            for (name in listOf("closed", "open", "narrow", "unsigned", "wide", "letter")) {
+                val function = app.functions.single { app.strings[it.name.value.toInt()].toString() == name }
+                val start = function.firstBlock.value.toInt()
+                val code = app.blocks.subList(start, start + function.blockCount.toInt()).flatMap(Block::instructions)
+                assertTrue(code.any { it is Instruction.LessOrEqual }, "$name: $code")
+                val calls = code.filter { it is Instruction.Call || it is Instruction.CallVirtual || it is Instruction.NewObject }
+                assertTrue(calls.isEmpty(), "$name: $calls")
+            }
+        }
+
+    @Test
     fun `primitive ranges preserve bounds steps termination and floating membership`() =
         withAdapter { adapter ->
             val source =
@@ -11723,7 +11754,42 @@ class MinimalScriptLoweringTest {
                     require(0.5f in open && !(1.0f in open) && !(Float.NaN in open))
                     require((-0.0f..0.0f).contains(0.0f))
                 }
-                fun main() { longs(); unsigned(); charactersAndNarrow(); storedAndFloating() }
+                class Tracker {
+                    var order = 0
+                    fun mark(value: Int): Int {
+                        order = order * 10 + value
+                        return value
+                    }
+                }
+                class Custom {
+                    operator fun rangeTo(other: Custom): IntRange = 7..9
+                    operator fun contains(value: Int): Boolean = value == 12
+                }
+                fun membership() {
+                    val tracker = Tracker()
+                    require(tracker.mark(2) in tracker.mark(1)..tracker.mark(3))
+                    require(tracker.order == 132)
+                    tracker.order = 0
+                    require(tracker.mark(4) !in tracker.mark(3)..<tracker.mark(1))
+                    require(tracker.order == 314)
+                    var low = 1
+                    require(1 in low..low++)
+                    require(low == 2)
+                    require(Int.MAX_VALUE in Int.MAX_VALUE..Int.MAX_VALUE)
+                    require(Int.MIN_VALUE !in Int.MIN_VALUE until Int.MIN_VALUE)
+                    require(0 !in 3..1)
+                    require(0L in (-1).toByte()..<Long.MAX_VALUE)
+                    require(Long.MIN_VALUE !in Long.MIN_VALUE..<Long.MIN_VALUE)
+                    require(UInt.MAX_VALUE !in 0u until UInt.MAX_VALUE)
+                    require(0uL !in 0uL..<0uL)
+                    require(ULong.MAX_VALUE in 1u..ULong.MAX_VALUE)
+                    require(Char.MAX_VALUE in Char.MIN_VALUE..Char.MAX_VALUE)
+                    require('a' !in 'a' until 'a')
+                    val stored = 1..3
+                    require(2 in stored && 4 !in stored)
+                    require(8 in Custom()..Custom() && 12 in Custom())
+                }
+                fun main() { longs(); unsigned(); charactersAndNarrow(); storedAndFloating(); membership() }
                 """.trimIndent()
             val result = adapter.compile(request(source))
             val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()

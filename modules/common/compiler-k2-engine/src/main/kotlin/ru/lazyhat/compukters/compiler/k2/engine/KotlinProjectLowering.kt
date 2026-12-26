@@ -7015,6 +7015,9 @@ private class FunctionCompiler(
                 call.symbol.owner.resolveFakeOverrideMaybeAbstract() ?: call.symbol.owner
             }
         val targetName = target.fqNameWhenAvailable?.asString()
+        if (target.name.asString() == "contains") {
+            compileRangeMembership(call, target)?.let { return it }
+        }
         if (targetName == "kotlin.Array.set") {
             val storage = listStorage(call.dispatchReceiver)
             if (storage != null) {
@@ -8428,6 +8431,61 @@ private class FunctionCompiler(
         emit(Instruction.Throw(exception))
 
         currentBlock = success
+    }
+
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun compileRangeMembership(
+        call: IrCall,
+        target: IrSimpleFunction,
+    ): RegisterId? {
+        val element =
+            when (target.fqNameWhenAvailable?.asString()) {
+                "kotlin.ranges.IntRange.contains" -> GuestPrimitive.INT
+                "kotlin.ranges.LongRange.contains" -> GuestPrimitive.LONG
+                "kotlin.ranges.UIntRange.contains" -> GuestPrimitive.UINT
+                "kotlin.ranges.ULongRange.contains" -> GuestPrimitive.ULONG
+                "kotlin.ranges.CharRange.contains" -> GuestPrimitive.CHAR
+                else -> return null
+            }
+        val range = call.dispatchReceiver as? IrCall ?: return null
+        val inclusive =
+            when (range.targetFqName()) {
+                "kotlin.ranges.rangeTo" -> true
+                "kotlin.ranges.rangeUntil", "kotlin.ranges.until" -> false
+                else -> return null
+            }
+        val owner = range.symbol.owner.parent as? IrFile ?: return null
+        if (session.trustedPlatformModule(owner.fileEntry.name) != PlatformModuleId("stdlib", "core")) return null
+        val lower = range.arguments.getOrNull(0) ?: return null
+        val upper = range.arguments.getOrNull(1) ?: return null
+        val probe = call.arguments.getOrNull(1) ?: return null
+        if (range.arguments.size != 2 || call.arguments.size != 2) return null
+        if (GuestPrimitive.scalar(resolvedType(probe.type)) != element) return null
+        val firstType = GuestPrimitive.scalar(resolvedType(lower.type)) ?: return null
+        val lastType = GuestPrimitive.scalar(resolvedType(upper.type)) ?: return null
+
+        // Kotlin evaluates the range receiver before the tested value. Preserve both
+        // bounds even if the first comparison will fail or the value mutates a bound.
+        val first = primitiveConvert(compileExpression(lower), firstType, element, lower)
+        val last = primitiveConvert(compileExpression(upper), lastType, element, upper)
+        val value = compileExpression(probe)
+        val result = allocate(ValueType.Bool)
+        val checkUpper = createBlock()
+        val done = createBlock()
+        emit(Instruction.LessOrEqual(element.orderedForm, result, first, value))
+        emit(Instruction.Branch(result, blockId(checkUpper), blockId(done)))
+        currentBlock = checkUpper
+        // Comparing directly also handles an exclusive upper bound at MIN_VALUE.
+        emit(
+            if (inclusive) {
+                Instruction.LessOrEqual(element.orderedForm, result, value, last)
+            } else {
+                Instruction.Less(element.orderedForm, result, value, last)
+            },
+        )
+        jumpTo(done)
+        currentBlock = done
+        return result
     }
 
     @OptIn(UnsafeDuringIrConstructionAPI::class)
