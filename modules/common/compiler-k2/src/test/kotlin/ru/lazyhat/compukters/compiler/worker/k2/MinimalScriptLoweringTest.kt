@@ -12808,11 +12808,13 @@ class MinimalScriptLoweringTest {
         import compukter.process.Process
 
         fun main() {
-            val id = Network.mac(0).toInt()
+            val nic = if (Network.generation(0) == 0L) 2 else 0
+            if (nic == 2) Network.tuneRadio(7)
+            val id = Network.mac(nic).toInt()
             if ($mixed && id == 4) {
                 // A second computer with the same hostname but no service.
                 // Lose its first reply. The second round must still detect it.
-                val stack = IpStack(0)
+                val stack = IpStack(nic)
                 stack.configure(0x0a000004, 24, 0, 0)
                 val control = stack.bind(5353)
                 // The first entry addresses node-2. A broken final entry
@@ -12836,11 +12838,31 @@ class MinimalScriptLoweringTest {
                 var missing = 0
                 var duplicate = 0
                 var packedDuplicate = false
+                var late = 0
+                var lastId = -1
                 while (true) {
                     val packet = control.receive(180) ?: break
                     val data = packet.payload
                     if (data.size <= 8) continue
                     val op = data[3].toInt()
+                    if (nic == 2 && op == 10 && data.size == 17 && data[8].toInt() == 108) {
+                        // The service opens just after the second answer.
+                        // The final probe must keep the original transaction.
+                        if (late == 0) lastId = data[7].toInt()
+                        check(data[7].toInt() == lastId)
+                        late++
+                        val answer = if (late <= 2) "late" else "late jobs:9000:1"
+                        val found = data.copyOf(8 + answer.length)
+                        found[3] = 11
+                        for (i in 0 until answer.length) found[8 + i] = answer[i].code.toByte()
+                        control.send(-1, 5353, found)
+                        if (late == 2) {
+                            val changed = data.copyOf(8)
+                            changed[3] = 7
+                            control.send(-1, 5353, changed)
+                        }
+                        continue
+                    }
                     if (op == 11) {
                         check(data[7].toInt() == 73 && !verified)
                         verified = true
@@ -12883,11 +12905,15 @@ class MinimalScriptLoweringTest {
                         control.send(-1, 5353, found)
                     }
                 }
-                check(verified && packedDuplicate && missing == 2 && duplicate >= 2)
+                check(verified)
+                check(packedDuplicate)
+                check(missing == 2)
+                check(duplicate >= 2)
+                if (nic == 2) check(late == 3)
                 return
             }
             FileSystem.createDirectories(Path("/etc"))
-            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+            FileSystem.writeText(Path("/etc/netd" + nic + ".conf"), "static 10.0.0." + id + "/24")
             Messages.setName(if ($mixed && id >= 3) "duplicate" else "node-" + id)
             val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
             check(daemon > 0)
@@ -12903,7 +12929,7 @@ class MinimalScriptLoweringTest {
                     val invalid = ByteArray(34)
                     invalid[0] = 78
                     invalid[1] = 1
-                    invalid[2] = 14
+                    invalid[2] = (14 or (nic shl 6)).toByte()
                     invalid[10] = 2
                     invalid[12] = 5
                     invalid[33] = 97
@@ -12925,24 +12951,27 @@ class MinimalScriptLoweringTest {
                     check(stale.sender == daemon && stale.payload()[2].toInt() == 6)
                     check(stale.payload()[10].toInt() == 0 && stale.text().endsWith("Link changed"))
                     val sockets = Sockets()
-                    val client = MessageClient(sockets, 0)
+                    val client = MessageClient(sockets, nic)
                     check(client.sendAll(emptyList()).size == 0)
                     check(Ipc.sendText(Process.pid, "unrelated"))
                     val data = byteArrayOf(42)
                     val commands = ArrayList<LanCommand>()
                     commands.add(LanCommand.bytes("node-2/jobs", data))
                     commands.add(LanCommand.text("node-2/jobs", "second"))
-                    for (i in 0 until 6) commands.add(LanCommand.text("missing/jobs", "never"))
+                    // On cable the duplicate enters via lookahead. On radio
+                    // include it in the active window with the other names.
+                    val duplicate = if (nic == 2) 3 else 8
+                    for (i in 2 until duplicate) commands.add(LanCommand.text("missing/jobs", "never"))
                     commands.add(LanCommand.text("duplicate/jobs", "never"))
                     commands.add(LanCommand.text("bad/name/jobs", "never"))
                     commands.add(LanCommand.bytes("node-2/jobs", ByteArray(4051)))
                     data[0] = 0
                     val results = client.sendAll(commands)
-                    check(results.size == 11)
+                    check(results.size == duplicate + 3)
                     check(results[0].isSuccess && results[1].isSuccess)
-                    for (i in 2 until 8) check(results[i].exceptionOrNull()?.message == "Computer not found")
-                    check(results[8].exceptionOrNull()?.message == "Ambiguous computer name")
-                    check(results[9].isFailure && results[10].isFailure)
+                    for (i in 2 until duplicate) check(results[i].exceptionOrNull()?.message == "Computer not found")
+                    check(results[duplicate].exceptionOrNull()?.message == "Ambiguous computer name")
+                    check(results[duplicate + 1].isFailure && results[duplicate + 2].isFailure)
                     check(sockets.receiveMessage(false)!!.text() == "unrelated")
                     // With an 11-byte name, 4048 bytes fill a 4092-byte IPC
                     // request exactly. Only the larger command needs a second pass.
@@ -12956,6 +12985,22 @@ class MinimalScriptLoweringTest {
                     ))
                     check(boundary.size == 2 && boundary[0].isSuccess && boundary[1].isSuccess)
                     client.send("node-2/jobs", "after")
+                    if (nic == 2) {
+                        // Issue RESOLVE alone to inspect the binding without
+                        // sending a command to the raw probe responder.
+                        val lookup = ByteArray(34)
+                        lookup[0] = 78
+                        lookup[1] = 1
+                        lookup[2] = (11 or (nic shl 6)).toByte()
+                        lookup[6] = 75
+                        val key = "late/jobs"
+                        for (i in 0 until key.length) lookup[25 + i] = key[i].code.toByte()
+                        check(Ipc.send(daemon, lookup))
+                        check(Network.awaitMessage(96, daemon) >= 0)
+                        val answer = Ipc.receive(false)!!
+                        check(answer.sender == daemon && answer.payload()[2].toInt() == 11)
+                        check(answer.text().endsWith("late jobs:9000:1"))
+                    }
                 } else {
                     val commands = ArrayList<LanCommand>()
                     for (miner in 2..129) {

@@ -287,6 +287,13 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `radio batch discovery rejects malformed probes and a duplicate answering only the second round`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(4) { "batch-errors" }, wireless = true)
+    }
+
+    @Test
     fun `dispatcher verifies a distinct assignment with each of 32 miners`(
         @TempDir temp: Path,
     ) {

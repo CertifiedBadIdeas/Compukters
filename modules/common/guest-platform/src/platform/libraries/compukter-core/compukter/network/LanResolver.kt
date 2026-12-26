@@ -26,6 +26,7 @@ private class Lookup(val key: String, val transaction: Int, val start: Long) {
     val callers = ArrayList<ScanRequest>()
     var end = start + 16L
     var second = false
+    var registrationProbe = false
     var sendAt = -1L
     var shared = false
     private var observed = 0
@@ -65,6 +66,11 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     val cache = LanCache()
     private val pending = ArrayList<Lookup>()
     private var sequence = 0
+
+    // A hit can force a pending announcement before the reply. During
+    // startup that creates a burst of broadcasts followed by blocked sends.
+    // Probe singly until the first registration window and one quiet round.
+    private var batchAfter = if (net.nic == 2) Network.tick + 32L else 0L
 
     fun nextDeadline(scan: Long): Long {
         var next = scan
@@ -141,15 +147,25 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         pending.add(query)
     }
 
+    // A qualified radio probe can reach the daemon before the application
+    // opens its service. The hostname still counts for duplicate detection,
+    // but no binding exists yet for a registration to invalidate.
+    private fun awaitingService(query: Lookup): Boolean =
+        net.nic == 2 && query.first?.services?.size == 0 && !query.key.endsWith("/")
+
     fun changed(peer: Long) {
         // A newly published duplicate can invalidate even another host's entry.
         cache.clear()
+        if (net.nic == 2) {
+            val until = Network.tick + 16L
+            if (until > batchAfter) batchAfter = until
+        }
         var i = pending.size
         while (i > 0) {
             i--
             val query = pending[i]
             if (query.callers.size == 0) pending.removeAt(i)
-            else if (query.first != null && query.peer == peer) query.stale = true
+            else if (query.first != null && query.peer == peer && !awaitingService(query)) query.stale = true
         }
     }
 
@@ -175,7 +191,9 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             if (host.services.size > 1 || (host.services.size == 0 && !qualified)) return
             if (host.services.size == 1 && host.services[0].name != service) return
             val record = d.source.toString() + " " + text
-            if (query.first == null) {
+            val first = query.first
+            if (first == null || (query.peer == d.peer && first.address == d.source &&
+                host.services.size == 1 && awaitingService(query))) {
                 query.first = host
                 query.peer = d.peer
                 query.record = record
@@ -222,6 +240,15 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                     // Uncontended lookups keep the full second round for replies.
                     if (query.shared) schedule(query, query.end) else query.sendAt = query.end
                     query.end += 16L
+                } else if (now < batchAfter && query.second && !query.registrationProbe &&
+                    !query.ambiguous && !query.stale && now + 16L <= query.start + queueLimit &&
+                    (query.first == null || awaitingService(query))) {
+                    // Both probes can precede registration during radio startup.
+                    // Give a miss one last round, retaining any observed peer
+                    // and the original deadline. No command has been sent yet.
+                    query.registrationProbe = true
+                    query.sendAt = now
+                    query.end = now + 16L
                 } else {
                     pending.removeAt(i)
                     finish(query)
@@ -236,7 +263,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         // A broadcast suspends until emission. Pick the oldest due transmission
         // and let the next turn drain replies before another broadcast.
         val ready = next ?: return
-        if (net.nic != 2 && pending.size > 1 && !ready.shared && batch(ready)) return
+        if (now >= batchAfter && pending.size > 1 && !ready.shared && batch(ready)) return
         attempt(ready)
         if (!ready.shared) listen(ready, Network.tick + 4L)
     }
@@ -281,7 +308,10 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         } catch (failure: IOException) {
             // As for FIND, each lookup retains its own retry and timeout.
         }
-        val until = Network.tick + 4L
+        // Each radio response occupies its own channel tick. Give the last
+        // responder the same margin as a single late probe on a busy link.
+        val extra = if (net.nic == 2) queries.size - 1 else 0
+        val until = Network.tick + 4L + extra
         for (q in queries) listen(q, until)
         return true
     }

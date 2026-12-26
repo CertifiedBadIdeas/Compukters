@@ -192,8 +192,10 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         nameUntil = -1L
         // Every radio that boots into the same channel may bind in the same
         // tick. Spread only the first registration. Later changes are urgent.
+        // Use the top five bits for 32 initial slots, reserving the next
+        // eight bits for independent backoff during a startup burst.
         if (registering && firstBind && net.nic == 2) {
-            announceAt = Network.tick + (radioRank() ushr 28)
+            announceAt = Network.tick + (radioRank() ushr 27)
         } else announceAt = 0L
         firstBind = false
     }
@@ -313,7 +315,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             pos += 5 + n
         }
         if (pos != b.size) return
-        if (resolver.listening()) {
+        if (net.nic != 2 && resolver.listening()) {
             pos = 9 + length
             for (i in 0 until count) {
                 val n = b[pos + 4].toInt()
@@ -338,12 +340,12 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             // Back off once, without extending the delay on subsequent traffic.
             if (announceAt > 0L && startupHints < 2) {
                 startupHints++
-                if (startupHints == 2) announceAt += (radioRank() ushr 20) and 255
+                if (startupHints == 2) announceAt += (radioRank() ushr 19) and 255
             }
             if (waiting.size > 0) {
                 for (peer in peers) if (peer == d.peer) stale = true
             }
-        } else if (kind == Lan.FIND_MANY && d.port == Lan.PORT && net.nic != 2) {
+        } else if (kind == Lan.FIND_MANY && d.port == Lan.PORT) {
             findMany(d, id)
         } else if (kind == Lan.FIND && d.port == Lan.PORT) {
             find(d, id, false)
