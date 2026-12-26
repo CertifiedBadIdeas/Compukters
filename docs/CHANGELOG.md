@@ -18,6 +18,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   a process ID, status or endpoint if no other process is ready. This reduces delays
   in busy services such as `netd`. Native network calls and timers now have their
   own per-tick allowance so they leave room for server actions such as redstone updates.
+- When several programs share a computer, the VM checks how much work the next
+  program needs before switching to it. If too little fuel remains, the program
+  keeps its turn for the next tick.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
 - Guest core 13.11.16 adds `Messages.request` and `MessageClient.request` for text and
