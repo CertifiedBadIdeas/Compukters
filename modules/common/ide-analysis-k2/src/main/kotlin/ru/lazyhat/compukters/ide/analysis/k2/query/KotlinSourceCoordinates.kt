@@ -18,27 +18,57 @@
 
 package ru.lazyhat.compukters.ide.analysis.k2.query
 
+import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
+import ru.lazyhat.compukters.ide.analysis.CompletionTextEdit
+import ru.lazyhat.compukters.ide.analysis.DeclarationLocation
+import ru.lazyhat.compukters.ide.analysis.DeclarationOrigin
+import ru.lazyhat.compukters.ide.analysis.k2.standalone.AdmittedK2Snapshot
 import ru.lazyhat.compukters.ide.editor.EditorRange
 
-/** IntelliJ PSI normalizes CRLF. Edits and cursor positions must use admitted source coordinates. */
+/** PSI uses LF. Keep internal analysis in PSI coordinates and convert only at the editor boundary. */
 internal class KotlinSourceCoordinates(
     source: String,
 ) {
     private val rawOffsets =
-        buildList {
-            add(0)
+        if ("\r\n" !in source) {
+            null
+        } else {
+            val offsets = IntArray(source.length + 1)
             var index = 0
+            var count = 0
             while (index < source.length) {
                 if (source[index] == '\r' && source.getOrNull(index + 1) == '\n') index++
-                index++
-                add(index)
+                offsets[++count] = ++index
             }
-        }.toIntArray()
+            offsets.copyOf(count + 1)
+        }
 
     fun toPsi(offset: Int): Int {
-        val index = rawOffsets.binarySearch(offset)
+        val index = rawOffsets?.binarySearch(offset) ?: return offset
         return if (index >= 0) index else (-index - 2).coerceAtLeast(0)
     }
 
-    fun toSource(range: EditorRange): EditorRange = EditorRange(rawOffsets[range.startUtf16], rawOffsets[range.endUtf16])
+    fun toSource(range: EditorRange): EditorRange =
+        if (rawOffsets == null) range else EditorRange(rawOffsets[range.startUtf16], rawOffsets[range.endUtf16])
+
+    fun toSource(edit: CompletionTextEdit): CompletionTextEdit =
+        if (rawOffsets == null) edit else edit.copy(range = toSource(edit.range), text = edit.text.replace("\n", "\r\n"))
+
+    companion object {
+        val Identity = KotlinSourceCoordinates("")
+    }
 }
+
+internal fun AdmittedK2Snapshot.coordinates(path: VirtualSourcePath): KotlinSourceCoordinates =
+    if (files.getValue(path).textLength == sourceLengthsUtf16.getValue(path)) {
+        KotlinSourceCoordinates.Identity
+    } else {
+        KotlinSourceCoordinates(sourceText(path))
+    }
+
+internal fun AdmittedK2Snapshot.editorLocation(location: DeclarationLocation): DeclarationLocation =
+    if (location is DeclarationLocation.Source && location.origin == DeclarationOrigin.Project) {
+        location.copy(range = coordinates(location.path).toSource(location.range))
+    } else {
+        location
+    }

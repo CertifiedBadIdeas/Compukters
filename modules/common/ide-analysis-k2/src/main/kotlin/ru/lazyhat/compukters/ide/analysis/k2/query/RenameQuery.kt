@@ -47,6 +47,7 @@ internal object RenameQuery {
         snapshot: AdmittedK2Snapshot,
         limits: AnalysisLimits,
     ): AnalysisResult.References {
+        require(query.offsetUtf16 <= snapshot.sourceLengthsUtf16.getValue(query.path)) { "analysis cursor exceeds source" }
         val lexer = KotlinLexer().apply { start(query.newName) }
         rejectUnless(lexer.tokenType == KtTokens.IDENTIFIER && lexer.tokenEnd == query.newName.length, "Enter one Kotlin identifier")
         lexer.advance()
@@ -88,7 +89,10 @@ internal object RenameQuery {
         }
         return AnalysisResult.References.create(
             query.identity,
-            prepared.locations,
+            ReadAction.compute<List<DeclarationLocation.Source>, RuntimeException> {
+                val coordinates = edits.keys.associateWith(snapshot::coordinates)
+                prepared.locations.map { it.copy(range = coordinates.getValue(it.path).toSource(it.range)) }
+            },
             snapshot.sourceLengthsUtf16,
             AnalysisResultLimits(maxReferences = limits.references),
         )
@@ -104,7 +108,7 @@ internal object RenameQuery {
         val file = requireNotNull(snapshot.files[query.path])
         val target =
             analyze(file) {
-                val symbol = resolveCursorSymbols(file, query.offsetUtf16).singleOrNull()
+                val symbol = resolveCursorSymbols(file, snapshot.coordinates(query.path).toPsi(query.offsetUtf16)).singleOrNull()
                 rejectUnless(symbol != null, "Place the caret on one unambiguous project symbol")
                 val mapped = DeclarationOriginMapper.run { map(requireNotNull(symbol), snapshot) } as? MappedDeclaration.Location
                 val location = mapped?.value as? DeclarationLocation.Source

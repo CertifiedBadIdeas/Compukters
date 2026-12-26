@@ -109,21 +109,23 @@ internal object CompletionQuery {
     ): AnalysisResult.Completion {
         val file = requireNotNull(snapshot.files[query.path]) { "analysis source path is not active" }
         val source = file.text
-        require(query.offsetUtf16 <= source.length) { "analysis cursor exceeds source" }
-        val context = CompletionContext.parse(file, source, query.offsetUtf16)
+        val sourceLength = snapshot.sourceLengthsUtf16.getValue(query.path)
+        val coordinates = snapshot.coordinates(query.path)
+        require(query.offsetUtf16 <= sourceLength) { "analysis cursor exceeds source" }
+        val context = CompletionContext.parse(file, source, coordinates.toPsi(query.offsetUtf16))
         val items =
             if (!context.allowsCompletion || context.isVariableDeclarationName ||
                 (query.trigger == CompletionTrigger.Automatic && context.isFunctionDeclarationName)
             ) {
                 emptyList()
             } else {
-                analyze(file) { collect(context, file, snapshot, limits) }
+                analyze(file) { collect(context, file, snapshot, limits, coordinates) }
             }
         return AnalysisResult.Completion.create(
             query.identity,
-            context.replacement,
+            coordinates.toSource(context.replacement),
             items,
-            source.length,
+            sourceLength,
             AnalysisResultLimits(maxCompletionItems = limits.completionItems, maxDetailUtf8Bytes = limits.detailTextBytes),
         )
     }
@@ -134,6 +136,7 @@ internal object CompletionQuery {
         file: org.jetbrains.kotlin.psi.KtFile,
         snapshot: AdmittedK2Snapshot,
         limits: AnalysisLimits,
+        coordinates: KotlinSourceCoordinates,
     ): List<CompletionItem> {
         if (limits.completionItems == 0) return emptyList()
         val visibility = createUseSiteVisibilityChecker(file.symbol, context.receiver, context.position)
@@ -401,7 +404,7 @@ internal object CompletionQuery {
                         declaration.signature,
                         declaration.origin,
                         importPlan.symbol,
-                        importPlan.additionalEdits,
+                        importPlan.additionalEdits.map(coordinates::toSource),
                         if (context.allowsCall()) signature?.let { callShape(it) } else null,
                         signature?.let { callablePresentation(it) },
                         matcher.ranges(declaration.shortName),

@@ -66,20 +66,32 @@ internal object K2QueryDispatcher {
                     PeripheralLookupQuery.collect(this, query.path, file, limits, snapshot),
                 )
             }
+        val coordinates = snapshot.coordinates(query.path)
+        val editor =
+            if (coordinates == KotlinSourceCoordinates.Identity) {
+                collected
+            } else {
+                PresentationParts(
+                    collected.diagnostics.map { it.copy(range = it.range?.let(coordinates::toSource)) },
+                    collected.semanticTokens.map { it.copy(range = coordinates.toSource(it.range)) },
+                    collected.methodUsages.map { it.copy(range = coordinates.toSource(it.range)) },
+                    collected.peripheralLookups.map { it.copy(range = coordinates.toSource(it.range)) },
+                )
+            }
         val presentation =
             SnapshotPresentation.create(
                 query.identity,
                 snapshot.sourceLengthsUtf16,
-                diagnostics = collected.diagnostics,
-                semanticTokens = collected.semanticTokens,
+                diagnostics = editor.diagnostics,
+                semanticTokens = editor.semanticTokens,
                 limits =
                     EditorPresentationLimits(
                         maxDiagnostics = limits.diagnostics,
                         maxDiagnosticMessageUtf8Bytes = limits.diagnosticTextBytes,
                         maxSemanticTokens = limits.semanticTokens,
                     ),
-                methodUsages = collected.methodUsages,
-                peripheralLookups = collected.peripheralLookups,
+                methodUsages = editor.methodUsages,
+                peripheralLookups = editor.peripheralLookups,
             )
         return AnalysisResult.Presentation(query.identity, presentation, query.includeDiagnostics)
     }

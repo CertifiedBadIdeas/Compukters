@@ -48,11 +48,13 @@ internal object ParameterInfoQuery {
         val file = requireNotNull(snapshot.files[query.path]) { "analysis source path is not active" }
         val sourceLength = snapshot.sourceLengthsUtf16.getValue(query.path)
         require(query.offsetUtf16 <= sourceLength) { "analysis cursor exceeds source" }
-        val arguments = CallArguments.listAt(file, query.offsetUtf16, sourceLength)
+        val coordinates = snapshot.coordinates(query.path)
+        val cursor = coordinates.toPsi(query.offsetUtf16)
+        val arguments = CallArguments.listAt(file, cursor, file.textLength)
         val value =
             arguments?.let { list ->
                 val call = list.parent as? KtCallElement ?: return@let null
-                val activeArgument = CallArguments.indexAt(list, query.offsetUtf16)
+                val activeArgument = CallArguments.indexAt(list, cursor)
                 val activeName =
                     list.arguments
                         .getOrNull(activeArgument)
@@ -83,7 +85,7 @@ internal object ParameterInfoQuery {
                     }
                 candidates.takeIf(List<*>::isNotEmpty)?.let { items ->
                     val range = call.textRange
-                    EditorParameterInfo(query.path, EditorRange(range.startOffset, range.endOffset), items)
+                    EditorParameterInfo(query.path, coordinates.toSource(EditorRange(range.startOffset, range.endOffset)), items)
                 }
             }
         return AnalysisResult.ParameterInfo.create(

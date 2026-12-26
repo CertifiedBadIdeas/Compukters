@@ -180,9 +180,10 @@ internal class IncrementalK2Workspace(
         changedTexts.forEach { (path, text) -> candidateLengths[path] = text.length }
 
         try {
-            sourceUpdater.update(environment, files, changedTexts)
+            val psiTexts = changedTexts.mapValues { (_, text) -> text.replace("\r\n", "\n") }
+            sourceUpdater.update(environment, files, psiTexts)
             ReadAction.run<RuntimeException> {
-                changedTexts.forEach { (path, text) ->
+                psiTexts.forEach { (path, text) ->
                     val file = files.getValue(path)
                     check(file.text == text) { "updated Kotlin PSI differs from candidate source: ${path.value}" }
                     projectCompletionIndex.updateProjectFile(path, file)

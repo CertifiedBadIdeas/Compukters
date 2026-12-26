@@ -33,6 +33,20 @@ import kotlin.test.assertTrue
 
 class DiagnosticQueryTest {
     @Test
+    fun `editor diagnostics keep raw offsets after incremental CRLF edits`() {
+        val source = "fun main() {\r\n    missingName()\r\n}"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            for (text in listOf(source, "// 😀\r\n$source")) {
+                if (text != source) fixture.update("main.kt" to text)
+                val result = fixture.execute(fixture.presentation()) as AnalysisResult.Presentation
+                val active = result.value.accept(fixture.identity) as SnapshotPresentationAcceptance.Active
+                val start = text.indexOf("missingName")
+                assertTrue(active.diagnostics.any { it.range == EditorRange(start, start + 11) }, active.diagnostics.toString())
+            }
+        }
+    }
+
+    @Test
     fun `shipped boiler controller resolves through native IDE diagnostics`() {
         val controller = Files.readString(Path.of(checkNotNull(System.getProperty("compukters.test.boilerController"))))
         val source =

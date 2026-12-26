@@ -42,6 +42,18 @@ import kotlin.test.assertTrue
 
 class CompletionQueryTest {
     @Test
+    fun `editor coordinates preserve CRLF for replacements and imports`() {
+        val source = "package app\r\n\r\nfun main() { RemoteA }"
+        K2QueryFixture.source("main.kt" to source, "api.kt" to "package library\nclass RemoteApi").use { fixture ->
+            val start = source.indexOf("RemoteA")
+            val result = fixture.complete("main.kt", start + 7)
+            assertEquals(EditorRange(start, start + 7), result.replacement)
+            val item = result.items.single { it.insertText == "RemoteApi" }
+            assertEquals("\r\n\r\nimport library.RemoteApi", item.additionalEdits.single().text)
+        }
+    }
+
+    @Test
     fun `enum entries complete for project and platform enum types`() {
         for (attachedSources in listOf(false, true)) {
             for (expression in listOf("Choice", "RedstonePort.Side")) {

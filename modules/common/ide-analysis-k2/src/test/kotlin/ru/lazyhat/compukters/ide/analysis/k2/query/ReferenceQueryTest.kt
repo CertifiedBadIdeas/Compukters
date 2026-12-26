@@ -31,6 +31,17 @@ import kotlin.test.assertFailsWith
 
 class ReferenceQueryTest {
     @Test
+    fun `editor references use original CRLF coordinates in both files`() {
+        val api = "package app\r\n\r\nfun target() = 1"
+        val use = "package app\r\n\r\nfun use() = target()"
+        K2QueryFixture.source("api.kt" to api, "use.kt" to use).use { fixture ->
+            val query = AnalysisQuery.References(fixture.identity, VirtualSourcePath.kotlin("api.kt"), api.indexOf("target"))
+            val result = fixture.execute(query) as AnalysisResult.References
+            assertEquals(listOf(sourceLocation("use.kt", use.indexOf("target"), "target")), result.locations)
+        }
+    }
+
+    @Test
     fun `references include parameter callback and return types`() {
         val source = "class Item\nfun copy(value: Item, f: (Item) -> Item): Item = f(value)"
         K2QueryFixture.source("main.kt" to source).use { fixture ->

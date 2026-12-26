@@ -29,6 +29,17 @@ import kotlin.test.assertTrue
 
 class ParameterInfoQueryTest {
     @Test
+    fun `editor signature help uses original CRLF call range`() {
+        val source = "fun greet(times: Int) = Unit\r\n\r\nfun main() { greet(2) }"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            val info = assertNotNull(fixture.parameterInfo(source.indexOf("2)")))
+            assertEquals(source.lastIndexOf("greet"), info.callRange.startUtf16)
+            assertEquals(source.lastIndexOf(')') + 1, info.callRange.endUtf16)
+            assertEquals("times: Int", info.items.single().activeText())
+        }
+    }
+
+    @Test
     fun `parameter info preserves overloads and marks the current positional parameter`() {
         val source =
             """

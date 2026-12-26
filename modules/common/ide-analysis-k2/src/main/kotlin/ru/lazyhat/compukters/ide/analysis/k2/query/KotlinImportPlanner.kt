@@ -18,6 +18,8 @@
 
 package ru.lazyhat.compukters.ide.analysis.k2.query
 
+import com.intellij.psi.PsiComment
+import com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import ru.lazyhat.compukters.ide.analysis.CompletionSymbol
@@ -99,17 +101,18 @@ internal object KotlinImportPlanner {
         file: KtFile,
         fqName: String,
     ): CompletionTextEdit {
-        val separator = if ("\r\n" in file.text) "\r\n" else "\n"
         val lastImport = file.importDirectives.lastOrNull()
-        if (lastImport != null) {
-            val offset = lastImport.textRange.endOffset
-            return CompletionTextEdit(EditorRange(offset, offset), "${separator}import $fqName")
+        val anchor = lastImport ?: file.packageDirective?.takeUnless { file.packageFqName.isRoot } ?: file.fileAnnotationList
+        if (anchor == null) return CompletionTextEdit(EditorRange(0, 0), "import $fqName\n\n")
+        // Keep comments on the same line attached to their original directive.
+        var offset = anchor.textRange.endOffset
+        while (offset < file.textLength) {
+            val leaf = file.findElementAt(offset)
+            val comment = if (leaf is PsiWhiteSpace && '\n' !in leaf.text) file.findElementAt(leaf.textRange.endOffset) else leaf
+            if (comment !is PsiComment) break
+            offset = comment.textRange.endOffset
         }
-        val packageDirective = file.packageDirective
-        if (packageDirective != null && !file.packageFqName.isRoot) {
-            val offset = packageDirective.textRange.endOffset
-            return CompletionTextEdit(EditorRange(offset, offset), "$separator${separator}import $fqName")
-        }
-        return CompletionTextEdit(EditorRange(0, 0), "import $fqName$separator$separator")
+        val separator = if (lastImport == null) "\n\n" else "\n"
+        return CompletionTextEdit(EditorRange(offset, offset), "${separator}import $fqName")
     }
 }

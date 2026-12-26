@@ -28,6 +28,18 @@ import kotlin.test.assertTrue
 
 class ImportFixQueryTest {
     @Test
+    fun `editor imports stay below file annotations and preserve trailing comments`() {
+        for (header in listOf("@file:Suppress(\"unused\")", "package app // app", "import kotlin.Unit // used")) {
+            val source = "$header\n\nfun main() { greet() }"
+            K2QueryFixture.source("main.kt" to source, "api.kt" to "package library\nfun greet() = Unit").use { fixture ->
+                val fix = fixture.fixes(source.indexOf("greet")).items.single()
+                assertEquals(header.length, fix.edit.range.startUtf16, header)
+                assertEquals("import library.greet", fix.edit.text.trim())
+            }
+        }
+    }
+
+    @Test
     fun `exact name imports preserve calls and restore admitted snapshot`() {
         val source = "fun main() { greet(2) }"
         K2QueryFixture

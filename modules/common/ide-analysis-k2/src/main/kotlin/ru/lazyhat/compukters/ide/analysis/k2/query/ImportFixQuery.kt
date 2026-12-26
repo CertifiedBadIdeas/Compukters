@@ -175,15 +175,7 @@ internal object ImportFixQuery {
         return AnalysisResult.ImportFixes.create(
             query.identity,
             prepared?.reference?.let(coordinates::toSource),
-            items.map { fix ->
-                fix.copy(
-                    edit =
-                        fix.edit.copy(
-                            range = coordinates.toSource(fix.edit.range),
-                            text = if ("\r\n" in original) fix.edit.text.replace("\n", "\r\n") else fix.edit.text,
-                        ),
-                )
-            },
+            items.map { fix -> fix.copy(edit = coordinates.toSource(fix.edit)) },
             snapshot.sourceLengthsUtf16.getValue(query.path),
             AnalysisResultLimits(maxCompletionItems = limits.completionItems, maxDetailUtf8Bytes = limits.detailTextBytes),
         )

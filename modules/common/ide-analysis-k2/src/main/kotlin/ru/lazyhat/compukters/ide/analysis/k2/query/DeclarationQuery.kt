@@ -28,6 +28,7 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaSymbolResolutionSuccess
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
 import org.jetbrains.kotlin.idea.references.mainReference
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtExperimentalApi
 import org.jetbrains.kotlin.psi.KtFile
@@ -51,14 +52,14 @@ internal object DeclarationQuery {
         require(query.offsetUtf16 <= snapshot.sourceLengthsUtf16.getValue(query.path)) { "analysis cursor exceeds source" }
         val mapped =
             analyze(file) {
-                resolveCursorSymbols(file, query.offsetUtf16)
+                resolveCursorSymbols(file, snapshot.coordinates(query.path).toPsi(query.offsetUtf16))
                     .mapNotNull { symbol -> DeclarationOriginMapper.run { map(symbol, snapshot) } }
             }
         val locations =
             mapped
                 .map { declaration ->
                     when (declaration) {
-                        is MappedDeclaration.Location -> declaration.value
+                        is MappedDeclaration.Location -> snapshot.editorLocation(declaration.value)
                         is MappedDeclaration.PlatformTarget -> DeclarationOriginMapper.resolvePlatformSource(declaration, snapshot)
                     }
                 }.distinct()
@@ -85,9 +86,16 @@ internal fun KaSession.resolveCursorSymbols(
     offsetUtf16: Int,
 ): List<KaSymbol> {
     if (file.textLength == 0) return emptyList()
-    val element = file.findElementAt(offsetUtf16.coerceAtMost(file.textLength - 1)) ?: return emptyList()
+    // A keyboard caret may sit just after a name. Never search across whitespace.
+    val current = file.findElementAt(offsetUtf16)
+    val element =
+        if (current?.node?.elementType != KtTokens.IDENTIFIER && offsetUtf16 > 0) {
+            file.findElementAt(offsetUtf16 - 1)?.takeIf { it.node.elementType == KtTokens.IDENTIFIER } ?: current
+        } else {
+            current
+        } ?: return emptyList()
     val declaration = generateSequence(element) { it.parent }.filterIsInstance<KtDeclaration>().firstOrNull()
-    if (declaration != null && declaration.nameIdentifierRangeContains(offsetUtf16)) return listOf(declaration.symbol)
+    if (declaration != null && declaration.nameIdentifierRangeContains(element.textRange.startOffset)) return listOf(declaration.symbol)
     // Only names can inherit a call's target. Literal text and comments inside its arguments cannot.
     if (element.parent !is KtSimpleNameExpression) return emptyList()
     val reference = element.parent as? KtNameReferenceExpression

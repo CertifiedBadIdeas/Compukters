@@ -47,10 +47,11 @@ internal object ReferenceQuery {
         require(query.offsetUtf16 <= snapshot.sourceLengthsUtf16.getValue(query.path)) { "analysis cursor exceeds source" }
         val locations =
             analyze(queryFile) {
-                val targets = resolveCursorSymbols(queryFile, query.offsetUtf16).toSet()
+                val targets = resolveCursorSymbols(queryFile, snapshot.coordinates(query.path).toPsi(query.offsetUtf16)).toSet()
                 if (targets.isEmpty()) return@analyze emptyList()
                 val found = ArrayList<DeclarationLocation.Source>(minOf(limits.references, 64))
                 snapshot.files.entries.sortedBy { it.key.value }.forEach { (path, file) ->
+                    val coordinates by lazy(LazyThreadSafetyMode.NONE) { snapshot.coordinates(path) }
                     file.accept(
                         object : KtTreeVisitorVoid() {
                             override fun visitSimpleNameExpression(expression: KtSimpleNameExpression) {
@@ -64,11 +65,12 @@ internal object ReferenceQuery {
                                     if (found.size >= limits.references) {
                                         throw AnalysisOutputLimitException("references exceed negotiated limit")
                                     }
+                                    val range = expression.textRange
                                     found +=
                                         DeclarationLocation.Source(
                                             DeclarationOrigin.Project,
                                             path,
-                                            EditorRange(expression.textRange.startOffset, expression.textRange.endOffset),
+                                            coordinates.toSource(EditorRange(range.startOffset, range.endOffset)),
                                         )
                                 }
                                 super.visitSimpleNameExpression(expression)

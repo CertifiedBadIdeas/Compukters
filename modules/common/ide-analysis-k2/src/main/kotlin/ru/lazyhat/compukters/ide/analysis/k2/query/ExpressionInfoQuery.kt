@@ -120,7 +120,7 @@ internal object ExpressionInfoQuery {
                 val mapped = DeclarationOriginMapper.run { map(type, snapshot) } ?: return
                 val location =
                     when (mapped) {
-                        is MappedDeclaration.Location -> mapped.value
+                        is MappedDeclaration.Location -> snapshot.editorLocation(mapped.value)
                         is MappedDeclaration.PlatformTarget -> DeclarationOriginMapper.resolvePlatformSource(mapped, snapshot)
                     } as? DeclarationLocation.Source ?: return
                 val rendered = type.render(hoverDeclarationRenderer)
@@ -157,9 +157,11 @@ internal object ExpressionInfoQuery {
         val file = requireNotNull(snapshot.files[query.path]) { "analysis source path is not active" }
         val sourceLength = snapshot.sourceLengthsUtf16.getValue(query.path)
         require(query.offsetUtf16 <= sourceLength) { "analysis cursor exceeds source" }
+        val coordinates = snapshot.coordinates(query.path)
+        val cursor = coordinates.toPsi(query.offsetUtf16)
         // Kotlin may attach a leading comment to a named function, which itself has a type.
         val element =
-            file.findElementAt(query.offsetUtf16)?.takeUnless { leaf ->
+            file.findElementAt(cursor)?.takeUnless { leaf ->
                 leaf is PsiWhiteSpace || leaf.node.elementType == KtTokens.FUN_KEYWORD ||
                     generateSequence(leaf) { it.parent }.any { it is PsiComment }
             }
@@ -173,7 +175,7 @@ internal object ExpressionInfoQuery {
                 .filterIsInstance<KtNamedDeclaration>()
                 .firstOrNull { candidate ->
                     val range = candidate.nameIdentifier?.textRange
-                    range != null && query.offsetUtf16 in range.startOffset until range.endOffset
+                    range != null && cursor in range.startOffset until range.endOffset
                 }
         val info =
             element?.let {
@@ -195,7 +197,7 @@ internal object ExpressionInfoQuery {
                             )
                         return@analyze EditorExpressionInfo(
                             query.path,
-                            EditorRange(nameRange.startOffset, nameRange.endOffset),
+                            coordinates.toSource(EditorRange(nameRange.startOffset, nameRange.endOffset)),
                             requiredBoundedUtf8(
                                 (declarationSymbol as? KaCallableSymbol)?.returnType?.render(
                                     KaTypeRendererForSource.WITH_SHORT_NAMES,
@@ -228,7 +230,7 @@ internal object ExpressionInfoQuery {
                     val symbol =
                         reference?.resolveSymbol()
                             ?: if (reference != null && snapshot.platformSourceFiles[query.path]?.textMatches(file) == true) {
-                                resolveCursorSymbols(file, query.offsetUtf16).singleOrNull() as? KaDeclarationSymbol
+                                resolveCursorSymbols(file, cursor).singleOrNull() as? KaDeclarationSymbol
                             } else {
                                 null
                             }
@@ -242,7 +244,7 @@ internal object ExpressionInfoQuery {
                             ?.let { mapped -> DeclarationOriginMapper.run { mapped.origin() } }
                     EditorExpressionInfo(
                         query.path,
-                        EditorRange(expression.textRange.startOffset, expression.textRange.endOffset),
+                        coordinates.toSource(EditorRange(expression.textRange.startOffset, expression.textRange.endOffset)),
                         rendered,
                         signature = signature,
                         typeLinks = typeLinks(symbol, signature, snapshot, limits.detailTextBytes),

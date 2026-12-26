@@ -35,6 +35,18 @@ import kotlin.test.assertTrue
 
 class ExpressionInfoQueryTest {
     @Test
+    fun `editor hover uses original CRLF coordinates`() {
+        val source = "// 😀\r\n\r\nval count = 1"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            val start = source.indexOf("count")
+            val query = AnalysisQuery.ExpressionInfo(fixture.identity, VirtualSourcePath.kotlin("main.kt"), start + 4)
+            val info = assertNotNull(assertIs<AnalysisResult.ExpressionInfo>(fixture.execute(query)).value)
+            assertEquals(start, info.range.startUtf16)
+            assertEquals(start + 5, info.range.endUtf16)
+        }
+    }
+
+    @Test
     fun `literal hover keeps the string type and selects only the ID under the pointer`() {
         val source = "fun main() { listOf(\"compukters:drone\", \"minecraft:stick\", \"hello\", \"minecraft:\$name\") }"
         K2QueryFixture.source("main.kt" to source).use { fixture ->

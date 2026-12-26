@@ -23,12 +23,26 @@ import com.intellij.openapi.progress.ProcessCanceledException
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
 import ru.lazyhat.compukters.ide.analysis.AnalysisQuery
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
+import ru.lazyhat.compukters.ide.analysis.DeclarationLocation
 import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisLimits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class RenameQueryTest {
+    @Test
+    fun `editor rename returns original offsets across files and restores the snapshot`() {
+        val api = "package app\r\n\r\nfun target() = 1"
+        val use = "package app\r\n\r\nfun use() = target()"
+        K2QueryFixture.source("api.kt" to api, "use.kt" to use).use { fixture ->
+            val locations = fixture.rename("use.kt", use.lastIndexOf('('), "changed").locations
+            val starts = locations.map { (it as DeclarationLocation.Source).range.startUtf16 }
+            assertEquals(listOf(api.indexOf("target"), use.indexOf("target")), starts)
+            assertEquals(api.replace("\r\n", "\n"), fixture.text("api.kt"))
+            assertEquals(use.replace("\r\n", "\n"), fixture.text("use.kt"))
+        }
+    }
+
     @Test
     fun `rename distinguishes infix overloads across files with an unrelated error`() {
         val api =

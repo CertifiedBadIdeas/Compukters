@@ -105,6 +105,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   focused, F2 selects the name for editing and Delete asks for confirmation.
 - The IDE marks missing Kotlin tokens even at the end of a file. Syntax errors no longer
   hide type errors and unresolved names in independent declarations.
+- Kotlin completion, navigation and Rename keep the original positions in CRLF files.
+  Go to Definition also works with the caret immediately after a name. Auto-imports
+  preserve file annotations and comments on package and import lines.
 
 ## 0.7.0 — 2026-12-23
 

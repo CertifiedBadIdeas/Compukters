@@ -32,6 +32,21 @@ import kotlin.test.assertIs
 
 class DeclarationQueryTest {
     @Test
+    fun `editor navigation accepts the caret at the end of a name`() {
+        val source = "// 😀\r\n\r\nfun target() = 1\r\nfun use() = target()"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            val path = VirtualSourcePath.kotlin("main.kt")
+            for (offset in listOf(source.indexOf('('), source.lastIndexOf('('))) {
+                val query = AnalysisQuery.Declaration(fixture.identity, path, offset)
+                val result = fixture.execute(query) as AnalysisResult.Declaration
+                assertEquals(listOf(sourceLocation("main.kt", source.indexOf("target"), "target")), result.locations)
+            }
+            val space = AnalysisQuery.Declaration(fixture.identity, path, source.indexOf("= 1"))
+            assertEquals(emptyList(), (fixture.execute(space) as AnalysisResult.Declaration).locations)
+        }
+    }
+
+    @Test
     fun `literal words and comments do not link to enclosing calls but interpolated references navigate`() {
         val source =
             listOf(
