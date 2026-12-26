@@ -23,7 +23,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   keeps its turn for the next tick.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
-- Guest core 13.11.18 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.19 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.
@@ -35,6 +35,10 @@ headings so this page has one stable URL that can be shared outside the reposito
   a new command for lack of queue space.
   A service can start handling the next request while the daemon
   sends its cached reply. A successful `reply()` confirms the local commit only.
+- Two nearby radios can now share a channel tick when each sends one
+  unicast frame with up to 128 payload bytes. For example, a dispatcher
+  can send a command while a previous recipient confirms queue admission.
+  Larger frames, broadcasts and multi-frame writes still take a full tick.
 - `Messages.sendAll` and `MessageClient.sendAll` keep up to eight commands in flight.
   Each completion frees a slot for the next command. A slow service can no longer
   hold up a whole group. Results report queue admission in input order. On radio,
@@ -45,7 +49,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   One discovery frame on cable or radio can look up the same service on up to
   eight computers. Each name keeps its own result and duplicate check. Radios
   use individual probes during startup and while service announcements are
-  arriving. During registration a radio can make one extra lookup within
+  arriving. On a settled channel, concurrent name lookups can wait up to
+  three ticks to share a probe within the same discovery round.
+  During registration a radio can make one extra lookup within
   the original timeout if the computer or service is still missing. A service
   that opens between probes can be found on the same computer. On cables,
   the sender can start looking up upcoming `host/service` names before their
@@ -55,9 +61,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   command in one local request. Commands too large to fit alongside the name still
   support the full 4,050 bytes through separate lookup and delivery. Update `netd`
   before deploying recompiled clients.
-- On a single active cable, `netd` handles traffic directly after address setup.
-  This leaves the IPC mailbox available for applications. Radio and concurrent
-  links keep independent workers.
+- With one active cable or radio, `netd` handles traffic directly after
+  address setup. This lets a radio send the next queued command without
+  waiting for a worker to wake. Concurrent links keep independent workers.
 - `netd` caches up to 256 LAN destinations per link for an initial 200 ticks.
   A delivery confirmation or reply extends the service entry for 1,200 ticks, up to
   2,400 ticks from discovery. Change announcements still invalidate cached names immediately.

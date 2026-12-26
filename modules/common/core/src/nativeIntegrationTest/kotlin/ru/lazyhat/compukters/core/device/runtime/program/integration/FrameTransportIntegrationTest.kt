@@ -193,7 +193,7 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
-    fun `radio dispatch drains receipts and discovery replies while refilling the command window`(
+    fun `radio dispatch drains discovery and confirms distinct follow-up commands without duplicates`(
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, List(25) { "radio-window" }, wireless = true)

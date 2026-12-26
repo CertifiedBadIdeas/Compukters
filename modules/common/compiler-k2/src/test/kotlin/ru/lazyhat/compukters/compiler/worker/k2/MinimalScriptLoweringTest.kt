@@ -13727,10 +13727,17 @@ class MinimalScriptLoweringTest {
                                 check(results.size == 25)
                                 for (i in 0 until 24) results[i].getOrThrow()
                                 check(results[24].exceptionOrNull()?.message == "Computer not found")
+                                // Refill the same window on established bindings while
+                                // receipts from other radios share the channel.
+                                val followUp = ArrayList<LanCommand>()
+                                for (i in 2..25) followUp.add(LanCommand.text("node-" + i + "/jobs", "next-" + i))
+                                val confirmed = Messages.sendAll(followUp)
+                                check(confirmed.size == 24)
+                                for (result in confirmed) result.getOrThrow()
                             } else {
                                 val jobs = Messages.open("jobs")
                                 check(jobs.receive(500)!!.text() == "job-" + id)
-                                // Keep the service registered through the remaining lookups.
+                                check(jobs.receive(400)!!.text() == "next-" + id)
                                 check(jobs.receive(180) == null)
                                 jobs.close()
                             }

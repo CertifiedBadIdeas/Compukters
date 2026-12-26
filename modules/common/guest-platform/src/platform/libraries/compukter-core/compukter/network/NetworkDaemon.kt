@@ -202,10 +202,10 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         }
         if (stack == null || read || pending[head] != null || (due >= 0L && due <= now)) {
             takePending(pending.size)
-            // With one established cable the event loop can own the turn.
-            // Keep the generation watched across the turn. Address acquisition,
-            // radio and concurrent links still need independently suspended workers.
-            if (alone && nic != 2 && stack != null) {
+            // A single established link can run in the event loop. Keep it
+            // watched across the turn, including a suspended radio write.
+            // Address acquisition and concurrent links need separate workers.
+            if (alone && stack != null) {
                 turn(read)
                 if (retry >= 0L) events.unwatch(nic)
                 return due
@@ -266,7 +266,7 @@ public class NetworkDaemon {
                 if (ready.ipc) route()
                 val now = Network.tick
                 var deadline = -1L
-                // Decide before scheduling any link. A second cable may have
+                // Decide before scheduling any link. A second link may have
                 // appeared in the same snapshot as traffic on the first one.
                 var active = 0
                 for (link in links) {

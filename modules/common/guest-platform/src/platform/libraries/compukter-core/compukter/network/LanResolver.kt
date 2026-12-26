@@ -109,6 +109,13 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         control.send(-1, Lan.PORT, Lan.frame(kind, id, encodeUtf8(query.key, "LAN")))
     }
 
+    // A fast dispatcher refills the command window one name at a time.
+    // Let neighbors join a probe within the existing 16-tick round.
+    private fun radioProbe(query: Lookup, start: Long): Long {
+        if (start < batchAfter || query.key.indexOf('/') < 0 || query.key.endsWith("/")) return start
+        return if (pending.size > 1) start + 3L else start
+    }
+
     fun resolve(request: ScanRequest, key: String, now: Long) {
         if (!Lan.validKey(key)) throw IOException("Invalid LAN target")
         if (cache.answer(key, request, now)) return
@@ -126,9 +133,9 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         }
         sequence++
         val query = Lookup(key, sequence, now)
-        if (net.nic == 2) query.sendAt = now else schedule(query, now)
         query.callers.add(request)
         pending.add(query)
+        if (net.nic == 2) query.sendAt = radioProbe(query, now) else schedule(query, now)
     }
 
     // A speculative lookup owns no command, PID or IPC response. Real callers
@@ -222,7 +229,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         if (pending.size == 0) return
         val now = Network.tick
         var next: Lookup? = null
-        // Radio serializes each probe and reply on the same channel. Allow
+        // Probes and replies compete for radio airtime. Allow
         // queued probes more time, keeping 32 ticks of the command lifetime
         // for data and confirmation. Uncontended rounds still take 16 each.
         val queueLimit = if (net.nic == 2) Lan.LIFETIME - 32 else 64
@@ -238,7 +245,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                 if (!query.second && !query.ambiguous && !query.stale && (direct || now < query.start + 32L)) {
                     query.second = true
                     // Uncontended lookups keep the full second round for replies.
-                    if (query.shared) schedule(query, query.end) else query.sendAt = query.end
+                    if (query.shared) schedule(query, query.end)
+                    else query.sendAt = if (net.nic == 2) radioProbe(query, query.end) else query.end
                     query.end += 16L
                 } else if (now < batchAfter && query.second && !query.registrationProbe &&
                     !query.ambiguous && !query.stale && now + 16L <= query.start + queueLimit &&
@@ -308,8 +316,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         } catch (failure: IOException) {
             // As for FIND, each lookup retains its own retry and timeout.
         }
-        // Each radio response occupies its own channel tick. Give the last
-        // responder the same margin as a single late probe on a busy link.
+        // Reserve a full tick per response even when short frames can share
+        // airtime. A late responder may face contention or send a long reply.
         val extra = if (net.nic == 2) queries.size - 1 else 0
         val until = Network.tick + 4L + extra
         for (q in queries) listen(q, until)
