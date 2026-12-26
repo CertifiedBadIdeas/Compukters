@@ -12954,6 +12954,10 @@ class MinimalScriptLoweringTest {
                                 val echo = Messages.open("echo")
                                 val open = door.receive(140)!!
                                 check(open.isRequest && open.text() == "open")
+                                // Same sender, service, tick and payload, different operation.
+                                // Leave the second unanswered so only the first can replay its reply.
+                                val other = door.receive(40)!!
+                                check(other.isRequest && other.text() == "open")
                                 open.reply("signal set")
                                 try {
                                     open.reply("other")
@@ -13014,7 +13018,14 @@ class MinimalScriptLoweringTest {
                                     frame.copyInto(ip, 0, 10, frame.size)
                                     if (ip.size >= 36 && (ip[9].toInt() and 255) == 253) {
                                         val kind = ip[23].toInt()
-                                        if (nic == 0 && kind == 15) requests++
+                                        if (nic == 0 && kind == 15) {
+                                            requests++
+                                            if (requests == 1) {
+                                                Network.flood(1, ip)
+                                                // Keep the low sequence byte identical to exercise a bucket collision.
+                                                ip[30] = (ip[30].toInt() xor 1).toByte()
+                                            }
+                                        }
                                         if (nic == 0 && kind == 16) dropReceipt = true
                                         if (nic == 1 && kind == 12 && dropReceipt) {
                                             dropReceipt = false

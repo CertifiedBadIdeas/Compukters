@@ -64,13 +64,15 @@ private class Delivery(
 
 internal class Receipt(
     val peer: Long,
-    private val ip: Int,
+    val ip: Int,
     private val token: Int,
-    private val sequence: Int,
+    val sequence: Int,
     private val start: Int,
     val ticket: Int,
 ) {
     private var response: ByteArray? = null
+    var nextPacket: Receipt? = null
+    var nextRequest: Receipt? = null
 
     fun owns(binding: Int, key: Int): Boolean = ticket != 0 && ticket == key && token == binding
 
@@ -100,6 +102,105 @@ internal class Receipt(
         peer == p.peer && ip == p.source && token == target && sequence == id && start == stamp
 }
 
+// Only receivers allocate buckets. Both chains point to the same receipt, so
+// a local reply commit is immediately visible to duplicate packets and probes.
+private class ReceiptIndex {
+    private val packets = arrayOfNulls<Receipt>(64)
+    private val requests = arrayOfNulls<Receipt>(32)
+    private var size = 0
+    // Reserve a full IPv4 packet until reply commits, then charge only the cached bytes.
+    private val maxReply = 20 + 16 + 4050
+    private var replyBytes = 0
+    private var expiry = -1L
+
+    // Spread both consecutive senders and consecutive operations from one sender.
+    // The bucket alone never identifies an operation.
+    private fun bucket(ip: Int, id: Int): Int = (ip * 31 + id) and (packets.size - 1)
+
+    fun find(p: Ipv4Packet, token: Int, id: Int, stamp: Int): Receipt? {
+        var current = packets[bucket(p.source, id)]
+        while (current != null) {
+            if (current.matches(p, token, id, stamp)) return current
+            current = current.nextPacket
+        }
+        return null
+    }
+
+    fun commit(net: IpStack, binding: Int, ticket: Int, kind: Int, data: ByteArray): Receipt {
+        var current = requests[ticket and (requests.size - 1)]
+        while (current != null) {
+            if (current.owns(binding, ticket) && !current.expired(Network.tick.toInt())) {
+                val packet = current.reply(net, kind, data)
+                replyBytes -= maxReply - packet.size
+                return current
+            }
+            current = current.nextRequest
+        }
+        throw IOException("Expired request")
+    }
+
+    fun hasRoom(request: Boolean, now: Long): Boolean {
+        if (expiry >= 0L && now >= expiry) expire(now)
+        return size < 128 && (!request || replyBytes + maxReply <= 32 * maxReply)
+    }
+
+    fun add(r: Receipt, now: Long) {
+        val slot = bucket(r.ip, r.sequence)
+        r.nextPacket = packets[slot]
+        packets[slot] = r
+        size++
+        expiry = r.deadline(now, expiry)
+        if (r.ticket != 0) {
+            val key = r.ticket and (requests.size - 1)
+            r.nextRequest = requests[key]
+            requests[key] = r
+            replyBytes += maxReply
+        }
+    }
+
+    private fun removeRequest(r: Receipt) {
+        val key = r.ticket and (requests.size - 1)
+        var previous: Receipt? = null
+        var current = requests[key]
+        while (current != null) {
+            if (current === r) {
+                if (previous == null) requests[key] = current.nextRequest else previous.nextRequest = current.nextRequest
+                replyBytes -= r.cachedReply()?.size ?: maxReply
+                return
+            }
+            previous = current
+            current = current.nextRequest
+        }
+    }
+
+    fun nextExpiry(): Long {
+        // One-way receipts do not reserve reply space or need an idle timer.
+        if (replyBytes == 0) return -1L
+        val now = Network.tick
+        if (now >= expiry) expire(now)
+        return if (replyBytes == 0) -1L else expiry
+    }
+
+    private fun expire(now: Long) {
+        expiry = -1L
+        for (slot in 0 until packets.size) {
+            var previous: Receipt? = null
+            var current = packets[slot]
+            while (current != null) {
+                if (current.expired(now.toInt())) {
+                    if (current.ticket != 0) removeRequest(current)
+                    if (previous == null) packets[slot] = current.nextPacket else previous.nextPacket = current.nextPacket
+                    size--
+                } else {
+                    expiry = current.deadline(now, expiry)
+                    previous = current
+                }
+                current = current.nextPacket
+            }
+        }
+    }
+}
+
 /**
  * Link-local IPv4 protocol 253. CM/version/kind, binding, operation and low 32 bits
  * of the original link tick occupy 16 bytes, leaving 4050 for the application.
@@ -107,27 +208,17 @@ internal class Receipt(
  */
 internal class ReliableMessages(private val net: IpStack, private val clients: List<Binding>) {
     private val outgoing = ArrayList<Delivery>()
-    private val receipts = ArrayList<Receipt>()
+    private var receipts: ReceiptIndex? = null
     private val generation = Network.generation(net.nic)
     private val epoch = (generation xor (generation ushr 32)).toInt() xor (Process.pid * 65537)
     private var sequence = epoch
     private var bytes = 0
     private var nextTicket = 0
-    // Reserve a full IPv4 packet until reply commits, then charge only the cached bytes.
-    private val maxReply = 20 + 16 + 4050
-    private var replyBytes = 0
-    private var expiry = -1L
 
     fun commitReply(handle: Int, ticket: Int, kind: Int, data: ByteArray): Receipt {
         if (!Lan.isReply(kind) || data.size > 4050) throw IOException("Invalid reply")
-        for (r in receipts) {
-            if (r.owns(token(handle), ticket) && !r.expired(Network.tick.toInt())) {
-                val packet = r.reply(net, kind, data)
-                replyBytes -= maxReply - packet.size
-                return r
-            }
-        }
-        throw IOException("Expired request")
+        val index = receipts ?: throw IOException("Expired request")
+        return index.commit(net, token(handle), ticket, kind, data)
     }
 
     fun sendReply(receipt: Receipt) {
@@ -188,10 +279,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
     fun nextDeadline(other: Long): Long {
         // Reap once when scheduling the next wait, not on every IPC
         // handoff. Admission and reply still validate their own clock.
-        if (expiry >= 0L) {
-            val now = Network.tick
-            if (now >= expiry) expire(now)
-        }
+        val expiry = receipts?.nextExpiry() ?: -1L
         var next = if (expiry >= 0L && (other < 0L || expiry < other)) expiry else other
         for (d in outgoing) if (next < 0L || d.due < next) next = d.due
         return next
@@ -237,27 +325,12 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         }
     }
 
-    private fun expire(now: Long) {
-        expiry = -1L
-        var i = 0
-        while (i < receipts.size) {
-            val r: Receipt = receipts[i]
-            if (r.expired(now.toInt())) {
-                if (r.ticket != 0) replyBytes -= r.cachedReply()?.size ?: maxReply
-                receipts.removeAt(i)
-            } else {
-                if (r.ticket != 0) expiry = r.deadline(now, expiry)
-                i++
-            }
-        }
-    }
-
     private fun admit(p: Ipv4Packet, kind: Int, token: Int, id: Int, stamp: Int, now: Long): Boolean {
         // Never evict a live receipt. A full inbox or replay table withholds
         // acceptance, allowing another attempt within the same lifetime.
         // A pending request must always have room for a maximum-size response.
-        if (receipts.size >= 128 || (expiry >= 0L && now >= expiry)) expire(now)
-        if (receipts.size >= 128 || (Lan.isRequest(kind) && replyBytes + maxReply > 32 * maxReply)) return false
+        val index = receipts
+        if (index != null && !index.hasRoom(Lan.isRequest(kind), now)) return false
         for (c in clients) {
             if (c.service.isEmpty() || token(c.handle) != token) continue
             val data = ByteArray(p.payload.size - 16)
@@ -267,11 +340,11 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
             val payload = Lan.frame(kind, key, data)
             if (!c.socket.enqueue(Datagram(p.source, Lan.PORT, payload, p.peer))) return false
             val receipt = Receipt(p.peer, p.source, token, id, stamp, ticket)
-            receipts.add(receipt)
+            val table = index ?: ReceiptIndex()
+            if (index == null) receipts = table
+            table.add(receipt, now)
             if (ticket != 0) {
                 nextTicket = ticket
-                replyBytes += maxReply
-                expiry = receipt.deadline(now, expiry)
                 // A waiting service may start as soon as admission commits,
                 // even if the wired receipt queue is full.
                 if (net.nic != 2) c.deliverQueued()
@@ -322,12 +395,11 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
         }
         val probe = kind == Lan.RESUME && b.size == 24
         if (!probe && kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) return
-        for (r in receipts) {
-            if (r.matches(p, token, id, stamp)) {
-                val cached = r.cachedReply()
-                if (cached == null) respond(p, Lan.ACCEPTED, 16) else transmit(p.peer, cached, true)
-                return
-            }
+        val receipt = receipts?.find(p, token, id, stamp)
+        if (receipt != null) {
+            val cached = receipt.cachedReply()
+            if (cached == null) respond(p, Lan.ACCEPTED, 16) else transmit(p.peer, cached, true)
+            return
         }
         if (probe) {
             // A probe never queues data. A replacement service cannot authorize
@@ -366,9 +438,7 @@ internal class ReliableMessages(private val net: IpStack, private val clients: L
     fun disconnect() {
         for (d in outgoing) d.answer(false)
         outgoing.clear()
-        receipts.clear()
-        replyBytes = 0
-        expiry = -1L
+        receipts = null
         bytes = 0
     }
 }
