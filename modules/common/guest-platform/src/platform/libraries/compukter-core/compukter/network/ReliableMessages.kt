@@ -281,7 +281,7 @@ internal class ReliableMessages(
         // The queued frame needs only the total prefix size. Never forward a hint as data.
         if (extra > 0) Wire.put32(b, 7, length + extra)
         resolver.resolve(ScanRequest(pid, request, this, b), key, now)
-        if (extra > 0 && net.nic != 2) {
+        if (extra > 0) {
             val hint = CharArray(extra)
             for (i in 0 until extra) hint[i] = b[offset + length + i].toInt().toChar()
             resolver.prefetch(String(hint, 0, extra), now)

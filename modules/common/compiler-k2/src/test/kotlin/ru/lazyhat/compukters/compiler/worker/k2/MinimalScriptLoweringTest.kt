@@ -12958,9 +12958,9 @@ class MinimalScriptLoweringTest {
                     val commands = ArrayList<LanCommand>()
                     commands.add(LanCommand.bytes("node-2/jobs", data))
                     commands.add(LanCommand.text("node-2/jobs", "second"))
-                    // On cable the duplicate enters via lookahead. On radio
-                    // include it in the active window with the other names.
-                    val duplicate = if (nic == 2) 3 else 8
+                    // The duplicate is outside the active window. Both transports
+                    // must probe it before the current lookups finish.
+                    val duplicate = 8
                     for (i in 2 until duplicate) commands.add(LanCommand.text("missing/jobs", "never"))
                     commands.add(LanCommand.text("duplicate/jobs", "never"))
                     commands.add(LanCommand.text("bad/name/jobs", "never"))

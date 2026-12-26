@@ -192,8 +192,8 @@ public class Sockets {
         return true
     }
 
-    private fun lookahead(nic: Int, commands: List<LanCommand>, index: Int): String {
-        if (nic == 2 || index >= commands.size) return ""
+    private fun lookahead(commands: List<LanCommand>, index: Int): String {
+        if (index >= commands.size) return ""
         val next = commands[index]
         val key = next.target
         if (next.data.size > 4050 || key.indexOf('/') < 0 || !Lan.validKey(key) || key.endsWith("/")) return ""
@@ -226,7 +226,7 @@ public class Sockets {
                     val call = LanCall(index, command, Network.tick, generation)
                     sequence++
                     call.id = sequence
-                    val hint = lookahead(nic, commands, index + Lan.RESOLVE_LIMIT)
+                    val hint = lookahead(commands, index + Lan.RESOLVE_LIMIT)
                     if (submit(nic, pid, call, call.initial(hint))) {
                         // Reserve the input position. Every failure replaces this
                         // result, including a daemon exit while the slot is live.

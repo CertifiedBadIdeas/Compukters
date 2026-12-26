@@ -113,7 +113,10 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     // Let neighbors join a probe within the existing 16-tick round.
     private fun radioProbe(query: Lookup, start: Long): Long {
         if (start < batchAfter || query.key.indexOf('/') < 0 || query.key.endsWith("/")) return start
-        return if (pending.size > 1) start + 3L else start
+        if (pending.size <= 1) return start
+        // Hints have no waiting sender. Give them room to batch across
+        // successive admissions while leaving ten ticks for replies.
+        return if (query.callers.size == 0) start + 6L else start + 3L
     }
 
     fun resolve(request: ScanRequest, key: String, now: Long) {
@@ -134,6 +137,10 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         sequence++
         val query = Lookup(key, sequence, now)
         query.callers.add(request)
+        enqueue(query, now)
+    }
+
+    private fun enqueue(query: Lookup, now: Long) {
         pending.add(query)
         if (net.nic == 2) query.sendAt = radioProbe(query, now) else schedule(query, now)
     }
@@ -141,6 +148,9 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     // A speculative lookup owns no command, PID or IPC response. Real callers
     // can join it through resolve() without giving up a delivery slot early.
     fun prefetch(key: String, now: Long) {
+        // Registration announcements clear pending hints. Avoid spending
+        // radio airtime on them until batched discovery is available.
+        if (now < batchAfter) return
         if (key.indexOf('/') < 0 || key.endsWith("/") || !Lan.validKey(key) || cache.fresh(key, now)) return
         var hints = 0
         for (query in pending) {
@@ -149,9 +159,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         }
         if (hints >= Lan.RESOLVE_LIMIT) return
         sequence++
-        val query = Lookup(key, sequence, now)
-        schedule(query, now)
-        pending.add(query)
+        enqueue(Lookup(key, sequence, now), now)
     }
 
     // A qualified radio probe can reach the daemon before the application

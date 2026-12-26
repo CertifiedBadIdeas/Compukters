@@ -23,7 +23,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   keeps its turn for the next tick.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
-- Guest core 13.11.19 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.20 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.
@@ -49,14 +49,15 @@ headings so this page has one stable URL that can be shared outside the reposito
   One discovery frame on cable or radio can look up the same service on up to
   eight computers. Each name keeps its own result and duplicate check. Radios
   use individual probes during startup and while service announcements are
-  arriving. On a settled channel, concurrent name lookups can wait up to
-  three ticks to share a probe within the same discovery round.
+  arriving. On a settled channel, concurrent lookups can wait up to three
+  ticks to share a probe, or six for names requested ahead of time.
   During registration a radio can make one extra lookup within
   the original timeout if the computer or service is still missing. A service
-  that opens between probes can be found on the same computer. On cables,
-  the sender can start looking up upcoming `host/service` names before their
-  commands enter the window. Upgrade all daemons sharing a cable or radio
-  channel together and recompile the sender.
+  that opens between probes can be found on the same computer.
+  On a cable or a settled radio channel, the sender can resolve
+  up to eight upcoming `host/service` names while earlier commands are in
+  flight. Each command waits for a free slot. Upgrade all daemons sharing
+  a cable or radio channel together and recompile the sender.
 - `Messages.send`, `request` and `sendAll` now ask `netd` to look up and deliver a
   command in one local request. Commands too large to fit alongside the name still
   support the full 4,050 bytes through separate lookup and delivery. Update `netd`
