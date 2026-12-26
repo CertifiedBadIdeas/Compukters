@@ -13263,6 +13263,73 @@ class MinimalScriptLoweringTest {
                     "netd-wave" to jobRequests(16, burst = true, retry = false),
                     "netd-burst" to jobRequests(128, true),
                     "netd-paced" to jobRequests(128, false),
+                    "netd-abandon" to
+                        """
+                        import compukter.network.*
+
+                        fun main() {
+                            val batch = ArrayList<LanCommand>()
+                            for (i in 0 until 7) batch.add(LanCommand.bytes("slow", ByteArray(4050)))
+                            batch.add(LanCommand.text("signal", "pending"))
+                            Messages.sendAll(batch)
+                            error("The parent should stop this sender while the inbox is full")
+                        }
+                        """.trimIndent(),
+                    "netd-reclaim" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.*
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val id = Network.mac(0).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                val control = Messages.open("control")
+                                Tasks.sleepTicks(40)
+                                // Fill the inbox and warm the same route for both senders.
+                                for (i in 0 until 8) Messages.send("slow", ByteArray(4050))
+                                val child = Process.spawn(Path("/bin/abandon"))
+                                check(child > 0)
+                                check(control.receive(150)!!.text() == "stop")
+                                check(Process.kill(child))
+                                while (Process.status(child) == -1) Tasks.sleepTicks(1)
+                                Messages.send("signal", "stopped")
+                                // Seven abandoned packets plus eight new ones exceed 49152 bytes.
+                                val batch = ArrayList<LanCommand>()
+                                for (i in 0 until 8) batch.add(LanCommand.bytes("slow", ByteArray(4049)))
+                                for (result in Messages.sendAll(batch)) result.getOrThrow()
+                                Messages.send("signal", "done")
+                                control.close()
+                            } else {
+                                val slow = Messages.open("slow")
+                                val signal = Messages.open("signal")
+                                check(signal.receive(300)!!.text() == "pending")
+                                Messages.send("control", "stop")
+                                check(signal.receive(100)!!.text() == "stopped")
+                                Tasks.sleepTicks(10)
+                                for (i in 0 until 8) check(slow.receive(100)!!.bytes.size == 4050)
+                                for (i in 0 until 8) check(slow.receive(100)!!.bytes.size == 4049)
+                                check(signal.receive(100)!!.text() == "done")
+                                check(slow.receive(30) == null)
+                                signal.close()
+                                slow.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-sliding" to
                         """
                         import compukter.concurrent.Tasks

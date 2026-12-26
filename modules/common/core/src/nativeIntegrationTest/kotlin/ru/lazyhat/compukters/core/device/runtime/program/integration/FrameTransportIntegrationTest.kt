@@ -250,6 +250,13 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `stopped senders release pending bytes and cannot retry into a reopened inbox`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("reclaim", "reclaim"))
+    }
+
+    @Test
     fun `a full service queue cannot block the ninth command to another service`(
         @TempDir temp: Path,
     ) {
@@ -313,6 +320,7 @@ class FrameTransportIntegrationTest {
         val rom =
             testSystemImage(
                 listOf(
+                    "/bin/abandon" to root.resolve("netd-abandon.cpkt").readBytes(),
                     "/bin/cache-client" to root.resolve("netd-cache-client.cpkt").readBytes(),
                     "/bin/client" to root.resolve("netd-client.cpkt").readBytes(),
                     "/bin/netd" to daemon,

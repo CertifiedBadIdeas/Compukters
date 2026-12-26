@@ -301,7 +301,11 @@ internal class ReliableMessages(
     private fun enqueue(pid: Int, request: Int, b: ByteArray, peer: Long, ip: Int, target: Int, offset: Int) {
         if (target <= 0 || !net.onLink(ip) || ip == net.address || ip == 0 || ip == -1) throw IOException("Invalid message")
         val size = 16 + b.size - offset
-        if (outgoing.size >= 32 || bytes + size + 20 > 49152) throw IOException("Message queue full")
+        if (full(size)) {
+            // Dispatch can run before the end-of-turn sweep.
+            reapAndSchedule(-1L)
+            if (full(size)) throw IOException("Message queue full")
+        }
         val start = NetProtocol.longValue(b)
         val kind = Wire.get16(b, 11)
         // A cold lookup consumes the original delivery window.
@@ -318,6 +322,8 @@ internal class ReliableMessages(
         bytes += packet.size
     }
 
+    private fun full(size: Int): Boolean = outgoing.size >= 32 || bytes + size + 20 > 49152
+
     private fun remove(i: Int) {
         val d: Delivery = outgoing.removeAt(i)
         bytes -= d.packet.size
@@ -327,15 +333,40 @@ internal class ReliableMessages(
         // Reap once when scheduling the next wait, not on every IPC
         // handoff. Admission and reply still validate their own clock.
         val expiry = receipts?.nextExpiry() ?: -1L
-        var next = if (expiry >= 0L && (other < 0L || expiry < other)) expiry else other
-        for (d in outgoing) if (next < 0L || d.due < next) next = d.due
+        return reapAndSchedule(if (expiry >= 0L && (other < 0L || expiry < other)) expiry else other)
+    }
+
+    private fun reapAndSchedule(other: Long): Long {
+        var next = other
+        var live = -1
+        var i = 0
+        while (i < outgoing.size) {
+            val d = outgoing[i]
+            // Adjacent commands often belong to one batch. Never reuse this
+            // observation across sweeps or as permission to transmit.
+            if (live != d.pid && Process.status(d.pid) != -1) {
+                remove(i)
+            } else {
+                live = d.pid
+                if (next < 0L || d.due < next) next = d.due
+                i++
+            }
+        }
         return next
     }
 
     fun progress() {
+        if (outgoing.size == 0) return
+        val scan = Network.tick
         var i = 0
         while (i < outgoing.size) {
             val d: Delivery = outgoing[i]
+            // Skip pending retries only within the original delivery window.
+            // A clock rollback must still take the expiry path below.
+            if (scan >= d.start && scan < d.due && scan < d.start + Lan.LIFETIME) {
+                i++
+                continue
+            }
             val now = Network.tick
             if (Process.status(d.pid) != -1) {
                 remove(i)
