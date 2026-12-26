@@ -32,6 +32,9 @@ internal class IdePresentationSnapshot(
     treeFirstRow: Int,
     explorerRows: List<IdeExplorerRow>? = null,
 ) {
+    private val visibleEditor =
+        ((state.page as? IdePageState.Workspace)?.value?.editor as? IdeEditorView.Text).takeIf { model.gitPreviewBounds == null }
+
     val pointer: IdePointerContext by lazy {
         when (val page = state.page) {
             IdePageState.Opening -> {
@@ -50,11 +53,7 @@ internal class IdePresentationSnapshot(
             is IdePageState.Workspace -> {
                 IdePointerContext(
                     geometry,
-                    editor =
-                        (page.value.editor as? IdeEditorView.Text).takeUnless {
-                            geometry.mode != IdeWorkspaceMode.Focus && page.value.git.visible &&
-                                page.value.git.tab == ru.lazyhat.compukters.ide.client.state.IdeGitTab.Diff
-                        },
+                    editor = visibleEditor,
                     gitVisible = geometry.mode != IdeWorkspaceMode.Focus && page.value.git.visible,
                     gitMenu = page.value.git.menu,
                     gitScrollMaximum = model.gitScrollMaximum ?: 0,
@@ -80,7 +79,7 @@ internal class IdePresentationSnapshot(
     }
 
     fun focus(area: IdeFocusArea): IdeFocusState {
-        val editor = ((state.page as? IdePageState.Workspace)?.value?.editor as? IdeEditorView.Text)
+        val editor = visibleEditor
         val analysis = editor?.analysis as? IdeAnalysisState.Active
         val completion = editor?.analysis?.completion != null
         val chooser =
@@ -93,13 +92,7 @@ internal class IdePresentationSnapshot(
             geometry.codeRows.coerceAtLeast(1),
             analysis?.parameterInfo != null,
             gitVisible = geometry.mode != IdeWorkspaceMode.Focus && (state.page as? IdePageState.Workspace)?.value?.git?.visible == true,
-            gitDiffVisible =
-                (state.page as? IdePageState.Workspace)?.value?.git?.let {
-                    geometry.mode != IdeWorkspaceMode.Focus && it.visible &&
-                        it.tab == ru.lazyhat.compukters.ide.client.state.IdeGitTab.Diff &&
-                        it.previewPath != null
-                } ==
-                    true,
+            gitDiffVisible = model.gitPreviewBounds != null,
             gitPreviewScrollMaximum = pointer.gitPreviewScrollMaximum,
             gitScrollMaximum = pointer.gitScrollMaximum,
             gitFieldFocusScroll = pointer.gitFieldFocusScroll,

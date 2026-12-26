@@ -69,10 +69,20 @@ class IdeFindSession : AutoCloseable {
         matches = emptyList()
     }
 
-    fun edit(input: IdeEditorInput) {
+    /** Only a changed query should move the selection in the source editor. */
+    fun edit(input: IdeEditorInput): Boolean {
+        val revision = query.revision
         when (input) {
             is IdeEditorInput.Type -> {
                 if ('\n' !in input.text && '\r' !in input.text) query.type(input.text)
+            }
+
+            is IdeEditorInput.Paste -> {
+                if (input.text.isNotEmpty() && '\n' !in input.text && '\r' !in input.text) query.paste(input.text)
+            }
+
+            IdeEditorInput.Cut -> {
+                query.cut()
             }
 
             is IdeEditorInput.SetCaret -> {
@@ -128,6 +138,7 @@ class IdeFindSession : AutoCloseable {
                 Unit
             }
         }
+        return revision != query.revision
     }
 
     fun view(document: EditorDocument): IdeFindView? {

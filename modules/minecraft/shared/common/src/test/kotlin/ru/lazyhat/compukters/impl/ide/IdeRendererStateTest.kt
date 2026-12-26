@@ -99,6 +99,19 @@ import kotlin.time.TimeMark
 
 class IdeRendererStateTest {
     @Test
+    fun `missing diff path keeps visible source available to pointer and keyboard`() {
+        val editor = semanticEditor("source") { _, _ -> IdeSemanticInteraction.None }
+        val state = workspaceState(editor, IdeBuildState.Idle)
+        val page = state.page as IdePageState.Workspace
+        val git = page.value.git.copy(visible = true, tab = ru.lazyhat.compukters.ide.client.state.IdeGitTab.Diff)
+        val view = state.copy(page = IdePageState.Workspace(page.value.copy(git = git)))
+        val bounds = geometry()
+        val snapshot = IdePresentationSnapshot(view, bounds, IdeRenderer.extract(view, bounds), 0)
+        assertEquals(editor, snapshot.pointer.editor)
+        assertTrue(!snapshot.focus(IdeFocusArea.Editor).gitDiffVisible)
+    }
+
+    @Test
     fun `import popup keeps selected candidate visible and paints controls above its surface`() {
         val source = "fun main() { greet(2) }"
         val editor = semanticEditor(source, caretUtf16 = source.indexOf("greet")) { _, _ -> IdeSemanticInteraction.None }

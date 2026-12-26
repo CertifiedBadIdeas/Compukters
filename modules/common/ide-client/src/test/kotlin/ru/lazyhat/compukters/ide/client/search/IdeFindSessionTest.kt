@@ -28,6 +28,29 @@ import kotlin.test.assertTrue
 
 class IdeFindSessionTest {
     @Test
+    fun `find cut and paste have independent undo and preserve source`() {
+        val document = EditorDocument("alpha 😀")
+        val find = IdeFindSession()
+        find.open(document)
+        find.edit(IdeEditorInput.Type("alpha"))
+        find.edit(IdeEditorInput.SelectAll)
+        find.edit(IdeEditorInput.Cut)
+        assertEquals("", find.view(document)!!.query)
+        find.edit(IdeEditorInput.Paste("😀"))
+        assertEquals(listOf(EditorRange(6, 8)), find.view(document)!!.matches)
+        find.edit(IdeEditorInput.Type("x"))
+        find.edit(IdeEditorInput.Undo)
+        assertEquals("😀", find.view(document)!!.query)
+        find.edit(IdeEditorInput.Undo)
+        assertEquals("", find.view(document)!!.query)
+        find.edit(IdeEditorInput.Undo)
+        assertEquals("alpha", find.view(document)!!.query)
+        assertEquals("alpha 😀", document.materialize())
+        find.close()
+        document.close()
+    }
+
+    @Test
     fun `literal matches preserve UTF16 offsets and do not interpret regex syntax`() {
         val document = EditorDocument("😀 a.b A.B a.b")
         val find = IdeFindSession()

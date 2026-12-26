@@ -129,11 +129,13 @@ internal class IdeEditorInputRouter(
     ): Boolean {
         val control = event.modifiers and IdeModifier.CONTROL != 0
         val shift = event.modifiers and IdeModifier.SHIFT != 0
-        if (event.paste) return dispatch(IdeCommand.EditFind(IdeEditorInput.Type(boundedClipboard(clipboard.text()))))
+        if (event.paste) return dispatch(IdeCommand.EditFind(IdeEditorInput.Paste(boundedClipboard(clipboard.text()))))
         if (event.key == IdeKeyCode.ENTER) return dispatch(IdeCommand.NavigateFind(shift))
         if (event.key == IdeKeyCode.TAB) return dispatch(IdeCommand.FocusFind(false))
-        if (control && event.key == IdeKeyCode.C) {
-            focus.findSelectedText?.let(clipboardWriter::setText)
+        if (control && (event.key == IdeKeyCode.C || event.key == IdeKeyCode.X)) {
+            val selected = focus.findSelectedText ?: return true
+            clipboardWriter.setText(selected)
+            if (event.key == IdeKeyCode.X) return dispatch(IdeCommand.EditFind(IdeEditorInput.Cut))
             return true
         }
         val input =

@@ -53,6 +53,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
 import ru.lazyhat.compukters.ide.client.analysis.IdeVisibleLatencyKind
 import ru.lazyhat.compukters.ide.client.analysis.IdeVisibleLatencyTrace
 import ru.lazyhat.compukters.ide.client.build.IdeBuildCoordinator
+import ru.lazyhat.compukters.ide.client.git.IdeGitField
 import ru.lazyhat.compukters.ide.client.preferences.IdePreferences
 import ru.lazyhat.compukters.ide.client.preferences.IdePreferencesStore
 import ru.lazyhat.compukters.ide.client.preferences.IdeProjectEditorState
@@ -64,6 +65,7 @@ import ru.lazyhat.compukters.ide.client.state.IdeEditorInput
 import ru.lazyhat.compukters.ide.client.state.IdeEditorSource
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.client.state.IdeEvent
+import ru.lazyhat.compukters.ide.client.state.IdeGitTab
 import ru.lazyhat.compukters.ide.client.state.IdePageState
 import ru.lazyhat.compukters.ide.client.state.IdeProblemSeverity
 import ru.lazyhat.compukters.ide.client.state.IdeToolingState
@@ -76,6 +78,7 @@ import ru.lazyhat.compukters.ide.client.workspace.IdeSaveResult
 import ru.lazyhat.compukters.ide.client.workspace.IdeWorkspace
 import ru.lazyhat.compukters.ide.client.workspace.ProjectFileOpenResult
 import ru.lazyhat.compukters.ide.editor.EditorRange
+import ru.lazyhat.compukters.ide.git.GitChange
 import ru.lazyhat.compukters.ide.git.GitOperation
 import ru.lazyhat.compukters.ide.git.GitResult
 import ru.lazyhat.compukters.ide.git.GitStatus
@@ -102,6 +105,191 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IdeClientControllerTest {
+    @Test
+    fun `background change removal returns from diff without losing the commit draft`() {
+        val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            f.startAndTick()
+            val path = ProjectPath.file("src/main.kt")
+            val status = GitStatus(true, changes = listOf(GitChange(path, null, "modified")))
+            f.controller.dispatch(IdeCommand.GitVisible(true))
+            f.workspace.completeGit(GitResult(status))
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.GitFocusField(IdeGitField.Message))
+            f.controller.dispatch(IdeCommand.EditGitDraft(IdeEditorInput.Type("draft")))
+            f.controller.dispatch(IdeCommand.GitPreview(path, showDiff = true))
+            f.workspace.inspectEnabled = true
+            f.workspace.completeGit(GitResult(status, diff = "preview"))
+            f.controller.tick()
+            assertEquals(IdeGitTab.Diff, f.workspaceView().git.tab)
+            val inspection = f.workspace.inspections.last()
+            inspection.complete(GitResult(status.copy(changes = emptyList())))
+            f.controller.tick()
+            val git = f.workspaceView().git
+            assertEquals(IdeGitTab.Changes, git.tab)
+            assertEquals(null, git.previewPath)
+            assertEquals("draft", git.draft.message.text)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `cancelled conflict stays dismissed on passive input but explicit save checks again`() {
+        val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            f.startAndTick()
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("draft")))
+            val draft = f.textEditor().visibleLines
+            f.workspace.replaceMainExternally("external")
+            f.controller.dispatch(IdeCommand.Poll)
+            f.controller.tick()
+            assertIs<IdeDialogState.FileConflict>(f.controller.viewState().dialog)
+            f.controller.dispatch(IdeCommand.ResolveConflict(IdeConflictAction.Cancel))
+            f.controller.dispatch(IdeCommand.PointerActivity)
+            f.controller.dispatch(IdeCommand.Poll)
+            f.controller.tick()
+            assertEquals(null, f.controller.viewState().dialog)
+            assertEquals(draft, f.textEditor().visibleLines)
+            assertTrue(f.textEditor().conflict)
+            f.controller.dispatch(IdeCommand.Save)
+            assertIs<IdeDialogState.FileConflict>(f.controller.viewState().dialog)
+            assertTrue(f.workspace.saveRequests.isEmpty())
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `Git history refresh keeps checkboxes and preview aligned with displayed status`() {
+        val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            f.startAndTick()
+            val path = ProjectPath.file("src/main.kt")
+            f.controller.dispatch(IdeCommand.GitVisible(true))
+            f.workspace.completeGit(GitResult(GitStatus(true)))
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.Git(GitOperation.History))
+            val status = GitStatus(true, changes = listOf(GitChange(path, null, "modified")))
+            f.workspace.completeGit(GitResult(status))
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.GitCheck(path))
+            assertEquals(setOf(path), f.workspaceView().git.checkedPaths)
+            f.controller.dispatch(IdeCommand.GitPreview(path, showDiff = true))
+            assertEquals(path, f.workspaceView().git.previewPath)
+            f.controller.dispatch(IdeCommand.GitTab(IdeGitTab.Changes))
+            f.workspace.completeGit(GitResult(status, diff = "late"))
+            f.controller.tick()
+            assertEquals(IdeGitTab.Changes, f.workspaceView().git.tab)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `return from diff preserves draft and does not start another Git operation`() {
+        val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            f.startAndTick()
+            val path = ProjectPath.file("src/main.kt")
+            val status = GitStatus(true, changes = listOf(GitChange(path, null, "modified")))
+            f.controller.dispatch(IdeCommand.GitVisible(true))
+            f.workspace.completeGit(GitResult(status))
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.OpenFind)
+            f.controller.dispatch(IdeCommand.GitFocusField(IdeGitField.Message))
+            f.controller.dispatch(IdeCommand.EditGitDraft(IdeEditorInput.Type("draft")))
+            assertFalse(f.textEditor().find!!.focused)
+            f.controller.dispatch(IdeCommand.GitPreview(path, showDiff = true))
+            f.workspace.completeGit(GitResult(status, diff = "+added"))
+            f.controller.tick()
+            val requests = f.workspace.gitRequests.size
+            f.controller.dispatch(IdeCommand.GitTab(IdeGitTab.Changes))
+            assertEquals(requests, f.workspace.gitRequests.size)
+            val draft = f.workspaceView().git.draft
+            assertEquals("draft", draft.message.text)
+            val original = f.textEditor().visibleLines
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("x")))
+            assertTrue(f.textEditor().dirty)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Undo))
+            assertEquals(original, f.textEditor().visibleLines)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `new preview cannot show a previous diff and disappearing changes restore source`() {
+        val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            f.startAndTick()
+            val main = ProjectPath.file("src/main.kt")
+            val other = ProjectPath.file("src/other.kt")
+            val status = GitStatus(true, changes = listOf(main, other).map { GitChange(it, null, "modified") })
+            f.controller.dispatch(IdeCommand.GitVisible(true))
+            f.workspace.completeGit(GitResult(status))
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.GitPreview(main, showDiff = true))
+            f.workspace.completeGit(GitResult(status, diff = "main only"))
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.GitPreview(other, showDiff = true))
+            val preview = f.workspaceView().git
+            assertEquals(null, preview.result?.diff)
+            f.workspace.completeGit(GitResult(status.copy(changes = emptyList())))
+            f.controller.tick()
+            assertEquals(null, f.workspaceView().git.previewPath)
+            assertEquals(IdeGitTab.Changes, f.workspaceView().git.tab)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `poll refreshes a clean background tab without closing it or touching a dirty neighbour`() {
+        val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            f.startAndTick()
+            val main = ProjectPath.file("src/main.kt")
+            val other = ProjectPath.file("src/other.kt")
+            f.controller.dispatch(IdeCommand.OpenFile(other))
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("draft")))
+            val draft = f.textEditor().visibleLines
+            f.workspace.replaceMainExternally("external")
+            f.controller.dispatch(IdeCommand.Poll)
+            f.controller.tick()
+            assertEquals(listOf(main, other), f.workspaceView().openFiles.map { it.path })
+            f.controller.dispatch(IdeCommand.SelectFileTab(main))
+            f.controller.tick()
+            assertEquals(listOf("external"), f.textEditor().visibleLines)
+            f.controller.dispatch(IdeCommand.SelectFileTab(other))
+            assertEquals(draft, f.textEditor().visibleLines)
+            assertTrue(f.textEditor().dirty)
+            assertTrue(f.workspace.saveRequests.isEmpty())
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `moving the find caret does not reselect a source match`() {
+        val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            f.startAndTick()
+            f.controller.dispatch(IdeCommand.OpenFind)
+            f.controller.dispatch(IdeCommand.EditFind(IdeEditorInput.Type("main")))
+            f.controller.dispatch(IdeCommand.FocusFind(false))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(0, false)))
+            f.controller.dispatch(IdeCommand.FocusFind(true))
+            f.controller.dispatch(IdeCommand.EditFind(IdeEditorInput.SetCaret(1, false)))
+            assertEquals(1, f.textEditor().find!!.queryCaretUtf16)
+            assertEquals(0, f.textEditor().caretUtf16)
+            assertEquals(null, f.controller.selectedText())
+        } finally {
+            f.controller.close()
+        }
+    }
+
     @Test
     fun `word backspace deletes an empty generated pair or the preceding word`() {
         val fixture = ControllerFixture(preferences("demo", "src/main.kt"))

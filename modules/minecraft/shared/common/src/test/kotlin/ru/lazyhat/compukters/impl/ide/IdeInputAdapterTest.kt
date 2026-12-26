@@ -52,6 +52,23 @@ import kotlin.test.assertTrue
 
 class IdeInputAdapterTest {
     @Test
+    fun `find clipboard shortcuts only affect selected query text`() {
+        val commands = mutableListOf<IdeCommand>()
+        val writes = mutableListOf<String>()
+        val adapter =
+            IdeInputAdapter(commands::add, IdeClipboard { "next" }, IdeClientLimits(), clipboardWriter = IdeClipboardWriter(writes::add))
+        val focus = IdeFocusState.Editor.copy(findVisible = true, findFocused = true, findSelectedText = "😀")
+        adapter.keyPressed(key(IdeKeyCode.X, IdeModifier.CONTROL), focus)
+        adapter.keyPressed(key(IdeKeyCode.X, IdeModifier.CONTROL), focus.copy(findSelectedText = null))
+        adapter.keyPressed(key(IdeKeyCode.V, IdeModifier.CONTROL), focus)
+        assertEquals(listOf("😀"), writes)
+        assertEquals(
+            listOf<IdeCommand>(IdeCommand.EditFind(IdeEditorInput.Cut), IdeCommand.EditFind(IdeEditorInput.Paste("next"))),
+            commands,
+        )
+    }
+
+    @Test
     fun `Alt arrows move source lines before completion and declaration choices but respect other focus`() {
         val fixture = fixture()
         assertTrue(fixture.adapter.keyPressed(key(IdeKeyCode.UP, IdeModifier.ALT), IdeFocusState.Editor))
@@ -202,7 +219,7 @@ class IdeInputAdapterTest {
         fixture.adapter.keyPressed(key(IdeKeyCode.TAB), focus)
         assertEquals(
             listOf<IdeCommand>(
-                IdeCommand.EditFind(IdeEditorInput.Type("😀text")),
+                IdeCommand.EditFind(IdeEditorInput.Paste("😀text")),
                 IdeCommand.EditFind(IdeEditorInput.Type("λ")),
                 IdeCommand.FocusFind(false),
             ),

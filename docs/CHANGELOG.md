@@ -112,6 +112,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   the IDE stays open and cancels the pending action. Switching tabs during formatting
   no longer blocks saving. Undo stops at tab changes and saves, and returning to the
   saved version clears the modified marker. Reopening retains the last file and scroll position.
+- Find supports cutting and pasting query text without changing the source selection when moving
+  the query caret. Git previews clear stale diffs and return to source without a status request.
+  External edits keep clean tabs open. Canceling a conflict keeps the draft until you resolve it.
 
 ## 0.7.0 — 2026-12-23
 

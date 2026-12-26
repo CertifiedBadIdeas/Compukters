@@ -425,11 +425,11 @@ class IdeScreenController(
             terminalOverlay.focusLost()
             return true
         }
-        val hitAction =
+        val hit =
             pointerContext.hitTargets
                 .asReversed()
                 .firstOrNull { it.enabled && it.bounds.contains(uiEvent.x(), uiEvent.y()) }
-                ?.action
+        val hitAction = hit?.action
         if (input.pointerClicked(uiEvent.x(), uiEvent.y(), uiEvent.modifiers(), pointerContext, doubleClick)) {
             if (hitAction == IdeHitAction.ProjectChoice) resetProjectSearch()
             if (hitAction == IdeHitAction.GitOperation || hitAction == IdeHitAction.Build ||
@@ -443,7 +443,7 @@ class IdeScreenController(
                         IdeFocusArea.Peripherals
                     }
 
-                    hitAction == IdeHitAction.GitClose -> {
+                    hitAction == IdeHitAction.GitClose || (hit?.gitCommand as? IdeCommand.GitPreview)?.showDiff == true -> {
                         IdeFocusArea.Editor
                     }
 

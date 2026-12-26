@@ -68,6 +68,7 @@ import ru.lazyhat.compukters.ide.client.state.IdeEditorInput
 import ru.lazyhat.compukters.ide.client.state.IdeEditorSource
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.client.state.IdeEvent
+import ru.lazyhat.compukters.ide.client.state.IdeGitTab
 import ru.lazyhat.compukters.ide.client.state.IdeGitView
 import ru.lazyhat.compukters.ide.client.state.IdeHorizontalDirection
 import ru.lazyhat.compukters.ide.client.state.IdeMoveDirection
@@ -100,8 +101,10 @@ import ru.lazyhat.compukters.ide.editor.KotlinSmartTyping
 import ru.lazyhat.compukters.ide.editor.PeripheralConstantInsertion
 import ru.lazyhat.compukters.ide.editor.ProjectEditHistory
 import ru.lazyhat.compukters.ide.git.GitCancellation
+import ru.lazyhat.compukters.ide.git.GitChange
 import ru.lazyhat.compukters.ide.git.GitCredentials
 import ru.lazyhat.compukters.ide.git.GitOperation
+import ru.lazyhat.compukters.ide.git.GitStatus
 import ru.lazyhat.compukters.ide.highlight.IncrementalKotlinHighlighter
 import ru.lazyhat.compukters.ide.highlight.KotlinLexicalKind
 import ru.lazyhat.compukters.ide.highlight.KotlinLexicalSnapshot
@@ -343,7 +346,7 @@ class IdeClientController(
         if (creatingProject && command !is IdeCommand.CancelGit && command !is IdeCommand.OpenProject) return
         if (IdeBusyOperation.Git in state.busy && command !is IdeCommand.CancelGit &&
             command !is IdeCommand.GitVisible && command !is IdeCommand.ScrollGit && command !is IdeCommand.OpenProject &&
-            command !is IdeCommand.BottomTab && command !is IdeCommand.ScrollBottom
+            command !is IdeCommand.BottomTab && command !is IdeCommand.ScrollBottom && command != IdeCommand.GitTab(IdeGitTab.Changes)
         ) {
             return
         }
@@ -371,21 +374,12 @@ class IdeClientController(
             }
 
             is IdeCommand.GitTab -> {
-                gitDraft.focus(null)
-                gitView = gitView.copy(tab = command.tab, scroll = 0, menu = null)
-                publishWorkspace()
-                when (command.tab) {
-                    ru.lazyhat.compukters.ide.client.state.IdeGitTab.Changes -> {
-                        requestGit(GitOperation.Status)
-                    }
-
-                    ru.lazyhat.compukters.ide.client.state.IdeGitTab.Diff -> {
-                        gitView.previewPath?.let {
-                            requestGit(
-                                GitOperation.Diff(it, againstHead = true),
-                            )
-                        }
-                    }
+                if (command.tab == IdeGitTab.Changes) {
+                    gitDraft.focus(null)
+                    gitView = gitView.copy(tab = IdeGitTab.Changes, menu = null)
+                    publishWorkspace()
+                } else {
+                    gitView.previewPath?.let { previewGit(it, showDiff = true) }
                 }
             }
 
@@ -416,11 +410,7 @@ class IdeClientController(
             }
 
             is IdeCommand.GitCheck -> {
-                val available =
-                    gitView.result
-                        ?.status
-                        ?.changes
-                        ?.mapTo(linkedSetOf()) { it.path } ?: emptySet()
+                val available = gitView.changes().mapTo(linkedSetOf()) { it.path }
                 val checked = gitView.checkedPaths.toMutableSet()
                 if (command.path == null) {
                     if (checked.containsAll(available)) checked.clear() else checked.addAll(available)
@@ -432,24 +422,14 @@ class IdeClientController(
             }
 
             is IdeCommand.GitPreview -> {
-                if (gitView.result
-                        ?.status
-                        ?.changes
-                        ?.any { it.path == command.path } == true
-                ) {
-                    gitDraft.focus(null)
-                    gitView =
-                        gitView.copy(
-                            previewPath = command.path,
-                            menu = null,
-                            tab = if (command.showDiff) ru.lazyhat.compukters.ide.client.state.IdeGitTab.Diff else gitView.tab,
-                        )
-                    publishWorkspace()
-                    requestGit(GitOperation.Diff(command.path, againstHead = true))
-                }
+                previewGit(command.path, command.showDiff)
             }
 
             is IdeCommand.GitFocusField -> {
+                if (command.field != null) {
+                    find.focus(false)
+                    usages = usages?.unfocus()
+                }
                 gitDraft.focus(command.field)
                 command.scroll?.let { gitView = gitView.copy(scroll = it.coerceIn(0, 1_000_000)) }
                 publishWorkspace()
@@ -492,7 +472,8 @@ class IdeClientController(
             }
 
             is IdeCommand.GitVisible -> {
-                gitView = gitView.copy(visible = command.visible)
+                if (!command.visible) gitDraft.focus(null)
+                gitView = gitView.copy(visible = command.visible, menu = null, tab = IdeGitTab.Changes)
                 publishWorkspace()
                 if (command.visible && IdeBusyOperation.Git !in state.busy) requestGit(GitOperation.Status)
             }
@@ -570,7 +551,7 @@ class IdeClientController(
                     pendingFile = null
                     pendingProjectNavigation = null
                     pendingAttachedNavigation = null
-                    gitView = gitView.copy(tab = ru.lazyhat.compukters.ide.client.state.IdeGitTab.Changes, menu = null)
+                    gitView = gitView.copy(tab = IdeGitTab.Changes, menu = null)
                     openFile(command.path)
                 }
             }
@@ -658,6 +639,7 @@ class IdeClientController(
 
             IdeCommand.OpenFind -> {
                 usages = usages?.unfocus()
+                gitDraft.focus(null)
                 currentDocument()?.let(find::open)
                 analysisCoordinator?.dismissCompletion()
                 analysisCoordinator?.dismissParameterInfo()
@@ -671,14 +653,14 @@ class IdeClientController(
             }
 
             is IdeCommand.FocusFind -> {
+                if (command.focused) gitDraft.focus(null)
                 find.focus(command.focused)
                 publishWorkspace()
             }
 
             is IdeCommand.EditFind -> {
                 if (!find.visible) return
-                find.edit(command.input)
-                navigateFind(backwards = false, includeCurrent = true)
+                if (find.edit(command.input)) navigateFind(backwards = false, includeCurrent = true) else publishWorkspace()
             }
 
             is IdeCommand.NavigateFind -> {
@@ -734,7 +716,10 @@ class IdeClientController(
             }
 
             IdeCommand.PointerActivity -> {
-                if (documents.values.any { it.dirty }) requestSave()
+                if (state.dialog == null && currentSource() === editor) {
+                    val draft = editor?.takeIf { it.dirty && !it.conflict } ?: documents.values.firstOrNull { it.dirty && !it.conflict }
+                    draft?.let(::saveDocument)
+                }
             }
 
             IdeCommand.CloseRequested -> {
@@ -1180,6 +1165,7 @@ class IdeClientController(
     }
 
     private fun requestFileSwitch(path: ProjectPath) {
+        gitView = gitView.copy(tab = IdeGitTab.Changes, menu = null)
         closeComputerPreview()
         closeAttachedSourcePreview()
         pendingProjectNavigation = null
@@ -1337,9 +1323,12 @@ class IdeClientController(
         editor = null
     }
 
-    private fun removeDocument(session: EditorSession) {
+    private fun removeDocument(
+        session: EditorSession,
+        keepTab: Boolean = false,
+    ) {
         documents.remove(session.path)
-        openTabs.remove(session.path)
+        if (!keepTab) openTabs.remove(session.path)
         if (editor === session) editor = null
         session.close()
     }
@@ -1910,7 +1899,41 @@ class IdeClientController(
         cancellation: GitCancellation,
     ) = workspace.validateGitCredentials(credentials, cancellation)
 
-    private fun requestGit(operation: GitOperation) {
+    private fun IdeGitView.changes() = (status ?: result?.status)?.changes.orEmpty()
+
+    private fun IdeGitView.withStatus(updated: GitStatus): IdeGitView {
+        val available = updated.changes.mapTo(mutableSetOf()) { it.path }
+        val preview = previewPath?.takeIf { it in available }
+        return copy(
+            status = updated,
+            checkedPaths = java.util.Collections.unmodifiableSet(checkedPaths.intersect(available)),
+            previewPath = preview,
+            tab = if (preview == null) IdeGitTab.Changes else tab,
+        )
+    }
+
+    private fun previewGit(
+        path: ProjectPath,
+        showDiff: Boolean,
+    ) {
+        if (gitView.changes().none { it.path == path }) return
+        requestGit(GitOperation.Diff(path, againstHead = true)) {
+            gitDraft.focus(null)
+            find.focus(false)
+            gitView =
+                gitView.copy(
+                    result = gitView.result?.copy(diff = null),
+                    previewPath = path,
+                    previewScroll = 0,
+                    tab = if (showDiff) IdeGitTab.Diff else gitView.tab,
+                )
+        }
+    }
+
+    private fun requestGit(
+        operation: GitOperation,
+        onAdmitted: () -> Unit = {},
+    ) {
         if (project == null || state.busy.isNotEmpty() || pendingGit != null) {
             publishStatus("Finish the current operation before using Git", IdeProblemSeverity.Warning)
             return
@@ -1920,6 +1943,7 @@ class IdeClientController(
         lastInspectionMillis = Long.MIN_VALUE
         gitView = gitView.copy(menu = null)
         pendingGit = operation
+        onAdmitted()
         continueGit()
     }
 
@@ -1964,14 +1988,9 @@ class IdeClientController(
         } else {
             gitView = gitView.copy(result = event.result ?: gitView.result, scroll = 0, previewScroll = 0)
         }
-        event.result?.status?.let { status ->
-            gitView = gitView.copy(status = status)
-            val available = status.changes.mapTo(mutableSetOf()) { it.path }
-            gitView =
-                gitView.copy(
-                    checkedPaths = java.util.Collections.unmodifiableSet(gitView.checkedPaths.intersect(available)),
-                    previewPath = gitView.previewPath?.takeIf { it in available },
-                )
+        event.result?.status?.let { gitView = gitView.withStatus(it) }
+        if (event.operation is GitOperation.Diff && event.failure != null) {
+            gitView = gitView.copy(tab = IdeGitTab.Changes, previewPath = null)
         }
         val commit = event.operation as? GitOperation.CommitSelected
         val push = commit != null && event.failure == null && pushAfterCommit
@@ -1979,7 +1998,8 @@ class IdeClientController(
             pushAfterCommit = false
             if (event.failure == null) {
                 gitDraft.clearMessage()
-                gitView = gitView.copy(checkedPaths = gitView.checkedPaths - commit.paths.toSet(), previewPath = null)
+                val remaining = gitView.checkedPaths - commit.paths.toSet()
+                gitView = gitView.copy(checkedPaths = remaining, previewPath = null, tab = IdeGitTab.Changes)
             }
         }
         val changesFiles =
@@ -2256,55 +2276,29 @@ class IdeClientController(
                 if (event.operationId != latestInspection) return
                 inspectionCancellation = null
                 if (event.foregroundOperation != latestGitOperation || IdeBusyOperation.Git in state.busy || pendingGit != null) return
-                gitView =
-                    gitView.copy(
-                        status =
-                            event.result?.status ?: ru.lazyhat.compukters.ide.git
-                                .GitStatus(false),
-                    )
+                val result = event.result ?: return
+                var status = result.status
                 if (editor?.path == event.path && editor?.document?.revision == event.documentRevision) {
                     inspectedPath = event.path
                     inspectedRevision = event.documentRevision
-                    gitLineChanges =
-                        java.util.Collections.unmodifiableList(
-                            event.result
-                                ?.lineChanges
-                                .orEmpty()
-                                .toList(),
-                        )
-                    val status = gitView.status
+                    gitLineChanges = java.util.Collections.unmodifiableList(result.lineChanges.toList())
                     val path = event.path
-                    if (status?.available == true && path != null && gitLineChanges.isNotEmpty() &&
-                        status.changes.none { it.path == path }
-                    ) {
-                        gitView =
-                            gitView.copy(
-                                status =
-                                    status.copy(
-                                        changes =
-                                            status.changes +
-                                                ru.lazyhat.compukters.ide.git
-                                                    .GitChange(path, null, "modified"),
-                                    ),
-                            )
+                    if (status.available && path != null && gitLineChanges.isNotEmpty() && status.changes.none { it.path == path }) {
+                        val change = GitChange(path, null, "modified")
+                        status = status.copy(changes = status.changes + change)
                     }
                 }
-                event.result?.let { result ->
-                    val projectedStatus = gitView.status ?: result.status
-                    val available = projectedStatus.changes.mapTo(linkedSetOf()) { it.path }
-                    gitView =
-                        gitView.copy(
-                            result = gitView.result?.copy(status = projectedStatus) ?: result.copy(status = projectedStatus),
-                            checkedPaths = java.util.Collections.unmodifiableSet(gitView.checkedPaths.intersect(available)),
-                            previewPath = gitView.previewPath?.takeIf { it in available },
-                            history =
-                                if (bottomPanel.tab == ru.lazyhat.compukters.ide.client.state.IdeBottomTab.GitLog) {
-                                    java.util.Collections.unmodifiableList(result.history.toList())
-                                } else {
-                                    gitView.history
-                                },
-                        )
-                }
+                val history =
+                    if (bottomPanel.tab == ru.lazyhat.compukters.ide.client.state.IdeBottomTab.GitLog) {
+                        java.util.Collections.unmodifiableList(result.history.toList())
+                    } else {
+                        gitView.history
+                    }
+                gitView =
+                    gitView.withStatus(status).copy(
+                        result = (gitView.result ?: result).copy(status = status),
+                        history = history,
+                    )
                 publishWorkspace()
             }
 
@@ -2908,17 +2902,19 @@ class IdeClientController(
                 .map { it.path to it.revision }
         tree = event.tree
         val activeBefore = editor
+        val entries = event.tree.flatten().associateBy { it.path }
+        openTabs.removeAll { it !in documents && it !in entries }
+        binaryTabs.keys.retainAll(entries.keys)
         documents.values.toList().forEach { active ->
-            val diskRevision =
-                event.tree
-                    .flatten()
-                    .singleOrNull { it.path == active.path }
-                    ?.revision
+            val diskRevision = entries[active.path]?.revision
             if (diskRevision != active.diskRevision) {
                 invalidateUsages()
                 if (active.dirty) {
+                    val newConflict = !active.conflict
                     active.conflict = true
-                    if (active === editor || closeRequested) showConflictDialog(closeRequested, active)
+                    if (newConflict && state.dialog == null && (active === editor || closeRequested)) {
+                        showConflictDialog(closeRequested, active)
+                    }
                 } else if (diskRevision == null) {
                     val wasActive = active === editor
                     removeDocument(active)
@@ -2928,15 +2924,13 @@ class IdeClientController(
                     }
                 } else {
                     val wasActive = active === editor
-                    removeDocument(active)
+                    // Invalidate the cached text, keeping the tab in place for lazy reload.
+                    removeDocument(active, keepTab = true)
                     if (wasActive) openFile(active.path)
                 }
             }
         }
-        if (activeBefore == null) {
-            val shownBinary = binary
-            if (shownBinary != null && event.tree.flatten().none { it.path == shownBinary.path }) binary = null
-        }
+        binary = binary?.takeIf { it.path in entries }
         if (configurationChanged) requestLibraryPreparation()
         if ((
                 refreshAnalysisAfterGit || (previousSources != null && previousSources != nextSources) ||
@@ -3170,6 +3164,7 @@ class IdeClientController(
     }
 
     private fun cancelSaveContinuation() {
+        if (pendingGit is GitOperation.Diff) gitView = gitView.copy(tab = IdeGitTab.Changes, previewPath = null)
         pendingTabClose = null
         pendingGit = null
         closeRequested = false
