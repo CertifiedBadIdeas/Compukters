@@ -18,6 +18,7 @@
 
 package compukter.network
 
+import compukter.concurrent.Tasks
 import compukter.filesystem.decodeUtf8
 import compukter.io.IOException
 import compukter.process.Ipc
@@ -167,6 +168,101 @@ public class Sockets {
     private var sequence = 0
     private var busy = false
 
+    // Keep a single reader for the whole window. No extra tasks, reply
+    // mailbox or retransmission of an application command are needed.
+    internal fun exchangeWindow(nic: Int, pid: Int, op: Int, start: Long, calls: List<LanCall>) {
+        require(calls.size in 1..Lan.RESOLVE_LIMIT && (op == NetProtocol.RESOLVE || op == NetProtocol.DELIVER))
+        if (busy) throw IOException("Concurrent socket request")
+        busy = true
+        try {
+            if (deferred.size >= 8) throw IOException("Drain IPC mailbox before using sockets")
+            val endpoint = NetProtocol.name(nic)
+            if (pid == 0 || Ipc.lookup(endpoint) != pid) throw IOException("Network service unavailable")
+            val first = sequence + 1
+            sequence += calls.size
+            var waiting = 0
+            var pauses = 0
+            var generation = 0L
+            for (i in 0 until calls.size) {
+                val call = calls[i]
+                if (call.failure != null) continue
+                val request = NetProtocol.packet(op, first + i, call.binding, call.kind, call.address, call.payload)
+                NetProtocol.route(request, nic)
+                if (op == NetProtocol.DELIVER) {
+                    NetProtocol.putLong(request, start)
+                    if (waiting == 0) generation = Wire.get64(call.payload, 8)
+                }
+                // netd also sends itself wakeups. Its eight-slot, 16 KiB mailbox
+                // can fill even with a single client. Only retry a refused enqueue,
+                // with a shared wait budget for this window. Never replay a send.
+                var accepted = Ipc.send(pid, request)
+                while (!accepted && pauses < 4) {
+                    Tasks.sleepTicks(1)
+                    pauses++
+                    if (Process.isStopping || Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
+                    accepted = Ipc.send(pid, request)
+                }
+                if (accepted) {
+                    call.deliverySubmitted = op == NetProtocol.DELIVER
+                    waiting++
+                } else call.failure = IOException("Network service busy")
+            }
+            var remaining = if (op == NetProtocol.DELIVER) Lan.LIFETIME + 16 else 128
+            while (waiting > 0) {
+                if (remaining <= 0) throw IOException("Network service timeout")
+                try {
+                    remaining = Network.awaitMessage(remaining, pid)
+                } catch (interrupted: IOException) {
+                    generation = rejoin(nic, op, start, generation, interrupted)
+                    remaining = Lan.LIFETIME + 16 - (Network.tick - start).toInt()
+                    continue
+                }
+                if (remaining == -2) throw IOException("Network service stopped")
+                if (remaining < 0) throw IOException("Network service timeout")
+                val message = pollFrom(pid)
+                if (Process.isStopping || Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")
+                if (message == null) continue
+                val b = message.payload()
+                if (!NetProtocol.valid(b)) continue
+                val index = Wire.get32(b, 3) - first
+                if (index !in 0 until calls.size) continue
+                val call = calls[index]
+                if (call.failure != null || call.response != null) continue
+                try {
+                    call.response = checkedReply(b, op, start, call.binding, call.address) ?: continue
+                } catch (failure: IOException) {
+                    call.failure = failure
+                }
+                waiting--
+            }
+        } catch (failure: IOException) {
+            for (call in calls) {
+                if (call.failure == null && call.response == null) call.failure = failure
+            }
+        } finally {
+            busy = false
+        }
+    }
+
+    private fun checkedReply(b: ByteArray, op: Int, start: Long, handle: Int, ip: Int): ByteArray? {
+        val code = b[2].toInt()
+        if (code == NetProtocol.ERROR) throw IOException(decodeUtf8(NetProtocol.payload(b), "netd"))
+        if (code == NetProtocol.DELIVER && (NetProtocol.longValue(b) != start ||
+            Wire.get32(b, 7) != handle || Wire.get32(b, 13) != ip)) return null
+        if (code == op || (op == NetProtocol.RECEIVE && code == NetProtocol.TIMEOUT)) return b
+        throw IOException("Invalid network reply")
+    }
+
+    // Checkpoint settlement interrupts the native wait. Rejoin the same IPC
+    // operation only once per new connection, never resubmit.
+    private fun rejoin(nic: Int, op: Int, start: Long, generation: Long, interrupted: IOException): Long {
+        if (op != NetProtocol.DELIVER || Process.isStopping) throw interrupted
+        val current = Network.generation(nic)
+        val elapsed = Network.tick - start
+        if (current == 0L || current == generation || elapsed < 0L || elapsed >= Lan.LIFETIME) throw interrupted
+        return current
+    }
+
     internal fun request(nic: Int, pid: Int, op: Int, handle: Int, port: Int, ip: Int, payload: ByteArray): ByteArray =
         exchange(nic, pid, op, handle, port, ip, payload, 0L)
 
@@ -205,14 +301,8 @@ public class Sockets {
                 try {
                     remaining = Network.awaitMessage(remaining, pid)
                 } catch (interrupted: IOException) {
-                    // Checkpoint settlement interrupts the native wait. Rejoin the
-                    // same IPC operation only once per new connection, never resubmit.
-                    if (op != NetProtocol.DELIVER || Process.isStopping) throw interrupted
-                    val current = Network.generation(nic)
-                    val elapsed = Network.tick - start
-                    if (current == 0L || current == waitingOn || elapsed < 0L || elapsed >= Lan.LIFETIME) throw interrupted
-                    waitingOn = current
-                    remaining = Lan.LIFETIME + 16 - elapsed.toInt()
+                    waitingOn = rejoin(nic, op, start, waitingOn, interrupted)
+                    remaining = Lan.LIFETIME + 16 - (Network.tick - start).toInt()
                     continue
                 }
                 if (remaining == -2) throw IOException("Network service stopped")
@@ -221,12 +311,7 @@ public class Sockets {
                 if (message != null) {
                     val b = message.payload()
                     if (NetProtocol.valid(b) && Wire.get32(b, 3) == id) {
-                        val code = b[2].toInt()
-                        if (code == NetProtocol.ERROR) throw IOException(decodeUtf8(NetProtocol.payload(b), "netd"))
-                        if (code == NetProtocol.DELIVER && (NetProtocol.longValue(b) != start ||
-                            Wire.get32(b, 7) != handle || Wire.get32(b, 13) != ip)) continue
-                        if (code == op || (op == NetProtocol.RECEIVE && code == NetProtocol.TIMEOUT)) return b
-                        throw IOException("Invalid network reply")
+                        return checkedReply(b, op, start, handle, ip) ?: continue
                     }
                 }
                 if (Process.isStopping || Ipc.lookup(endpoint) != pid) throw IOException("Network service restarted")

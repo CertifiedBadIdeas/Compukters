@@ -47,6 +47,8 @@ internal object Lan {
     val GROUP_FIND: Int get() = 19
     val GROUP_FOUND: Int get() = 20
     val LIFETIME: Int get() = 128
+    // Each pending caller counts, even when two lookups share a name.
+    val RESOLVE_LIMIT: Int get() = 8
 
     fun isRequest(kind: Int): Boolean = kind == REQUEST_TEXT || kind == REQUEST_BYTES
     fun isReply(kind: Int): Boolean = kind == REPLY_TEXT || kind == REPLY_BYTES

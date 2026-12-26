@@ -127,7 +127,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             count += query.callers.size
             if (query.key == key) shared = query
         }
-        if (count >= 8) throw IOException("Resolver busy")
+        if (count >= Lan.RESOLVE_LIMIT) throw IOException("Resolver busy")
         val existing = shared
         if (existing != null) {
             existing.callers.add(request)

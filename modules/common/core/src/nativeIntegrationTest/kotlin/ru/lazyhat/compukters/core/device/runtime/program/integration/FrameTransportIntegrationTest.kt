@@ -223,6 +223,20 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `batch dispatcher sends a distinct command to each of 128 miners`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(129) { "batch" }, tickLimit = 1400L)
+    }
+
+    @Test
+    fun `batch results isolate missing ambiguous and invalid targets while preserving unrelated mail`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(4) { "batch-errors" })
+    }
+
+    @Test
     fun `dispatcher verifies a distinct assignment with each of 32 miners`(
         @TempDir temp: Path,
     ) {

@@ -12,6 +12,6 @@ sources = ["libraries/stdlib-core/**/*.kt"]
 
 [[module]]
 id = "compukter:core"
-version = "13.11.6"
+version = "13.11.7"
 dependencies = ["stdlib:core"]
 sources = ["libraries/compukter-core/**/*.kt"]

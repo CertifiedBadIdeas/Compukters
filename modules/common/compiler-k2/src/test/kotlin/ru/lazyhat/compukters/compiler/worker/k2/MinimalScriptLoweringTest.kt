@@ -12798,6 +12798,95 @@ class MinimalScriptLoweringTest {
         }
         """.trimIndent()
 
+    private fun batchCommands(mixed: Boolean): String =
+        """
+        import compukter.concurrent.Tasks
+        import compukter.filesystem.FileSystem
+        import compukter.filesystem.Path
+        import compukter.network.*
+        import compukter.process.Ipc
+        import compukter.process.Process
+
+        fun main() {
+            val id = Network.mac(0).toInt()
+            FileSystem.createDirectories(Path("/etc"))
+            FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
+            Messages.setName(if ($mixed && id >= 3) "duplicate" else "node-" + id)
+            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+            check(daemon > 0)
+            while (Ipc.lookup("system.netd") != daemon) {
+                check(Process.status(daemon) == -1)
+                Tasks.sleepTicks(1)
+            }
+            if (id == 1) {
+                Tasks.sleepTicks(80)
+                if ($mixed) {
+                    val sockets = Sockets()
+                    val client = MessageClient(sockets, 0)
+                    check(client.sendAll(emptyList()).size == 0)
+                    check(Ipc.sendText(Process.pid, "unrelated"))
+                    val data = byteArrayOf(42)
+                    val commands = listOf(
+                        LanCommand.text("missing/jobs", "never"),
+                        LanCommand.bytes("node-2/jobs", data),
+                        LanCommand.text("duplicate/jobs", "never"),
+                        LanCommand.text("node-2/jobs", "second"),
+                        LanCommand.text("bad/name/jobs", "never"),
+                        LanCommand.bytes("node-2/jobs", ByteArray(4051))
+                    )
+                    data[0] = 0
+                    val results = client.sendAll(commands)
+                    check(results.size == 6)
+                    check(results[0].exceptionOrNull()?.message == "Computer not found")
+                    check(results[1].isSuccess)
+                    check(results[2].exceptionOrNull()?.message == "Ambiguous computer name")
+                    check(results[3].isSuccess && results[4].isFailure && results[5].isFailure)
+                    check(sockets.receiveMessage(false)!!.text() == "unrelated")
+                    client.send("node-2/jobs", "after")
+                } else {
+                    val commands = ArrayList<LanCommand>()
+                    for (miner in 2..129) {
+                        val target = "node-" + miner + "/jobs"
+                        if (miner <= 9) {
+                            val data = ByteArray(4050)
+                            data[4049] = miner.toByte()
+                            commands.add(LanCommand.bytes(target, data))
+                        } else commands.add(LanCommand.text(target, "section-" + miner))
+                    }
+                    val results = Messages.sendAll(commands)
+                    check(results.size == 128)
+                    for (result in results) result.getOrThrow()
+                }
+            } else {
+                val jobs = Messages.open("jobs")
+                if ($mixed) {
+                    if (id == 2) {
+                        val first = jobs.receive(300)!!
+                        val second = jobs.receive(300)!!
+                        val text = if (first.isText) first else second
+                        val binary = if (first.isText) second else first
+                        check(text.text() == "second" && !binary.isText && binary.bytes[0].toInt() == 42)
+                        check(jobs.receive(300)!!.text() == "after")
+                    }
+                    check(jobs.receive(250) == null)
+                } else {
+                    val job = jobs.receive(1300)!!
+                    if (id <= 9) check(!job.isText && job.bytes.size == 4050 && job.bytes[4049].toInt() == id)
+                    else check(job.text() == "section-" + id)
+                    check(jobs.receive(10) == null)
+                }
+                jobs.close()
+            }
+            check(Process.terminate(daemon))
+            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+            check(Process.status(daemon) == 0)
+            if ($mixed && id == 1) {
+                val offline = Messages.sendAll(listOf(LanCommand.text("node-2/jobs", "never")))
+                check(offline[0].exceptionOrNull()?.message == "Network service unavailable")
+            }
+        }
+        """.trimIndent()
+
     private fun jobRequests(
         miners: Int,
         burst: Boolean,
@@ -13055,6 +13144,8 @@ class MinimalScriptLoweringTest {
                     "netd-wave" to jobRequests(16, burst = true, retry = false),
                     "netd-burst" to jobRequests(128, true),
                     "netd-paced" to jobRequests(128, false),
+                    "netd-batch" to batchCommands(false),
+                    "netd-batch-errors" to batchCommands(true),
                     "netd-dispatch" to
                         """
                         import compukter.concurrent.Tasks
