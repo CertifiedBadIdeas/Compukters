@@ -29,6 +29,7 @@ import ru.lazyhat.compukters.core.network.RadioMedium
 import ru.lazyhat.compukters.core.network.RadioTerminal
 import ru.lazyhat.compukters.core.network.RadioVector
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
+import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.FleetConfig
@@ -490,6 +491,63 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `native MAC reads and external fallback each stop at their own per-frame limit`() {
+        installFfmRuntime()
+        VmRuntime.loadNativeLibrary(Path.of(requireNotNull(System.getProperty("compukters.ffi.library"))))
+        val root = Path.of(requireNotNull(System.getProperty("compukters.services.directory")))
+        val app = root.resolve("netd-credits.cpkt").readBytes()
+        val config = FleetConfig(1, 64, 64, 4096, 256, 16, 256, executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES)
+        for (native in listOf(true, false)) {
+            VmRuntime.openFleet(config).use { fleet ->
+                val machine = VmSession.open(app, listOf(WiredNetworkHost.SCHEMA)).use { it.transferToFleet(fleet) }
+                val network = FleetNetwork(fleet as FleetNetworkTransport)
+                if (native) network.configure(listOf(FleetNetworkPort(machine, 1, 1)))
+                val deadline = System.nanoTime() + 10_000_000_000L
+                try {
+                    var tick = 1L
+                    var external = 0
+                    fleet.grantFrame(machine, tick, 131072, 1_000_000_000L, deadline)
+                    while (true) {
+                        check(System.nanoTime() < deadline) { "MAC reads stalled at tick $tick" }
+                        when (val event = fleet.poll() ?: continue) {
+                            is FleetEvent.Quiescent -> {
+                                val frame = event.frame ?: continue
+                                if (frame.reason != FleetWaitReason.REQUESTS) continue
+                                assertEquals(if (native) 16 else 0, frame.requestsLeft)
+                                assertEquals(tick * (if (native) 128 else 16), network.status().nativeRequests + external)
+                                fleet.grantFrame(machine, ++tick, 131072, 1_000_000_000L, deadline)
+                            }
+
+                            is FleetEvent.Outcome -> {
+                                val outcome = event.outcome
+                                if (outcome is VmOutcome.Halted) break
+                                for (request in assertIs<VmOutcome.HostRequestBatch>(outcome).requests) {
+                                    check(!native)
+                                    assertEquals(5, request.operation)
+                                    external++
+                                    fleet.reply(machine, request.identity, HostResponse.LongSuccess(1L))
+                                }
+                            }
+
+                            else -> {
+                                error("Unexpected event $event")
+                            }
+                        }
+                    }
+                    assertEquals(if (native) 2L else 9L, tick)
+                    assertEquals(129L, network.status().nativeRequests + external)
+                } finally {
+                    fleet.stop(machine)
+                    val cleanup = System.nanoTime() + 5_000_000_000L
+                    while (fleet.poll() !is FleetEvent.Stopped) {
+                        check(System.nanoTime() < cleanup) { "Timed out stopping MAC reader" }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `native delivery wakes other workers without JVM requests or extra host credit`() = nativeRelay(false)
 
     @Test
@@ -510,17 +568,13 @@ class FrameTransportIntegrationTest {
             val network = FleetNetwork(fleet as FleetNetworkTransport)
             val deadline = System.nanoTime() + 10_000_000_000L
             val halted = mutableSetOf<Long>()
-            var exhausted = false
 
             fun await(condition: () -> Boolean) {
                 while (!condition()) {
                     check(System.nanoTime() < deadline) { "Timed out waiting for native network ${network.status()}" }
                     when (val event = fleet.poll() ?: continue) {
                         is FleetEvent.Quiescent -> {
-                            if (event.frame?.reason == FleetWaitReason.REQUESTS) {
-                                assertEquals(machines[1], event.machine)
-                                exhausted = true
-                            }
+                            check(event.frame?.reason != FleetWaitReason.REQUESTS)
                         }
 
                         is FleetEvent.Outcome -> {
@@ -569,9 +623,7 @@ class FrameTransportIntegrationTest {
                 machines.forEach { fleet.grantFrame(it, 1, 131072, 1_000_000_000L, deadline) }
                 await { network.status().let { it.sending == 1L && it.receiving == 2L } }
                 assertEquals(2L, network.advance().delivered)
-                await { exhausted }
-                assertEquals(0L, network.status().sending)
-                fleet.grantFrame(machines[1], 2, 131072, 1_000_000_000L, deadline)
+                // The relay can receive and forward on one grant even with one external credit.
                 await { network.status().sending == 1L }
                 if (radio) aimStation(true)
                 val status = network.advance()

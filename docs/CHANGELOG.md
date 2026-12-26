@@ -16,7 +16,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Programs with several active tasks can keep using the rest of the tick after
   the VM answers a pending local call. A program can also keep running after checking
   a process ID, status or endpoint if no other process is ready. This reduces delays
-  in busy services such as `netd`.
+  in busy services such as `netd`. Native network calls and timers now have their
+  own per-tick allowance so they leave room for server actions such as redstone updates.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
 - Guest core 13.11.6 adds `Messages.request` and `MessageClient.request` for text and

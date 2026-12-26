@@ -46,7 +46,7 @@ class NativeProgramRuntimeService(
     private val safeInstructionCapacity: Long? = null,
     private val capacityGovernor: VmCapacityGovernor = VmCapacityGovernor(),
     onResultsReady: () -> Unit = {},
-    private val tickBudget: ProgramTickBudget = ProgramTickBudget(),
+    private val tickBudget: ProgramTickBudget = DEFAULT_FLEET_BUDGET,
     private val nanoTime: () -> Long = System::nanoTime,
 ) : ProgramRuntimeService() {
     override val supportsCommandOnlyPump: Boolean get() = true

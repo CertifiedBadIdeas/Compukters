@@ -13508,6 +13508,14 @@ class MinimalScriptLoweringTest {
                             check(Process.status(pid) == 0)
                         }
                         """.trimIndent(),
+                    "netd-credits" to
+                        """
+                        import compukter.network.Network
+
+                        fun main() {
+                            repeat(129) { check(Network.mac(0) == 1L) }
+                        }
+                        """.trimIndent(),
                     "netd-pressure" to
                         """
                         import compukter.concurrent.Tasks

@@ -13,6 +13,10 @@ import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import java.util.concurrent.CompletableFuture
 
+// A local network call can finish in a few instructions but still takes an
+// advance. The native fleet enforces instruction and worker time limits separately.
+internal val DEFAULT_FLEET_BUDGET = ProgramTickBudget(maximumAdvancesPerTick = 128)
+
 /** Server lifetime and capacity boundary. World effects remain on the carrier's owner thread. */
 abstract class ProgramRuntimeService : ProgramRuntimeLifecycle {
     internal abstract val carrierRuntime: ActorRuntimeService
@@ -21,19 +25,19 @@ abstract class ProgramRuntimeService : ProgramRuntimeLifecycle {
 
     abstract fun attachStandalone(
         endpoint: VmActorEndpoint,
-        tickBudget: ProgramTickBudget = ProgramTickBudget(),
+        tickBudget: ProgramTickBudget = DEFAULT_FLEET_BUDGET,
     ): ProgramRuntimeActorLease?
 
     fun registerStandalone(
         endpoint: VmActorEndpoint,
-        tickBudget: ProgramTickBudget = ProgramTickBudget(),
+        tickBudget: ProgramTickBudget = DEFAULT_FLEET_BUDGET,
     ): Boolean = attachStandalone(endpoint, tickBudget) != null
 
     abstract fun attachBootable(
         endpoint: VmActorEndpoint,
         store: WorldFileSystemStore,
         systemImage: VmSystemImage,
-        tickBudget: ProgramTickBudget = ProgramTickBudget(),
+        tickBudget: ProgramTickBudget = DEFAULT_FLEET_BUDGET,
         compilerRouter: CompilerCompletionRouter? = null,
         initialRedstoneOutput: Int = 0,
         addonHost: ProgramAddonHost? = null,
