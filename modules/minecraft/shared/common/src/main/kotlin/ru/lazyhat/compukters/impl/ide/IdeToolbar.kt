@@ -151,7 +151,7 @@ internal object IdeToolbar {
         }
         left = maxOf(left, actionsLeft)
         val gitBusy = IdeBusyOperation.Clone in busy || IdeBusyOperation.Git in busy
-        val building = build is IdeBuildState.Compiling || build is IdeBuildState.Saving
+        val building = build is IdeBuildState.Compiling || build is IdeBuildState.Saving || build is IdeBuildState.Preparing
         val syncEnabled = toolingReady && !gitBusy && !building && IdeBusyOperation.Resolve !in busy
         action(
             IdeIconKind.Resolve,
@@ -180,7 +180,7 @@ internal object IdeToolbar {
         }
         groupGap()
         val targetReady =
-            toolingReady && targetState.isReadyForAction && build !is IdeBuildState.Compiling && build !is IdeBuildState.Saving
+            toolingReady && targetState.isReadyForAction && !building
         val targetTooltip =
             when {
                 !toolingReady -> toolingUnavailable

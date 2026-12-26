@@ -2512,6 +2512,7 @@ internal class ControlledWorkspace(
     }
 
     val openRequests = mutableListOf<ProjectPath>()
+    var buildInputBarrier: CompletableFuture<IdeBuildInput>? = null
     var buildInputRequests = 0
     var includeAllSources = false
     private val pendingSaves = ArrayDeque<CompletableFuture<IdeSaveResult>>()
@@ -2673,6 +2674,7 @@ internal class ControlledWorkspace(
 
     override fun buildInput(project: ProjectHandle): CompletableFuture<IdeBuildInput> {
         buildInputRequests++
+        buildInputBarrier?.let { return it }
         val root = descriptor.handle.canonicalPath
         val source = saveRequests.lastOrNull()?.text ?: assertIs<ProjectFileOpenResult.Text>(openResults.getValue(main)).snapshot.text
         return completed(

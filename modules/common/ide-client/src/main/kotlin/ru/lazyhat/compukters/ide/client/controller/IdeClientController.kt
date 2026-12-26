@@ -91,7 +91,6 @@ import ru.lazyhat.compukters.ide.client.workspace.IdeMutationRequest
 import ru.lazyhat.compukters.ide.client.workspace.IdeSaveRequest
 import ru.lazyhat.compukters.ide.client.workspace.IdeWorkspace
 import ru.lazyhat.compukters.ide.client.workspace.ProjectFileOpenResult
-import ru.lazyhat.compukters.ide.compiler.profile.TargetCompileProfile
 import ru.lazyhat.compukters.ide.editor.EditorChange
 import ru.lazyhat.compukters.ide.editor.EditorDocument
 import ru.lazyhat.compukters.ide.editor.EditorEditResult
@@ -166,9 +165,9 @@ class IdeClientController(
     private var libraryPreparation: CompletableFuture<*>? = null
     private var configurationPending = false
     private var syncHint: String? = null
-    private var deferredAction: IdeBuildAction? = null
+    private var deferredAction: PendingBuildAction? = null
     private var latestLibraryPreparation = 0L
-    private var preparationTarget: TargetCompileProfile? = null
+    private var preparationTarget: IdeAttachedTarget? = null
     private var analysisCoordinator = analysisCoordinator
     private var installedTooling: IdeClientTooling? = null
     private val acceptsTooling = AtomicBoolean(true)
@@ -253,7 +252,6 @@ class IdeClientController(
     private var latestBuildOperation = 0L
     private var latestCompletionOperation = 0L
     private var activeBuild: IdeBuildJob? = null
-    private val buildJobs = mutableMapOf<Long, IdeBuildJob>()
     private var peripheralObservationTarget: ru.lazyhat.compukters.ide.client.target.IdeAttachedTarget? = null
     private var peripheralObservations: List<ru.lazyhat.compukters.ide.analysis.PeripheralObservation>? = null
     private var peripheralObservationComplete = false
@@ -295,7 +293,7 @@ class IdeClientController(
     }
 
     private var observedAnalysisState: IdeAnalysisState = IdeAnalysisState.Idle
-    private val buildActions = mutableMapOf<Long, PendingBuildAction>()
+    private var activeBuildAction: PendingBuildAction? = null
     private val computerFiles = targetCoordinator?.let { IdeComputerFileCoordinator(it, limits.eventQueueCapacity) }
     private var computerTarget: IdeAttachedTarget? = null
     private var catalogLoaded = false
@@ -779,11 +777,13 @@ class IdeClientController(
             }
 
             IdeCommand.CancelBuild -> {
+                if (!buildInProgress()) return
                 latestBuildOperation = nextOperationId++
                 pendingBuildAction = null
                 deferredAction = null
-                cancelBuildJobs()
-                buildState = IdeBuildState.Failed(IdeBuildFailureKind.Cancelled, "build cancelled")
+                cancelBuildJob()
+                val detail = if (IdeBusyOperation.Resolve in state.busy) "Sync cancelled" else "Build cancelled"
+                buildState = IdeBuildState.Failed(IdeBuildFailureKind.Cancelled, detail)
                 state = state.copy(busy = state.busy - IdeBusyOperation.Build - IdeBusyOperation.Resolve)
                 publishWorkspace()
             }
@@ -1030,7 +1030,7 @@ class IdeClientController(
         closeAttachedSourcePreview()
         closeAnalysisFile(forceDrop = true)
         workspace.close()
-        cancelBuildJobs()
+        cancelBuildJob()
         installedTooling?.close()
         if (installedTooling == null) {
             buildCoordinator?.close()
@@ -1058,8 +1058,7 @@ class IdeClientController(
         cancelComputerTransfer()
         project?.let { persistPreferences(editor?.path ?: binary?.path) }
         restoreEditorState = preferencesSnapshot.projectState(directoryName)
-        cancelBuildJobs()
-        pendingBuildAction = null
+        cancelProjectActions()
         pendingFormat = false
         buildState = IdeBuildState.Idle
         closeProjectDocuments()
@@ -1099,7 +1098,7 @@ class IdeClientController(
             return
         }
         project?.let { persistPreferences(editor?.path ?: binary?.path) }
-        cancelBuildJobs()
+        cancelProjectActions()
         buildState = IdeBuildState.Idle
         creatingProject = true
         generation = Math.incrementExact(generation)
@@ -2007,7 +2006,7 @@ class IdeClientController(
                 event.operation is GitOperation.SwitchBranch ||
                 event.operation is GitOperation.CreateBranch
         if (changesFiles) {
-            cancelBuildJobs()
+            cancelBuildJob()
             pendingBuildAction = null
             buildState = IdeBuildState.Idle
             refreshAnalysisAfterGit = true
@@ -2067,19 +2066,15 @@ class IdeClientController(
         }
     }
 
+    private fun buildInProgress(): Boolean = IdeBusyOperation.Build in state.busy || IdeBusyOperation.Resolve in state.busy
+
     private fun requestBuildAction(
         action: IdeBuildAction,
         phase: IdeBuildPhase = IdeBuildPhase.Resolve,
     ) {
-        if (IdeBusyOperation.Git in state.busy) return
-        val selected = project ?: return
-        if (configurationPending) {
-            if (action == IdeBuildAction.Resolve || phase == IdeBuildPhase.UpdateLock) {
-                cancelLibraryPreparation()
-            } else {
-                deferredAction = action
-                return
-            }
+        if (project == null || creatingProject || IdeBusyOperation.Git in state.busy || buildInProgress()) return
+        if (configurationPending && (action == IdeBuildAction.Resolve || phase == IdeBuildPhase.UpdateLock)) {
+            cancelLibraryPreparation()
         }
         if (buildCoordinator == null) {
             buildState = IdeBuildState.Failed(IdeBuildFailureKind.Platform, "local compiler is unavailable")
@@ -2093,21 +2088,21 @@ class IdeClientController(
         }
         val operationId = nextOperationId++
         latestBuildOperation = operationId
-        pendingBuildAction = PendingBuildAction(operationId, action, target, phase)
-        buildState = IdeBuildState.Saving(operationId)
+        val pending = PendingBuildAction(operationId, action, target, phase)
+        buildState = IdeBuildState.Preparing(operationId)
         val busy = if (action.isCompilation) IdeBusyOperation.Build else IdeBusyOperation.Resolve
         state = state.copy(busy = state.busy + busy)
         publishWorkspace()
-        val active = documents.values.firstOrNull { it.conflict || it.dirty || it.formatInFlight != null }
-        if (active != null && (active.dirty || active.formatInFlight != null)) {
-            if (active.conflict) {
-                failPendingBuild(IdeBuildFailureKind.Conflict, "save conflict must be resolved before build")
-            } else if (active.formatInFlight == null) {
-                requestSave()
-            }
-            return
+        if (configurationPending) {
+            deferredAction = pending
+        } else {
+            startBuildAction(pending)
         }
-        loadBuildInput(selected, operationId, action, target, phase)
+    }
+
+    private fun startBuildAction(pending: PendingBuildAction) {
+        pendingBuildAction = pending
+        continuePendingBuild()
     }
 
     private fun loadBuildInput(
@@ -2174,7 +2169,7 @@ class IdeClientController(
         val active = project?.directoryName == directoryName
         if (active) {
             generation = Math.incrementExact(generation)
-            cancelBuildJobs()
+            cancelProjectActions()
             closeAnalysisFile(forceDrop = true)
         }
         managingProjects = true
@@ -2500,7 +2495,7 @@ class IdeClientController(
     private fun resumeDeferredAction() {
         val action = deferredAction ?: return
         deferredAction = null
-        requestBuildAction(action)
+        startBuildAction(action)
     }
 
     private fun cancelLibraryPreparation() {
@@ -2521,7 +2516,7 @@ class IdeClientController(
         val operationId = latestLibraryPreparation
         val capturedGeneration = generation
         val target = targetCoordinator?.attachedTarget()
-        preparationTarget = target?.compileProfile
+        preparationTarget = target
         configurationPending = tree?.flatten()?.none { it.path.value == "compukter.lock" } == true
         workspace.projectConfiguration(selected).whenComplete { input, failure ->
             if (failure == null && input != null && acceptsTooling.get()) {
@@ -2574,10 +2569,13 @@ class IdeClientController(
         if (event.operationId != latestBuildOperation) return
         val coordinator = buildCoordinator ?: return
         pendingBuildAction = null
+        if (event.action.isTargetAction && event.target != targetCoordinator?.attachedTarget()) {
+            cancelForTargetChange()
+            return
+        }
         val job = coordinator.build(event.operationId, event.input, event.target?.compileProfile)
-        buildActions[event.operationId] = PendingBuildAction(event.operationId, event.action, event.target, event.phase)
+        activeBuildAction = PendingBuildAction(event.operationId, event.action, event.target, event.phase)
         activeBuild = job
-        buildJobs[event.operationId] = job
         job.started.whenComplete { compiling, failure ->
             if (failure == null) {
                 enqueue(IdeEvent.BuildStateChanged(event.generation, event.operationId, compiling))
@@ -2590,25 +2588,19 @@ class IdeClientController(
     }
 
     private fun acceptBuildState(event: IdeEvent.BuildStateChanged) {
-        if (event.operationId != latestBuildOperation) {
-            if (event.state !is IdeBuildState.Compiling) {
-                buildJobs.remove(event.operationId)
-                buildActions.remove(event.operationId)
-            }
-            return
-        }
+        if (event.operationId != latestBuildOperation) return
         buildState = event.state
         if (event.state !is IdeBuildState.Compiling) {
             state = state.copy(busy = state.busy - IdeBusyOperation.Build)
-            val finishedBuild = buildJobs.remove(event.operationId)
-            if (activeBuild === finishedBuild) activeBuild = null
-            val pending = buildActions.remove(event.operationId)
+            activeBuild = null
+            val pending = activeBuildAction
+            activeBuildAction = null
             if (event.state is IdeBuildState.Failed && pending?.phase == IdeBuildPhase.Resolve &&
                 event.state.kind in SYNC_FAILURES
             ) {
                 val selected = project ?: return
                 state = state.copy(busy = state.busy + IdeBusyOperation.Build)
-                buildState = IdeBuildState.Saving(event.operationId)
+                buildState = IdeBuildState.Preparing(event.operationId)
                 loadSyncInput(selected, event.operationId, pending.action, pending.target, updateExisting = false)
             } else if (event.state is IdeBuildState.Succeeded && pending != null && pending.action.isTargetAction) {
                 completeTargetBuild(pending, event.state)
@@ -2619,6 +2611,10 @@ class IdeClientController(
 
     private fun acceptResolve(event: IdeEvent.ResolveCompleted) {
         if (event.operationId != latestBuildOperation) return
+        if (event.target != targetCoordinator?.attachedTarget()) {
+            cancelForTargetChange()
+            return
+        }
         state = state.copy(busy = state.busy - IdeBusyOperation.Resolve - IdeBusyOperation.Build)
         buildState = IdeBuildState.Idle
         when (val result = event.result) {
@@ -2654,7 +2650,7 @@ class IdeClientController(
             if (event.result != IdeResolveResult.UpToDate || !event.action.isCompilation) requestLibraryPreparation()
             if (event.action.isCompilation) {
                 val selected = project ?: return
-                buildState = IdeBuildState.Saving(event.operationId)
+                buildState = IdeBuildState.Preparing(event.operationId)
                 state = state.copy(busy = state.busy + IdeBusyOperation.Build)
                 loadBuildInput(selected, event.operationId, event.action, event.target, IdeBuildPhase.Compile)
             }
@@ -3327,10 +3323,14 @@ class IdeClientController(
             return
         }
         if (active != null) {
+            buildState = IdeBuildState.Saving(pending.operationId)
             saveDocument(active)
+            publishWorkspace()
             return
         }
         val selected = project ?: return
+        buildState = IdeBuildState.Preparing(pending.operationId)
+        pendingBuildAction = null
         loadBuildInput(selected, pending.operationId, pending.action, pending.target, pending.phase)
     }
 
@@ -3362,7 +3362,7 @@ class IdeClientController(
                     (editorView as? IdeEditorView.Text)?.analysis !is IdeAnalysisState.Unavailable
                 } else {
                     (prior.editor as? IdeEditorView.Text)?.source != (editorView as? IdeEditorView.Text)?.source ||
-                        (prior.build !== buildState && buildState is IdeBuildState.Saving)
+                        (prior.build !== buildState && buildState is IdeBuildState.Preparing)
                 }
             }
         state =
@@ -4170,16 +4170,20 @@ class IdeClientController(
                 }
             }
         if (state.target != current || state.dialog != dialog) state = state.copy(dialog = dialog, target = current)
-        val compileProfile = targetCoordinator?.attachedTarget()?.compileProfile
-        analysisCoordinator?.updateTargetProfile(compileProfile)
-        if (preparationTarget != compileProfile) {
-            if (deferredAction?.isTargetAction == true) {
-                deferredAction = null
-                publishStatus("Target changed during project sync", IdeProblemSeverity.Warning)
-            }
-            preparationTarget = compileProfile
+        val target = targetCoordinator?.attachedTarget()
+        analysisCoordinator?.updateTargetProfile(target?.compileProfile)
+        if (preparationTarget != target) {
+            if (deferredAction?.action?.isTargetAction == true) cancelForTargetChange()
+            preparationTarget = target
             requestLibraryPreparation()
         }
+    }
+
+    private fun cancelForTargetChange() {
+        deferredAction = null
+        state = state.copy(busy = state.busy - IdeBusyOperation.Build - IdeBusyOperation.Resolve)
+        buildState = IdeBuildState.Failed(IdeBuildFailureKind.Cancelled, "Target changed. Start the operation again")
+        publishWorkspace()
     }
 
     private fun rememberComputerProject(directoryName: String) {
@@ -4478,8 +4482,7 @@ class IdeClientController(
         managingProjects = false
         pendingCatalogRemoval = null
         cancelComputerTransfer()
-        cancelBuildJobs()
-        pendingBuildAction = null
+        cancelProjectActions()
         pendingFormat = false
         buildState = IdeBuildState.Idle
         closeProjectDocuments()
@@ -4537,11 +4540,17 @@ class IdeClientController(
         if (!events.offer(event)) eventOverflow.set(true)
     }
 
-    private fun cancelBuildJobs() {
-        buildJobs.values.forEach(IdeBuildJob::cancel)
-        buildJobs.clear()
+    private fun cancelProjectActions() {
+        cancelBuildJob()
+        pendingBuildAction = null
+        deferredAction = null
+        targetCoordinator?.resetProject()
+    }
+
+    private fun cancelBuildJob() {
+        activeBuild?.cancel()
         activeBuild = null
-        buildActions.clear()
+        activeBuildAction = null
     }
 
     private fun restoreCaret(

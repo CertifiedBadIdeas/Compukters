@@ -52,6 +52,10 @@ class IdeBuiltArtifact private constructor(
 sealed interface IdeBuildState {
     data object Idle : IdeBuildState
 
+    data class Preparing(
+        val operationId: Long,
+    ) : IdeBuildState
+
     data class Saving(
         val operationId: Long,
     ) : IdeBuildState

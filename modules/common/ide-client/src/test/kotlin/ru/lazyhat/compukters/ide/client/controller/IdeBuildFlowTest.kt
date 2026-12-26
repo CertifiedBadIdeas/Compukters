@@ -26,6 +26,7 @@ import ru.lazyhat.compukters.ide.client.build.IdeBuildCoordinator
 import ru.lazyhat.compukters.ide.client.build.IdeBuildFailureKind
 import ru.lazyhat.compukters.ide.client.build.IdeBuildServices
 import ru.lazyhat.compukters.ide.client.build.IdeBuildState
+import ru.lazyhat.compukters.ide.client.state.IdeBusyOperation
 import ru.lazyhat.compukters.ide.client.state.IdeCommand
 import ru.lazyhat.compukters.ide.client.state.IdeDialogState
 import ru.lazyhat.compukters.ide.client.state.IdeEditorInput
@@ -47,6 +48,114 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class IdeBuildFlowTest {
+    @Test
+    fun `cancel forwards once and late compiler success leaves the retry active`() {
+        val compilation = FlowCompilationService()
+        val fixture = fixture(compilation)
+        try {
+            fixture.workspace.installLock(canonicalLock())
+            fixture.startAndTick()
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.tickUntil { fixture.workspaceView().build is IdeBuildState.Compiling }
+            compilation.awaitInput()
+            val first = assertIs<IdeBuildState.Compiling>(fixture.workspaceView().build)
+            fixture.controller.dispatch(IdeCommand.CancelBuild)
+            fixture.controller.dispatch(IdeCommand.CancelBuild)
+            compilation.awaitCancellation()
+            assertEquals(1, compilation.cancelCalls)
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.tickUntil { fixture.workspaceView().build is IdeBuildState.Compiling }
+            compilation.awaitInput()
+            val retry = assertIs<IdeBuildState.Compiling>(fixture.workspaceView().build)
+            assertTrue(first.operationId != retry.operationId)
+            compilation.complete(ClientBuildResult.Success(first.identity, BinaryValue.of(byteArrayOf(1)), buildHash(1), false))
+            fixture.controller.tick()
+            assertEquals(retry, fixture.workspaceView().build)
+            compilation.complete(ClientBuildResult.Success(retry.identity, BinaryValue.of(byteArrayOf(2)), buildHash(2), false))
+            fixture.tickUntil { fixture.workspaceView().build is IdeBuildState.Succeeded }
+            assertEquals(buildHash(2), assertIs<IdeBuildState.Succeeded>(fixture.workspaceView().build).artifactHash)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `build waiting for initial sync is visible and cancellable`() {
+        val fixture = fixture(FlowCompilationService())
+        try {
+            fixture.workspace.configurationBarrier = CompletableFuture()
+            fixture.startAndTick()
+            fixture.controller.dispatch(IdeCommand.Build)
+            assertIs<IdeBuildState.Preparing>(fixture.workspaceView().build)
+            assertTrue(IdeBusyOperation.Build in fixture.controller.viewState().busy)
+            fixture.controller.dispatch(IdeCommand.CancelBuild)
+            fixture.workspace.configurationBarrier!!.completeExceptionally(IllegalStateException("late"))
+            fixture.controller.tick()
+            assertEquals(IdeBuildFailureKind.Cancelled, assertIs<IdeBuildState.Failed>(fixture.workspaceView().build).kind)
+            assertTrue(IdeBusyOperation.Build !in fixture.controller.viewState().busy)
+            assertEquals(0, fixture.workspace.buildInputRequests)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `repeated commands cannot replace a build and late failure cannot overwrite retry`() {
+        val compilation = FlowCompilationService()
+        val fixture = fixture(compilation)
+        try {
+            fixture.workspace.installLock(canonicalLock())
+            fixture.startAndTick()
+            fixture.workspace.buildInputBarrier = CompletableFuture()
+            val delayed = requireNotNull(fixture.workspace.buildInputBarrier)
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.controller.dispatch(IdeCommand.Resolve)
+            assertEquals(1, fixture.workspace.buildInputRequests)
+            assertTrue(IdeBusyOperation.Resolve !in fixture.controller.viewState().busy)
+            fixture.controller.dispatch(IdeCommand.CancelBuild)
+            fixture.workspace.buildInputBarrier = null
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.tickUntil { fixture.workspaceView().build is IdeBuildState.Compiling }
+            val retry = fixture.workspaceView().build
+            delayed.completeExceptionally(IllegalStateException("late"))
+            fixture.controller.tick()
+            assertEquals(retry, fixture.workspaceView().build)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `failed input cannot restart on save and explicit retry succeeds`() {
+        val compilation = FlowCompilationService()
+        val fixture = fixture(compilation)
+        try {
+            fixture.workspace.installLock(canonicalLock())
+            fixture.startAndTick()
+            fixture.workspace.buildInputBarrier = CompletableFuture.failedFuture(IllegalStateException("read failed"))
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.controller.tick()
+            assertIs<IdeBuildState.Failed>(fixture.workspaceView().build)
+            fixture.workspace.buildInputBarrier = null
+            fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("// dirty")))
+            fixture.controller.dispatch(IdeCommand.Save)
+            fixture.workspace.completeSave()
+            fixture.controller.tick()
+            assertEquals(1, fixture.workspace.buildInputRequests)
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.tickUntil { fixture.workspaceView().build is IdeBuildState.Compiling }
+            val compiling = assertIs<IdeBuildState.Compiling>(fixture.workspaceView().build)
+            compilation.awaitInput()
+            compilation.complete(ClientBuildResult.Success(compiling.identity, BinaryValue.of(byteArrayOf(1)), buildHash(7), false))
+            fixture.tickUntil { fixture.workspaceView().build is IdeBuildState.Succeeded }
+            fixture.controller.dispatch(IdeCommand.CancelBuild)
+            assertIs<IdeBuildState.Succeeded>(fixture.workspaceView().build)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
     @Test
     fun `disk failure aborts build and a later save does not restart it`() {
         val fixture = fixture(FlowCompilationService())

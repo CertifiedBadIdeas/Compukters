@@ -595,12 +595,52 @@ class IdeTargetFlowTest {
         assertEquals(null, fixture.controller.viewState().dialog)
     }
 
-    private fun fixture(): TargetFixture {
+    @Test
+    fun `switching projects abandons pending run without detaching the computer`() {
+        val fixture = fixture(additionalProject = true)
+        try {
+            fixture.startAttached()
+            fixture.controller.dispatch(IdeCommand.Run)
+            fixture.compilation.awaitInput { fixture.controller.tick() }
+            val compiling = assertIs<IdeBuildState.Compiling>(fixture.workspaceView().build)
+            fixture.compilation.complete(
+                ClientBuildResult.Success(compiling.identity, BinaryValue.of(byteArrayOf(3)), hash(3), cacheHit = false),
+            )
+            fixture.tickUntil { fixture.port.verifications.size == 1 }
+            val verification = fixture.port.verifications.single()
+            fixture.controller.dispatch(IdeCommand.OpenProject("second"))
+            verification.future.complete(IdeVerifyResult.Verified(ticket(verification.artifact)))
+            repeat(4) { fixture.controller.tick() }
+            assertEquals("second", fixture.workspaceView().project.directoryName)
+            assertTrue(fixture.port.revisions.isEmpty())
+            assertIs<IdeTargetState.Attached>(fixture.controller.viewState().target)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `target loss before run input arrives stops compilation`() {
+        val fixture = fixture()
+        try {
+            fixture.startAttached()
+            fixture.controller.dispatch(IdeCommand.Run)
+            fixture.controller.detachTarget()
+            fixture.controller.tick()
+            assertIs<IdeBuildState.Failed>(fixture.workspaceView().build)
+            assertTrue(fixture.port.verifications.isEmpty())
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    private fun fixture(additionalProject: Boolean = false): TargetFixture {
         val port = TargetPort()
         val compilation = TargetCompilation()
         val fixture =
             ControllerFixture(
                 preferences = preferences("demo", "src/main.kt"),
+                additionalProject = additionalProject,
                 buildCoordinatorFactory = { _, clock -> buildCoordinator(compilation, clock) },
                 targetCoordinatorFactory = { clock -> IdeTargetCoordinator(port, clock) },
             )

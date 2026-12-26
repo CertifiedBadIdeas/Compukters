@@ -45,6 +45,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeDeclarationTarget
 import ru.lazyhat.compukters.ide.client.analysis.IdeParameterInfoState
 import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticAnchor
 import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
+import ru.lazyhat.compukters.ide.client.build.IdeBuildFailureKind
 import ru.lazyhat.compukters.ide.client.build.IdeBuildState
 import ru.lazyhat.compukters.ide.client.build.IdeBuiltArtifact
 import ru.lazyhat.compukters.ide.client.files.IdeComputerChildren
@@ -2531,6 +2532,8 @@ class IdeRendererStateTest {
         assertTrue(compiling.icons.any { it.kind == IdeIconKind.Cancel })
         assertTrue(compiling.icons.none { it.kind == IdeIconKind.Build })
         assertEquals("Cancel build", compiling.hitTargets.single { it.action == IdeHitAction.Cancel }.tooltip)
+        val preparing = IdeRenderer.extract(workspaceState(IdeEditorView.Empty, IdeBuildState.Preparing(8)), geometry())
+        assertEquals("Cancel build", preparing.hitTargets.single { it.action == IdeHitAction.Cancel }.tooltip)
     }
 
     @Test
@@ -2576,8 +2579,10 @@ class IdeRendererStateTest {
             )
             assertTrue(model.text.any { it.kind == IdeTextKind.Dialog && it.value == expected })
         }
+        show(IdeBuildState.Preparing(1), "Preparing build…")
         show(IdeBuildState.Saving(1), "Saving…")
-        show(IdeBuildState.Failed(ru.lazyhat.compukters.ide.client.build.IdeBuildFailureKind.Platform, "Missing compiler"), "Build failed")
+        show(IdeBuildState.Failed(IdeBuildFailureKind.Cancelled, "Build cancelled"), "Build cancelled")
+        show(IdeBuildState.Failed(IdeBuildFailureKind.Platform, "Missing compiler"), "Build failed")
         assertTrue("Missing compiler" in overlays.details.text())
         show(IdeBuildState.Idle, "Ready")
         assertFalse("Missing compiler" in overlays.details.text())

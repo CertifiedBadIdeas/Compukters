@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.impl.ide
 
 import ru.lazyhat.compukters.ide.client.analysis.IdeAnalysisState
+import ru.lazyhat.compukters.ide.client.build.IdeBuildFailureKind
 import ru.lazyhat.compukters.ide.client.build.IdeBuildState
 import ru.lazyhat.compukters.ide.client.files.IdeComputerTransferState
 import ru.lazyhat.compukters.ide.client.state.IdeBusyOperation
@@ -177,6 +178,10 @@ internal object IdeStatusBar {
                 "Syncing project…"
             }
 
+            workspace.build is IdeBuildState.Preparing -> {
+                "Preparing build…"
+            }
+
             workspace.build is IdeBuildState.Saving || IdeBusyOperation.Save in busy -> {
                 "Saving…"
             }
@@ -210,7 +215,8 @@ internal object IdeStatusBar {
             }
 
             workspace.build is IdeBuildState.Failed -> {
-                "Build failed"
+                val failure = workspace.build as IdeBuildState.Failed
+                if (failure.kind == IdeBuildFailureKind.Cancelled) failure.detail else "Build failed"
             }
 
             workspace.syncHint != null -> {

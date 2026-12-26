@@ -103,6 +103,16 @@ class IdeTargetCoordinator(
         current = IdeTargetState.LocalOnly
     }
 
+    internal fun resetProject() {
+        checkActive()
+        val target = attached ?: return
+        nextOperationGeneration()
+        confirmation = null
+        cachedTicket = null
+        approvedRevisions.clear()
+        current = IdeTargetState.Attached(target)
+    }
+
     fun verify(artifact: IdeTargetArtifact) {
         val target = requireTarget()
         beginVerification(target, artifact, VerificationIntent.VerifyOnly)
