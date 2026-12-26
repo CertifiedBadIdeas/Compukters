@@ -86,6 +86,8 @@ import ru.lazyhat.compukters.ide.project.ModuleId
 import ru.lazyhat.compukters.ide.project.ProjectCatalog
 import ru.lazyhat.compukters.ide.project.ToolchainLockIdentity
 import ru.lazyhat.compukters.ide.project.fs.ProjectPath
+import ru.lazyhat.compukters.ide.project.tree.ProjectFileKind
+import ru.lazyhat.compukters.ide.project.tree.ProjectTreeEntry
 import ru.lazyhat.compukters.ide.project.tree.ProjectTreeStore
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -3034,6 +3036,78 @@ class IdeRendererStateTest {
                     assertTrue(input.value.length < value.length)
                     assertFalse(input.value.first().isLowSurrogate())
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `rename title retains filename and feedback wraps above modal buttons on small screens`() {
+        val state = IdeViewState.startPage(emptyList())
+        val name = "LongFolderName/".repeat(4) + "example.kt"
+        val error = "Choose a name without slashes and without control characters. ".repeat(3)
+        val prompt = IdePromptState(IdePromptKind.Rename(ProjectPath.file(name)), "example.kt", error)
+        for (scale in listOf(2, 3)) {
+            val geometry = IdeRenderGeometry.compute(840 / scale, 600 / scale, 96, 64, true, true, IdeCodeFontProfile.DEFAULT)
+            val model = IdeRenderer.extract(state, geometry, prompt = prompt)
+            val panel = model.panels.single { it.kind == IdePanelKind.Dialog }.bounds
+            val confirm = model.hitTargets.single { it.action == IdeHitAction.Confirm }
+            val title = model.text.single { it.kind == IdeTextKind.Dialog && it.value.startsWith("Rename") }
+            assertTrue(title.value.endsWith("example.kt"))
+            val feedback = model.text.filter { it.kind == IdeTextKind.Dialog && it.color == IdeColors.ERROR }
+            assertEquals(2, feedback.size)
+            assertTrue(feedback.last().value.endsWith("…"))
+            for (line in feedback + title) {
+                assertTrue(line.x + line.value.length * geometry.font.cellWidth <= panel.right - 10)
+                assertTrue(line.y + geometry.font.cellHeight <= confirm.bounds.top)
+            }
+        }
+    }
+
+    @Test
+    fun `middle ellipsis keeps unicode code points whole on both sides`() {
+        assertEquals("a😀…😀b", IdePopupText.middleEllipsis("a😀middle😀b", 5))
+        assertEquals("😀", IdePopupText.middleEllipsis("😀", 1))
+        assertEquals("", IdePopupText.middleEllipsis("😀", 0))
+    }
+
+    @Test
+    fun `narrow trees keep deep names visible and reveal clipped paths only outside modals`() {
+        val state = workspaceState(IdeEditorView.Empty, IdeBuildState.Idle)
+        val path = "a/b/c/d/e/f/g/h/i/j/k/Long File With Shared Prefix And More Than One Word 42.kt"
+        val file =
+            IdeComputerNode.File(
+                IdeTargetVirtualPath.of("/$path"),
+                IdeTargetFileMetadata(IdeTargetFileKind.File, 3, 2, false),
+            )
+        val rows =
+            listOf(
+                IdeExplorerRow.ProjectEntry(ProjectTreeEntry(ProjectPath.file(path), ProjectFileKind.Text(3), null)),
+                IdeExplorerRow.ComputerEntry(file, 12),
+            )
+        for (scale in listOf(2, 3)) {
+            val geometry = IdeRenderGeometry.compute(1086 / scale, 720 / scale, 96, 64, true, true, IdeCodeFontProfile.DEFAULT)
+            val tree = requireNotNull(geometry.tree)
+            for (index in rows.indices) {
+                val x = tree.left + 30
+                val y = tree.top + IdeMetrics.TREE_TOP + index * IdeMetrics.ROW + 3
+                val model = IdeRenderer.extract(state, geometry, explorerRows = rows, pointerX = x, pointerY = y)
+                val labels = model.text.filter { it.kind == IdeTextKind.TreeRow }
+                assertEquals(2, labels.size)
+                assertTrue(labels[index].value.endsWith("42.kt"))
+                assertTrue(labels[index].x + labels[index].value.length * geometry.font.cellWidth <= tree.right)
+                val tooltip = model.panels.single { it.kind == IdePanelKind.Tooltip }
+                assertTrue(geometry.panel.contains(tooltip.bounds))
+                val lines = model.text.filter { it.kind == IdeTextKind.Tooltip }
+                assertEquals(if (index == 0) path else "/$path", lines.joinToString("") { it.value })
+                val modal =
+                    IdeRenderer.extract(
+                        state.copy(dialog = IdeDialogState.Confirmation("Delete", path, 1)),
+                        geometry,
+                        explorerRows = rows,
+                        pointerX = x,
+                        pointerY = y,
+                    )
+                assertTrue(modal.panels.none { it.kind == IdePanelKind.Tooltip })
             }
         }
     }

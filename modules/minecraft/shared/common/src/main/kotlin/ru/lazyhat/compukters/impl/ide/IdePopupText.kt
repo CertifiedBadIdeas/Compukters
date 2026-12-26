@@ -21,6 +21,20 @@ package ru.lazyhat.compukters.impl.ide
 import ru.lazyhat.compukters.ide.editor.EditorRange
 
 internal object IdePopupText {
+    /** Keep the start and filename suffix without splitting supplementary characters. */
+    fun middleEllipsis(
+        value: String,
+        columns: Int,
+    ): String {
+        if (columns <= 0) return ""
+        if (value.codePointCount(0, value.length) <= columns) return value
+        val suffix = (columns - 1) / 2
+        val prefix = columns - 1 - suffix
+        val start = value.offsetByCodePoints(0, prefix)
+        val end = value.offsetByCodePoints(value.length, -suffix)
+        return value.substring(0, start) + "…" + value.substring(end)
+    }
+
     fun singleLine(value: String): String = displayText(value, multiline = false)
 
     fun lines(

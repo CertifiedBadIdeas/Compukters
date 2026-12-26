@@ -83,3 +83,5 @@ private fun MutableList<IdeExplorerRow>.appendComputerChildren(
         if (node is IdeComputerNode.Directory) appendComputerChildren(node, depth + 1, expanded)
     }
 }
+
+internal fun visibleExplorerRows(height: Int): Int = (height - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW

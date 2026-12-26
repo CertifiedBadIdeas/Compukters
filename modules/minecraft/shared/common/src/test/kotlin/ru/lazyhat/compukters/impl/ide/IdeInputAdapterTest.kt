@@ -972,6 +972,24 @@ class IdeInputAdapterTest {
     }
 
     @Test
+    fun `tree hit testing ignores the invisible partial row after scrolling`() {
+        val adapter = fixture().adapter
+        val entries = (0 until 80).map { ProjectTreeEntry(ProjectPath.file("src/file$it.kt"), ProjectFileKind.Text(1), null) }
+        for (scale in listOf(2, 3)) {
+            val geometry = IdeRenderGeometry.compute(1086 / scale, 720 / scale, 96, 64, true, true, IdeCodeFontProfile.DEFAULT)
+            val tree = requireNotNull(geometry.tree)
+            val rows = (tree.height - IdeMetrics.TREE_TOP) / IdeMetrics.ROW
+            val end = tree.top + IdeMetrics.TREE_TOP + rows * IdeMetrics.ROW
+            assertTrue(end < tree.bottom)
+            val context = IdePointerContext(geometry, tree = entries, treeFirstRow = 6)
+            val x = tree.left + 10.0
+            val last = adapter.explorerRowAt(x, end - 0.1, context)
+            assertEquals(entries[6 + rows - 1], (last as IdeExplorerRow.ProjectEntry).entry)
+            assertEquals(null, adapter.explorerRowAt(x, end.toDouble(), context))
+        }
+    }
+
+    @Test
     fun `wheel scrolls project tree without sending an editor command`() {
         val fixture = fixture()
         val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)

@@ -596,6 +596,38 @@ class IdeScreenControllerTest {
     }
 
     @Test
+    fun `typing bursts in a large file keep the caret visible across scale changes`() {
+        Fixture().use { fixture ->
+            fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
+            fixture.awaitWorkspace()
+            val path =
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/large.kt")
+            fixture.createFile(path, "// source line\n".repeat(4096))
+            fixture.controller.dispatch(IdeCommand.OpenFile(path))
+            fixture.awaitFile(path)
+            var typed = 0
+            for (scale in listOf(IdeUiScale.TWO, IdeUiScale.THREE, IdeUiScale.TWO)) {
+                fixture.host.scale = scale
+                fixture.ui.frame(0, 0)
+                repeat(48) {
+                    assertTrue(fixture.ui.charTyped(IdeCharacterInput("x")))
+                    typed++
+                }
+                val frame = fixture.ui.frame(0, 0)
+                val editor = (fixture.controller.viewState().page as IdePageState.Workspace).value.editor as IdeEditorView.Text
+                val source = IdeSourceGeometry(editor, frame.geometry)
+                assertTrue(frame.viewport.supported)
+                assertEquals(typed, editor.caretUtf16)
+                val caret = frame.model.fills.single { it.kind == IdeFillKind.Caret }
+                assertTrue(source.codeBounds.contains(caret.bounds))
+                assertTrue(editor.visibleLines.first().startsWith("x".repeat(typed)))
+                assertTrue(editor.visibleLines.size < editor.totalLines)
+            }
+        }
+    }
+
+    @Test
     fun `scaled editor scrollbar dragging changes viewport without moving caret or selection`() {
         Fixture().use { fixture ->
             fixture.controller.dispatch(IdeCommand.CreateProject("demo"))
@@ -1182,8 +1214,9 @@ class IdeScreenControllerTest {
         var abandoned = 0
         var closed = 0
         var pixelWidth = 1920
+        var scale = IdeUiScale.TWO
 
-        override fun viewport() = CompuktersUiViewport.admitIde(pixelWidth, 1080, 3, IdeUiScale.TWO)
+        override fun viewport() = CompuktersUiViewport.admitIde(pixelWidth, 1080, 3, scale)
 
         override fun clearFocus() {
             focusCleared++

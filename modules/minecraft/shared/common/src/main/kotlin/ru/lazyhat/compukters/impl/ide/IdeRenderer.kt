@@ -198,6 +198,8 @@ object IdeRenderer {
         hoverScroll: Int,
         hoverDocumentation: IdeHoverDocumentation?,
     ) : IdeDrawBuilder(font, hoverScroll, hoverDocumentation) {
+        private var hoveredTreePath: String? = null
+
         fun background() {
             fills += IdeFillDraw(IdeFillKind.Background, geometry.viewport, IdeColors.DIM, Z_BACKGROUND)
         }
@@ -1020,7 +1022,13 @@ object IdeRenderer {
             ) {
                 return
             }
-            val target = hovered.filter { it.tooltip != null }.maxByOrNull { it.zIndex } ?: return
+            val target = hovered.filter { it.tooltip != null }.maxByOrNull { it.zIndex }
+            if (target == null) {
+                if (minimumLayer == 0 && panels.none { it.zIndex >= Z_POPUP && it.bounds.contains(pointerX, pointerY) }) {
+                    hoveredTreePath?.let { treeTooltip(it, pointerX, pointerY) }
+                }
+                return
+            }
             val diagnosticTargets = hovered.filter { it.diagnostic != null }
             if (diagnosticTargets.isNotEmpty()) {
                 IdeDiagnosticTooltip.draw(this, geometry, diagnosticTargets)
@@ -1055,12 +1063,37 @@ object IdeRenderer {
             )
         }
 
+        private fun treeTooltip(
+            path: String,
+            x: Int,
+            y: Int,
+        ) {
+            val area = geometry.panel
+            val columns = (area.width - 2 * (TOOLTIP_MARGIN + IdeMetrics.TOOLTIP_X)) / font.cellWidth
+            val value = IdePopupText.middleEllipsis(IdePopupText.singleLine(path), columns * 4)
+            val points = value.codePoints().toArray()
+            val lines = (points.indices step columns).map { String(points, it, minOf(columns, points.size - it)) }
+            val width = lines.maxOf(::uiWidth) + 2 * IdeMetrics.TOOLTIP_X
+            val height = lines.size * font.cellHeight + 2 * IdeMetrics.TOOLTIP_Y
+            val left = (x - width / 2).coerceIn(area.left + TOOLTIP_MARGIN, area.right - TOOLTIP_MARGIN - width)
+            val below = y + TOOLTIP_POINTER_OFFSET
+            val top = if (below + height <= geometry.status.top) below else y - TOOLTIP_POINTER_OFFSET - height
+            val bounds = IdeRect(left, top, left + width, top + height)
+            panel(IdePanelKind.Tooltip, bounds, IdeColors.DIALOG, Z_TOOLTIP)
+            lines.forEachIndexed { index, line ->
+                val origin = top + IdeMetrics.TOOLTIP_Y + index * font.cellHeight
+                ui(IdeTextKind.Tooltip, line, left + IdeMetrics.TOOLTIP_X, origin, clip = bounds, z = Z_TOOLTIP_TEXT)
+            }
+        }
+
         private fun tree(workspace: ru.lazyhat.compukters.ide.client.state.IdeWorkspaceView) {
             val bounds = geometry.tree ?: return
             scissors += IdeScissorDraw(IdeScissorKind.Tree, bounds, Z_CLIP)
-            val rows = (bounds.height - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW
+            val rows = visibleExplorerRows(bounds.height)
             val fileColors = IdeGitFileColors(workspace.git.status ?: workspace.git.result?.status)
-            (explorerRows ?: workspace.explorerRows()).drop(treeFirstRow).take(rows).forEachIndexed { index, row ->
+            val entries = explorerRows ?: workspace.explorerRows()
+            for (index in 0 until rows) {
+                val row = entries.getOrNull(treeFirstRow + index) ?: break
                 val y = bounds.top + IdeMetrics.TREE_TOP + index * IdeMetrics.ROW
                 val cell = IdeRect(bounds.left + 3, y, bounds.right - 3, y + IdeMetrics.ROW - 1)
                 if (
@@ -1135,15 +1168,25 @@ object IdeRenderer {
                         }
                     }
                 val refreshVisible = row is IdeExplorerRow.ComputerRoot && row.state !is IdeComputerTreeState.NoTarget
-                val x = bounds.left + 7 + depth * 8
+                val right = bounds.right - if (refreshVisible) 52 else 5
+                val start = bounds.left + 7
+                val indent = minOf(depth * 8, (right - start - 12 * font.cellWidth).coerceAtLeast(0))
+                val x = start + indent
                 if (row is IdeExplorerRow.ProjectEntry &&
                     row.entry.kind !is ru.lazyhat.compukters.ide.project.tree.ProjectFileKind.Directory && x + 8 < bounds.right
                 ) {
                     fills += IdeFileGlyph.draw(row.entry.path.value, x, cell, Z_TEXT)
                 }
-                val right = bounds.right - if (refreshVisible) 52 else 5
-                if (right > x) {
-                    centeredUi(IdeTextKind.TreeRow, fitUi(label, right - x), x, cell, color)
+                val fitted = IdePopupText.middleEllipsis(label, (right - x) / font.cellWidth)
+                centeredUi(IdeTextKind.TreeRow, fitted, x, cell, color)
+                val pointer = hoverPointer
+                if (label != fitted && pointer != null && cell.containsPoint(pointer.first.toDouble(), pointer.second.toDouble())) {
+                    hoveredTreePath =
+                        when (row) {
+                            is IdeExplorerRow.ProjectEntry -> row.entry.path.value
+                            is IdeExplorerRow.ComputerEntry -> row.node.path.value
+                            else -> label
+                        }
                 }
                 if (refreshVisible) {
                     val refresh = IdeRect(bounds.right - 48, y, bounds.right - 4, y + IdeMetrics.ROW)
@@ -1571,8 +1614,9 @@ object IdeRenderer {
                         "Replace project entry?" to dialog.destination.value
                     }
                 }
-            ui(IdeTextKind.Dialog, title, bounds.left + 10, bounds.top + 10, IdeColors.TEXT, bounds, Z_DIALOG_TEXT)
             val columns = (bounds.width - 20) / font.cellWidth
+            val caption = IdePopupText.middleEllipsis(title, columns)
+            ui(IdeTextKind.Dialog, caption, bounds.left + 10, bounds.top + 10, IdeColors.TEXT, bounds, Z_DIALOG_TEXT)
             val lines = IdePopupText.lines(message, columns, 7)
             lines.take(6).forEachIndexed { index, line ->
                 val label = if (index == 5 && lines.size > 6) fitUi(line, bounds.width - 26) + "…" else line
@@ -1769,23 +1813,27 @@ object IdeRenderer {
             val promptGeometry = IdePromptGeometry.compute(geometry.panel)
             val bounds = promptGeometry.bounds
             panel(IdePanelKind.Dialog, bounds, IdeColors.DIALOG, Z_DIALOG)
-            ui(IdeTextKind.Dialog, prompt.title, bounds.left + 10, bounds.top + 10, clip = bounds, z = Z_DIALOG_TEXT)
+            val columns = (bounds.width - 20) / font.cellWidth
+            val title = IdePopupText.middleEllipsis(prompt.title, columns)
+            ui(IdeTextKind.Dialog, title, bounds.left + 10, bounds.top + 10, clip = bounds, z = Z_DIALOG_TEXT)
             ui(IdeTextKind.Dialog, prompt.fieldLabel + ":", bounds.left + 10, bounds.top + 30, clip = bounds, z = Z_DIALOG_TEXT)
             val field = IdeTextFields.draw(prompt.field, promptGeometry.field, Z_DIALOG + 1, font)
             fills += field.fills
             text += field.text
-            prompt.error?.let { ui(IdeTextKind.Dialog, it, bounds.left + 10, bounds.top + 76, IdeColors.ERROR, bounds, Z_DIALOG_TEXT) }
             val tokenStatus = if (prompt.checkingToken) "Checking token…" else prompt.tokenCheck?.message
-            tokenStatus?.let {
-                ui(
-                    IdeTextKind.Dialog,
-                    fitUi(it, bounds.width - 20),
-                    bounds.left + 10,
-                    bounds.top + 76,
-                    if (prompt.tokenCheck?.valid == true) IdeColors.INFO else IdeColors.MUTED,
-                    bounds,
-                    Z_DIALOG_TEXT,
-                )
+            val feedback = prompt.error ?: tokenStatus
+            if (feedback != null) {
+                val color =
+                    when {
+                        prompt.error != null -> IdeColors.ERROR
+                        prompt.tokenCheck?.valid == true -> IdeColors.INFO
+                        else -> IdeColors.MUTED
+                    }
+                val lines = IdePopupText.lines(feedback, columns, 3)
+                lines.take(2).forEachIndexed { index, line ->
+                    val label = if (index == 1 && lines.size > 2) fitUi(line, bounds.width - 20 - font.cellWidth) + "…" else line
+                    ui(IdeTextKind.Dialog, label, bounds.left + 10, bounds.top + 74 + index * UI_LINE_HEIGHT, color, bounds, Z_DIALOG_TEXT)
+                }
             }
             val dismiss = IdeRect(bounds.right - 78, bounds.bottom - 26, bounds.right - 10, bounds.bottom - 8)
             val confirm = IdeRect(dismiss.left - 76, dismiss.top, dismiss.left - 8, dismiss.bottom)

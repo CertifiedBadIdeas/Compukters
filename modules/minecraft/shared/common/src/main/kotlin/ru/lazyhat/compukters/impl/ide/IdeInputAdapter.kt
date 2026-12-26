@@ -145,7 +145,7 @@ class IdeInputAdapter(
         index: Int,
         treeHeight: Int,
     ) {
-        val visible = ((treeHeight - IdeMetrics.TREE_TOP) / IdeMetrics.ROW).coerceAtLeast(1)
+        val visible = visibleExplorerRows(treeHeight).coerceAtLeast(1)
         treeFirstRow = treeFirstRow.coerceIn((index - visible + 1).coerceAtLeast(0), index)
     }
 
@@ -153,8 +153,7 @@ class IdeInputAdapter(
         entryCount: Int,
         treeHeight: Int,
     ): Int {
-        val visibleRows = ((treeHeight - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW).coerceAtLeast(1)
-        treeFirstRow = treeFirstRow.coerceIn(0, (entryCount - visibleRows).coerceAtLeast(0))
+        treeFirstRow = treeFirstRow.coerceIn(0, maximumTreeRow(entryCount, treeHeight))
         return treeFirstRow
     }
 
@@ -368,9 +367,10 @@ class IdeInputAdapter(
         val bounds = context.geometry.tree ?: return null
         if (!bounds.contains(x, y)) return null
         val local = y - bounds.top - IdeMetrics.TREE_TOP
-        if (local < 0) return null
+        if (local < 0 || local >= visibleExplorerRows(bounds.height) * IdeMetrics.ROW) return null
         val row = context.treeFirstRow + local.toInt() / IdeMetrics.ROW
-        return context.explorer.ifEmpty { context.tree.map(IdeExplorerRow::ProjectEntry) }.getOrNull(row)
+        if (context.explorer.isNotEmpty()) return context.explorer.getOrNull(row)
+        return context.tree.getOrNull(row)?.let(IdeExplorerRow::ProjectEntry)
     }
 
     private fun projectDirectoryAt(
@@ -826,7 +826,7 @@ class IdeInputAdapter(
         entryCount: Int,
         treeHeight: Int,
     ): Int {
-        val visibleRows = ((treeHeight - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW).coerceAtLeast(1)
+        val visibleRows = visibleExplorerRows(treeHeight).coerceAtLeast(1)
         return (entryCount - visibleRows).coerceAtLeast(0)
     }
 
