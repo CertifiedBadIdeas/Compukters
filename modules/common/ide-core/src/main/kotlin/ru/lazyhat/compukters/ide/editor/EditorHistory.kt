@@ -29,6 +29,8 @@ internal data class EditorHistoryEntry(
     val beforeSelection: EditorSelection,
     val afterSelection: EditorSelection,
     val kind: EditorHistoryKind,
+    val beforeState: Long,
+    val afterState: Long,
     val transactionId: Long? = null,
 ) {
     val charge: Int
@@ -121,6 +123,7 @@ internal class EditorHistory(
                     previous.copy(
                         edits = listOf(previousEdit.copy(inserted = previousEdit.inserted + nextEdit.inserted)),
                         afterSelection = next.afterSelection,
+                        afterState = next.afterState,
                     )
                 } else {
                     null
@@ -141,6 +144,7 @@ internal class EditorHistory(
                                 ),
                             ),
                         afterSelection = next.afterSelection,
+                        afterState = next.afterState,
                     )
                 } else {
                     null

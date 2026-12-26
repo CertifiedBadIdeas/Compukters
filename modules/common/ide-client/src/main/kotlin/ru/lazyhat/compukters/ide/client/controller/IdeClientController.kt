@@ -178,6 +178,14 @@ class IdeClientController(
     private var project: ProjectDescriptor? = null
     private var tree: ProjectTree? = null
     private var editor: EditorSession? = null
+        set(value) {
+            if (field !== value) {
+                field?.document?.breakUndoGroup()
+                pendingFormat = false
+            }
+            field = value
+        }
+
     private val documents = linkedMapOf<ProjectPath, EditorSession>()
     private val openTabs = linkedSetOf<ProjectPath>()
     private val binaryTabs = linkedMapOf<ProjectPath, IdeEditorView.Binary>()
@@ -199,7 +207,6 @@ class IdeClientController(
     private var pendingRename: PendingRename? = null
     private var usages: IdeUsages? = null
     private var latestSaveOperation = 0L
-    private var latestFormatOperation = 0L
     private var latestMutationOperation = 0L
     private var latestComputerImportOperation = 0L
     private var pendingFile: ProjectPath? = null
@@ -229,7 +236,6 @@ class IdeClientController(
     private var gitCredentials: GitCredentials? = null
     private var refreshAnalysisAfterGit = false
     private var creatingProject = false
-    private var pendingSave = false
     private var pendingFormat = false
     private var restoreEditorState: IdeProjectEditorState? = null
     private var closeRequested = false
@@ -680,7 +686,7 @@ class IdeClientController(
             }
 
             IdeCommand.Save -> {
-                requestSave()
+                requestSave(explicit = true)
             }
 
             IdeCommand.Format -> {
@@ -944,6 +950,7 @@ class IdeClientController(
             return
         }
         events.drain().forEach(::accept)
+        if (documents.values.any { it.saveRequested }) continuePendingSave()
         continueTabClose()
         targetCoordinator?.tick()
         refreshTargetState()
@@ -1068,7 +1075,6 @@ class IdeClientController(
         restoreEditorState = preferencesSnapshot.projectState(directoryName)
         cancelBuildJobs()
         pendingBuildAction = null
-        pendingSave = false
         pendingFormat = false
         buildState = IdeBuildState.Idle
         closeProjectDocuments()
@@ -1785,7 +1791,7 @@ class IdeClientController(
         persistPreferences(active.path)
     }
 
-    private fun requestSave() {
+    private fun requestSave(explicit: Boolean = false) {
         if (attachedSourcePreview != null) {
             publishStatus("Attached API sources are read-only", IdeProblemSeverity.Info)
             return
@@ -1794,24 +1800,33 @@ class IdeClientController(
             publishStatus("Computer files are read-only", IdeProblemSeverity.Info)
             return
         }
-        val active = editor?.takeIf { it.dirty } ?: documents.values.firstOrNull { it.dirty } ?: return
+        val active =
+            editor?.takeIf { it.dirty || (explicit && it.formatInFlight != null) }
+                ?: documents.values.firstOrNull { it.dirty }
+                ?: return
+        if (explicit) active.saveRequested = true
         saveDocument(active)
     }
 
     private fun saveDocument(active: EditorSession) {
         val selected = project ?: return
         if (IdeBusyOperation.Project in state.busy) {
-            pendingSave = true
+            active.saveRequested = true
             return
         }
         if (active.conflict) {
+            active.saveRequested = false
             showConflictDialog(closeRequested || pendingTabClose == active.path, active)
             return
         }
-        if (!active.dirty || documents.values.any { it.saveInFlight != null } || active.formatInFlight != null) return
+        if (documents.values.any { it.saveInFlight != null } || active.formatInFlight != null) return
+        active.saveRequested = false
+        if (!active.dirty) return
         val operationId = nextOperationId++
         latestSaveOperation = operationId
         val submittedRevision = active.document.revision
+        active.document.breakUndoGroup()
+        active.submittedState = active.document.historyState
         active.saveInFlight = submittedRevision
         val request =
             IdeSaveRequest(
@@ -1854,12 +1869,11 @@ class IdeClientController(
             return
         }
         val operationId = nextOperationId++
-        latestFormatOperation = operationId
         val submittedRevision = active.document.revision
         val source = active.document.materialize()
         val path = active.path
         val requestGeneration = generation
-        active.formatInFlight = submittedRevision
+        active.formatInFlight = operationId
         state = state.copy(busy = state.busy + IdeBusyOperation.Format)
         publishWorkspace()
         analysis
@@ -2729,8 +2743,7 @@ class IdeClientController(
                     ?.takeIf { it.file == event.path }
                     ?.let { remembered ->
                         restoreCaret(document, remembered.caretUtf16)
-                        session.firstVisibleLine = remembered.firstVisibleLine
-                        session.firstVisibleColumn = remembered.firstVisibleColumn
+                        session.restoreViewport(remembered)
                     }
                 editor = session
                 openTabs += session.path
@@ -2766,6 +2779,7 @@ class IdeClientController(
                 val created = active.diskRevision == FileRevision.Absent
                 active.diskRevision = result.snapshot.revision
                 active.persistedRevision = event.editorRevision
+                active.persistedState = active.submittedState
                 active.conflict = false
                 if (active.dirty) active.lastEditMillis = maxOf(active.lastEditMillis, clock.nowMillis())
                 if (created || active.path.value == "compukter.toml" || active.path.value == "compukter.lock") requestPoll()
@@ -2798,14 +2812,16 @@ class IdeClientController(
     }
 
     private fun acceptFormat(event: IdeEvent.FormatCompleted) {
-        if (event.operationId != latestFormatOperation) return
-        state = state.copy(busy = state.busy - IdeBusyOperation.Format)
-        val active = editor
-        if (active == null || active.path != event.path || active.formatInFlight != event.editorRevision) {
+        val active = documents.values.firstOrNull { it.formatInFlight == event.operationId }
+        active?.formatInFlight = null
+        if (documents.values.none { it.formatInFlight != null }) {
+            state = state.copy(busy = state.busy - IdeBusyOperation.Format)
+        }
+        if (active == null || active !== editor || active.path != event.path) {
             publishWorkspace()
+            continueAfterFormat()
             return
         }
-        active.formatInFlight = null
         if (active.document.revision != event.editorRevision) {
             if (pendingFormat) {
                 pendingFormat = false
@@ -3116,8 +3132,8 @@ class IdeClientController(
 
     private fun acceptFailure(event: IdeEvent.Failed) {
         if (event.operation == IdeBusyOperation.Save) {
-            pendingTabClose = null
-            pendingGit = null
+            cancelSaveContinuation()
+            failPendingBuild(IdeBuildFailureKind.Platform, event.problem.message)
             documents.values.filter { it.saveInFlight != null }.forEach {
                 it.saveInFlight = null
                 it.lastEditMillis = clock.nowMillis()
@@ -3153,6 +3169,18 @@ class IdeClientController(
         if (event.operation == IdeBusyOperation.Project) continuePendingSave()
     }
 
+    private fun cancelSaveContinuation() {
+        pendingTabClose = null
+        pendingGit = null
+        closeRequested = false
+        documents.values.forEach { it.saveRequested = false }
+        pendingProjectDirectory = null
+        pendingProjectCreation = null
+        pendingProjectNavigation = null
+        pendingAttachedNavigation = null
+        pendingFile = null
+    }
+
     private fun resolveConflict(action: IdeConflictAction) {
         val active = editor ?: return
         when (action) {
@@ -3183,26 +3211,23 @@ class IdeClientController(
                 active.path = action.path
                 documents[active.path] = active
                 active.diskRevision = FileRevision.Absent
+                active.persistedState = null
                 active.conflict = false
                 state = state.copy(dialog = null)
                 requestSave()
             }
 
             IdeConflictAction.DiscardAndClose -> {
-                if (pendingTabClose == active.path) {
+                if (pendingTabClose == active.path || closeRequested) {
                     state = state.copy(dialog = null)
                     pendingTabClose = null
                     finishTabClose(active.path, discard = true)
-                } else if (closeRequested) {
-                    state = state.copy(dialog = null)
-                    closeReady = true
+                    continueClosing()
                 }
             }
 
             IdeConflictAction.Cancel -> {
-                pendingTabClose = null
-                pendingGit = null
-                closeRequested = false
+                cancelSaveContinuation()
                 state = state.copy(dialog = null)
             }
         }
@@ -3289,13 +3314,14 @@ class IdeClientController(
     private fun continuePendingSave() {
         if (pendingFormat) {
             pendingFormat = false
-            pendingSave = false
             requestFormat()
-            return
         }
-        if (!pendingSave) return
-        pendingSave = false
-        requestSave()
+        if (state.dialog != null || IdeBusyOperation.Project in state.busy || IdeBusyOperation.Save in state.busy) return
+        for (session in documents.values) {
+            if (!session.saveRequested || session.formatInFlight != null) continue
+            saveDocument(session)
+            if (session.saveInFlight != null || state.dialog != null) return
+        }
     }
 
     private fun continuePendingBuild() {
@@ -4440,6 +4466,7 @@ class IdeClientController(
 
     private fun persistPreferences(file: ProjectPath?) {
         val selected = project ?: return
+        if (file == null && restoreEditorState?.file != null && IdeBusyOperation.Project in state.busy) return
         val active = editor
         preferencesSnapshot =
             preferencesSnapshot.remember(
@@ -4458,7 +4485,6 @@ class IdeClientController(
         cancelComputerTransfer()
         cancelBuildJobs()
         pendingBuildAction = null
-        pendingSave = false
         pendingFormat = false
         buildState = IdeBuildState.Idle
         closeProjectDocuments()
@@ -4576,6 +4602,13 @@ class IdeClientController(
                 document.visualColumn(range.endUtf16) - firstVisibleColumn <= columns
         }
 
+        fun restoreViewport(saved: IdeProjectEditorState) {
+            firstVisibleLine = saved.firstVisibleLine.coerceAtMost(document.lineCount - 1)
+            firstVisibleColumn = saved.firstVisibleColumn.coerceAtMost(document.maximumVisualWidth())
+            lastCaret = document.caretOffset
+            lastRevision = document.revision
+        }
+
         // Repainting, analysis responses and manual scrolling must not recenter the document.
         fun revealCaret(
             columns: Int,
@@ -4586,6 +4619,14 @@ class IdeClientController(
                 lastRevision == document.revision
             ) {
                 return false
+            }
+            if (lastColumns == 0 && firstVisibleColumn > 0 && matchStart == null &&
+                lastCaret == document.caretOffset && lastRevision == document.revision
+            ) {
+                lastColumns = columns
+                val previous = firstVisibleColumn
+                firstVisibleColumn = previous.coerceAtMost((document.maximumVisualWidth() - columns).coerceAtLeast(0))
+                return firstVisibleColumn != previous
             }
             lastColumns = columns
             lastCaret = document.caretOffset
@@ -4612,11 +4653,14 @@ class IdeClientController(
         val highlighter = IncrementalKotlinHighlighter(document)
         val smartTyping = KotlinSmartTyping(document, highlighter)
         var persistedRevision = document.revision
+        var persistedState: Long? = document.historyState
+        var submittedState = document.historyState
+        var saveRequested = false
         var saveInFlight: Long? = null
         var formatInFlight: Long? = null
         var conflict = false
         var lastEditMillis = 0L
-        val dirty: Boolean get() = document.revision != persistedRevision
+        val dirty: Boolean get() = saveInFlight != null || document.historyState != persistedState
 
         fun close() {
             smartTyping.close()

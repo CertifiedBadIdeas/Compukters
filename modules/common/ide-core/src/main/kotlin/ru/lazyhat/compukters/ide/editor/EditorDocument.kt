@@ -34,6 +34,10 @@ class EditorDocument(
     var revision: Long = 0
         private set
 
+    /** Unlike revision, this returns to the saved state when undo or redo crosses a save point. */
+    var historyState: Long = 0
+        private set
+
     val length: Int
         get() = buffer.length
 
@@ -264,6 +268,8 @@ class EditorDocument(
                 selection,
                 EditorSelection(caretOffsetUtf16, caretOffsetUtf16),
                 EditorHistoryKind.Atomic,
+                historyState,
+                revision + 1,
             ),
         )
     }
@@ -317,7 +323,7 @@ class EditorDocument(
         val before = selection
         val caret = primary.afterStartUtf16 + primaryCaretUtf16
         val after = EditorSelection(caret, caret)
-        val entry = EditorHistoryEntry(historyEdits, before, after, EditorHistoryKind.Atomic)
+        val entry = EditorHistoryEntry(historyEdits, before, after, EditorHistoryKind.Atomic, historyState, revision + 1)
         if (!history.canRecord(entry)) return EditorEditResult.Rejected(EditorRejection.UndoLimit)
         val oldStart = historyEdits.minOf(EditorHistoryEdit::beforeStartUtf16)
         val oldEnd = historyEdits.maxOf { it.beforeStartUtf16 + it.removed.length }
@@ -598,6 +604,8 @@ class EditorDocument(
                 before,
                 afterSelection,
                 kind,
+                historyState,
+                revision + 1,
                 transactionId,
             )
         if (!history.canRecord(entry)) return EditorEditResult.Rejected(EditorRejection.UndoLimit)
@@ -637,6 +645,7 @@ class EditorDocument(
             check(buffer.replace(edit.range.startUtf16, edit.range.endUtf16, edit.text) == BufferReplaceResult.Applied)
         }
         lines.rebuild()
+        historyState = if (undo) entry.beforeState else entry.afterState
         selection = if (undo) entry.beforeSelection else entry.afterSelection
         preferredColumn = null
         val insertedEnd =
@@ -663,6 +672,7 @@ class EditorDocument(
     ): EditorEditResult.Applied {
         val oldRevision = revision
         revision = Math.incrementExact(revision)
+        if (origin != EditorChangeOrigin.UndoRedo) historyState = revision
         val change = EditorChange(oldRevision, revision, oldRange, insertedCodeUnits, oldLines, newLines, origin)
         listeners.values.toList().forEach { it(change) }
         return EditorEditResult.Applied(change)

@@ -35,6 +35,181 @@ import kotlin.test.assertTrue
 
 class IdeFileTabsTest {
     @Test
+    fun `second save follows the requested tab even after switching away`() {
+        val f = fixture()
+        try {
+            openOther(f)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("a")))
+            f.controller.dispatch(IdeCommand.Save)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("b")))
+            f.controller.dispatch(IdeCommand.Save)
+            f.controller.dispatch(IdeCommand.SelectFileTab(MAIN))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("separate draft")))
+            f.workspace.completeSave()
+            f.controller.tick()
+            val saves = f.workspace.saveRequests
+            assertEquals(2, saves.size)
+            assertEquals(OTHER, saves.last().path)
+            assertEquals("abval other", saves.last().text)
+            f.workspace.completeSave()
+            f.controller.tick()
+            assertTrue(f.textEditor().dirty)
+            f.controller.dispatch(IdeCommand.SelectFileTab(OTHER))
+            assertFalse(f.textEditor().dirty)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `reopening IDE restores manual horizontal scroll until the caret moves`() {
+        val first = fixture()
+        first.controller.updateEditorColumns(4)
+        first.controller.dispatch(IdeCommand.ScrollEditor(0, 3))
+        val before = first.textEditor()
+        assertEquals(3, before.firstVisibleColumn)
+        first.controller.close()
+        val second = ControllerFixture(preferences = first.preferences.current()!!)
+        try {
+            second.startAndTick()
+            second.controller.updateEditorColumns(4)
+            assertEquals(before.firstVisibleColumn, second.textEditor().firstVisibleColumn)
+            second.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SetCaret(1, false)))
+            assertEquals(0, second.textEditor().firstVisibleColumn)
+        } finally {
+            second.controller.close()
+        }
+    }
+
+    @Test
+    fun `closing while the remembered file loads does not erase its position`() {
+        val remembered = IdePreferences.admit("demo", MAIN.value, 3, 0, 0, 180, 120, true)
+        val f = ControllerFixture(preferences = remembered)
+        f.controller.start()
+        repeat(2) { f.controller.tick() }
+        f.controller.close()
+        val saved = f.preferences.current()!!
+        assertEquals(MAIN, saved.lastFile)
+        assertEquals(3, saved.caretUtf16)
+    }
+
+    @Test
+    fun `canceling a project switch conflict leaves all tabs accessible`() {
+        val f = fixture(additionalProject = true)
+        try {
+            openOther(f)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("draft")))
+            f.controller.dispatch(IdeCommand.OpenProject("second"))
+            f.workspace.completeSaveConflict()
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.ResolveConflict(IdeConflictAction.Cancel))
+            f.controller.dispatch(IdeCommand.SelectFileTab(MAIN))
+            assertEquals(MAIN, f.workspaceView().activeFile)
+            assertEquals("demo", f.workspaceView().project.directoryName)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `closing IDE discards only the conflicted tab and saves other drafts`() {
+        val f = fixture()
+        try {
+            openOther(f)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("other draft")))
+            f.controller.dispatch(IdeCommand.SelectFileTab(MAIN))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("main draft")))
+            f.controller.dispatch(IdeCommand.CloseRequested)
+            val saves = f.workspace.saveRequests
+            val first = saves.single().path
+            f.workspace.completeSaveConflict()
+            f.controller.tick()
+            assertEquals(first, assertIs<IdeDialogState.FileConflict>(f.controller.viewState().dialog).path)
+            f.controller.dispatch(IdeCommand.ResolveConflict(IdeConflictAction.DiscardAndClose))
+            assertFalse(f.controller.isCloseReady())
+            val remaining = if (first == MAIN) OTHER else MAIN
+            val saved = saves.last()
+            assertEquals(remaining, saved.path)
+            assertTrue(saved.text.contains("draft"))
+            f.workspace.completeSave()
+            f.controller.tick()
+            assertTrue(f.controller.isCloseReady())
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `failed IDE close does not block tab switching or close after a later manual save`() {
+        val f = fixture()
+        try {
+            openOther(f)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("draft")))
+            f.controller.dispatch(IdeCommand.CloseRequested)
+            f.workspace.completeSaveFailure()
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.SelectFileTab(MAIN))
+            assertEquals(MAIN, f.workspaceView().activeFile)
+            f.controller.dispatch(IdeCommand.Save)
+            f.workspace.completeSave()
+            f.controller.tick()
+            assertFalse(f.controller.isCloseReady())
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `undo stops at tab changes and restores the clean state after Unicode paste`() {
+        val f = fixture()
+        try {
+            openOther(f)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("a")))
+            f.controller.dispatch(IdeCommand.SelectFileTab(MAIN))
+            f.controller.dispatch(IdeCommand.SelectFileTab(OTHER))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("b")))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Undo))
+            assertEquals(1, f.textEditor().caretUtf16)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Undo))
+            assertFalse(f.textEditor().dirty)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SelectAll))
+            val original = f.controller.selectedText()
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Paste("😀\nтекст")))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Undo))
+            assertEquals(original, f.controller.selectedText())
+            assertFalse(f.textEditor().dirty)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Redo))
+            assertTrue(f.textEditor().dirty)
+            assertEquals(listOf("😀", "текст"), f.textEditor().visibleLines)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `undo and redo recognize the version saved while typing continued`() {
+        val f = fixture()
+        try {
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("a")))
+            f.controller.dispatch(IdeCommand.Save)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("b")))
+            f.workspace.completeSave()
+            f.controller.tick()
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Undo))
+            assertEquals(1, f.textEditor().caretUtf16)
+            assertFalse(f.textEditor().dirty)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Undo))
+            assertTrue(f.textEditor().dirty)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Redo))
+            assertFalse(f.textEditor().dirty)
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("c")))
+            assertTrue(f.textEditor().dirty)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
     fun `tab switching retains unsaved text selection scroll and undo without rereading files`() {
         val f = fixture()
         try {

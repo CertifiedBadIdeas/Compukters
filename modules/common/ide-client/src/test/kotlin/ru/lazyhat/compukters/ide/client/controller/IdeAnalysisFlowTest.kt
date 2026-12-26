@@ -68,6 +68,7 @@ import ru.lazyhat.compukters.ide.project.ProjectLock
 import ru.lazyhat.compukters.ide.project.ProjectLockCodec
 import ru.lazyhat.compukters.ide.project.ProjectLockService
 import ru.lazyhat.compukters.ide.project.ProjectManifestCodec
+import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 import java.util.concurrent.CompletableFuture
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -77,6 +78,67 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IdeAnalysisFlowTest {
+    @Test
+    fun `explicit save during format waits for the formatted text`() {
+        val requests = FlowAnalysisRequests()
+        val f =
+            ControllerFixture(preferences("demo", "src/main.kt"), analysisCoordinatorFactory = { workspace ->
+                coordinator(workspace, requests)
+            })
+        try {
+            f.startAndTick()
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SelectAll))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("fun main(){}")))
+            f.controller.dispatch(IdeCommand.Format)
+            f.controller.dispatch(IdeCommand.Save)
+            assertTrue(f.workspace.saveRequests.isEmpty())
+            val formatted = "fun main() {\n}\n"
+            requests.completeFormat(formatted, 14)
+            f.controller.tick()
+            val save = f.workspace.saveRequests.single()
+            assertEquals(formatted, save.text)
+            f.workspace.completeSave()
+            f.controller.tick()
+            assertTrue(!f.textEditor().dirty)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `closing IDE after switching tabs during format still saves the original tab`() {
+        val requests = FlowAnalysisRequests()
+        val f =
+            ControllerFixture(preferences("demo", "src/main.kt"), analysisCoordinatorFactory = { workspace ->
+                coordinator(workspace, requests)
+            })
+        try {
+            f.startAndTick()
+            val main = ProjectPath.file("src/main.kt")
+            val other = ProjectPath.file("src/other.kt")
+            f.controller.dispatch(IdeCommand.OpenFile(other))
+            repeat(2) { f.controller.tick() }
+            f.controller.dispatch(IdeCommand.SelectFileTab(main))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.SelectAll))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("fun main(){}")))
+            f.controller.dispatch(IdeCommand.Format)
+            f.controller.dispatch(IdeCommand.SelectFileTab(other))
+            val before = f.textEditor().visibleLines
+            f.controller.dispatch(IdeCommand.CloseRequested)
+            requests.completeFormat("fun main() {\n}\n", 14)
+            f.controller.tick()
+            assertEquals(before, f.textEditor().visibleLines)
+            val save = f.workspace.saveRequests.single()
+            assertEquals(main, save.path)
+            assertEquals("fun main(){}", save.text)
+            f.workspace.completeSave()
+            f.controller.tick()
+            assertTrue(f.controller.isCloseReady())
+        } finally {
+            f.controller.close()
+        }
+    }
+
     @Test
     fun `import choice preserves the call and caret through one undo and redo`() {
         val requests = FlowAnalysisRequests()

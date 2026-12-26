@@ -48,6 +48,26 @@ import kotlin.test.assertTrue
 
 class IdeBuildFlowTest {
     @Test
+    fun `disk failure aborts build and a later save does not restart it`() {
+        val fixture = fixture(FlowCompilationService())
+        try {
+            fixture.workspace.installLock(canonicalLock())
+            fixture.startAndTick()
+            fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("dirty")))
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.workspace.completeSaveFailure()
+            fixture.controller.tick()
+            assertIs<IdeBuildState.Failed>(fixture.workspaceView().build)
+            fixture.controller.dispatch(IdeCommand.Save)
+            fixture.workspace.completeSave()
+            fixture.controller.tick()
+            assertEquals(0, fixture.workspace.buildInputRequests)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
     fun `build accepts a compatible lock with comments while forced sync proposes canonical bytes`() {
         val compilation = FlowCompilationService()
         val fixture = fixture(compilation)

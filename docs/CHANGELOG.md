@@ -108,6 +108,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Kotlin completion, navigation and Rename keep the original positions in CRLF files.
   Go to Definition also works with the caret immediately after a name. Auto-imports
   preserve file annotations and comments on package and import lines.
+- Closing the IDE saves other tabs after you discard a conflicting draft. If a save fails,
+  the IDE stays open and cancels the pending action. Switching tabs during formatting
+  no longer blocks saving. Undo stops at tab changes and saves, and returning to the
+  saved version clears the modified marker. Reopening retains the last file and scroll position.
 
 ## 0.7.0 — 2026-12-23
 
