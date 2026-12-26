@@ -473,6 +473,7 @@ object CanonicalTrustedIntrinsics {
                 Triple("awaitMessage", "fun(Int,Int):Int", 10u),
                 Triple("radio", "fun(Int):Int", 11u),
                 Triple("awaitEvents", "fun(Int,Long,Long,Long,Long):Int", 12u),
+                Triple("enqueue", "fun(Int,ByteArray):Unit", 13u),
             ).forEach { (name, signature, operation) ->
                 capability("compukter", "core", "compukter.network", "NetworkBindings.$name", signature, network, operation, true)
             }

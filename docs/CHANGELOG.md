@@ -13,13 +13,14 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
-- Guest core 13.11.4 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.5 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.
   Service inboxes hold up to 32 short commands or eight maximum-size messages.
   Under load, wired requests spread out retries within the original timeout.
-  On wired links, a service can start handling the next request while the daemon
+  Wired interfaces can queue receipts and replay cached answers while other
+  frames are in flight. A service can start handling the next request while the daemon
   sends its cached reply. A successful `reply()` confirms the local commit only.
 - `Messages.send` now waits for the remote service queue to accept
   text or bytes. Retries reuse one command identity. If confirmation is lost, the command

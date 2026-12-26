@@ -93,15 +93,15 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
     private fun turn(read: Boolean) {
         try {
             val net = stack ?: open()
-            // A wired service can reply during the receipt write, then wait
-            // for its next request during the reply write. Drain those calls
-            // within the same eight-call budget, alongside at most eight frames.
+            // A local reply or receive can wake the worker while its port
+            // is unwatched. Poll wired input in that turn too, keeping the
+            // same limits of eight local calls and eight frames.
             var remaining = pending.size - work.size
             val local = work.size > 0
             if (read && !local) net.pump(0) else net.checkLink()
             protocols.progressLink(net, work)
             work.clear()
-            if (read) {
+            if (read || (local && nic != 2)) {
                 val consumed = if (local) 0 else 1
                 for (i in consumed until 8) {
                     if (Process.isStopping) break

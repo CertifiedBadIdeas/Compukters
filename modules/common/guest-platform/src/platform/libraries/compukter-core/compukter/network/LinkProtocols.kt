@@ -153,8 +153,8 @@ internal class LinkProtocols {
                     if (net.nic == 2) Ipc.send(pid, committed)
                     return
                 }
-                val now = Network.tick
                 if (op == NetProtocol.SEND) {
+                    val now = Network.tick
                     if (port == 0) throw IOException("Invalid UDP port")
                     c.destination = Wire.get32(b, 13)
                     c.outbound = c.socket.encode(port, NetProtocol.payload(b))
@@ -162,7 +162,9 @@ internal class LinkProtocols {
                     c.probeAt = now
                 } else if (op == NetProtocol.RECEIVE) {
                     c.outbound = null
-                    c.deadline = now + port
+                    // A queued datagram wins even a zero-duration poll.
+                    // Only an empty socket needs a timeout on the link clock.
+                    c.deadline = if (c.socket.peek() != null) 0L else Network.tick + port
                 } else throw IOException("Invalid operation")
                 c.request = id
                 c.waiting = true
@@ -195,9 +197,10 @@ internal class LinkProtocols {
         }
     }
 
-    private fun progress(net: IpStack, c: Binding, now: Long) {
+    private fun progress(net: IpStack, c: Binding) {
         val out = c.outbound
         if (out != null) {
+            val now = Network.tick
             if (now >= c.deadline) throw IOException("Neighbor did not answer")
             val probe = now >= c.probeAt
             if (probe) c.probeAt = now + 20
@@ -205,7 +208,7 @@ internal class LinkProtocols {
             Ipc.send(c.owner, NetProtocol.packet(NetProtocol.SEND, c.request, c.handle, 0, 0, ByteArray(0)))
         } else {
             if (c.deliverQueued()) return
-            if (now >= c.deadline) {
+            if (Network.tick >= c.deadline) {
                 Ipc.send(c.owner, NetProtocol.packet(NetProtocol.TIMEOUT, c.request, c.handle, 0, 0, ByteArray(0)))
             } else return
         }
@@ -270,7 +273,7 @@ internal class LinkProtocols {
         for (c in clients) {
             if (c.waiting) {
                 try {
-                    progress(net, c, Network.tick)
+                    progress(net, c)
                 } catch (failure: IOException) {
                     c.waiting = false
                     c.outbound = null

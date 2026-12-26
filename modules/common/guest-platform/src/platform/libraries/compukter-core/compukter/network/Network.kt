@@ -110,6 +110,11 @@ public object Network {
         NetworkBindings.write(nic, envelope(1, peer, payload))
     }
 
+    // Admission may suspend at capacity. Success is local to this interface.
+    internal fun enqueue(nic: Int, peer: Long, payload: ByteArray) {
+        NetworkBindings.enqueue(nic, envelope(1, peer, payload))
+    }
+
     public fun flood(nic: Int, payload: ByteArray) {
         NetworkBindings.write(nic, envelope(2, 0L, payload))
     }
@@ -208,6 +213,7 @@ private object NetworkBindings {
     external fun mac(nic: Int): Long
     external fun tick(): Long
     external fun generation(nic: Int): Long
+    external fun enqueue(nic: Int, envelope: ByteArray)
     external fun write(nic: Int, envelope: ByteArray)
     external fun readOrMessage(nic: Int, ticks: Int): ByteArray
     external fun awaitMessage(ticks: Int, peerPid: Int): Int

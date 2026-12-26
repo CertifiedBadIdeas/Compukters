@@ -78,6 +78,7 @@ class WiredNetworkHost(
                         HostValueType.I32,
                         true,
                     ),
+                    HostOperationSchema(listOf(HostValueType.I32, HostValueType.BYTE_ARRAY), HostValueType.UNIT, true),
                 ),
             )
     }
