@@ -174,7 +174,7 @@ internal object IdeStatusBar {
             }
 
             IdeBusyOperation.Resolve in busy -> {
-                "Resolving dependencies…"
+                "Syncing project…"
             }
 
             workspace.build is IdeBuildState.Saving || IdeBusyOperation.Save in busy -> {
@@ -211,6 +211,10 @@ internal object IdeStatusBar {
 
             workspace.build is IdeBuildState.Failed -> {
                 "Build failed"
+            }
+
+            workspace.syncHint != null -> {
+                checkNotNull(workspace.syncHint)
             }
 
             analyzing(workspace.editor as? IdeEditorView.Text) -> {

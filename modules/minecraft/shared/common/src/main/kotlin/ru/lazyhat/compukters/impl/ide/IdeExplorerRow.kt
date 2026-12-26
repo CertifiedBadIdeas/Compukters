@@ -23,15 +23,19 @@ import ru.lazyhat.compukters.ide.client.files.IdeComputerNode
 import ru.lazyhat.compukters.ide.client.files.IdeComputerTreeState
 import ru.lazyhat.compukters.ide.client.state.IdeWorkspaceView
 import ru.lazyhat.compukters.ide.client.target.IdeTargetVirtualPath
+import ru.lazyhat.compukters.ide.project.fs.ProjectPath
+import ru.lazyhat.compukters.ide.project.tree.ProjectFileKind
 import ru.lazyhat.compukters.ide.project.tree.ProjectTreeEntry
 
 sealed interface IdeExplorerRow {
     data class ProjectRoot(
         val name: String,
+        val expanded: Boolean = true,
     ) : IdeExplorerRow
 
     data class ProjectEntry(
         val entry: ProjectTreeEntry,
+        val expanded: Boolean? = if (entry.kind is ProjectFileKind.Directory) true else null,
     ) : IdeExplorerRow
 
     data class ComputerRoot(
@@ -44,10 +48,24 @@ sealed interface IdeExplorerRow {
     ) : IdeExplorerRow
 }
 
-fun IdeWorkspaceView.explorerRows(): List<IdeExplorerRow> =
+fun IdeWorkspaceView.explorerRows(
+    collapsed: Set<ProjectPath> = emptySet(),
+    projectExpanded: Boolean = true,
+): List<IdeExplorerRow> =
     buildList {
-        add(IdeExplorerRow.ProjectRoot(project.displayName))
-        tree.flatten().forEach { add(IdeExplorerRow.ProjectEntry(it)) }
+        add(IdeExplorerRow.ProjectRoot(project.displayName, projectExpanded))
+        if (projectExpanded) {
+            // ProjectTree is ordered depth first. Skip descendants only in the presentation.
+            var hiddenPrefix: String? = null
+            for (entry in tree.flatten()) {
+                if (hiddenPrefix?.let { entry.path.value.startsWith(it) } == true) continue
+                hiddenPrefix = null
+                val directory = entry.kind is ProjectFileKind.Directory
+                val expanded = if (directory) entry.path !in collapsed else null
+                if (expanded == false) hiddenPrefix = entry.path.value + "/"
+                add(IdeExplorerRow.ProjectEntry(entry, expanded))
+            }
+        }
         add(IdeExplorerRow.ComputerRoot(computerTree))
         val available = computerTree as? IdeComputerTreeState.Available ?: return@buildList
         appendComputerChildren(available.root, depth = 1, available.expanded)

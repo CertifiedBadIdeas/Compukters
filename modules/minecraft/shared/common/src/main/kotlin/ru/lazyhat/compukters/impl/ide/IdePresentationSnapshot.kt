@@ -30,6 +30,7 @@ internal class IdePresentationSnapshot(
     val geometry: IdeRenderGeometry,
     val model: IdeDrawModel,
     treeFirstRow: Int,
+    explorerRows: List<IdeExplorerRow>? = null,
 ) {
     val pointer: IdePointerContext by lazy {
         when (val page = state.page) {
@@ -69,8 +70,7 @@ internal class IdePresentationSnapshot(
                                 ru.lazyhat.compukters.ide.client.state.IdeBottomTab.Problems
                         },
                     projects = page.value.projects,
-                    tree = if (page.value.git.visible) emptyList() else page.value.tree.flatten(),
-                    explorer = if (page.value.git.visible) emptyList() else page.value.explorerRows(),
+                    explorer = if (page.value.git.visible) emptyList() else explorerRows ?: page.value.explorerRows(),
                     treeFirstRow = treeFirstRow,
                     hitTargets = model.hitTargets,
                     dialog = state.dialog,

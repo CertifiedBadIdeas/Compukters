@@ -33,6 +33,7 @@ object IdeWindowSurface {
                 IdePanelKind.PeripheralSelection,
                 IdePanelKind.ProjectSelection,
                 IdePanelKind.ProjectSwitcher,
+                IdePanelKind.ExplorerMenu,
                 IdePanelKind.Tooltip,
             )
 

@@ -2419,6 +2419,7 @@ class IdeRendererStateTest {
                     .single {
                         it.action ==
                             when (label.value) {
+                                "Sync" -> IdeHitAction.SyncProject
                                 "Build" -> IdeHitAction.Build
                                 "Run" -> IdeHitAction.Run
                                 else -> IdeHitAction.QuickOpen
@@ -2438,16 +2439,27 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `manifest changes highlight sync without disabling build`() {
+        val state = workspaceState(IdeEditorView.Empty, IdeBuildState.Idle)
+        val page = state.page as IdePageState.Workspace
+        val hint = "Sync Project · compukter.toml changed"
+        val workspace = page.value.copy(syncHint = hint)
+        val model = IdeRenderer.extract(state.copy(page = IdePageState.Workspace(workspace)), geometry())
+        val sync = model.hitTargets.single { it.action == IdeHitAction.SyncProject }
+        assertTrue(sync.enabled && sync.selected)
+        assertEquals(hint, sync.tooltip)
+        assertTrue(model.hitTargets.single { it.action == IdeHitAction.Build }.enabled)
+        assertTrue(IdeStatusBar.messages(workspace, state.target, state.tooling, state.busy).contains(hint))
+    }
+
+    @Test
     fun `workspace toolbar uses fixed icons in bounded action groups`() {
         val model = IdeRenderer.extract(workspaceState(IdeEditorView.Empty, IdeBuildState.Idle), geometry())
 
         assertEquals(
             listOf(
                 IdeIconKind.Format,
-                IdeIconKind.NewFile,
-                IdeIconKind.NewDirectory,
-                IdeIconKind.Rename,
-                IdeIconKind.Delete,
+                IdeIconKind.Resolve,
                 IdeIconKind.Build,
                 IdeIconKind.Verify,
                 IdeIconKind.Deploy,
@@ -2468,6 +2480,9 @@ class IdeRendererStateTest {
             val constrained = IdeRenderGeometry.compute(width, height, 96, 64, true, true, IdeCodeFontProfile.DEFAULT)
             val constrainedModel = IdeRenderer.extract(workspaceState(IdeEditorView.Empty, IdeBuildState.Idle), constrained)
             assertTrue(constrained.supported)
+            val sync = constrainedModel.hitTargets.single { it.action == IdeHitAction.SyncProject }
+            val build = constrainedModel.hitTargets.single { it.action == IdeHitAction.Build }
+            assertTrue(sync.bounds.right <= build.bounds.left)
             assertTrue(constrainedModel.icons.all { icon -> constrained.toolbar.contains(icon.bounds) })
             assertTrue(
                 constrainedModel.hitTargets.filter { it.action == IdeHitAction.QuickOpen }.all { constrained.toolbar.contains(it.bounds) },
@@ -2563,6 +2578,7 @@ class IdeRendererStateTest {
 
         listOf(
             IdeHitAction.Format,
+            IdeHitAction.SyncProject,
             IdeHitAction.Build,
             IdeHitAction.Verify,
             IdeHitAction.Deploy,
@@ -3015,7 +3031,7 @@ class IdeRendererStateTest {
         val model = IdeRenderer.extract(state, geometry())
         val rows = model.text.filter { it.kind == IdeTextKind.TreeRow }
 
-        assertTrue(rows.any { it.value == "Project · Demo" })
+        assertTrue(rows.any { it.value == "▾ Project · Demo" })
         assertTrue(rows.any { it.value == "▾ Computer" })
         assertTrue(rows.any { it.value.contains("home") })
         assertTrue(rows.any { it.value.contains("readme.txt") })
@@ -3170,7 +3186,7 @@ class IdeRendererStateTest {
             IdeRenderer
                 .extract(state, geometry(), blockLookup = index::lookup)
                 .icons
-                .first { it.kind == IdeIconKind.Resolve }
+                .first { it.kind == IdeIconKind.Resolve && !geometry().toolbar.contains(it.bounds) }
                 .bounds
 
         fun frame(list: ResourceSuggestions?) =
@@ -3261,6 +3277,7 @@ private fun IdeDrawModel.sourceStyle(value: String): IdeTextStyle = sourceDraw(v
 private val WORKSPACE_ACTIONS =
     setOf(
         IdeHitAction.Format,
+        IdeHitAction.SyncProject,
         IdeHitAction.Build,
         IdeHitAction.Cancel,
         IdeHitAction.Verify,

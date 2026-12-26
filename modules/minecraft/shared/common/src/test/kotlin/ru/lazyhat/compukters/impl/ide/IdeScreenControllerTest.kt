@@ -59,6 +59,77 @@ import kotlin.test.assertTrue
 
 class IdeScreenControllerTest {
     @Test
+    fun `project tree folds and context actions follow the clicked row instead of the editor`() {
+        Fixture().use { fixture ->
+            fixture.openMain()
+            val ui = fixture.ui
+            val viewport = fixture.host.viewport()
+
+            fun rows() =
+                ui
+                    .frame(0, 0)
+                    .model.text
+                    .filter { it.kind == IdeTextKind.TreeRow }
+
+            fun clickRow(
+                name: String,
+                button: Int,
+            ) {
+                val row = rows().single { it.value.endsWith(name) }
+                val x = viewport.toMinecraftX(row.x + 2.0)
+                val y = viewport.toMinecraftY(row.y + 2.0)
+                assertTrue(ui.mouseClicked(IdePointerInput(x, y, button, 0), false))
+            }
+
+            assertTrue(rows().any { it.value.endsWith("main.kt") })
+            clickRow("src", 0)
+            assertFalse(rows().any { it.value.endsWith("main.kt") })
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.RIGHT)))
+            assertTrue(rows().any { it.value.endsWith("main.kt") })
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.LEFT)))
+            clickRow("src", 1)
+            assertTrue(
+                ui
+                    .frame(0, 0)
+                    .model.panels
+                    .any { it.kind == IdePanelKind.ExplorerMenu },
+            )
+            fixture.click(IdeHitAction.CreateText)
+            assertTrue(ui.charTyped(IdeCharacterInput("draft.kt")))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ENTER)))
+            val draft =
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/draft.kt")
+            fixture.awaitTree(draft)
+            clickRow("draft.kt", 1)
+            fixture.click(IdeHitAction.Rename)
+            assertTrue(ui.charTyped(IdeCharacterInput("renamed")))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ENTER)))
+            fixture.awaitTree(
+                ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                    .file("src/renamed.kt"),
+            )
+            clickRow("renamed.kt", 1)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.F2)))
+            assertTrue(
+                ui
+                    .frame(0, 0)
+                    .model.hitTargets
+                    .any { it.action == IdeHitAction.Confirm },
+            )
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.DELETE)))
+            fixture.awaitConfirmation()
+            val dialog = fixture.controller.viewState().dialog
+            assertTrue(dialog is ru.lazyhat.compukters.ide.client.state.IdeDialogState.Confirmation)
+            assertTrue(dialog.message.contains("src/renamed.kt"))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertTrue(rows().any { it.value.endsWith("renamed.kt") })
+        }
+    }
+
+    @Test
     fun `project search routes keyboard and filtered clicks to the displayed project`() {
         Fixture(projects = listOf("alpha", "quarry", "quartz")).use { fixture ->
             val ui = fixture.ui
@@ -795,7 +866,7 @@ class IdeScreenControllerTest {
         Fixture().use { fixture ->
             fixture.openMain()
             val ui = fixture.ui
-            for (action in listOf(IdeHitAction.QuickOpen, IdeHitAction.ProjectSwitcher, IdeHitAction.CreateText)) {
+            for (action in listOf(IdeHitAction.QuickOpen, IdeHitAction.ProjectSwitcher)) {
                 fixture.click(action)
                 assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)), action.name)
                 assertEquals(IdeFocusArea.Editor, ui.focusArea, action.name)
@@ -1289,6 +1360,8 @@ class IdeScreenControllerTest {
 
         fun awaitProject(name: String) =
             await { (controller.viewState().page as? IdePageState.Workspace)?.value?.project?.displayName == name }
+
+        fun awaitConfirmation() = await { controller.viewState().dialog != null }
 
         fun awaitWorkspace() = await { controller.viewState().page is IdePageState.Workspace }
 

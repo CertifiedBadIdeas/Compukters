@@ -68,6 +68,8 @@ object IdeRenderer {
         prompt: IdePromptState? = null,
         treeFirstRow: Int = 0,
         selectedTreePath: ProjectPath? = null,
+        explorerRows: List<IdeExplorerRow>? = null,
+        explorerMenu: IdeExplorerMenu? = null,
         terminalState: IdeTerminalStatus = IdeTerminalStatus.Closed,
         terminalVisible: Boolean = false,
         explorerDrag: IdeExplorerDragVisual? = null,
@@ -95,6 +97,7 @@ object IdeRenderer {
                 geometry.font,
                 treeFirstRow,
                 selectedTreePath,
+                explorerRows,
                 terminalState,
                 terminalVisible,
                 explorerDrag,
@@ -168,6 +171,8 @@ object IdeRenderer {
             output.prompt(prompt)
         } else if (dialog != null) {
             output.dialog(dialog)
+        } else if (explorerMenu != null) {
+            explorerMenu.draw(output, geometry.panel)
         } else if (pointerX != null && pointerY != null) {
             output.tooltip(pointerX, pointerY)
         }
@@ -180,6 +185,7 @@ object IdeRenderer {
         font: IdeCodeFontProfile,
         private val treeFirstRow: Int,
         private val selectedTreePath: ProjectPath?,
+        private val explorerRows: List<IdeExplorerRow>?,
         private val terminalState: IdeTerminalStatus,
         private val terminalVisible: Boolean,
         private val explorerDrag: IdeExplorerDragVisual?,
@@ -360,7 +366,6 @@ object IdeRenderer {
                 targetState,
                 toolingState,
                 busy,
-                workspace.activeFile != null || selectedTreePath != null,
             )
             toolWindows(workspace)
             if (workspace.git.visible) gitPanel(workspace, busy) else tree(workspace)
@@ -1055,7 +1060,7 @@ object IdeRenderer {
             scissors += IdeScissorDraw(IdeScissorKind.Tree, bounds, Z_CLIP)
             val rows = (bounds.height - IdeMetrics.TREE_TOP).coerceAtLeast(0) / IdeMetrics.ROW
             val fileColors = IdeGitFileColors(workspace.git.status ?: workspace.git.result?.status)
-            workspace.explorerRows().drop(treeFirstRow).take(rows).forEachIndexed { index, row ->
+            (explorerRows ?: workspace.explorerRows()).drop(treeFirstRow).take(rows).forEachIndexed { index, row ->
                 val y = bounds.top + IdeMetrics.TREE_TOP + index * IdeMetrics.ROW
                 val cell = IdeRect(bounds.left + 3, y, bounds.right - 3, y + IdeMetrics.ROW - 1)
                 if (
@@ -1074,13 +1079,18 @@ object IdeRenderer {
                 val (label, depth, color) =
                     when (row) {
                         is IdeExplorerRow.ProjectRoot -> {
-                            Triple("Project · ${row.name}", 0, IdeColors.TEXT)
+                            Triple((if (row.expanded) "▾ " else "▸ ") + "Project · ${row.name}", 0, IdeColors.TEXT)
                         }
 
                         is IdeExplorerRow.ProjectEntry -> {
                             val entry = row.entry
-                            val marker = if (entry.kind is ru.lazyhat.compukters.ide.project.tree.ProjectFileKind.Directory) "▸ " else "  "
-                            val selected = entry.path == selectedTreePath || entry.path == workspace.activeFile
+                            val marker =
+                                when (row.expanded) {
+                                    true -> "▾ "
+                                    false -> "▸ "
+                                    null -> "  "
+                                }
+                            val selected = entry.path == (selectedTreePath ?: workspace.activeFile)
                             if (selected) {
                                 fills +=
                                     IdeFillDraw(

@@ -141,6 +141,14 @@ class IdeInputAdapter(
                 ?.takeIf { it.active }
                 ?.let { IdeExplorerDragVisual(it.source, it.x, it.y, it.destination) }
 
+    fun revealTreeRow(
+        index: Int,
+        treeHeight: Int,
+    ) {
+        val visible = ((treeHeight - IdeMetrics.TREE_TOP) / IdeMetrics.ROW).coerceAtLeast(1)
+        treeFirstRow = treeFirstRow.coerceIn((index - visible + 1).coerceAtLeast(0), index)
+    }
+
     fun clampTree(
         entryCount: Int,
         treeHeight: Int,
@@ -351,7 +359,7 @@ class IdeInputAdapter(
         return true
     }
 
-    private fun explorerRowAt(
+    internal fun explorerRowAt(
         x: Double,
         y: Double,
         context: IdePointerContext,
@@ -359,10 +367,10 @@ class IdeInputAdapter(
         if (context.gitVisible) return null
         val bounds = context.geometry.tree ?: return null
         if (!bounds.contains(x, y)) return null
-        val local = (y - bounds.top - IdeMetrics.TREE_TOP).toInt()
+        val local = y - bounds.top - IdeMetrics.TREE_TOP
         if (local < 0) return null
-        val row = context.treeFirstRow + local / IdeMetrics.ROW
-        return context.explorer.getOrNull(row)
+        val row = context.treeFirstRow + local.toInt() / IdeMetrics.ROW
+        return context.explorer.ifEmpty { context.tree.map(IdeExplorerRow::ProjectEntry) }.getOrNull(row)
     }
 
     private fun projectDirectoryAt(
@@ -527,9 +535,7 @@ class IdeInputAdapter(
         }
         val tree = geometry.tree
         if (tree != null && tree.contains(x, y)) {
-            val row = context.treeFirstRow + ((y - tree.top - IdeMetrics.TREE_TOP).toInt() / IdeMetrics.ROW)
-            val explorer = context.explorer.ifEmpty { context.tree.map(IdeExplorerRow::ProjectEntry) }
-            when (val entry = explorer.getOrNull(row)) {
+            when (val entry = explorerRowAt(x, y, context)) {
                 is IdeExplorerRow.ProjectEntry -> {
                     if (entry.entry.kind !is ProjectFileKind.Directory) sink.dispatch(IdeCommand.OpenFile(entry.entry.path))
                 }
@@ -626,6 +632,10 @@ class IdeInputAdapter(
                 false
             }
 
+            IdeHitAction.SyncProject -> {
+                dispatch(IdeCommand.Resolve)
+            }
+
             IdeHitAction.Build -> {
                 dispatch(IdeCommand.Build)
             }
@@ -677,6 +687,7 @@ class IdeInputAdapter(
             IdeHitAction.CreateText,
             IdeHitAction.CreateDirectory,
             IdeHitAction.Rename,
+            IdeHitAction.MoveEntry,
             IdeHitAction.RenameSymbol,
             IdeHitAction.Terminal,
             -> {

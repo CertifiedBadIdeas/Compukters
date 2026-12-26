@@ -95,6 +95,17 @@ class IdeInputAdapterTest {
     }
 
     @Test
+    fun `project sync and build dispatch separate commands`() {
+        val fixture = fixture()
+        val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)
+        for (action in listOf(IdeHitAction.SyncProject, IdeHitAction.Build)) {
+            val target = IdeHitTarget(action, IdeRect(20, 20, 60, 38), true, null, IdeFocusGroup.Page, 70)
+            assertTrue(fixture.adapter.pointerClicked(30.0, 30.0, 0, IdePointerContext(geometry, hitTargets = listOf(target))))
+        }
+        assertEquals(listOf(IdeCommand.Resolve, IdeCommand.Build), fixture.commands.filterNot { it == IdeCommand.PointerActivity })
+    }
+
+    @Test
     fun `import candidate click chooses the explicit row`() {
         val fixture = fixture()
         val geometry = IdeRenderGeometry.compute(960, 540, 180, 120, true, true, IdeCodeFontProfile.DEFAULT)

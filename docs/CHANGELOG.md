@@ -95,6 +95,14 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Addon SDK 9.0 adopts `contract.patch`. The first number changes with the public contract.
   Patches preserve it. Compukters 0.7.0 retains the original SDK 0.9.0 coordinates.
 
+- Opening a project creates a missing `compukter.lock` with the attached computer’s
+  profile or the local profile. Build reuses a compatible lock. Choose **Sync**
+  to resolve dependencies without compiling. The IDE highlights Sync when you edit
+  `compukter.toml` and asks before replacing an existing lock.
+- Click a project folder to expand or collapse it. Right-click a project entry to
+  create a file or directory, rename, move or delete it. With the project tree
+  focused, F2 selects the name for editing and Delete asks for confirmation.
+
 ## 0.7.0 — 2026-12-23
 
 **Compukters 0.7.0 is incompatible with earlier versions. Back up your world before upgrading.**

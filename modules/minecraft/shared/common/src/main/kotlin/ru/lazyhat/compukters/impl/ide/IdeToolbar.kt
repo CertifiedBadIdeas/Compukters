@@ -34,7 +34,6 @@ internal object IdeToolbar {
         targetState: IdeTargetState,
         toolingState: IdeToolingState,
         busy: Set<IdeBusyOperation>,
-        hasActiveEntry: Boolean,
     ) = with(output) {
         var left = geometry.toolbar.left + 6
         val expanded = geometry.toolbar.width >= EXPANDED_MINIMUM_WIDTH
@@ -51,6 +50,7 @@ internal object IdeToolbar {
                     null
                 } else {
                     when (action) {
+                        IdeHitAction.SyncProject -> "Sync"
                         IdeHitAction.Build -> "Build"
                         IdeHitAction.Run -> "Run"
                         IdeHitAction.Cancel, IdeHitAction.GitCancel -> "Cancel"
@@ -69,7 +69,6 @@ internal object IdeToolbar {
             target(action, bounds, enabled, tooltip, selected = selected, style = style)
             val color =
                 when {
-                    enabled && action == IdeHitAction.Delete -> IdeColors.ERROR
                     enabled && action == IdeHitAction.Build -> IdeColors.TEXT
                     else -> style.label(enabled, selected)
                 }
@@ -125,26 +124,10 @@ internal object IdeToolbar {
             formatTooltip,
             selected = formatBusy,
         )
-        if (geometry.mode != IdeWorkspaceMode.Focus) {
-            groupGap()
-            action(IdeIconKind.NewFile, IdeHitAction.CreateText, tooltip = "New file")
-            action(IdeIconKind.NewDirectory, IdeHitAction.CreateDirectory, tooltip = "New directory")
-            action(
-                IdeIconKind.Rename,
-                IdeHitAction.Rename,
-                hasActiveEntry,
-                if (hasActiveEntry) "Rename selected entry" else "Select an entry to rename",
-            )
-            action(
-                IdeIconKind.Delete,
-                IdeHitAction.Delete,
-                hasActiveEntry,
-                if (hasActiveEntry) "Delete selected entry" else "Select an entry to delete",
-            )
-        }
-        val buildWidth = if (expanded) 64 else TOOLBAR_ICON_CONTROL_WIDTH
-        val runWidth = if (expanded) 52 else TOOLBAR_ICON_CONTROL_WIDTH
-        val actionsLeft = geometry.toolbar.right - buildWidth - runWidth - 2 * TOOLBAR_ICON_CONTROL_WIDTH - 28
+        val syncWidth = if (expanded) uiWidth("Sync") + 34 else TOOLBAR_ICON_CONTROL_WIDTH
+        val buildWidth = if (expanded) maxOf(uiWidth("Build"), uiWidth("Cancel")) + 34 else TOOLBAR_ICON_CONTROL_WIDTH
+        val runWidth = if (expanded) uiWidth("Run") + 34 else TOOLBAR_ICON_CONTROL_WIDTH
+        val actionsLeft = geometry.toolbar.right - syncWidth - buildWidth - runWidth - 2 * TOOLBAR_ICON_CONTROL_WIDTH - 32
         if (actionsLeft - left >= 96) {
             val bounds = IdeRect(left + 4, geometry.toolbar.top + 3, left + 88, geometry.toolbar.bottom - 3)
             if (geometry.toolbar.contains(bounds)) {
@@ -167,10 +150,31 @@ internal object IdeToolbar {
             output.centeredUi(IdeTextKind.Header, fitUi(active, file.width), left, file, colors.color(active))
         }
         left = maxOf(left, actionsLeft)
-        if (IdeBusyOperation.Clone in busy || IdeBusyOperation.Git in busy) {
+        val gitBusy = IdeBusyOperation.Clone in busy || IdeBusyOperation.Git in busy
+        val building = build is IdeBuildState.Compiling || build is IdeBuildState.Saving
+        val syncEnabled = toolingReady && !gitBusy && !building && IdeBusyOperation.Resolve !in busy
+        action(
+            IdeIconKind.Resolve,
+            IdeHitAction.SyncProject,
+            syncEnabled,
+            toolingUnavailable ?: workspace.syncHint ?: "Sync Project · resolve dependencies without building",
+            selected = workspace.syncHint != null,
+        )
+        if (gitBusy) {
             action(IdeIconKind.Cancel, IdeHitAction.GitCancel, tooltip = "Cancel Git operation")
-        } else if (build is IdeBuildState.Compiling || build is IdeBuildState.Saving) {
-            action(IdeIconKind.Cancel, IdeHitAction.Cancel, tooltip = "Cancel build")
+        } else if (building) {
+            action(
+                IdeIconKind.Cancel,
+                IdeHitAction.Cancel,
+                tooltip =
+                    if (IdeBusyOperation.Resolve in
+                        busy
+                    ) {
+                        "Cancel sync"
+                    } else {
+                        "Cancel build"
+                    },
+            )
         } else {
             action(IdeIconKind.Build, IdeHitAction.Build, toolingReady, toolingUnavailable ?: "Build (Ctrl+F9)")
         }

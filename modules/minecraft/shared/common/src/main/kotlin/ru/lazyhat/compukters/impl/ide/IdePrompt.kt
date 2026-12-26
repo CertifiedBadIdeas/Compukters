@@ -75,6 +75,8 @@ sealed interface IdePromptKind {
 
     data class Rename(
         val source: ProjectPath,
+        val move: Boolean = false,
+        val directory: Boolean = false,
     ) : IdePromptKind
 }
 
@@ -102,7 +104,7 @@ data class IdePromptState(
             is IdePromptKind.GitToken -> "HTTPS token · ${kind.scope.authority}"
             IdePromptKind.CreateText -> "Create text file"
             IdePromptKind.CreateDirectory -> "Create directory"
-            is IdePromptKind.Rename -> "Rename ${kind.source.value} · destination path"
+            is IdePromptKind.Rename -> if (kind.move) "Move ${kind.source.value}" else "Rename ${kind.source.value}"
             is IdePromptKind.RenameProject -> "Rename project folder · ${kind.directoryName}"
             is IdePromptKind.RenamePeripheral -> "Rename device · ${kind.name}"
             IdePromptKind.RenameSymbol -> "Rename symbol · new name"
@@ -121,7 +123,7 @@ data class IdePromptState(
             is IdePromptKind.GitToken -> "Token"
             IdePromptKind.CreateText -> "File path"
             IdePromptKind.CreateDirectory -> "Directory path"
-            is IdePromptKind.Rename -> "Destination path"
+            is IdePromptKind.Rename -> if (kind.move) "Destination path" else "New name"
             is IdePromptKind.RenameProject -> "New directory name"
             is IdePromptKind.RenamePeripheral -> "New device name"
             IdePromptKind.RenameSymbol -> "New name"
@@ -187,6 +189,10 @@ class IdePromptController {
         cancelTokenCheck()
         field?.close()
         val editor = IdeTextField(initial, maximum(kind), kind is IdePromptKind.GitToken)
+        if (kind is IdePromptKind.Rename && !kind.move) {
+            val dot = initial.lastIndexOf('.')
+            editor.selectPrefix(if (!kind.directory && dot > 0) dot else initial.length)
+        }
         field = editor
         val view = editor.view()
         state = IdePromptState(kind, view.text, field = view)
@@ -362,7 +368,10 @@ class IdePromptController {
                     }
 
                     is IdePromptKind.Rename -> {
-                        IdeCommand.Rename(kind.source, ProjectPath.file(value))
+                        val parent = kind.source.value.substringBeforeLast('/', "")
+                        if (!kind.move) require('/' !in value && '\\' !in value) { "Enter a name or use Move" }
+                        val path = if (kind.move || parent.isEmpty()) value else "$parent/$value"
+                        IdeCommand.Rename(kind.source, ProjectPath.file(path))
                     }
 
                     is IdePromptKind.RenameProject -> {

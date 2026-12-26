@@ -168,7 +168,7 @@ class IdePromptTest {
     fun `rename prompt keeps source and removes supplementary characters atomically`() {
         val prompt = IdePromptController()
         val source = ProjectPath.file("src/main.kt")
-        prompt.open(IdePromptKind.Rename(source), "src/new😀")
+        prompt.open(IdePromptKind.Rename(source, move = true), "src/new😀")
 
         prompt.backspace()
 

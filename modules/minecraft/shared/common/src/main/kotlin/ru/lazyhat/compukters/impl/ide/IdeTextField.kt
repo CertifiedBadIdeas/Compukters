@@ -126,6 +126,11 @@ class IdeTextField(
         document.setCaret(document.length)
     }
 
+    fun selectPrefix(end: Int) {
+        document.setCaret(0)
+        document.setCaret(end, extendSelection = true)
+    }
+
     fun view() = IdeTextFieldView(document.materialize(), document.caretOffset, document.selectionRange, firstColumn, masked, revealCaret)
 
     fun layout(bounds: IdeRect): IdeTextFieldLayout = IdeTextFieldLayout.compute(view(), bounds).also { firstColumn = it.firstColumn }
