@@ -253,7 +253,16 @@ class FrameTransportIntegrationTest {
     fun `a full service queue cannot block the ninth command to another service`(
         @TempDir temp: Path,
     ) {
-        runNetworkPair(temp, false, listOf("sliding", "sliding"))
+        var delivered = 0L
+        var peak = 0L
+        runNetworkPair(temp, false, listOf("sliding", "sliding")) { _, network, _ ->
+            val total = network.status().delivered
+            peak = maxOf(peak, total - delivered)
+            delivered = total
+        }
+        // On this two-port cable a serialized sender can deliver one command
+        // and receive one receipt per tick. The short commands must overlap.
+        check(peak > 2) { "No pipelined delivery on the cable (peak = $peak)" }
     }
 
     @Test

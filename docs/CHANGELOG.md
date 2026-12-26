@@ -20,14 +20,15 @@ headings so this page has one stable URL that can be shared outside the reposito
   own per-tick allowance so they leave room for server actions such as redstone updates.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
-- Guest core 13.11.14 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.15 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.
   Service inboxes hold up to 32 short commands or eight maximum-size messages.
   Under load, wired requests spread out retries within the original timeout.
-  Wired interfaces can queue receipts and replay cached answers while other
-  frames are in flight. A service can start handling the next request while the daemon
+  Wired interfaces can queue commands, receipts and cached answers while
+  earlier frames are in flight. Each command still needs remote confirmation.
+  A service can start handling the next request while the daemon
   sends its cached reply. A successful `reply()` confirms the local commit only.
 - `Messages.sendAll` and `MessageClient.sendAll` keep up to eight commands in flight.
   Each completion frees a slot for the next command. A slow service can no longer

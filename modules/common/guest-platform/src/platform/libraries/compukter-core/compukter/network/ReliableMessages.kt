@@ -361,10 +361,11 @@ internal class ReliableMessages(
                 if (d.probing) {
                     transmit(d.peer, Ipv4.encode(net.address, d.ip, 253, 1, d.probe(generation)), false)
                 } else {
-                    // A checkpoint can interrupt the write after transmission.
-                    // A matching receipt is valid even without a local completion.
+                    // A checkpoint may interrupt the write after emission. Mark
+                    // the attempt first, but only a peer receipt or reply can
+                    // complete it. Wired admission lets the next command proceed.
                     d.sent = true
-                    transmit(d.peer, d.packet, false)
+                    transmit(d.peer, d.packet, buffered = true)
                 }
                 outgoing.removeAt(i)
                 outgoing.add(d)
