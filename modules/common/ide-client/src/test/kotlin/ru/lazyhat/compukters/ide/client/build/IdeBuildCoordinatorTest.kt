@@ -40,6 +40,7 @@ import ru.lazyhat.compukters.ide.compiler.ClientCompilationService
 import ru.lazyhat.compukters.ide.compiler.profile.CompileProfile
 import ru.lazyhat.compukters.ide.compiler.profile.CompileProfileResolver
 import ru.lazyhat.compukters.ide.compiler.profile.TargetCompileProfile
+import ru.lazyhat.compukters.ide.editor.EditorRange
 import ru.lazyhat.compukters.ide.project.AddonId
 import ru.lazyhat.compukters.ide.project.ApiMajor
 import ru.lazyhat.compukters.ide.project.ModuleId
@@ -253,14 +254,24 @@ class IdeBuildCoordinatorTest {
                         0u,
                         3u,
                     ),
+                    WorkerDiagnostic(
+                        DiagnosticSeverity.ERROR,
+                        DiagnosticCategory.TYPE,
+                        "MISSING",
+                        "expected token",
+                        VirtualSourcePath.kotlin("src/main.kt"),
+                        13u,
+                        13u,
+                    ),
                 ),
             ),
         )
 
         val diagnostics = assertIs<IdeBuildState.Diagnostics>(job.result.get(5, TimeUnit.SECONDS))
         assertEquals(compiling.sourceSnapshotId, diagnostics.sourceSnapshotId)
-        assertEquals(EditorDiagnosticSeverity.Error, diagnostics.values.single().severity)
-        assertEquals("bad type", diagnostics.values.single().message)
+        assertEquals(EditorDiagnosticSeverity.Error, diagnostics.values.first().severity)
+        assertEquals("bad type", diagnostics.values.first().message)
+        assertEquals(EditorRange(13, 13), diagnostics.values.last().range)
         assertEquals("fun main() {}", diagnostics.sourceTexts[VirtualSourcePath.kotlin("src/main.kt")])
     }
 

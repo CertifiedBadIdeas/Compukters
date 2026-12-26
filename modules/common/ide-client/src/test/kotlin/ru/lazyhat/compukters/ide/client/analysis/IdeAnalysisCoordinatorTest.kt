@@ -1024,6 +1024,15 @@ class IdeAnalysisCoordinatorTest {
     }
 
     @Test
+    fun `typing at a missing token clears its marker while earlier edits shift it`() {
+        val missing = EditorDiagnostic(EditorDiagnosticSeverity.Error, "Expected", path(), EditorRange(4, 4))
+        val presentation = IdeAnalysisPresentation.of(listOf(missing), emptyList())
+        val shifted = presentation.rebase(path(), insertion(1, 0, 1))
+        assertEquals(listOf(missing.copy(range = EditorRange(5, 5))), shifted.diagnostics)
+        assertTrue(shifted.rebase(path(), insertion(5, 1, 2)).diagnostics.isEmpty())
+    }
+
+    @Test
     fun `edits inside a reported problem preserve the surviving UTF16 range until a fresh diagnostic pass`() {
         val original = EditorDiagnostic(EditorDiagnosticSeverity.Error, "Unresolved", path(), EditorRange(2, 6))
         val presentation = IdeAnalysisPresentation.of(listOf(original), emptyList())

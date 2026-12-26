@@ -1659,6 +1659,24 @@ class IdeRendererStateTest {
     }
 
     @Test
+    fun `missing token has a visible hover target at the end of a line even on an empty line`() {
+        for (source in listOf("", "val s = \"😀\"")) {
+            val editor = semanticEditor(source) { _, _ -> IdeSemanticInteraction.None }
+            val path = VirtualSourcePath.kotlin("src/main.kt")
+            val point = EditorRange(source.length, source.length)
+            val row = IdeDiagnosticRow(EditorDiagnostic(EditorDiagnosticSeverity.Error, "Missing token", path, point), source)
+            val state = workspaceState(editor, IdeBuildState.Idle)
+            val workspace = (state.page as IdePageState.Workspace).value.copy(diagnostics = IdeDiagnostics(listOf(row)))
+            val bounds = geometry()
+            val model = IdeRenderer.extract(state.copy(page = IdePageState.Workspace(workspace)), bounds)
+            val x = IdeSourceGeometry(editor, bounds).xAt(source, source.length)
+            assertTrue(model.fills.any { it.kind == IdeFillKind.DiagnosticUnderline && it.bounds.left == x })
+            assertTrue(model.hitTargets.any { it.diagnostic == row && it.bounds.left == x && it.bounds.width == bounds.font.cellWidth })
+            assertTrue(model.fills.any { it.kind == IdeFillKind.DiagnosticMarker })
+        }
+    }
+
+    @Test
     fun `diagnostic rows and gutter use exact locations without shifting code and expose counts`() {
         val source = "fun work() = 1\nfun second() = 2"
         val editor = semanticEditor(source) { _, _ -> IdeSemanticInteraction.None }

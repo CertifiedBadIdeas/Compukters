@@ -47,6 +47,9 @@ internal class IdeDiagnosticRenderer(
                 return@mapNotNull null
             }
             val range = requireNotNull(row.diagnostic.range)
+            if (range.length == 0) {
+                return@mapNotNull if (range.startUtf16 in lineStart..(lineStart + line.length)) IdeDiagnosticSpan(row, range) else null
+            }
             val start = maxOf(range.startUtf16, lineStart)
             val end = minOf(range.endUtf16, lineStart + line.length)
             if (end <= start) null else IdeDiagnosticSpan(row, EditorRange(start, end))
@@ -60,7 +63,7 @@ internal class IdeDiagnosticRenderer(
     ) {
         for ((row, range) in spans.sortedBy { it.row.diagnostic.severity.ordinal }) {
             val x = source.xAt(line, range.startUtf16 - lineStart)
-            val right = source.xAt(line, range.endUtf16 - lineStart)
+            val right = if (range.length == 0) x + geometry.font.cellWidth else source.xAt(line, range.endUtf16 - lineStart)
             val bounds = source.clipCode(IdeRect(x, rowTop, right, rowTop + geometry.font.cellHeight)) ?: continue
             val color = IdeSourceStyles.diagnosticColor(row.diagnostic.severity)
             var left = bounds.left

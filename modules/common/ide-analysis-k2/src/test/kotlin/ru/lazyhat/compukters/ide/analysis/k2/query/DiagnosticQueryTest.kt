@@ -1156,6 +1156,31 @@ class DiagnosticQueryTest {
     }
 
     @Test
+    fun `missing expression keeps type errors and unresolved references in complete statements`() {
+        val source = "fun main() {\n    val number: Int = \"bad\"\n    unknownVariable()\n    val unfinished =\n}"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            val result = fixture.execute(fixture.presentation()) as AnalysisResult.Presentation
+            val active = result.value.accept(fixture.identity) as SnapshotPresentationAcceptance.Active
+            val errors = active.diagnostics.filter { it.severity == EditorDiagnosticSeverity.Error }
+            for (token in listOf("\"bad\"", "unknownVariable")) {
+                val start = source.indexOf(token)
+                assertTrue(errors.any { it.range == EditorRange(start, start + token.length) }, errors.toString())
+            }
+            assertTrue(errors.any { (it.range?.startUtf16 ?: -1) > source.indexOf("unfinished") }, errors.toString())
+        }
+    }
+
+    @Test
+    fun `missing closing brace retains the exact UTF-16 position at EOF`() {
+        val source = "fun main() { val emoji = \"😀\""
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            val result = fixture.execute(fixture.presentation()) as AnalysisResult.Presentation
+            val active = result.value.accept(fixture.identity) as SnapshotPresentationAcceptance.Active
+            assertTrue(active.diagnostics.any { it.range == EditorRange(source.length, source.length) }, active.diagnostics.toString())
+        }
+    }
+
+    @Test
     fun `incomplete syntax produces a bounded diagnostic instead of failing analysis`() {
         K2QueryFixture.source("main.kt" to "fun main( {").use { fixture ->
             val result = fixture.execute(fixture.presentation()) as AnalysisResult.Presentation
@@ -1180,6 +1205,21 @@ class DiagnosticQueryTest {
             val active = result.value.accept(fixture.identity) as SnapshotPresentationAcceptance.Active
 
             assertTrue(active.diagnostics.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `incomplete for range still reports errors in independent declarations`() {
+        val source = "val number: String = 42\nfun call() = missingName()\nfun main() { for (i in ) }"
+        K2QueryFixture.source("main.kt" to source).use { fixture ->
+            val result = fixture.execute(fixture.presentation()) as AnalysisResult.Presentation
+            val active = result.value.accept(fixture.identity) as SnapshotPresentationAcceptance.Active
+            val errors = active.diagnostics.filter { it.severity == EditorDiagnosticSeverity.Error }
+            for (token in listOf("42", "missingName")) {
+                val start = source.indexOf(token)
+                assertTrue(errors.any { it.range == EditorRange(start, start + token.length) }, errors.toString())
+            }
+            assertTrue(errors.any { (it.range?.startUtf16 ?: -1) > source.indexOf("for") }, errors.toString())
         }
     }
 

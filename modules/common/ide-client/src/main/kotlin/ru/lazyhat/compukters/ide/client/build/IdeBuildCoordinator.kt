@@ -463,7 +463,7 @@ class IdeBuildCoordinator(
     ): EditorRange? {
         val start = value.startUtf16?.toLong() ?: return null
         val end = value.endUtf16?.toLong() ?: return null
-        if (sourceLength == null || start < 0 || end <= start || end > sourceLength || end > Int.MAX_VALUE) return null
+        if (sourceLength == null || start < 0 || end < start || end > sourceLength || end > Int.MAX_VALUE) return null
         return EditorRange(start.toInt(), end.toInt())
     }
 

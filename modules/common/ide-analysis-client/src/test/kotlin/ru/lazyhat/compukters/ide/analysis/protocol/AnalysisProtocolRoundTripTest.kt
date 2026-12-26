@@ -152,6 +152,21 @@ class AnalysisProtocolRoundTripTest {
     }
 
     @Test
+    fun `missing token at EOF survives a presentation round trip without inventing a character`() {
+        val end = sourceLengths().getValue(path())
+        val point = EditorDiagnostic(EditorDiagnosticSeverity.Error, "Missing token", path(), EditorRange(end, end))
+        val value = SnapshotPresentation.create(identity, sourceLengths(), diagnostics = listOf(point))
+        val message = AnalysisQuerySuccess(requestId, AnalysisResult.Presentation(identity, value))
+        val decoded = assertIs<AnalysisQuerySuccess>(roundTrip(message, context.forQuery(AnalysisQuery.Presentation(identity, path()))))
+        val presentation = assertIs<AnalysisResult.Presentation>(decoded.result)
+        val active = assertIs<SnapshotPresentationAcceptance.Active>(presentation.value.accept(identity))
+        assertEquals(point, active.diagnostics.single())
+        assertFailsWith<IllegalArgumentException> {
+            SnapshotPresentation.create(identity, sourceLengths(), diagnostics = listOf(point.copy(range = EditorRange(end + 1, end + 1))))
+        }
+    }
+
+    @Test
     fun `diagnostic highlight round trips and rejects unknown kinds`() {
         val query = AnalysisQuery.Presentation(identity, path())
         val correlated = context.forQuery(query)

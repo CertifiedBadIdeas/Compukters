@@ -68,6 +68,7 @@ enum class EditorDiagnosticHighlight {
     }
 }
 
+/** A zero-length range locates a missing token. A null range has no source position. */
 data class EditorDiagnostic(
     val severity: EditorDiagnosticSeverity,
     val message: String,
@@ -80,7 +81,6 @@ data class EditorDiagnostic(
         strictUtf8Size(message)
         path?.let { VirtualSourcePath.kotlin(it.value) }
         require(range == null || path != null) { "a ranged diagnostic must name its source" }
-        require(range == null || range.length > 0) { "diagnostic range must not be empty" }
     }
 }
 

@@ -50,6 +50,25 @@ class IdeDiagnosticsTest {
     }
 
     @Test
+    fun `navigation includes insertion points on empty lines and excludes stale or split positions`() {
+        val file = ProjectPath.file("src/main.kt")
+        val path = VirtualSourcePath.kotlin(file.value)
+        val source = "😀\n\n"
+
+        fun point(at: Int) =
+            IdeDiagnosticRow(EditorDiagnostic(EditorDiagnosticSeverity.Error, "Expected", path, EditorRange(at, at)), source)
+
+        val blank = point(3)
+        val end = point(4)
+        val values = IdeDiagnostics(listOf(point(1), blank, end, point(2).copy(sourceText = null)))
+        assertEquals(1, blank.line)
+        assertEquals(2, end.line)
+        assertEquals(blank, values.next(file, 0, false))
+        assertEquals(end, values.next(file, 3, false))
+        assertEquals(blank, values.next(file, 4, true))
+    }
+
+    @Test
     fun `locations require current source evidence and whole UTF16 boundaries`() {
         val path = VirtualSourcePath.kotlin("src/main.kt")
         val split = IdeDiagnosticRow(EditorDiagnostic(EditorDiagnosticSeverity.Error, "Split", path, EditorRange(1, 2)), "😀\nx")

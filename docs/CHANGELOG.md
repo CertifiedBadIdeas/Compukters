@@ -103,6 +103,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Click a project folder to expand or collapse it. Right-click a project entry to
   create a file or directory, rename, move or delete it. With the project tree
   focused, F2 selects the name for editing and Delete asks for confirmation.
+- The IDE marks missing Kotlin tokens even at the end of a file. Syntax errors no longer
+  hide type errors and unresolved names in independent declarations.
 
 ## 0.7.0 — 2026-12-23
 

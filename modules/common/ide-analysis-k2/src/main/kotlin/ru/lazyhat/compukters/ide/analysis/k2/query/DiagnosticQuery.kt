@@ -21,12 +21,17 @@ package ru.lazyhat.compukters.ide.analysis.k2.query
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.PsiRecursiveElementWalkingVisitor
+import com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.components.KaDiagnosticCheckerFilter
 import org.jetbrains.kotlin.analysis.api.components.collectDiagnostics
+import org.jetbrains.kotlin.analysis.api.components.directDiagnostics
 import org.jetbrains.kotlin.analysis.api.diagnostics.KaSeverity
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
@@ -37,6 +42,7 @@ import ru.lazyhat.compukters.ide.analysis.protocol.AnalysisLimits
 import ru.lazyhat.compukters.ide.editor.EditorRange
 
 internal object DiagnosticQuery {
+    @OptIn(KaExperimentalApi::class)
     fun collect(
         session: KaSession,
         path: VirtualSourcePath,
@@ -44,16 +50,18 @@ internal object DiagnosticQuery {
         limits: AnalysisLimits,
     ): List<EditorDiagnostic> {
         val result = mutableListOf<EditorDiagnostic>()
-        var containsSyntaxError = false
+        val unsafeDeclarations = mutableSetOf<PsiElement>()
         file.accept(
             object : PsiRecursiveElementWalkingVisitor() {
                 override fun visitElement(element: PsiElement) {
+                    if (element is KtForExpression && element.loopRange == null) {
+                        PsiTreeUtil.findFirstParent(element) { it.parent == file }?.let(unsafeDeclarations::add)
+                    }
                     if (element is PsiErrorElement) {
-                        containsSyntaxError = true
                         if (result.size >= limits.diagnostics) {
                             throw AnalysisOutputLimitException("diagnostic count exceeds analysis limit")
                         }
-                        val textRange = element.textRange.takeUnless { it.isEmpty }
+                        val textRange = element.textRange
                         result +=
                             EditorDiagnostic(
                                 severity = EditorDiagnosticSeverity.Error,
@@ -64,7 +72,7 @@ internal object DiagnosticQuery {
                                         "diagnostic text",
                                     ),
                                 path = path,
-                                range = textRange?.let { EditorRange(it.startOffset, it.endOffset) },
+                                range = EditorRange(textRange.startOffset, textRange.endOffset),
                             )
                     }
                     if (element is KtNamedFunction) {
@@ -85,8 +93,20 @@ internal object DiagnosticQuery {
                 }
             },
         )
-        if (containsSyntaxError) return result.sorted()
-        val diagnostics = with(session) { file.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS) }
+        val filter = KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS
+        val diagnostics =
+            with(session) {
+                if (unsafeDeclarations.isNotEmpty()) {
+                    // K2's FirForLoopChecker crashes on "for (i in )". Query independent declarations only.
+                    file.declarations
+                        .asSequence()
+                        .filterNot { it in unsafeDeclarations }
+                        .flatMap { PsiTreeUtil.collectElementsOfType(it, KtElement::class.java) }
+                        .flatMap { it.directDiagnostics(filter) }
+                } else {
+                    file.collectDiagnostics(filter).asSequence()
+                }
+            }
         diagnostics.forEach { diagnostic ->
             if (result.size >= limits.diagnostics) {
                 throw AnalysisOutputLimitException("diagnostic count exceeds analysis limit")
@@ -97,7 +117,8 @@ internal object DiagnosticQuery {
                 } else {
                     null
                 }
-            val range = initializerRange ?: diagnostic.textRanges.firstOrNull { !it.isEmpty }
+            val ranges = diagnostic.textRanges
+            val range = initializerRange ?: ranges.firstOrNull { !it.isEmpty } ?: ranges.firstOrNull()
             result +=
                 EditorDiagnostic(
                     severity = diagnostic.severity.toEditorSeverity(),

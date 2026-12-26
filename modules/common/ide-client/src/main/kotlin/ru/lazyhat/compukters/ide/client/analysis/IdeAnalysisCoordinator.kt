@@ -168,6 +168,7 @@ class IdeAnalysisPresentation private constructor(
 
         fun diagnosticRange(range: EditorRange): EditorRange? {
             val edit = change.oldRange
+            if (range.length == 0 && range.startUtf16 in edit.startUtf16..edit.endUtf16) return null
             if (range.endUtf16 <= edit.startUtf16) return range
             if (range.startUtf16 >= edit.endUtf16) return EditorRange(range.startUtf16 + delta, range.endUtf16 + delta)
             // Keep surviving endpoints. A replacement extending past an endpoint does not belong to that problem.
