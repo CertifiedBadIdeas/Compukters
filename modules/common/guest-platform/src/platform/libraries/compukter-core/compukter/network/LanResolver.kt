@@ -85,6 +85,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         query.sendAt = start + slot
     }
 
+    fun listening(): Boolean = pending.size > 0
+
     fun observe(key: String, stamp: Int, group: Boolean) {
         for (query in pending) {
             if (query.key != key) continue
@@ -231,11 +233,54 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         // A broadcast suspends until emission. Pick the oldest due transmission
         // and let the next turn drain replies before another broadcast.
         val ready = next ?: return
+        if (pending.size > 1 && !ready.shared && batch(ready)) return
         attempt(ready)
-        if (!ready.shared) {
-            val listenUntil = Network.tick + 4L
-            if (listenUntil > ready.end) ready.end = listenUntil
+        if (!ready.shared) listen(ready, Network.tick + 4L)
+    }
+
+    private fun listen(query: Lookup, until: Long) {
+        if (until > query.end) query.end = until
+    }
+
+    // Only independent host/service queries in the same round can share a
+    // broadcast. Each host keeps its original transaction and reply deadline.
+    private fun batch(first: Lookup): Boolean {
+        val slash = first.key.indexOf('/')
+        if (slash < 0 || slash + 1 == first.key.length) return false
+        val suffix = first.key.substring(slash)
+        val queries = ArrayList<Lookup>()
+        queries.add(first)
+        var size = 8 + suffix.length + 5 + slash
+        for (q in pending) {
+            if (q === first || q.shared || q.second != first.second || q.sendAt < 0L) continue
+            if (!q.key.endsWith(suffix)) continue
+            queries.add(q)
+            size += 5 + q.key.length - suffix.length
+            if (queries.size == Lan.FIND_MANY_LIMIT) break
         }
+        if (queries.size == 1) return false
+        val packet = ByteArray(size)
+        Lan.header(packet, Lan.FIND_MANY, queries.size)
+        packet[8] = (suffix.length - 1).toByte()
+        for (i in 1 until suffix.length) packet[8 + i] = suffix[i].code.toByte()
+        var pos = 8 + suffix.length
+        for (q in queries) {
+            q.sendAt = -1L
+            Wire.put32(packet, pos, q.transaction)
+            val length = q.key.length - suffix.length
+            packet[pos + 4] = length.toByte()
+            pos += 5
+            for (i in 0 until length) packet[pos + i] = q.key[i].code.toByte()
+            pos += length
+        }
+        try {
+            control.send(-1, Lan.PORT, packet)
+        } catch (failure: IOException) {
+            // As for FIND, each lookup retains its own retry and timeout.
+        }
+        val until = Network.tick + 4L
+        for (q in queries) listen(q, until)
+        return true
     }
 
     private fun attempt(query: Lookup) {

@@ -46,6 +46,8 @@ internal object Lan {
     val REPLY_BYTES: Int get() = 18
     val GROUP_FIND: Int get() = 19
     val GROUP_FOUND: Int get() = 20
+    val FIND_MANY: Int get() = 21
+    val FIND_MANY_LIMIT: Int get() = 8
     val LIFETIME: Int get() = 128
     // Each pending caller counts, even when two lookups share a name.
     val RESOLVE_LIMIT: Int get() = 8
@@ -90,10 +92,13 @@ internal object Lan {
         return bytes
     }
 
+    fun nameChar(c: Char): Boolean =
+        c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_'
+
     fun valid(name: String): Boolean {
         if (name.length !in 1..32) return false
         for (c in name) {
-            if (c !in 'a'..'z' && c !in 'A'..'Z' && c !in '0'..'9' && c != '-' && c != '_') return false
+            if (!nameChar(c)) return false
         }
         return true
     }
@@ -235,6 +240,10 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         if (group && Network.tick.toInt() - id !in 0..31) return
         if (net.nic != 2) resolver.observe(key, id, group)
         if (group && groupKey == key && groupTick == id) return
+        respond(d, id, key, group)
+    }
+
+    private fun respond(d: Datagram, id: Int, key: String, group: Boolean) {
         val service = key.substringAfter('/')
         val qualified = service != key
         var entry = ""
@@ -257,6 +266,50 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         } else reply(d, Lan.FOUND, id, name + entry)
     }
 
+    // Validate the entire packet before observing queries or replying. A
+    // receiver normally needs only its own name, not strings for every peer.
+    private fun findMany(d: Datagram, count: Int) {
+        val b = d.payload
+        if (count !in 2..Lan.FIND_MANY_LIMIT || b.size < 9) return
+        val length = b[8].toInt()
+        if (length !in 1..32 || b.size < 9 + length) return
+        val service = CharArray(length)
+        for (i in 0 until length) service[i] = b[9 + i].toInt().toChar()
+        val serviceName = String(service, 0, length)
+        if (!Lan.valid(serviceName)) return
+        val local = localName()
+        var match = -1
+        var pos = 9 + length
+        for (i in 0 until count) {
+            if (pos + 5 > b.size) return
+            val n = b[pos + 4].toInt()
+            if (n !in 1..32 || pos + 5 + n > b.size) return
+            var same = n == local.length
+            for (j in 0 until n) {
+                val c = b[pos + 5 + j].toInt().toChar()
+                if (!Lan.nameChar(c)) return
+                if (same && local[j] != c) same = false
+            }
+            if (same) {
+                if (match >= 0) return
+                match = pos
+            }
+            pos += 5 + n
+        }
+        if (pos != b.size) return
+        if (resolver.listening()) {
+            pos = 9 + length
+            for (i in 0 until count) {
+                val n = b[pos + 4].toInt()
+                val host = CharArray(n)
+                for (j in 0 until n) host[j] = b[pos + 5 + j].toInt().toChar()
+                resolver.observe(String(host, 0, n) + "/" + serviceName, Wire.get32(b, pos), false)
+                pos += 5 + n
+            }
+        }
+        if (match >= 0) respond(d, Wire.get32(b, match), local + "/" + serviceName, false)
+    }
+
     private fun accept(d: Datagram) {
         val b = d.payload
         val kind = Lan.kind(b)
@@ -268,6 +321,8 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             if (waiting.size > 0) {
                 for (peer in peers) if (peer == d.peer) stale = true
             }
+        } else if (kind == Lan.FIND_MANY && d.port == Lan.PORT && net.nic != 2) {
+            findMany(d, id)
         } else if (kind == Lan.FIND && d.port == Lan.PORT) {
             find(d, id, false)
         } else if (kind == Lan.GROUP_FIND && d.port == Lan.PORT && net.nic != 2) {

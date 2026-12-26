@@ -12815,25 +12815,75 @@ class MinimalScriptLoweringTest {
                 val stack = IpStack(0)
                 stack.configure(0x0a000004, 24, 0, 0)
                 val control = stack.bind(5353)
+                // The first entry addresses node-2. A broken final entry
+                // must invalidate the entire query before any reply is sent.
+                Tasks.sleepTicks(40)
+                val probe = byteArrayOf(
+                    67, 77, 1, 21, 0, 0, 0, 2, 4, 106, 111, 98, 115, // jobs
+                    0, 0, 0, 71, 6, 110, 111, 100, 101, 45, 50, // node-2
+                    0, 0, 0, 72, 1, 33 // invalid hostname
+                )
+                control.send(-1, 5353, probe)
+                control.send(-1, 5353, probe.copyOf(29))
+                probe[29] = 97
+                control.send(-1, 5353, probe.copyOf(31))
+                probe[7] = 9
+                control.send(-1, 5353, probe)
+                probe[7] = 2
+                probe[16] = 73
+                control.send(-1, 5353, probe)
+                var verified = false
                 var missing = 0
                 var duplicate = 0
+                var packedDuplicate = false
                 while (true) {
                     val packet = control.receive(180) ?: break
                     val data = packet.payload
-                    if (data.size <= 8 || data[3].toInt() != 10) continue
-                    if (data[8].toInt() == 109) missing++ // missing/jobs
-                    if (data.size != 22 || data[8].toInt() != 100) continue // duplicate/jobs
-                    // The ninth key must already be on the wire during the
-                    // first round of the earlier missing/jobs lookup.
+                    if (data.size <= 8) continue
+                    val op = data[3].toInt()
+                    if (op == 11) {
+                        check(data[7].toInt() == 73 && !verified)
+                        verified = true
+                        continue
+                    }
+                    var transaction = -1
+                    var name = -1
+                    if (op == 21) {
+                        // Entries can start on different ticks and become due
+                        // separately in the second round.
+                        val count = data[7].toInt()
+                        check(count in 2..3 && data[8].toInt() == 4)
+                        var pos = 13
+                        for (i in 0 until count) {
+                            val size = data[pos + 4].toInt()
+                            if (size == 7) missing++ // missing
+                            if (size == 9) { // duplicate
+                                transaction = pos
+                                name = pos + 5
+                            }
+                            pos += 5 + size
+                        }
+                        check(pos == data.size)
+                        if (transaction < 0) continue
+                        packedDuplicate = true
+                    } else if (op == 10) {
+                        if (data.size == 20 && data[8].toInt() == 109) missing++ // missing/jobs
+                        if (data.size != 22 || data[8].toInt() != 100) continue // duplicate/jobs
+                        transaction = 4
+                        name = 8
+                    } else continue
                     if (duplicate == 0) check(missing < 2)
                     duplicate++
                     if (duplicate % 2 == 0) {
-                        val found = data.copyOf(17) // header and hostname only
+                        val found = ByteArray(17)
+                        data.copyInto(found, 0, 0, 3)
                         found[3] = 11
+                        data.copyInto(found, 4, transaction, transaction + 4)
+                        data.copyInto(found, 8, name, name + 9)
                         control.send(-1, 5353, found)
                     }
                 }
-                check(missing >= 2 && duplicate >= 2)
+                check(verified && packedDuplicate && missing == 2 && duplicate >= 2)
                 return
             }
             FileSystem.createDirectories(Path("/etc"))
