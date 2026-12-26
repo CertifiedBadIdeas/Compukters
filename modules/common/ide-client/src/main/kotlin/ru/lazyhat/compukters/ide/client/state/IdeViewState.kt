@@ -86,6 +86,7 @@ data class IdeWorkspaceView(
     val git: IdeGitView = IdeGitView(),
     val bottom: IdeBottomPanelView = IdeBottomPanelView(),
     val openFiles: List<IdeFileTab> = emptyList(),
+    val syncHint: String? = null,
 )
 
 sealed interface IdePageState {

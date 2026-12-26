@@ -82,6 +82,28 @@ import kotlin.test.assertTrue
 
 class IdeTargetFlowTest {
     @Test
+    fun `opening on a computer creates a missing lock and prepares the target without a build`() {
+        val fixture = fixture()
+        try {
+            fixture.controller.start()
+            fixture.controller.attachTarget(IdeTargetClaim.of(byteArrayOf(1)))
+            fixture.tickUntil { fixture.controller.viewState().target is IdeTargetState.Attached }
+            fixture.controller.dispatch(IdeCommand.OpenProject("demo"))
+            fixture.tickUntil { fixture.workspace.configurationRequests > 0 }
+            fixture.tickUntil { fixture.compilation.preparations.any { it.limits == TARGET_LIMITS } }
+            val lock =
+                fixture.workspace.descriptor.handle.canonicalPath
+                    .resolve("compukter.lock")
+            assertEquals(ProjectLockCodec.encode(ProjectLock.of(toolchain(), emptyList())), lock.toFile().readText())
+            assertEquals(0, fixture.workspace.buildInputRequests)
+            assertTrue(fixture.workspace.saveRequests.isEmpty())
+            assertEquals(null, fixture.controller.viewState().dialog)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
     fun `failed project open preserves the previous computer association`() {
         val id = java.util.UUID(0, 6)
         val port = TargetPort()
@@ -615,11 +637,20 @@ private class TargetFixture(
 }
 
 private class TargetCompilation : ClientCompilationService {
+    val preparations = LinkedBlockingQueue<CompileProfile>()
     private val submitted = LinkedBlockingQueue<ClientBuildSnapshot>()
     private val futures = LinkedBlockingQueue<CompletableFuture<ClientBuildResult>>()
 
     override fun prepareLibraries(profile: CompileProfile): CompletableFuture<LibraryPreparationResult> =
-        CompletableFuture.failedFuture(IllegalStateException("unexpected preparation"))
+        CompletableFuture
+            .completedFuture<LibraryPreparationResult>(
+                ru.lazyhat.compukters.compiler.worker.protocol.LibrariesPrepared(
+                    ru.lazyhat.compukters.compiler.worker.protocol.RequestId
+                        .of(1uL),
+                    ru.lazyhat.compukters.compiler.worker.protocol
+                        .CompilationMetrics(1uL, 2uL, 3uL),
+                ),
+            ).also { preparations.add(profile) }
 
     override fun build(input: ClientBuildSnapshot): CompletableFuture<ClientBuildResult> =
         CompletableFuture<ClientBuildResult>().also { future ->

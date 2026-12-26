@@ -121,6 +121,7 @@ class IdeBuildCoordinator(
     fun prepareLibraries(
         input: IdeProjectConfiguration,
         target: TargetCompileProfile? = null,
+        onInvalidProfile: (String) -> Unit = {},
     ): CompletableFuture<LibraryPreparationResult?> {
         val result = CompletableFuture<LibraryPreparationResult?>()
         synchronized(preparations) {
@@ -134,7 +135,8 @@ class IdeBuildCoordinator(
                 val profile =
                     try {
                         prepareProfile(input, target).profile
-                    } catch (_: Exception) {
+                    } catch (failure: Exception) {
+                        if (!result.isDone) onInvalidProfile(detail(failure))
                         result.complete(null)
                         return@execute
                     }

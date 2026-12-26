@@ -161,8 +161,9 @@ class IdeClientController(
         )
     private var buildCoordinator = buildCoordinator
     private var libraryPreparation: CompletableFuture<*>? = null
-    private var localConfigurationPending = false
-    private var deferredLocalAction: IdeBuildAction? = null
+    private var configurationPending = false
+    private var syncHint: String? = null
+    private var deferredAction: IdeBuildAction? = null
     private var latestLibraryPreparation = 0L
     private var preparationTarget: TargetCompileProfile? = null
     private var analysisCoordinator = analysisCoordinator
@@ -285,7 +286,7 @@ class IdeClientController(
     }
 
     private var observedAnalysisState: IdeAnalysisState = IdeAnalysisState.Idle
-    private val targetBuildActions = mutableMapOf<Long, PendingBuildAction>()
+    private val buildActions = mutableMapOf<Long, PendingBuildAction>()
     private val computerFiles = targetCoordinator?.let { IdeComputerFileCoordinator(it, limits.eventQueueCapacity) }
     private var computerTarget: IdeAttachedTarget? = null
     private var catalogLoaded = false
@@ -789,7 +790,7 @@ class IdeClientController(
             IdeCommand.CancelBuild -> {
                 latestBuildOperation = nextOperationId++
                 pendingBuildAction = null
-                deferredLocalAction = null
+                deferredAction = null
                 cancelBuildJobs()
                 buildState = IdeBuildState.Failed(IdeBuildFailureKind.Cancelled, "build cancelled")
                 state = state.copy(busy = state.busy - IdeBusyOperation.Build - IdeBusyOperation.Resolve)
@@ -2038,11 +2039,11 @@ class IdeClientController(
     ) {
         if (IdeBusyOperation.Git in state.busy) return
         val selected = project ?: return
-        if (localConfigurationPending) {
+        if (configurationPending) {
             if (action == IdeBuildAction.Resolve || phase == IdeBuildPhase.UpdateLock) {
                 cancelLibraryPreparation()
             } else {
-                deferredLocalAction = action
+                deferredAction = action
                 return
             }
         }
@@ -2083,28 +2084,36 @@ class IdeClientController(
         phase: IdeBuildPhase = IdeBuildPhase.Resolve,
     ) {
         val requestGeneration = generation
+        if (!action.isCompilation || phase == IdeBuildPhase.UpdateLock) {
+            loadSyncInput(selected, operationId, action, target, phase == IdeBuildPhase.UpdateLock)
+            return
+        }
         workspace.buildInput(selected.handle).whenComplete { input, failure ->
             if (failure == null) {
                 enqueue(IdeEvent.BuildInputLoaded(requestGeneration, operationId, action, input, target, phase))
             } else {
                 val detail = failure.message ?: "failed to load build input"
-                if (action.isCompilation) {
-                    enqueue(
-                        IdeEvent.BuildStateChanged(
-                            requestGeneration,
-                            operationId,
-                            IdeBuildState.Failed(IdeBuildFailureKind.Platform, detail),
-                        ),
-                    )
-                } else {
-                    enqueue(
-                        IdeEvent.ResolveCompleted(
-                            requestGeneration,
-                            operationId,
-                            IdeResolveResult.Failed(detail),
-                        ),
-                    )
-                }
+                val failed = IdeBuildState.Failed(IdeBuildFailureKind.Platform, detail)
+                enqueue(IdeEvent.BuildStateChanged(requestGeneration, operationId, failed))
+            }
+        }
+    }
+
+    private fun loadSyncInput(
+        selected: ProjectDescriptor,
+        operationId: Long,
+        action: IdeBuildAction,
+        target: IdeAttachedTarget?,
+        updateExisting: Boolean,
+    ) {
+        val requestGeneration = generation
+        pendingBuildAction = null
+        workspace.projectConfiguration(selected.handle).whenComplete { input, failure ->
+            if (failure == null) {
+                enqueue(IdeEvent.SyncInputLoaded(requestGeneration, operationId, action, input, target, updateExisting))
+            } else {
+                val failed = IdeResolveResult.Failed(failure.message ?: "failed to load project configuration")
+                enqueue(IdeEvent.ResolveCompleted(requestGeneration, operationId, failed, action, target))
             }
         }
     }
@@ -2303,47 +2312,56 @@ class IdeClientController(
                 ) {
                     return
                 }
-                if (event.target == null && event.input.lockBytes == null) {
-                    val resolution = buildCoordinator?.resolveConfiguration(event.input)
+                if (event.input.lockBytes == null) {
+                    configurationPending = true
+                    val resolution = buildCoordinator?.resolveConfiguration(event.input, target = event.target?.compileProfile)
                     libraryPreparation = resolution
                     resolution?.whenComplete { result, failure ->
                         if (acceptsTooling.get()) {
                             events.offer(
-                                IdeEvent.LocalConfigurationResolved(
+                                IdeEvent.ConfigurationResolved(
                                     event.generation,
                                     event.operationId,
                                     event.input.project,
-                                    result ?: IdeResolveResult.Failed(failure?.message ?: "local configuration failed"),
+                                    result ?: IdeResolveResult.Failed(failure?.message ?: "project sync failed"),
                                 ),
                             )
                         }
                     }
                 } else {
-                    localConfigurationPending = false
-                    libraryPreparation = buildCoordinator?.prepareLibraries(event.input, event.target?.compileProfile)
-                    resumeLocalAction()
+                    configurationPending = false
+                    libraryPreparation =
+                        buildCoordinator?.prepareLibraries(event.input, event.target?.compileProfile) { detail ->
+                            if (acceptsTooling.get()) {
+                                events.offer(
+                                    IdeEvent.ConfigurationResolved(
+                                        event.generation,
+                                        event.operationId,
+                                        event.input.project,
+                                        IdeResolveResult.Failed(detail),
+                                    ),
+                                )
+                            }
+                        }
+                    resumeDeferredAction()
                 }
             }
 
-            is IdeEvent.LocalConfigurationResolved -> {
-                if (event.operationId != latestLibraryPreparation || project?.handle !== event.project ||
-                    targetCoordinator?.attachedTarget() != null
-                ) {
-                    return
-                }
-                localConfigurationPending = false
-                val action = deferredLocalAction
-                deferredLocalAction = null
+            is IdeEvent.ConfigurationResolved -> {
+                if (event.operationId != latestLibraryPreparation || project?.handle !== event.project) return
+                configurationPending = false
+                val action = deferredAction
+                deferredAction = null
                 when (val result = event.result) {
                     IdeResolveResult.Created, IdeResolveResult.UpToDate -> {
-                        publishStatus("Created compukter.lock", IdeProblemSeverity.Info)
+                        if (result == IdeResolveResult.Created) publishStatus("Created compukter.lock", IdeProblemSeverity.Info)
                         requestPoll()
                         analysisCoordinator?.reload()
                         requestLibraryPreparation()
                     }
 
                     is IdeResolveResult.Failed -> {
-                        publishStatus(result.detail, IdeProblemSeverity.Error)
+                        syncHint = "Sync Project · ${result.detail}".boundedUtf8(limits.statusUtf8Bytes)
                     }
 
                     else -> {
@@ -2351,10 +2369,26 @@ class IdeClientController(
                     }
                 }
                 if (action != null) {
-                    deferredLocalAction = action
-                    if (!localConfigurationPending) resumeLocalAction()
+                    deferredAction = action
+                    if (!configurationPending) resumeDeferredAction()
                 }
                 publishWorkspace()
+            }
+
+            is IdeEvent.SyncInputLoaded -> {
+                if (event.operationId != latestBuildOperation) return
+                pendingBuildAction = null
+                if (event.target != targetCoordinator?.attachedTarget()) {
+                    val failure = IdeResolveResult.Failed("Target changed during project sync")
+                    acceptResolve(IdeEvent.ResolveCompleted(event.generation, event.operationId, failure, event.action, event.target))
+                    return
+                }
+                buildCoordinator
+                    ?.resolveConfiguration(event.input, event.updateExisting, event.target?.compileProfile)
+                    ?.whenComplete { result, failure ->
+                        val mapped = result ?: IdeResolveResult.Failed(failure?.message ?: "project sync failed")
+                        enqueue(IdeEvent.ResolveCompleted(event.generation, event.operationId, mapped, event.action, event.target))
+                    }
             }
 
             is IdeEvent.BuildInputLoaded -> {
@@ -2455,41 +2489,42 @@ class IdeClientController(
         }
     }
 
-    private fun resumeLocalAction() {
-        val action = deferredLocalAction ?: return
-        deferredLocalAction = null
+    private fun resumeDeferredAction() {
+        val action = deferredAction ?: return
+        deferredAction = null
         requestBuildAction(action)
     }
 
     private fun cancelLibraryPreparation() {
-        localConfigurationPending = false
-        deferredLocalAction = null
+        configurationPending = false
+        deferredAction = null
         latestLibraryPreparation = nextOperationId++
         libraryPreparation?.cancel(false)
         libraryPreparation = null
     }
 
     private fun requestLibraryPreparation() {
-        val action = deferredLocalAction
+        syncHint = null
+        val action = deferredAction
         cancelLibraryPreparation()
-        deferredLocalAction = action
+        deferredAction = action
         if (closed || buildCoordinator == null) return
         val selected = project?.handle ?: return
         val operationId = latestLibraryPreparation
         val capturedGeneration = generation
         val target = targetCoordinator?.attachedTarget()
         preparationTarget = target?.compileProfile
-        localConfigurationPending = target == null
+        configurationPending = tree?.flatten()?.none { it.path.value == "compukter.lock" } == true
         workspace.projectConfiguration(selected).whenComplete { input, failure ->
             if (failure == null && input != null && acceptsTooling.get()) {
                 events.offer(IdeEvent.LibraryConfigurationLoaded(capturedGeneration, operationId, input, target))
-            } else if (target == null && acceptsTooling.get()) {
+            } else if (acceptsTooling.get()) {
                 events.offer(
-                    IdeEvent.LocalConfigurationResolved(
+                    IdeEvent.ConfigurationResolved(
                         capturedGeneration,
                         operationId,
                         selected,
-                        IdeResolveResult.Failed(failure?.message ?: "local configuration unavailable"),
+                        IdeResolveResult.Failed(failure?.message ?: "project configuration unavailable"),
                     ),
                 )
             }
@@ -2531,22 +2566,8 @@ class IdeClientController(
         if (event.operationId != latestBuildOperation) return
         val coordinator = buildCoordinator ?: return
         pendingBuildAction = null
-        if (event.phase != IdeBuildPhase.Compile) {
-            coordinator
-                .resolve(
-                    event.input,
-                    updateExisting = event.phase == IdeBuildPhase.UpdateLock,
-                    target = event.target?.compileProfile,
-                ).whenComplete { result, failure ->
-                    val mapped = result ?: IdeResolveResult.Failed(failure?.message ?: "resolve failed")
-                    enqueue(IdeEvent.ResolveCompleted(event.generation, event.operationId, mapped, event.action, event.target))
-                }
-            return
-        }
         val job = coordinator.build(event.operationId, event.input, event.target?.compileProfile)
-        if (event.action.isTargetAction) {
-            targetBuildActions[event.operationId] = PendingBuildAction(event.operationId, event.action, event.target)
-        }
+        buildActions[event.operationId] = PendingBuildAction(event.operationId, event.action, event.target, event.phase)
         activeBuild = job
         buildJobs[event.operationId] = job
         job.started.whenComplete { compiling, failure ->
@@ -2564,7 +2585,7 @@ class IdeClientController(
         if (event.operationId != latestBuildOperation) {
             if (event.state !is IdeBuildState.Compiling) {
                 buildJobs.remove(event.operationId)
-                targetBuildActions.remove(event.operationId)
+                buildActions.remove(event.operationId)
             }
             return
         }
@@ -2573,8 +2594,17 @@ class IdeClientController(
             state = state.copy(busy = state.busy - IdeBusyOperation.Build)
             val finishedBuild = buildJobs.remove(event.operationId)
             if (activeBuild === finishedBuild) activeBuild = null
-            val targetAction = targetBuildActions.remove(event.operationId)
-            if (event.state is IdeBuildState.Succeeded && targetAction != null) completeTargetBuild(targetAction, event.state)
+            val pending = buildActions.remove(event.operationId)
+            if (event.state is IdeBuildState.Failed && pending?.phase == IdeBuildPhase.Resolve &&
+                event.state.kind in SYNC_FAILURES
+            ) {
+                val selected = project ?: return
+                state = state.copy(busy = state.busy + IdeBusyOperation.Build)
+                buildState = IdeBuildState.Saving(event.operationId)
+                loadSyncInput(selected, event.operationId, pending.action, pending.target, updateExisting = false)
+            } else if (event.state is IdeBuildState.Succeeded && pending != null && pending.action.isTargetAction) {
+                completeTargetBuild(pending, event.state)
+            }
         }
         publishWorkspace()
     }
@@ -2738,7 +2768,7 @@ class IdeClientController(
                 active.persistedRevision = event.editorRevision
                 active.conflict = false
                 if (active.dirty) active.lastEditMillis = maxOf(active.lastEditMillis, clock.nowMillis())
-                if (created) requestPoll()
+                if (created || active.path.value == "compukter.toml" || active.path.value == "compukter.lock") requestPoll()
             }
 
             is DocumentSaveResult.Conflict -> {
@@ -2848,18 +2878,12 @@ class IdeClientController(
         continueClosing()
     }
 
+    private fun ProjectTree.configurationEntries() =
+        flatten().filter { it.path.value == "compukter.toml" || it.path.value == "compukter.lock" }.map { it.path to it.revision }
+
     private fun acceptPoll(event: IdeEvent.PollCompleted) {
         if (creatingProject || IdeBusyOperation.Git in state.busy) return
-        val previousConfiguration =
-            tree
-                ?.flatten()
-                ?.filter { it.path.value in setOf("compukter.toml", "compukter.lock") }
-                ?.map { it.path to it.revision }
-        val nextConfiguration =
-            event.tree
-                .flatten()
-                .filter { it.path.value in setOf("compukter.toml", "compukter.lock") }
-                .map { it.path to it.revision }
+        val configurationChanged = tree?.let { it.configurationEntries() != event.tree.configurationEntries() } == true
         val previousSources = tree?.flatten()?.filter { it.path.isKotlinSource }?.map { it.path to it.revision }
         val nextSources =
             event.tree
@@ -2897,10 +2921,10 @@ class IdeClientController(
             val shownBinary = binary
             if (shownBinary != null && event.tree.flatten().none { it.path == shownBinary.path }) binary = null
         }
-        if (previousConfiguration != null && previousConfiguration != nextConfiguration) requestLibraryPreparation()
+        if (configurationChanged) requestLibraryPreparation()
         if ((
                 refreshAnalysisAfterGit || (previousSources != null && previousSources != nextSources) ||
-                    (previousConfiguration != null && previousConfiguration != nextConfiguration)
+                    configurationChanged
             ) && editor === activeBefore &&
             IdeBusyOperation.Project !in state.busy
         ) {
@@ -2932,7 +2956,9 @@ class IdeClientController(
         state = state.copy(busy = state.busy - IdeBusyOperation.Project)
         when (val result = event.result) {
             is ProjectMutationResult.Changed -> {
+                val configurationChanged = tree?.configurationEntries() != result.tree.configurationEntries()
                 tree = result.tree
+                if (configurationChanged) requestLibraryPreparation()
                 when (val request = event.request) {
                     is IdeMutationRequest.Rename -> applyRename(request.source, request.target)
 
@@ -2963,7 +2989,9 @@ class IdeClientController(
         state = state.copy(busy = state.busy - IdeBusyOperation.Project, dialog = null)
         when (val result = event.result) {
             is ProjectMutationResult.Changed -> {
+                val configurationChanged = tree?.configurationEntries() != result.tree.configurationEntries()
                 tree = result.tree
+                if (configurationChanged) requestLibraryPreparation()
                 computerFiles?.finishTransfer()
                 publishStatus("Imported ${event.import.destination.value}", IdeProblemSeverity.Info)
             }
@@ -3341,6 +3369,12 @@ class IdeClientController(
                                     documents[path]?.conflict == true,
                                 )
                             },
+                            syncHint =
+                                if (documents.values.any { it.path.value == "compukter.toml" && it.dirty }) {
+                                    "Sync Project · compukter.toml changed"
+                                } else {
+                                    syncHint
+                                },
                         ),
                     ),
             )
@@ -4118,6 +4152,10 @@ class IdeClientController(
         val compileProfile = targetCoordinator?.attachedTarget()?.compileProfile
         analysisCoordinator?.updateTargetProfile(compileProfile)
         if (preparationTarget != compileProfile) {
+            if (deferredAction?.isTargetAction == true) {
+                deferredAction = null
+                publishStatus("Target changed during project sync", IdeProblemSeverity.Warning)
+            }
             preparationTarget = compileProfile
             requestLibraryPreparation()
         }
@@ -4482,7 +4520,7 @@ class IdeClientController(
         buildJobs.values.forEach(IdeBuildJob::cancel)
         buildJobs.clear()
         activeBuild = null
-        targetBuildActions.clear()
+        buildActions.clear()
     }
 
     private fun restoreCaret(
@@ -4659,6 +4697,7 @@ class IdeClientController(
     )
 
     private companion object {
+        val SYNC_FAILURES = setOf(IdeBuildFailureKind.MissingLock, IdeBuildFailureKind.InvalidLock, IdeBuildFailureKind.UnsatisfiedProfile)
         const val AUTOSAVE_DELAY_MILLIS = 500L
         const val DEFAULT_TREE_WIDTH = 240
         const val DEFAULT_DIAGNOSTICS_HEIGHT = 160
@@ -4689,7 +4728,9 @@ private fun IdeEvent.generationOrNull(): Long? =
 
         is IdeEvent.LibraryConfigurationLoaded -> generation
 
-        is IdeEvent.LocalConfigurationResolved -> generation
+        is IdeEvent.ConfigurationResolved -> generation
+
+        is IdeEvent.SyncInputLoaded -> generation
 
         is IdeEvent.BuildInputLoaded -> generation
 

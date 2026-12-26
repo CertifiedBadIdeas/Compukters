@@ -2224,11 +2224,11 @@ internal class ControllerFixture(
     limits: ru.lazyhat.compukters.ide.client.IdeClientLimits =
         ru.lazyhat.compukters.ide.client
             .IdeClientLimits(),
+    val workspace: ControlledWorkspace = ControlledWorkspace(additionalProject),
     buildCoordinatorFactory: ((ControlledWorkspace, MutableClock) -> IdeBuildCoordinator)? = null,
 ) {
     val clock = MutableClock()
     val preferences = MemoryPreferences(preferences)
-    val workspace = ControlledWorkspace(additionalProject)
     val buildCoordinator = buildCoordinatorFactory?.invoke(workspace, clock)
     val analysisCoordinator = analysisCoordinatorFactory?.invoke(workspace)
     val targetCoordinator = targetCoordinatorFactory?.invoke(clock)
@@ -2338,6 +2338,8 @@ internal class ControlledWorkspace(
             .toFile()
             .writeText("val other")
         val store = ProjectDocumentStore(descriptor.handle)
+        val manifest = ProjectPath.file("compukter.toml")
+        openResults[manifest] = ProjectFileOpenResult.Text(store.open(manifest))
         openResults[main] = ProjectFileOpenResult.Text(store.open(main))
         openResults[notes] = ProjectFileOpenResult.Text(store.open(notes))
         openResults[other] = ProjectFileOpenResult.Text(store.open(other))

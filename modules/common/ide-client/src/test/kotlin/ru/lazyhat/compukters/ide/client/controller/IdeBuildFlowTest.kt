@@ -48,6 +48,145 @@ import kotlin.test.assertTrue
 
 class IdeBuildFlowTest {
     @Test
+    fun `build accepts a compatible lock with comments while forced sync proposes canonical bytes`() {
+        val compilation = FlowCompilationService()
+        val fixture = fixture(compilation)
+        try {
+            val annotated = "# project note\n".encodeToByteArray() + canonicalLock()
+            fixture.workspace.installLock(annotated)
+            fixture.startAndTick()
+            fixture.tickUntil { compilation.preparations.isNotEmpty() }
+            fixture.controller.dispatch(IdeCommand.Build)
+            fixture.tickUntil { compilation.inputs.isNotEmpty() }
+            assertContentEquals(annotated, compilation.awaitInput().lockBytes.toByteArray())
+            assertEquals(1, fixture.workspace.buildInputRequests)
+            fixture.controller.dispatch(IdeCommand.CancelBuild)
+            fixture.controller.dispatch(IdeCommand.Resolve)
+            fixture.tickUntil { fixture.controller.viewState().dialog is IdeDialogState.LockUpdate }
+            assertEquals(1, fixture.workspace.buildInputRequests)
+            assertEquals(1, compilation.inputs.size)
+            assertContentEquals(
+                annotated,
+                fixture.workspace.descriptor.handle.canonicalPath
+                    .resolve("compukter.lock")
+                    .toFile()
+                    .readBytes(),
+            )
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `editing the manifest suggests sync until the saved configuration is validated`() {
+        val compilation = FlowCompilationService()
+        val fixture = fixture(compilation)
+        try {
+            fixture.workspace.installLock(canonicalLock())
+            fixture.startAndTick()
+            fixture.tickUntil { compilation.preparations.isNotEmpty() }
+            fixture.controller.dispatch(
+                IdeCommand.OpenFile(
+                    ru.lazyhat.compukters.ide.project.fs.ProjectPath
+                        .file("compukter.toml"),
+                ),
+            )
+            fixture.controller.tick()
+            fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("# changed\n")))
+            assertTrue(fixture.workspaceView().syncHint?.contains("compukter.toml") == true)
+            fixture.controller.dispatch(IdeCommand.Resolve)
+            val manifest =
+                fixture.workspace.descriptor.handle.canonicalPath
+                    .resolve("compukter.toml")
+            manifest.toFile().writeText(
+                fixture.workspace.saveRequests
+                    .single()
+                    .text,
+            )
+            fixture.workspace.completeSave()
+            fixture.tickUntil { fixture.workspaceView().status?.message == "Dependencies are up to date" }
+            assertEquals(null, fixture.workspaceView().syncHint)
+            assertEquals(0, fixture.workspace.buildInputRequests)
+            assertTrue(compilation.inputs.isEmpty())
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `ten opens with an unchanged lock only prepare libraries`() {
+        val workspace = ControlledWorkspace()
+        workspace.installLock(canonicalLock())
+        val lock =
+            workspace.descriptor.handle.canonicalPath
+                .resolve("compukter.lock")
+                .toFile()
+        assertTrue(lock.setLastModified(1000000000000L))
+        val stamp = lock.lastModified()
+        repeat(10) {
+            val compilation = FlowCompilationService()
+            val fixture = fixture(compilation, workspace)
+            try {
+                fixture.startAndTick()
+                fixture.tickUntil { compilation.preparations.isNotEmpty() }
+                assertEquals(stamp, lock.lastModified())
+                assertContentEquals(canonicalLock(), lock.readBytes())
+                assertEquals(0, fixture.workspace.buildInputRequests)
+                assertEquals(null, fixture.controller.viewState().dialog)
+                assertEquals(null, fixture.workspaceView().status)
+            } finally {
+                fixture.controller.close()
+            }
+        }
+    }
+
+    @Test
+    fun `poll recreates a removed lock without build or explicit resolve`() {
+        val compilation = FlowCompilationService()
+        val fixture = fixture(compilation)
+        try {
+            fixture.workspace.installLock(canonicalLock())
+            fixture.startAndTick()
+            fixture.tickUntil { compilation.preparations.isNotEmpty() }
+            val lock =
+                fixture.workspace.descriptor.handle.canonicalPath
+                    .resolve("compukter.lock")
+                    .toFile()
+            assertTrue(lock.delete())
+            fixture.controller.dispatch(IdeCommand.Poll)
+            fixture.tickUntil { compilation.preparations.size >= 2 && lock.exists() }
+            assertContentEquals(canonicalLock(), lock.readBytes())
+            assertEquals(0, fixture.workspace.buildInputRequests)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `invalid lock reports a resolve hint without replacing it or prompting on open`() {
+        val fixture = fixture(FlowCompilationService())
+        try {
+            fixture.workspace.installLock("broken".encodeToByteArray())
+            fixture.startAndTick()
+            fixture.tickUntil { fixture.workspaceView().syncHint?.contains("Sync Project") == true }
+            val lock =
+                fixture.workspace.descriptor.handle.canonicalPath
+                    .resolve("compukter.lock")
+                    .toFile()
+            assertEquals("broken", lock.readText())
+            assertEquals(null, fixture.controller.viewState().dialog)
+            val reads = fixture.workspace.configurationRequests
+            repeat(3) {
+                fixture.controller.dispatch(IdeCommand.Poll)
+                fixture.controller.tick()
+            }
+            assertEquals(reads, fixture.workspace.configurationRequests)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
     fun `late configuration from an earlier preparation is ignored`() {
         val compilation = FlowCompilationService()
         val fixture = fixture(compilation)
@@ -69,7 +208,7 @@ class IdeBuildFlowTest {
         )
         repeat(5) { fixture.controller.tick() }
         assertEquals(1, compilation.preparations.size)
-        assertEquals(1, fixture.workspace.buildInputRequests, "only explicit Resolve may read build input")
+        assertEquals(0, fixture.workspace.buildInputRequests, "explicit Sync only reads configuration")
         fixture.controller.close()
     }
 
@@ -122,7 +261,7 @@ class IdeBuildFlowTest {
         )
         fixture.tickUntil { compilation.inputs.isNotEmpty() }
         assertTrue(root.resolve("compukter.lock").toFile().exists())
-        assertEquals(2, fixture.workspace.buildInputRequests)
+        assertEquals(1, fixture.workspace.buildInputRequests)
         fixture.controller.close()
     }
 
@@ -246,6 +385,7 @@ class IdeBuildFlowTest {
         fixture.controller.tick()
         assertEquals(1, fixture.workspace.buildInputRequests)
         fixture.tickUntil { compilation.inputs.isNotEmpty() }
+        assertEquals(1, fixture.workspace.buildInputRequests, "an admitted profile must compile the original snapshot")
         val submitted = compilation.awaitInput()
         fixture.tickUntil { fixture.workspaceView().build is IdeBuildState.Compiling }
         val compiling = assertIs<IdeBuildState.Compiling>(fixture.workspaceView().build)
@@ -353,8 +493,11 @@ class IdeBuildFlowTest {
         assertIs<IdeBuildState.Compiling>(fixture.workspaceView().build)
     }
 
-    private fun fixture(compilation: FlowCompilationService): ControllerFixture =
-        ControllerFixture(preferences("demo", "src/main.kt")) { workspace, clock ->
+    private fun fixture(
+        compilation: FlowCompilationService,
+        workspace: ControlledWorkspace = ControlledWorkspace(),
+    ): ControllerFixture =
+        ControllerFixture(preferences("demo", "src/main.kt"), workspace = workspace) { _, clock ->
             IdeBuildCoordinator(
                 IdeBuildServices(
                     TEST_PROJECT_RESOLUTION,

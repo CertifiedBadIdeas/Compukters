@@ -80,11 +80,20 @@ sealed interface IdeEvent {
         val target: IdeAttachedTarget?,
     ) : IdeEvent
 
-    data class LocalConfigurationResolved(
+    data class ConfigurationResolved(
         val generation: Long,
         val operationId: Long,
         val project: ProjectHandle,
         val result: IdeResolveResult,
+    ) : IdeEvent
+
+    data class SyncInputLoaded(
+        val generation: Long,
+        val operationId: Long,
+        val action: IdeBuildAction,
+        val input: IdeProjectConfiguration,
+        val target: IdeAttachedTarget?,
+        val updateExisting: Boolean,
     ) : IdeEvent
 
     data class BuildInputLoaded(
@@ -272,7 +281,8 @@ internal fun IdeEvent.copyForQueue(): IdeEvent =
         is IdeEvent.CatalogLoaded -> copy(projects = Collections.unmodifiableList(projects.toList()))
 
         is IdeEvent.LibraryConfigurationLoaded,
-        is IdeEvent.LocalConfigurationResolved,
+        is IdeEvent.ConfigurationResolved,
+        is IdeEvent.SyncInputLoaded,
         is IdeEvent.BuildInputLoaded,
         is IdeEvent.ToolingReady,
         is IdeEvent.ToolingFailed,
