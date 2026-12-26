@@ -112,6 +112,11 @@ internal class LanCache {
         bindings[slot] = entry
     }
 
+    fun fresh(key: String, now: Long): Boolean {
+        val hit = cache[key] ?: return false
+        return now < hit.until
+    }
+
     fun answer(key: String, request: ScanRequest, now: Long): Boolean {
         val hit = cache[key] ?: return false
         if (now >= hit.until) {

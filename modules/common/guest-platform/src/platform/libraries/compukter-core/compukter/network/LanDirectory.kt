@@ -309,7 +309,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
                 // A failed best-effort reply must not disconnect local clients.
             }
         }
-        resolver.progress()
+        if (net.nic == 2) resolver.progress()
         if (scanDeadline >= 0L && Network.tick >= scanDeadline) {
             // A second round covers late responders. Keep the transaction and deduplicate by MAC.
             if (retry && !stale && !overflow && Network.tick < scanDeadline + 16) {

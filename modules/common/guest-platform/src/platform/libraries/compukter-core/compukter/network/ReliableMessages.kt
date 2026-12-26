@@ -266,9 +266,11 @@ internal class ReliableMessages(
     // One bounded IPC request carries both the service name and the payload.
     // Keep the original frame through discovery, then copy only the user data.
     fun dispatch(pid: Int, request: Int, b: ByteArray, resolver: LanResolver) {
-        val length = Wire.get32(b, 7)
+        val lengths = Wire.get32(b, 7)
+        val length = lengths and 255
+        val extra = lengths ushr 8
         val offset = NetProtocol.HEADER + 8
-        if (length !in 1..65 || b.size - offset - length !in 0..4050) throw IOException("Invalid message")
+        if (length !in 1..65 || extra > 65 || b.size - offset - length - extra !in 0..4050) throw IOException("Invalid message")
         validate(b, NetProtocol.HEADER)
         val now = Network.tick
         checkLifetime(NetProtocol.longValue(b), now)
@@ -276,7 +278,14 @@ internal class ReliableMessages(
         for (i in 0 until length) name[i] = b[offset + i].toInt().toChar()
         val key = String(name, 0, length)
         if (!Lan.valid(key.substringAfter('/'))) throw IOException("Invalid LAN target")
+        // The queued frame needs only the total prefix size. Never forward a hint as data.
+        if (extra > 0) Wire.put32(b, 7, length + extra)
         resolver.resolve(ScanRequest(pid, request, this, b), key, now)
+        if (extra > 0 && net.nic != 2) {
+            val hint = CharArray(extra)
+            for (i in 0 until extra) hint[i] = b[offset + length + i].toInt().toChar()
+            resolver.prefetch(String(hint, 0, extra), now)
+        }
     }
 
     fun submitNamed(pid: Int, request: Int, b: ByteArray, peer: Long, ip: Int, target: Int) {

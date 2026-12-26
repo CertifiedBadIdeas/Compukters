@@ -12809,6 +12809,33 @@ class MinimalScriptLoweringTest {
 
         fun main() {
             val id = Network.mac(0).toInt()
+            if ($mixed && id == 4) {
+                // A second computer with the same hostname but no service.
+                // Lose its first reply. The second round must still detect it.
+                val stack = IpStack(0)
+                stack.configure(0x0a000004, 24, 0, 0)
+                val control = stack.bind(5353)
+                var missing = 0
+                var duplicate = 0
+                while (true) {
+                    val packet = control.receive(180) ?: break
+                    val data = packet.payload
+                    if (data.size <= 8 || data[3].toInt() != 10) continue
+                    if (data[8].toInt() == 109) missing++ // missing/jobs
+                    if (data.size != 22 || data[8].toInt() != 100) continue // duplicate/jobs
+                    // The ninth key must already be on the wire during the
+                    // first round of the earlier missing/jobs lookup.
+                    if (duplicate == 0) check(missing < 2)
+                    duplicate++
+                    if (duplicate % 2 == 0) {
+                        val found = data.copyOf(17) // header and hostname only
+                        found[3] = 11
+                        control.send(-1, 5353, found)
+                    }
+                }
+                check(missing >= 2 && duplicate >= 2)
+                return
+            }
             FileSystem.createDirectories(Path("/etc"))
             FileSystem.writeText(Path("/etc/netd0.conf"), "static 10.0.0." + id + "/24")
             Messages.setName(if ($mixed && id >= 3) "duplicate" else "node-" + id)
@@ -12836,6 +12863,11 @@ class MinimalScriptLoweringTest {
                     check(rejected.sender == daemon && rejected.payload()[2].toInt() == 6)
                     check(rejected.payload()[10].toInt() == 0 && rejected.text().endsWith("Invalid message"))
                     invalid[10] = 1
+                    invalid[9] = 1 // Only one byte left for both names.
+                    check(Ipc.send(daemon, invalid))
+                    check(Network.awaitMessage(16, daemon) >= 0)
+                    check(Ipc.receive(false)!!.text().endsWith("Invalid message"))
+                    invalid[9] = 0
                     invalid[25] = 1
                     check(Ipc.send(daemon, invalid))
                     check(Network.awaitMessage(16, daemon) >= 0)
@@ -12847,21 +12879,20 @@ class MinimalScriptLoweringTest {
                     check(client.sendAll(emptyList()).size == 0)
                     check(Ipc.sendText(Process.pid, "unrelated"))
                     val data = byteArrayOf(42)
-                    val commands = listOf(
-                        LanCommand.text("missing/jobs", "never"),
-                        LanCommand.bytes("node-2/jobs", data),
-                        LanCommand.text("duplicate/jobs", "never"),
-                        LanCommand.text("node-2/jobs", "second"),
-                        LanCommand.text("bad/name/jobs", "never"),
-                        LanCommand.bytes("node-2/jobs", ByteArray(4051))
-                    )
+                    val commands = ArrayList<LanCommand>()
+                    commands.add(LanCommand.bytes("node-2/jobs", data))
+                    commands.add(LanCommand.text("node-2/jobs", "second"))
+                    for (i in 0 until 6) commands.add(LanCommand.text("missing/jobs", "never"))
+                    commands.add(LanCommand.text("duplicate/jobs", "never"))
+                    commands.add(LanCommand.text("bad/name/jobs", "never"))
+                    commands.add(LanCommand.bytes("node-2/jobs", ByteArray(4051)))
                     data[0] = 0
                     val results = client.sendAll(commands)
-                    check(results.size == 6)
-                    check(results[0].exceptionOrNull()?.message == "Computer not found")
-                    check(results[1].isSuccess)
-                    check(results[2].exceptionOrNull()?.message == "Ambiguous computer name")
-                    check(results[3].isSuccess && results[4].isFailure && results[5].isFailure)
+                    check(results.size == 11)
+                    check(results[0].isSuccess && results[1].isSuccess)
+                    for (i in 2 until 8) check(results[i].exceptionOrNull()?.message == "Computer not found")
+                    check(results[8].exceptionOrNull()?.message == "Ambiguous computer name")
+                    check(results[9].isFailure && results[10].isFailure)
                     check(sockets.receiveMessage(false)!!.text() == "unrelated")
                     // With an 11-byte name, 4048 bytes fill a 4092-byte IPC
                     // request exactly. Only the larger command needs a second pass.
@@ -12897,7 +12928,7 @@ class MinimalScriptLoweringTest {
                         val second = jobs.receive(300)!!
                         val text = if (first.isText) first else second
                         val binary = if (first.isText) second else first
-                        check(text.text() == "second" && !binary.isText && binary.bytes[0].toInt() == 42)
+                        check(text.text() == "second" && !binary.isText && binary.bytes.size == 1 && binary.bytes[0].toInt() == 42)
                         val a = jobs.receive(300)!!.bytes
                         val b = jobs.receive(300)!!.bytes
                         val exact = if (a.size == 4048) a else b

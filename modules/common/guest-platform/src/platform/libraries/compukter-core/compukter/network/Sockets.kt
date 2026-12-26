@@ -192,6 +192,14 @@ public class Sockets {
         return true
     }
 
+    private fun lookahead(nic: Int, commands: List<LanCommand>, index: Int): String {
+        if (nic == 2 || index >= commands.size) return ""
+        val next = commands[index]
+        val key = next.target
+        if (next.data.size > 4050 || key.indexOf('/') < 0 || !Lan.validKey(key) || key.endsWith("/")) return ""
+        return key
+    }
+
     // Only the result list grows with the input. Active calls stay in start
     // order even when their replies arrive in a different order.
     internal fun exchangeWindow(nic: Int, commands: List<LanCommand>, results: ArrayList<Result<Unit>>): ByteArray? {
@@ -218,7 +226,8 @@ public class Sockets {
                     val call = LanCall(index, command, Network.tick, generation)
                     sequence++
                     call.id = sequence
-                    if (submit(nic, pid, call, call.initial())) {
+                    val hint = lookahead(nic, commands, index + Lan.RESOLVE_LIMIT)
+                    if (submit(nic, pid, call, call.initial(hint))) {
                         // Reserve the input position. Every failure replaces this
                         // result, including a daemon exit while the slot is live.
                         results.add(Result.success(Unit))

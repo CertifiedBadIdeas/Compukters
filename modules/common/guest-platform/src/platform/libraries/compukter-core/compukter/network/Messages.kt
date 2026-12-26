@@ -119,17 +119,21 @@ internal class LanCall(val index: Int, val command: LanCommand, val start: Long,
     private var binding = 0
     private var address = 0
 
-    fun initial(): ByteArray {
+    fun initial(hint: String): ByteArray {
         val key = command.target
         if (key.length + command.data.size > NetProtocol.NAMED_LIMIT) {
             resolving = true
             return NetProtocol.packet(NetProtocol.RESOLVE, id, 0, 0, 0, encodeUtf8(key, "LAN"))
         }
-        val payload = ByteArray(8 + key.length + command.data.size)
+        // The optional lookahead must never push a command into a second IPC exchange.
+        val extra = if (key.length + command.data.size + hint.length <= NetProtocol.NAMED_LIMIT) hint.length else 0
+        val payload = ByteArray(8 + key.length + extra + command.data.size)
         Wire.put64(payload, 0, generation)
         for (i in 0 until key.length) payload[8 + i] = key[i].code.toByte()
-        command.data.copyInto(payload, 8 + key.length)
-        return NetProtocol.packet(NetProtocol.DISPATCH, id, key.length, command.kind, 0, payload)
+        for (i in 0 until extra) payload[8 + key.length + i] = hint[i].code.toByte()
+        command.data.copyInto(payload, 8 + key.length + extra)
+        val lengths = key.length or (extra shl 8)
+        return NetProtocol.packet(NetProtocol.DISPATCH, id, lengths, command.kind, 0, payload)
     }
 
     fun resolved(response: ByteArray): ByteArray {

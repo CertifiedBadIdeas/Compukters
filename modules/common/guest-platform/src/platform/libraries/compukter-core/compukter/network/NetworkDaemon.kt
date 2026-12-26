@@ -118,6 +118,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
                     if (reliable && nic == 2) break
                 }
             }
+            if (nic != 2) protocols.finishWiredLookups()
             due = protocols.nextDeadline(net)
         } catch (failure: IOException) {
             val current = Network.generation(nic)

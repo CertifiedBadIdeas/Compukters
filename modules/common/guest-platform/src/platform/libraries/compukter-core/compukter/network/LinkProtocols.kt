@@ -244,6 +244,10 @@ internal class LinkProtocols {
         }
     }
 
+    fun finishWiredLookups() {
+        directory!!.resolver.progress()
+    }
+
     fun nextDeadline(net: IpStack): Long {
         // With no bindings only a frame, mail, lease expiry or a stop matters.
         // Reap abandoned ports periodically, and before dispatch on every wake.

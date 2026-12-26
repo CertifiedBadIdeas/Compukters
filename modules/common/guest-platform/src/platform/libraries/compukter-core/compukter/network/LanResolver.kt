@@ -25,6 +25,7 @@ import compukter.io.IOException
 private class Lookup(val key: String, val transaction: Int, val start: Long) {
     val callers = ArrayList<ScanRequest>()
     var end = start + 16L
+    var second = false
     var sendAt = -1L
     var shared = false
     private var observed = 0
@@ -93,7 +94,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
 
     private fun send(query: Lookup) {
         query.sendAt = -1L
-        val group = query.shared
+        val group = query.shared && Network.tick - query.start < 32L
         val id = if (group) Network.tick.toInt() else query.transaction
         if (group) query.join(id)
         val kind = if (group) Lan.GROUP_FIND else Lan.FIND
@@ -122,10 +123,32 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         pending.add(query)
     }
 
+    // A speculative lookup owns no command, PID or IPC response. Real callers
+    // can join it through resolve() without giving up a delivery slot early.
+    fun prefetch(key: String, now: Long) {
+        if (key.indexOf('/') < 0 || key.endsWith("/") || !Lan.validKey(key) || cache.fresh(key, now)) return
+        var hints = 0
+        for (query in pending) {
+            if (query.key == key) return
+            if (query.callers.size == 0) hints++
+        }
+        if (hints >= Lan.RESOLVE_LIMIT) return
+        sequence++
+        val query = Lookup(key, sequence, now)
+        schedule(query, now)
+        pending.add(query)
+    }
+
     fun changed(peer: Long) {
         // A newly published duplicate can invalidate even another host's entry.
         cache.clear()
-        for (query in pending) if (query.first != null && query.peer == peer) query.stale = true
+        var i = pending.size
+        while (i > 0) {
+            i--
+            val query = pending[i]
+            if (query.callers.size == 0) pending.removeAt(i)
+            else if (query.first != null && query.peer == peer) query.stale = true
+        }
     }
 
     fun accept(d: Datagram, transaction: Int, group: Boolean) {
@@ -178,11 +201,18 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     fun progress() {
         if (pending.size == 0) return
         val now = Network.tick
+        var next: Lookup? = null
         var i = 0
         while (i < pending.size) {
             val query = pending[i]
-            if (now >= query.end) {
-                if (query.end == query.start + 16L && !query.ambiguous && !query.stale && now < query.start + 32L) {
+            // A queued wired transmission may still be waiting for its turn.
+            // Do not skip its round merely because earlier broadcasts took time.
+            val direct = net.nic != 2 && !query.shared
+            val overdue = direct && now >= query.start + 64L
+            if (overdue && (!query.second || query.sendAt >= 0L)) query.stale = true
+            if (now >= query.end && (!direct || query.sendAt < 0L || overdue)) {
+                if (!query.second && !query.ambiguous && !query.stale && (direct || now < query.start + 32L)) {
+                    query.second = true
                     // Uncontended lookups keep the full second round for replies.
                     if (query.shared) schedule(query, query.end) else query.sendAt = query.end
                     query.end += 16L
@@ -193,13 +223,26 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                 }
             }
             if (query.sendAt >= 0L && now >= query.sendAt) {
-                try {
-                    send(query)
-                } catch (failure: IOException) {
-                    // Another client or the second round can still supply an answer.
-                }
+                if (net.nic == 2) attempt(query)
+                else if (next == null || query.sendAt < next.sendAt) next = query
             }
             i++
+        }
+        // A broadcast suspends until emission. Pick the oldest due transmission
+        // and let the next turn drain replies before another broadcast.
+        val ready = next ?: return
+        attempt(ready)
+        if (!ready.shared) {
+            val listenUntil = Network.tick + 4L
+            if (listenUntil > ready.end) ready.end = listenUntil
+        }
+    }
+
+    private fun attempt(query: Lookup) {
+        try {
+            send(query)
+        } catch (failure: IOException) {
+            // Another client or the second round can still supply an answer.
         }
     }
 
