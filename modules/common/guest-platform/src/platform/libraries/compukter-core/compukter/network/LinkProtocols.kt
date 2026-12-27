@@ -296,6 +296,10 @@ internal class LinkProtocols {
         }
         val lan = directory!!
         if (net.nic == 2) {
+            // Arm local receives before reading frames. A call may already
+            // have waited behind the previous turn's radio transmission.
+            dispatch(net, batch)
+            batch.clear()
             // Leave room in the 64-tick IPC grace period for local work.
             // Keep draining discovery replies between timer checks: ending
             // the turn early also advances retries for still-queued replies.
@@ -313,8 +317,9 @@ internal class LinkProtocols {
             }
         } else lan.receive()
         lan.progress()
-        dispatch(net, batch)
-        if (net.nic == 2) {
+        if (net.nic != 2) {
+            dispatch(net, batch)
+        } else {
             // Outgoing probes and retries may suspend until radio emission.
             if (clients.size > 0) progressReceivers(net, Network.tick)
             lan.resolver.progress()
