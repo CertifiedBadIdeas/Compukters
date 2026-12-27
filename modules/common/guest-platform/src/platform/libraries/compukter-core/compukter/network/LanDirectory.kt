@@ -260,7 +260,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         val key = decodeUtf8(Lan.body(b), "LAN")
         if (!Lan.validKey(key)) return
         if (group && Network.tick.toInt() - id !in 0..31) return
-        if (net.nic != 2) resolver.observe(key, id, group)
+        resolver.observe(key, id, group)
         if (group && groupKey == key && groupTick == id) return
         respond(d, id, key, group)
     }

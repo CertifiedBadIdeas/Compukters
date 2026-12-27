@@ -27,6 +27,7 @@ private class Lookup(val key: String, val transaction: Int, val start: Long) {
     var end = start + 16L
     var second = false
     var registrationProbe = false
+    var contended = false
     var sendAt = -1L
     var shared = false
     private var observed = 0
@@ -96,7 +97,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     fun observe(key: String, stamp: Int, group: Boolean) {
         for (query in pending) {
             if (query.key != key) continue
-            if (group) query.join(stamp) else query.shared = true
+            if (net.nic == 2) query.contended = true
+            else if (group) query.join(stamp) else query.shared = true
         }
     }
 
@@ -252,10 +254,17 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             if (now >= query.end && (!direct || query.sendAt < 0L || overdue)) {
                 if (!query.second && !query.ambiguous && !query.stale && (direct || now < query.start + 32L)) {
                     query.second = true
-                    // Uncontended lookups keep the full second round for replies.
-                    if (query.shared) schedule(query, query.end)
-                    else query.sendAt = if (net.nic == 2) radioProbe(query, query.end) else query.end
-                    query.end += 16L
+                    if (query.contended && query.first == null && now >= batchAfter && now < query.start + 48L) {
+                        // Radios calling the same host can saturate its receive
+                        // queue. Spread the second probe after the first burst
+                        // and keep listening on our own transaction throughout.
+                        schedule(query, query.start + 48L)
+                        query.end = query.start + queueLimit
+                    } else {
+                        if (query.shared) schedule(query, query.end)
+                        else query.sendAt = if (net.nic == 2) radioProbe(query, query.end) else query.end
+                        query.end += 16L
+                    }
                 } else if (now < batchAfter && query.second && !query.registrationProbe &&
                     !query.ambiguous && !query.stale && now + 16L <= query.start + queueLimit &&
                     (query.first == null || awaitingService(query))) {

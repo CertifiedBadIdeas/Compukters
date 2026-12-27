@@ -12737,6 +12737,34 @@ class MinimalScriptLoweringTest {
         }
         """.trimIndent()
 
+    private fun radioClient(body: String): String =
+        """
+        import compukter.concurrent.Tasks
+        import compukter.filesystem.FileSystem
+        import compukter.filesystem.Path
+        import compukter.network.*
+        import compukter.process.Ipc
+        import compukter.process.Process
+
+        fun main() {
+            Network.tuneRadio(7)
+            val id = Network.mac(2).toInt()
+            FileSystem.createDirectories(Path("/etc"))
+            FileSystem.writeText(Path("/etc/netd2.conf"), "static 10.0.0." + id + "/24")
+            Messages.setName("node-" + id)
+            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+            check(daemon > 0)
+            while (Ipc.lookup("system.netd") != daemon) {
+                check(Process.status(daemon) == -1)
+                Tasks.sleepTicks(1)
+            }
+        ${body.trimIndent().prependIndent("            ")}
+            check(Process.terminate(daemon))
+            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+            check(Process.status(daemon) == 0)
+        }
+        """.trimIndent()
+
     private fun fullInbox(large: Boolean): String =
         """
         import compukter.concurrent.Tasks
@@ -13697,27 +13725,25 @@ class MinimalScriptLoweringTest {
                             check(Process.status(daemon) == 0)
                         }
                         """.trimIndent(),
-                    "netd-radio-recovery" to
-                        """
-                        import compukter.concurrent.Tasks
-                        import compukter.filesystem.FileSystem
-                        import compukter.filesystem.Path
-                        import compukter.network.*
-                        import compukter.process.Ipc
-                        import compukter.process.Process
-
-                        fun main() {
-                            Network.tuneRadio(7)
-                            val id = Network.mac(2).toInt()
-                            FileSystem.createDirectories(Path("/etc"))
-                            FileSystem.writeText(Path("/etc/netd2.conf"), "static 10.0.0." + id + "/24")
-                            Messages.setName("node-" + id)
-                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
-                            check(daemon > 0)
-                            while (Ipc.lookup("system.netd") != daemon) {
-                                check(Process.status(daemon) == -1)
-                                Tasks.sleepTicks(1)
+                    "netd-radio-lookup" to
+                        radioClient(
+                            """
+                            if (id == 1) {
+                                val yard = Messages.open("yard")
+                                val first = yard.receive(300)!!.text()
+                                val second = yard.receive(100)!!.text()
+                                check((first == "2" && second == "3") || (first == "3" && second == "2"))
+                                check(yard.receive(40) == null)
+                                yard.close()
+                            } else {
+                                while (Network.tick < 100L) Tasks.sleepTicks(1)
+                                Messages.send("node-1/yard", id.toString())
                             }
+                            """,
+                        ),
+                    "netd-radio-recovery" to
+                        radioClient(
+                            """
                             if (id == 1) {
                                 Tasks.sleepTicks(90)
                                 Messages.send("node-2/jobs", "warm")
@@ -13736,32 +13762,11 @@ class MinimalScriptLoweringTest {
                                 check(jobs.receive(90) == null)
                                 jobs.close()
                             }
-                            check(Process.terminate(daemon))
-                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
-                            check(Process.status(daemon) == 0)
-                        }
-                        """.trimIndent(),
+                            """,
+                        ),
                     "netd-radio-window" to
-                        """
-                        import compukter.concurrent.Tasks
-                        import compukter.filesystem.FileSystem
-                        import compukter.filesystem.Path
-                        import compukter.network.*
-                        import compukter.process.Ipc
-                        import compukter.process.Process
-
-                        fun main() {
-                            Network.tuneRadio(7)
-                            val id = Network.mac(2).toInt()
-                            FileSystem.createDirectories(Path("/etc"))
-                            FileSystem.writeText(Path("/etc/netd2.conf"), "static 10.0.0." + id + "/24")
-                            Messages.setName("node-" + id)
-                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
-                            check(daemon > 0)
-                            while (Ipc.lookup("system.netd") != daemon) {
-                                check(Process.status(daemon) == -1)
-                                Tasks.sleepTicks(1)
-                            }
+                        radioClient(
+                            """
                             if (id == 1) {
                                 Tasks.sleepTicks(90)
                                 val commands = ArrayList<LanCommand>()
@@ -13785,11 +13790,8 @@ class MinimalScriptLoweringTest {
                                 check(jobs.receive(180) == null)
                                 jobs.close()
                             }
-                            check(Process.terminate(daemon))
-                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
-                            check(Process.status(daemon) == 0)
-                        }
-                        """.trimIndent(),
+                            """,
+                        ),
                     "netd-full" to fullInbox(false),
                     "netd-large" to fullInbox(true),
                     "netd-cache-client" to

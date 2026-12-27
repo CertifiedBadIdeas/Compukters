@@ -44,6 +44,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   hold up a whole group. Results report queue admission in input order. On radio,
   the daemon drains incoming replies before checking discovery deadlines and
   retrying commands. Queued lookups get a chance to transmit in each round.
+  When several radios try to reach the same busy host, they spread out
+  the second lookup and allow more time for its replies.
   Radios stagger their first service announcements during simultaneous startup.
   A direct lookup can still reach a service while its announcement is pending.
   One discovery frame on cable or radio can look up the same service on up to

@@ -214,6 +214,15 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `radio clients accept late direct lookup replies from a busy dispatcher`(
+        @TempDir temp: Path,
+    ) {
+        // Both miners broadcast at tick 100. Their peer gets no CPU until
+        // both discovery rounds have ended, but its radio still queues frames.
+        runNetworkPair(temp, false, List(3) { "radio-lookup" }, wireless = true, pauseFirst = 90L..175L)
+    }
+
+    @Test
     fun `radio dispatch drains discovery and confirms distinct follow-up commands without duplicates`(
         @TempDir temp: Path,
     ) {
@@ -339,6 +348,7 @@ class FrameTransportIntegrationTest {
         maxCopies: Long? = null,
         tickLimit: Long = 750L,
         framesPerTick: Int = 1,
+        pauseFirst: LongRange = LongRange.EMPTY,
         beforeTick: ((Long, FleetNetwork, List<Long>) -> Unit)? = null,
     ) {
         installFfmRuntime()
@@ -455,7 +465,7 @@ class FrameTransportIntegrationTest {
                             }
                         }
                         for (machine in machines) {
-                            if (machine in halted) continue
+                            if (machine in halted || (machine == machines.first() && tick in pauseFirst)) continue
                             while (true) {
                                 try {
                                     fleet.grantFrame(machine, tick, 131072, 1_000_000_000L, deadline)
