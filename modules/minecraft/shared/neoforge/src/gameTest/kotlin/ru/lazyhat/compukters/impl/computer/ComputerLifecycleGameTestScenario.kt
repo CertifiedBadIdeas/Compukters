@@ -58,6 +58,7 @@ import ru.lazyhat.compukters.impl.ide.target.IdeTargetFileSystemService
 import ru.lazyhat.compukters.impl.ide.target.IdeTargetLeaseService
 import ru.lazyhat.compukters.impl.network.serverOperation
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
+import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.FileSystemStoreHealth
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
@@ -109,11 +110,12 @@ internal object ComputerLifecycleGameTestScenario {
         helper
             .startSequence()
             .thenWaitUntil {
-                if (entity.runtimeState != ProgramComputerState.WaitingForInput) ComputerGameTestFixtures.paceWorkerWait(helper)
-                helper.assertTrue(entity.runtimeState == ProgramComputerState.WaitingForInput, "computer boot is still pending")
+                // A background service may keep the VM running while the foreground shell accepts input.
+                ComputerGameTestFixtures.paceWorkerWait(helper)
+                helper.assertTrue(entity.runtimeState != neverStarted(), "computer boot is still pending")
                 initialTerminal?.takeIf { it.isDone }?.let { completed ->
                     val observed = completed.getNow(null)
-                    if (observed == null || observed.revision <= 0 || observed.cells.none { it.codePoint != ' '.code }) {
+                    if (observed == null || observed.revision <= 0 || !observed.hasShellPrompt()) {
                         initialTerminal = null
                         initialResources = null
                     }
@@ -124,12 +126,14 @@ internal object ComputerLifecycleGameTestScenario {
                         initialResources = null
                     }
                 }
-                if (entity.runtimeState != neverStarted() && initialTerminal == null) {
+                if (initialTerminal == null) {
                     initialTerminal = entity.terminalFullStateAsync()
                     initialResources = entity.resourceSnapshotAsync()
                 }
                 helper.assertTrue(initialTerminal?.isDone == true, "computer terminal snapshot is still pending")
-                assertPopulatedTerminal(helper, initialTerminal!!.getNow(null))
+                val terminal = initialTerminal!!.getNow(null)
+                helper.assertTrue(terminal?.hasShellPrompt() == true, "waiting for shell prompt")
+                assertPopulatedTerminal(helper, terminal)
                 helper.assertTrue(initialResources?.isDone == true, "computer resource snapshot is still pending")
                 assertAvailableResources(helper, initialResources!!.getNow(null))
             }.thenExecute {
