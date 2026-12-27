@@ -279,10 +279,14 @@ internal class LinkProtocols {
         return first
     }
 
-    private fun progressReceivers(net: IpStack) {
+    private fun progressReceivers(net: IpStack, now: Long): Long {
+        var next = -1L
         for (c in clients) {
-            if (c.waiting && c.outbound == null) progress(net, c)
+            if (!c.waiting || c.outbound != null) continue
+            if (c.deadline <= now || c.socket.peek() != null) progress(net, c)
+            else if (next < 0L || c.deadline < next) next = c.deadline
         }
+        return next
     }
 
     fun progressLink(net: IpStack, batch: ArrayList<ByteArray>) {
@@ -295,21 +299,24 @@ internal class LinkProtocols {
             // Leave room in the 64-tick IPC grace period for local work.
             // Keep draining discovery replies between timer checks: ending
             // the turn early also advances retries for still-queued replies.
-            val yieldAt = if (clients.size == 0) -1L else Network.tick + 48L
+            val start = if (clients.size == 0) -1L else Network.tick
+            var due = if (start < 0L) -1L else progressReceivers(net, start)
             for (i in 0 until 8) {
-                if (i > 0 && yieldAt >= 0L) {
-                    if (Network.tick >= yieldAt) break
-                    if (i == 4) progressReceivers(net)
+                val read = !Process.isStopping && net.pump(0, false)
+                if (read) lan.receive()
+                if (start >= 0L && (read || due >= 0L)) {
+                    val now = Network.tick
+                    if (due >= 0L && now >= due) due = progressReceivers(net, now)
+                    if (now - start >= 48L) break
                 }
-                if (Process.isStopping || !net.pump(0, false)) break
-                lan.receive()
+                if (!read) break
             }
         } else lan.receive()
         lan.progress()
         dispatch(net, batch)
         if (net.nic == 2) {
             // Outgoing probes and retries may suspend until radio emission.
-            progressReceivers(net)
+            if (clients.size > 0) progressReceivers(net, Network.tick)
             lan.resolver.progress()
         }
         lan.delivery.progress()
