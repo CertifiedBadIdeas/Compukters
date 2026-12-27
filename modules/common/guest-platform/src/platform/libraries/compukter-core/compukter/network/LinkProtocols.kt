@@ -114,7 +114,14 @@ internal class LinkProtocols {
         }
         if (op == NetProtocol.RESOLVE) {
             if (b.size !in (NetProtocol.HEADER + 1)..(NetProtocol.HEADER + 65)) throw IOException("Invalid LAN target")
-            directory!!.resolver.resolve(ScanRequest(pid, id), decodeUtf8(NetProtocol.payload(b), "LAN"), Network.tick)
+            val resolver = directory!!.resolver
+            val key = decodeUtf8(NetProtocol.payload(b), "LAN")
+            if (port > 0) {
+                resolver.contact(ScanRequest(pid, id), key, Network.tick, NetProtocol.longValue(b), port, true)
+            } else {
+                val pin = if (handle == 1) resolver.cache else null
+                resolver.resolve(ScanRequest(pid, id, pin = pin, service = key.substringAfter('/')), key, Network.tick)
+            }
             return
         }
         if (op == NetProtocol.DISCOVER) {

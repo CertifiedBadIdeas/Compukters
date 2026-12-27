@@ -59,6 +59,9 @@ internal object Lan {
     fun isRequest(kind: Int): Boolean = kind == REQUEST_TEXT || kind == REQUEST_BYTES
     fun isReply(kind: Int): Boolean = kind == REPLY_TEXT || kind == REPLY_BYTES
 
+    // Private IPC namespace. A directed key never goes on the LAN.
+    fun directKey(peer: Long, service: String): String = "@" + peer + "/" + service
+
     // service, host/service or host/ for an address-only lookup.
     fun validKey(key: String): Boolean {
         val slash = key.indexOf('/')
@@ -129,6 +132,8 @@ internal class ScanRequest(
     private val id: Int,
     private val delivery: ReliableMessages? = null,
     private val command: ByteArray? = null,
+    private val pin: LanCache? = null,
+    private val service: String? = null,
 ) {
     fun resolved(data: ByteArray, peer: Long, ip: Int, token: Int) {
         val message = command
@@ -142,10 +147,15 @@ internal class ScanRequest(
             }
             return
         }
+        if (pin != null && service != null && token > 0) {
+            pin.remember(Lan.directKey(peer, service), data, peer, ip, token, Network.tick)
+        }
         val frame = NetProtocol.packet(NetProtocol.RESOLVE, id, 0, 0, 0, data)
         NetProtocol.putLong(frame, peer)
         Ipc.send(pid, frame)
     }
+
+    fun alive(): Boolean = compukter.process.Process.status(pid) == -1
 
     fun answer(op: Int, data: ByteArray) {
         Ipc.send(pid, NetProtocol.packet(op, id, 0, 0, 0, data))

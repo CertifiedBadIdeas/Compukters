@@ -214,6 +214,20 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `radio remembers a peer across a service restart and a thirteen tick contact with a namesake nearby`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(3) { "contact" }, wireless = true, tickLimit = 1100L) { tick, network, machines ->
+            // The real peer is reachable only during a head-on encounter, then at the dock.
+            when (tick) {
+                180L, 527L -> network.moveRadios(mapOf(machines[1] to RadioPosition(1, 1000, 0, 0)))
+                in 514L..526L -> network.moveRadios(mapOf(machines[1] to RadioPosition(1, (tick.toInt() - 520) * 10, 0, 2)))
+                780L -> network.moveRadios(mapOf(machines[1] to RadioPosition(1, 16, 0, 0)))
+            }
+        }
+    }
+
+    @Test
     fun `radio clients accept late direct lookup replies from a busy dispatcher`(
         @TempDir temp: Path,
     ) {

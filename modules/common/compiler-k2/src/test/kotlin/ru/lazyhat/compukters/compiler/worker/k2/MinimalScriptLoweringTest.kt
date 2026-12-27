@@ -13725,6 +13725,49 @@ class MinimalScriptLoweringTest {
                             check(Process.status(daemon) == 0)
                         }
                         """.trimIndent(),
+                    "netd-contact" to
+                        radioClient(
+                            """
+                            if (id == 1) {
+                                while (Network.tick < 90L) Tasks.sleepTicks(1)
+                                val base = Messages.resolve("node-2/landing-yard")
+                                check(Messages.request(base, "warm").text() == "warm")
+                                while (Network.tick < 190L) Tasks.sleepTicks(1)
+                                // Even a confirmed cached binding cannot prove current contact.
+                                check(!Messages.awaitContact(base, 30))
+                                while (Network.tick < 280L) Tasks.sleepTicks(1)
+                                check(!Messages.awaitContact(base, 24))
+                                check(runCatching { Messages.send(base, "wrong") }.isFailure)
+                                check(Messages.awaitContact(base, timeout = 400, interval = 3))
+                                check(Messages.request(base, "flyby").text() == "back")
+                                while (Network.tick < 810L) Tasks.sleepTicks(1)
+                                val bytes = ByteArray(4050)
+                                bytes[4049] = 37
+                                check(Messages.request(base, bytes).bytes[0].toInt() == 37)
+                            } else if (id == 2) {
+                                val first = Messages.open("landing-yard")
+                                val warm = first.receive(170)!!
+                                warm.reply(warm.text())
+                                while (Network.tick < 250L) Tasks.sleepTicks(1)
+                                first.close()
+                                Messages.setName("moved")
+                                val next = Messages.open("landing-yard")
+                                val request = next.receive(420)!!
+                                check(request.text() == "flyby")
+                                request.reply("back")
+                                val binary = next.receive(420)!!
+                                binary.reply(byteArrayOf(binary.bytes[4049]))
+                                Tasks.sleepTicks(24)
+                                next.close()
+                            } else {
+                                while (Network.tick < 235L) Tasks.sleepTicks(1)
+                                Messages.setName("node-2")
+                                val decoy = Messages.open("landing-yard")
+                                check(decoy.receive(640) == null)
+                                decoy.close()
+                            }
+                            """,
+                        ),
                     "netd-radio-lookup" to
                         radioClient(
                             """

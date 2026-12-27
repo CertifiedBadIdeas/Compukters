@@ -37,6 +37,9 @@ internal object NetProtocol {
     val DISCOVER: Int get() = 8
     val RENAMED: Int get() = 9
     val ECHO: Int get() = 10
+    // RESOLVE normally carries a LAN name. Handle 1 also seeds its @mac/service
+    // cache entry. For a live check, port is the probe interval, IP the timeout
+    // and the 64-bit field the absolute link deadline. Only netd sees the @key.
     val RESOLVE: Int get() = 11
     val DELIVER: Int get() = 12
     val REPLY: Int get() = 13
@@ -300,7 +303,7 @@ public class Sockets {
     private fun checkedReply(b: ByteArray, op: Int): ByteArray {
         val code = b[2].toInt()
         if (code == NetProtocol.ERROR) throw IOException(decodeUtf8(NetProtocol.payload(b), "netd"))
-        if (code == op || (op == NetProtocol.RECEIVE && code == NetProtocol.TIMEOUT)) return b
+        if (code == op || ((op == NetProtocol.RECEIVE || op == NetProtocol.RESOLVE) && code == NetProtocol.TIMEOUT)) return b
         throw IOException("Invalid network reply")
     }
 
@@ -336,6 +339,10 @@ public class Sockets {
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
             NetProtocol.route(request, nic)
             var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
+            if (op == NetProtocol.RESOLVE && port > 0) {
+                NetProtocol.putLong(request, Network.tick + ip)
+                remaining = ip + 16
+            }
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
             if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")

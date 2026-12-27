@@ -13,6 +13,12 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 13.11.22 adds `Messages.resolve` and `MessageClient.resolve` to remember
+  a service on a particular network interface. Pass the resulting `MessageTarget`
+  to `send` or `request` across changes of IP or service binding. Use
+  `awaitContact(target, timeout, interval)` for a fresh reachability check.
+  Name-based calls retain their usual discovery and duplicate-name checks.
+
 - Fixed radio communication between Sable constructions and with computers on
   the ground. Antennas follow the position and rotation of their construction.
 
@@ -31,7 +37,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   keeps its turn for the next tick.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
-- Guest core 13.11.21 adds `Messages.request` and `MessageClient.request` for text and
+- Use `Messages.request` or `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.

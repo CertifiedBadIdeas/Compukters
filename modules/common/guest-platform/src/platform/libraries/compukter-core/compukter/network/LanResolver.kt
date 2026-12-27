@@ -62,10 +62,27 @@ private class Lookup(val key: String, val transaction: Int, val start: Long) {
     }
 }
 
+// A contact wait has its own absolute deadline. Never join an earlier probe
+// or let a name lookup consume its answer.
+private class Contact(
+    val request: ScanRequest,
+    val key: String,
+    val peer: Long,
+    val transaction: Int,
+    val end: Long,
+    val interval: Int,
+    val waiting: Boolean,
+    var next: Long,
+) {
+    val service = key.substringAfter('/')
+    var sent = false
+}
+
 /** Per-link positive cache. Keep one candidate and an ambiguity bit per lookup. */
 internal class LanResolver(private val control: UdpSocket, private val net: IpStack) {
     val cache = LanCache()
     private val pending = ArrayList<Lookup>()
+    private val contacts = ArrayList<Contact>()
     private var sequence = 0
 
     // A hit can force a pending announcement before the reply. During
@@ -77,6 +94,10 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         var next = scan
         for (query in pending) {
             val due = query.due()
+            if (next < 0L || due < next) next = due
+        }
+        for (c in contacts) {
+            val due = if (c.next < c.end) c.next else c.end
             if (next < 0L || due < next) next = due
         }
         return next
@@ -121,10 +142,32 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         return if (query.callers.size == 0) start + 6L else start + 3L
     }
 
+    fun contact(request: ScanRequest, key: String, now: Long, end: Long, interval: Int, waiting: Boolean) {
+        if (!key.startsWith("@")) throw IOException("Invalid LAN peer")
+        val peer = key.substringBefore('/').substring(1).toLongOrNull() ?: throw IOException("Invalid LAN peer")
+        val service = key.substringAfter('/')
+        if (!Lan.valid(service) || key != Lan.directKey(peer, service) || interval !in 2..65535 || end > now + 65535L) {
+            throw IOException("Invalid LAN contact")
+        }
+        if (now >= end) {
+            request.answer(NetProtocol.TIMEOUT, ByteArray(0))
+            return
+        }
+        var count = contacts.size
+        for (query in pending) count += query.callers.size
+        if (count >= Lan.RESOLVE_LIMIT) throw IOException("Resolver busy")
+        sequence++
+        contacts.add(Contact(request, key, peer, sequence, end, interval, waiting, now))
+    }
+
     fun resolve(request: ScanRequest, key: String, now: Long) {
+        if (key.startsWith("@")) {
+            if (!cache.answer(key, request, now)) contact(request, key, now, now + 32L, 4, false)
+            return
+        }
         if (!Lan.validKey(key)) throw IOException("Invalid LAN target")
         if (cache.answer(key, request, now)) return
-        var count = 0
+        var count = contacts.size
         var shared: Lookup? = null
         for (query in pending) {
             count += query.callers.size
@@ -187,7 +230,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     }
 
     fun accept(d: Datagram, transaction: Int, group: Boolean) {
-        if (pending.size == 0) return
+        if (pending.size == 0 && contacts.size == 0) return
         val b = d.payload
         if (b.size !in 9..156) return
         for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
@@ -196,6 +239,22 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         val key = if (group) body.substringBefore(' ') else ""
         val text = if (group) body.substringAfter(' ') else body
         if (text.length !in 1..82) return
+        if (!group) {
+            for (i in 0 until contacts.size) {
+                val c = contacts[i]
+                if (c.transaction != transaction) continue
+                if (!c.sent || d.peer != c.peer || Network.tick >= c.end || !net.onLink(d.source) ||
+                    d.source == 0 || d.source == -1 || d.source == net.address) return
+                val host = Lan.parse(d.source, text) ?: return
+                if (host.services.size != 1 || host.services[0].name != c.service) return
+                val token = host.services[0].bindingId()
+                val record = encodeUtf8(d.source.toString() + " " + text, "LAN")
+                contacts.removeAt(i)
+                cache.remember(c.key, record, c.peer, d.source, token, Network.tick)
+                c.request.resolved(record, c.peer, d.source, token)
+                return
+            }
+        }
         for (query in pending) {
             if (query.ambiguous || query.stale) continue
             if (group) {
@@ -235,7 +294,40 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         }
     }
 
+    // Send at most one probe per turn. The IP address may have changed, so
+    // use link-local discovery inside a frame addressed only to the known MAC.
+    private fun progressContacts(now: Long) {
+        var i = 0
+        var next: Contact? = null
+        while (i < contacts.size) {
+            val c = contacts[i]
+            if (now >= c.end) {
+                contacts.removeAt(i)
+                if (c.waiting) c.request.answer(NetProtocol.TIMEOUT, ByteArray(0))
+                else c.request.answer(NetProtocol.ERROR, encodeUtf8("Service not found", "LAN"))
+                continue
+            }
+            if (now >= c.next && (next == null || c.next < next.next)) next = c
+            i++
+        }
+        val c = next ?: return
+        if (!c.request.alive()) {
+            contacts.remove(c)
+            return
+        }
+        val payload = Lan.frame(Lan.FIND, c.transaction, encodeUtf8(c.service, "LAN"))
+        val packet = control.encode(Lan.PORT, payload)
+        c.next = now + c.interval
+        try {
+            Network.unicast(net.nic, c.peer, Ipv4.encode(net.address, -1, 17, 1, packet))
+            c.sent = true
+        } catch (failure: IOException) {
+            // A missed probe leaves the caller waiting only until its deadline.
+        }
+    }
+
     fun progress() {
+        if (contacts.size > 0) progressContacts(Network.tick)
         if (pending.size == 0) return
         val now = Network.tick
         var next: Lookup? = null
@@ -350,6 +442,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     }
 
     fun disconnect() {
+        for (c in contacts) c.request.answer(NetProtocol.ERROR, encodeUtf8("Link changed", "LAN"))
+        contacts.clear()
         for (query in pending) query.fail("Link changed")
         pending.clear()
         cache.clear()
