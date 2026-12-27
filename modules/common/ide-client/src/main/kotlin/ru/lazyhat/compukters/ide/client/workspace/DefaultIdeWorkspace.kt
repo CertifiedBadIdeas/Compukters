@@ -169,8 +169,8 @@ class DefaultIdeWorkspace internal constructor(
 
     override fun admitDelete(
         project: ProjectHandle,
-        path: ProjectPath,
-    ) = submit("admitDelete") { ProjectTreeStore(project, projectLimits).admitDelete(path) }
+        paths: Set<ProjectPath>,
+    ) = submit("admitDelete") { ProjectTreeStore(project, projectLimits).admitDelete(paths) }
 
     override fun mutate(request: IdeMutationRequest) =
         submit("mutate") {

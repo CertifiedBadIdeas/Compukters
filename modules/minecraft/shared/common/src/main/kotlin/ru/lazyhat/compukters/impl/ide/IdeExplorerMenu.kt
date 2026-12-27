@@ -48,7 +48,10 @@ data class IdeExplorerMenu(
                 if (path != null && count <= 1) {
                     add(IdeHitAction.Rename to "Rename…    F2")
                     add(IdeHitAction.MoveEntry to "Move…")
-                    add(IdeHitAction.Delete to "Delete…     Del")
+                }
+                if (path != null) {
+                    val label = if (count > 1) "Delete ($count)…" else "Delete…"
+                    add(IdeHitAction.Delete to "$label     Del")
                 }
             }
         }

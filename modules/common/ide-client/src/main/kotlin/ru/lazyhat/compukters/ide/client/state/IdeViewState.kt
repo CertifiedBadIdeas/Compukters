@@ -113,7 +113,9 @@ sealed interface IdeDialogState {
         val title: String,
         val message: String,
         val actionId: Long,
-    ) : IdeDialogState
+    ) : IdeDialogState {
+        val lines: List<String> = message.lines()
+    }
 
     data class FileConflict(
         val path: ProjectPath,

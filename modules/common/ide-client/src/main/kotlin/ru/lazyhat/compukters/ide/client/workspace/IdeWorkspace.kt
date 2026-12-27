@@ -94,7 +94,7 @@ interface IdeWorkspace : AutoCloseable {
 
     fun admitDelete(
         project: ProjectHandle,
-        path: ProjectPath,
+        paths: Set<ProjectPath>,
     ): CompletableFuture<AdmittedProjectDelete>
 
     fun mutate(request: IdeMutationRequest): CompletableFuture<ProjectMutationResult>

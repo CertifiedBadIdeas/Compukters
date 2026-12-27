@@ -61,6 +61,8 @@ import ru.lazyhat.compukters.impl.ide.IdeDrawLayers.Z_TOOLTIP
 import ru.lazyhat.compukters.impl.ide.IdeDrawLayers.Z_TOOLTIP_TEXT
 
 object IdeRenderer {
+    internal const val CONFIRMATION_ROWS = 6
+
     fun extract(
         state: IdeViewState,
         geometry: IdeRenderGeometry,
@@ -87,6 +89,7 @@ object IdeRenderer {
         quickOpen: IdeQuickOpenView? = null,
         statusDetails: IdeStatusDetailsView? = null,
         peripheralPicker: IdePeripheralPickerView? = null,
+        confirmationFirstRow: Int = 0,
         hoverScroll: Int = 0,
         hoverDocumentation: IdeHoverDocumentation? = null,
         hoverControlDown: Boolean = false,
@@ -173,7 +176,7 @@ object IdeRenderer {
         } else if (prompt != null) {
             output.prompt(prompt)
         } else if (dialog != null) {
-            output.dialog(dialog)
+            output.dialog(dialog, confirmationFirstRow)
         } else if (explorerMenu != null) {
             explorerMenu.draw(output, geometry.panel)
         } else if (pointerX != null && pointerY != null) {
@@ -1012,7 +1015,7 @@ object IdeRenderer {
             pointerX: Int,
             pointerY: Int,
         ) {
-            if (resourceRows.isNotEmpty()) return
+            if (resourceRows.isNotEmpty() || explorerDrag != null) return
             val minimumLayer =
                 when {
                     panels.any { it.zIndex == IdeDrawLayers.Z_TOOL_WINDOW } -> IdeDrawLayers.Z_TOOL_WINDOW
@@ -1100,11 +1103,7 @@ object IdeRenderer {
                 val row = entries.getOrNull(treeFirstRow + index) ?: break
                 val y = bounds.top + IdeMetrics.TREE_TOP + index * IdeMetrics.ROW
                 val cell = IdeRect(bounds.left + 3, y, bounds.right - 3, y + IdeMetrics.ROW - 1)
-                if (
-                    row is IdeExplorerRow.ProjectEntry &&
-                    row.entry.kind is ru.lazyhat.compukters.ide.project.tree.ProjectFileKind.Directory &&
-                    row.entry.path == explorerDrag?.destination
-                ) {
+                if (row == explorerDrag?.destination) {
                     fills +=
                         IdeFillDraw(
                             IdeFillKind.DropTarget,
@@ -1213,7 +1212,7 @@ object IdeRenderer {
             explorerDrag?.let { drag ->
                 ui(
                     IdeTextKind.DragGhost,
-                    drag.source.name,
+                    fitUi(drag.label, geometry.panel.right - drag.x.toInt() - 10),
                     drag.x.toInt() + 7,
                     drag.y.toInt() + 7,
                     if (drag.destination == null) IdeColors.MUTED else IdeColors.ACCENT,
@@ -1599,7 +1598,10 @@ object IdeRenderer {
             }
         }
 
-        fun dialog(dialog: IdeDialogState) {
+        fun dialog(
+            dialog: IdeDialogState,
+            firstRow: Int,
+        ) {
             for (index in hitTargets.indices) hitTargets[index] = hitTargets[index].copy(enabled = false)
             fills += IdeFillDraw(IdeFillKind.DialogScrim, geometry.panel, IdeColors.DIM, Z_DIALOG_SCRIM)
             val width = minOf(360, geometry.panel.width - 24).coerceAtLeast(0)
@@ -1633,9 +1635,17 @@ object IdeRenderer {
             val columns = (bounds.width - 20) / font.cellWidth
             val caption = IdePopupText.middleEllipsis(title, columns)
             ui(IdeTextKind.Dialog, caption, bounds.left + 10, bounds.top + 10, IdeColors.TEXT, bounds, Z_DIALOG_TEXT)
-            val lines = IdePopupText.lines(message, columns, 7)
-            lines.take(6).forEachIndexed { index, line ->
-                val label = if (index == 5 && lines.size > 6) fitUi(line, bounds.width - 26) + "…" else line
+            val entries = (dialog as? IdeDialogState.Confirmation)?.lines.orEmpty()
+            val first = firstRow.coerceIn(0, (entries.size - CONFIRMATION_ROWS).coerceAtLeast(0))
+            val lines =
+                if (entries.size > 1) {
+                    entries.subList(first, minOf(first + CONFIRMATION_ROWS, entries.size)).map { IdePopupText.middleEllipsis(it, columns) }
+                } else {
+                    IdePopupText.lines(message, columns, CONFIRMATION_ROWS + 1)
+                }
+            lines.take(CONFIRMATION_ROWS).forEachIndexed { index, line ->
+                val truncated = index == CONFIRMATION_ROWS - 1 && lines.size > CONFIRMATION_ROWS
+                val label = if (truncated) fitUi(line, bounds.width - 26) + "…" else line
                 ui(
                     IdeTextKind.Dialog,
                     label,
@@ -1648,6 +1658,11 @@ object IdeRenderer {
             }
             val dismiss = IdeRect(bounds.right - 78, bounds.bottom - 26, bounds.right - 10, bounds.bottom - 8)
             val confirm = IdeRect(dismiss.left - 76, dismiss.top, dismiss.left - 8, dismiss.bottom)
+            if (entries.size > CONFIRMATION_ROWS) {
+                val range = "${first + 1}–${first + lines.size} / ${entries.size}   ↑ ↓"
+                val area = IdeRect(bounds.left + 10, confirm.top, confirm.left - 4, confirm.bottom)
+                centeredUi(IdeTextKind.Dialog, fitUi(range, area.width), area.left, area, IdeColors.MUTED, Z_DIALOG_TEXT)
+            }
             val role =
                 when (dialog) {
                     is IdeDialogState.FileConflict -> IdeControlStyle.Danger

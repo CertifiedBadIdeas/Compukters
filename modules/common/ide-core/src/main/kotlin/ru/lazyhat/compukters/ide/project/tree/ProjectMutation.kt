@@ -35,20 +35,29 @@ sealed interface ProjectMutationResult {
     data object ProjectInvalidated : ProjectMutationResult
 }
 
+/** A selected directory already covers its selected descendants. */
+fun Set<ProjectPath>.selectionRoots(): Set<ProjectPath> {
+    val names = mapTo(hashSetOf()) { it.value }
+    return filterTo(linkedSetOf()) { !it.hasAncestorIn(names) }
+}
+
+internal fun ProjectPath.hasAncestorIn(names: Set<String>): Boolean =
+    value.indices.any { value[it] == '/' && value.substring(0, it) in names }
+
 class AdmittedProjectDelete internal constructor(
-    val path: ProjectPath,
+    val paths: Set<ProjectPath>,
     val rootIdentity: ProjectRootIdentity,
     val entries: Int,
     internal val revisions: Map<ProjectPath, FileRevision?>,
 ) {
     internal companion object {
         fun create(
-            path: ProjectPath,
+            paths: Set<ProjectPath>,
             rootIdentity: ProjectRootIdentity,
             revisions: Map<ProjectPath, FileRevision?>,
         ): AdmittedProjectDelete =
             AdmittedProjectDelete(
-                path,
+                Collections.unmodifiableSet(LinkedHashSet(paths)),
                 rootIdentity,
                 revisions.size,
                 Collections.unmodifiableMap(LinkedHashMap(revisions)),

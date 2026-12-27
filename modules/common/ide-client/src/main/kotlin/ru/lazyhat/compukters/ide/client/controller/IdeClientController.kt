@@ -119,6 +119,7 @@ import ru.lazyhat.compukters.ide.project.tree.ProjectFileKind
 import ru.lazyhat.compukters.ide.project.tree.ProjectImport
 import ru.lazyhat.compukters.ide.project.tree.ProjectMutationResult
 import ru.lazyhat.compukters.ide.project.tree.ProjectTree
+import ru.lazyhat.compukters.ide.project.tree.selectionRoots
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage
@@ -614,7 +615,7 @@ class IdeClientController(
             }
 
             is IdeCommand.RequestDelete -> {
-                requestDelete(command.path)
+                requestDelete(command.paths)
             }
 
             is IdeCommand.ConfirmDialog -> {
@@ -2215,14 +2216,30 @@ class IdeClientController(
         }
     }
 
-    private fun requestDelete(path: ProjectPath) {
+    private fun canDelete(paths: Set<ProjectPath>): Boolean {
+        if (state.busy.isNotEmpty()) {
+            publishProblem("Finish the current operation before deleting")
+            return false
+        }
+        val blocked =
+            documents.values.firstOrNull { session ->
+                (session.dirty || session.conflict || session.formatInFlight != null || session.saveInFlight != null) &&
+                    paths.any { session.path.isWithin(it) }
+            }
+        if (blocked == null) return true
+        publishProblem("Save changes in ${blocked.path} before deleting")
+        return false
+    }
+
+    private fun requestDelete(paths: Set<ProjectPath>) {
         val selected = project ?: return
+        if (state.dialog != null || paths.isEmpty() || !canDelete(paths)) return
         val operationId = nextOperationId++
         latestMutationOperation = operationId
         val actionId = nextOperationId++
         val requestGeneration = generation
         state = state.copy(busy = state.busy + IdeBusyOperation.Project)
-        workspace.admitDelete(selected.handle, path).whenComplete { admitted, failure ->
+        workspace.admitDelete(selected.handle, paths.toSet()).whenComplete { admitted, failure ->
             if (failure == null) {
                 enqueue(IdeEvent.DeleteAdmitted(requestGeneration, operationId, actionId, admitted))
             } else {
@@ -2244,23 +2261,20 @@ class IdeClientController(
         if (dialog.actionId != actionId) return
         state = state.copy(dialog = null)
         admittedDelete = null
-        mutate(IdeMutationRequest.Delete(requireProject(), admitted))
+        if (canDelete(admitted.paths)) mutate(IdeMutationRequest.Delete(requireProject(), admitted))
     }
 
     private fun pasteEntries(command: IdeCommand.PasteEntries) {
         val current = tree ?: return
         if (state.busy.isNotEmpty() || state.dialog != null) return publishProblem("Finish the current operation before pasting")
         if (command.sources.isEmpty()) return
-        val selected = command.sources.mapTo(hashSetOf()) { it.value }
         val directory = command.directory
         val entries = current.flatten().associateBy { it.path }
         if (directory != null && entries[directory]?.kind !is ProjectFileKind.Directory) return publishProblem("Folder unavailable")
         val reserved = entries.keys.toMutableSet()
         val transfers = mutableListOf<Pair<ProjectPath, ProjectPath>>()
         val prefix = directory?.let { "${it.value}/" }.orEmpty()
-        for (source in command.sources) {
-            // Moving a selected folder also transfers all of its selected descendants.
-            if (source.value.indices.any { source.value[it] == '/' && source.value.substring(0, it) in selected }) continue
+        for (source in command.sources.selectionRoots()) {
             val entry = entries[source] ?: return publishProblem("Source unavailable: $source")
             if (directory?.isWithin(source) == true) return publishProblem("Cannot paste a folder inside itself")
             if (!command.move && documents.values.any { it.path.isWithin(source) && (it.dirty || it.conflict) }) {
@@ -2989,16 +3003,17 @@ class IdeClientController(
 
     private fun acceptDeleteAdmitted(event: IdeEvent.DeleteAdmitted) {
         if (event.operationId != latestMutationOperation) return
+        state = state.copy(busy = state.busy - IdeBusyOperation.Project)
+        if (!canDelete(event.admitted.paths) || state.dialog != null) {
+            continuePendingSave()
+            return
+        }
         admittedDelete = event.admitted
+        val count = event.admitted.entries
+        val title = if (count == 1) "Delete permanently?" else "Delete $count entries permanently?"
         state =
             state.copy(
-                busy = state.busy - IdeBusyOperation.Project,
-                dialog =
-                    IdeDialogState.Confirmation(
-                        "Delete permanently?",
-                        "Delete ${event.admitted.path.value} and ${event.admitted.entries} admitted entries permanently",
-                        event.actionId,
-                    ),
+                dialog = IdeDialogState.Confirmation(title, event.admitted.paths.joinToString("\n"), event.actionId),
             )
         continuePendingSave()
     }
@@ -3028,7 +3043,7 @@ class IdeClientController(
                     }
 
                     is IdeMutationRequest.Delete -> {
-                        applyDelete(request.admitted.path)
+                        applyDelete(request.admitted.paths)
                     }
 
                     is IdeMutationRequest.CreateText,
@@ -3162,9 +3177,11 @@ class IdeClientController(
         }
     }
 
-    private fun applyDelete(deleted: ProjectPath) {
+    private fun applyDelete(deleted: Set<ProjectPath>) {
+        fun removed(path: ProjectPath) = deleted.any { path.isWithin(it) }
+
         invalidateUsages()
-        documents.values.filter { it.path.isWithin(deleted) }.forEach { active ->
+        documents.values.filter { removed(it.path) }.forEach { active ->
             if (active.dirty) {
                 active.conflict = true
                 publishProblem("Active file was deleted; use Save As to keep local edits")
@@ -3175,11 +3192,9 @@ class IdeClientController(
                 if (wasActive) closeAnalysisFile()
             }
         }
-        if (binary?.path?.isWithin(deleted) == true) binary = null
-        binaryTabs.keys.filter { it.isWithin(deleted) }.forEach {
-            binaryTabs.remove(it)
-            openTabs.remove(it)
-        }
+        if (binary?.path?.let(::removed) == true) binary = null
+        binaryTabs.keys.removeAll(::removed)
+        openTabs.removeAll { removed(it) && it !in documents }
         if (editor == null && binary == null) openTabs.lastOrNull()?.let(::openFile)
     }
 

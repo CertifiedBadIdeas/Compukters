@@ -122,16 +122,15 @@ class ProjectTreeStore(
             importTree(ProjectImport.admit(target, false, entries, limits))
         }
 
-    fun admitDelete(path: ProjectPath): AdmittedProjectDelete =
+    fun admitDelete(path: ProjectPath): AdmittedProjectDelete = admitDelete(setOf(path))
+
+    fun admitDelete(paths: Set<ProjectPath>): AdmittedProjectDelete =
         synchronized(handle.identity) {
-            val tree = scan()
-            if (tree.find(path) == null) throw SecureProjectFileException("project entry does not exist: $path")
-            val revisions =
-                tree
-                    .flatten()
-                    .filter { it.path == path || it.path.value.startsWith("${path.value}/") }
-                    .associateTo(linkedMapOf()) { it.path to it.revision }
-            AdmittedProjectDelete.create(path, handle.identity, revisions)
+            require(paths.isNotEmpty()) { "Select at least one entry to delete" }
+            val roots = paths.selectionRoots()
+            val revisions = scan().selectedRevisions(roots)
+            roots.firstOrNull { it !in revisions }?.let { throw SecureProjectFileException("project entry does not exist: $it") }
+            AdmittedProjectDelete.create(roots, handle.identity, revisions)
         }
 
     fun delete(admitted: AdmittedProjectDelete): ProjectMutationResult =
@@ -144,16 +143,12 @@ class ProjectTreeStore(
                     scan()
                 } catch (_: SecureProjectFileException) {
                     if (handle.isValid()) {
-                        return@synchronized ProjectMutationResult.Conflict(admitted.path)
+                        return@synchronized ProjectMutationResult.Conflict(admitted.paths.first())
                     }
                     return@synchronized ProjectMutationResult.ProjectInvalidated
                 }
-            val currentRevisions =
-                current
-                    .flatten()
-                    .filter { it.path == admitted.path || it.path.value.startsWith("${admitted.path.value}/") }
-                    .associateTo(linkedMapOf()) { it.path to it.revision }
-            val conflict = firstDeleteConflict(admitted.revisions, currentRevisions)
+            val currentRevisions = current.selectedRevisions(admitted.paths)
+            val conflict = firstDeleteConflict(admitted, currentRevisions)
             if (conflict != null) return@synchronized ProjectMutationResult.Conflict(conflict)
 
             admitted.revisions.entries
@@ -364,13 +359,24 @@ private fun ProjectTree.subtreeRevisions(path: ProjectPath): Map<ProjectPath, Fi
         .filter { it.path == path || it.path.value.startsWith("${path.value}/") }
         .associateTo(linkedMapOf()) { it.path to it.revision }
 
+private fun ProjectTree.selectedRevisions(roots: Set<ProjectPath>): Map<ProjectPath, FileRevision?> {
+    val names = roots.mapTo(hashSetOf()) { it.value }
+    return flatten()
+        .filter { it.path in roots || it.path.hasAncestorIn(names) }
+        .associateTo(linkedMapOf()) { it.path to it.revision }
+}
+
 private fun firstDeleteConflict(
-    expected: Map<ProjectPath, FileRevision?>,
+    admitted: AdmittedProjectDelete,
     actual: Map<ProjectPath, FileRevision?>,
 ): ProjectPath? {
+    val expected = admitted.revisions
     expected.forEach { (path, revision) ->
         if (!actual.containsKey(path) || actual[path] != revision) return path
     }
-    if (actual.size != expected.size) return expected.keys.minByOrNull { it.components.size }
+    if (actual.size != expected.size) {
+        val added = actual.keys.first { it !in expected }
+        return admitted.paths.first { added.value.startsWith("${it.value}/") }
+    }
     return null
 }

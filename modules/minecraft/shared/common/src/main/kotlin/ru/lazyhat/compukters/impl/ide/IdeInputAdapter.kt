@@ -111,10 +111,10 @@ data class IdePointerContext(
 )
 
 data class IdeExplorerDragVisual(
-    val source: IdeComputerNode,
+    val label: String,
     val x: Double,
     val y: Double,
-    val destination: ProjectPath?,
+    val destination: IdeExplorerRow?,
 )
 
 class IdeInputAdapter(
@@ -139,7 +139,7 @@ class IdeInputAdapter(
         get() =
             explorerCapture
                 ?.takeIf { it.active }
-                ?.let { IdeExplorerDragVisual(it.source, it.x, it.y, it.destination) }
+                ?.let { IdeExplorerDragVisual(it.label, it.x, it.y, it.destination) }
 
     fun revealTreeRow(
         index: Int,
@@ -316,8 +316,26 @@ class IdeInputAdapter(
         context: IdePointerContext,
     ): Boolean {
         val row = explorerRowAt(x, y, context) as? IdeExplorerRow.ComputerEntry ?: return false
-        explorerCapture = ExplorerCapture(row.node, x, y, modifiers, x, y, active = false, destination = null)
+        explorerCapture =
+            ExplorerCapture(
+                row.node.name,
+                x,
+                y,
+                onClick = { pointerClicked(x, y, modifiers, it) },
+                onDrop = { sink.dispatch(IdeCommand.DropComputerEntry(row.node.path, requireNotNull(it))) },
+            )
         return true
+    }
+
+    internal fun projectPressed(
+        x: Double,
+        y: Double,
+        sources: Set<ProjectPath>,
+        onClick: (IdePointerContext) -> Unit,
+        onDrop: (ProjectPath?) -> Unit,
+    ) {
+        val label = sources.singleOrNull()?.value?.substringAfterLast('/') ?: "${sources.size} entries"
+        explorerCapture = ExplorerCapture(label, x, y, onClick, onDrop, sources)
     }
 
     fun explorerDragged(
@@ -326,13 +344,13 @@ class IdeInputAdapter(
         context: IdePointerContext,
     ): Boolean {
         val capture = explorerCapture ?: return false
-        val active = capture.active || maxOf(kotlin.math.abs(x - capture.pressX), kotlin.math.abs(y - capture.pressY)) >= DRAG_THRESHOLD
+        val active = capture.active || capture.pastThreshold(x, y)
         explorerCapture =
             capture.copy(
                 x = x,
                 y = y,
                 active = active,
-                destination = if (active) projectDirectoryAt(x, y, context) else null,
+                destination = if (active) capture.destinationAt(x, y, context) else null,
             )
         return true
     }
@@ -345,9 +363,12 @@ class IdeInputAdapter(
     ): Boolean {
         val capture = explorerCapture ?: return false
         explorerCapture = null
-        if (!capture.active) return pointerClicked(capture.pressX, capture.pressY, capture.modifiers, context)
-        val destination = projectDirectoryAt(x, y, context) ?: return true
-        sink.dispatch(IdeCommand.DropComputerEntry(capture.source.path, destination))
+        if (!capture.active) {
+            if (!capture.pastThreshold(x, y)) capture.onClick(context)
+            return true
+        }
+        val destination = capture.destinationAt(x, y, context) ?: return true
+        capture.onDrop((destination as? IdeExplorerRow.ProjectEntry)?.entry?.path)
         pointerActivity()
         return true
     }
@@ -373,13 +394,18 @@ class IdeInputAdapter(
         return context.tree.getOrNull(row)?.let(IdeExplorerRow::ProjectEntry)
     }
 
-    private fun projectDirectoryAt(
+    private fun ExplorerCapture.destinationAt(
         x: Double,
         y: Double,
         context: IdePointerContext,
-    ): ProjectPath? {
-        val row = explorerRowAt(x, y, context) as? IdeExplorerRow.ProjectEntry ?: return null
-        return row.entry.path.takeIf { row.entry.kind is ProjectFileKind.Directory }
+    ): IdeExplorerRow? {
+        val row = explorerRowAt(x, y, context)
+        if (row is IdeExplorerRow.ProjectRoot && sources.any { '/' in it.value }) return row
+        if (row !is IdeExplorerRow.ProjectEntry || row.entry.kind !is ProjectFileKind.Directory) return null
+        val path = row.entry.path
+        if (sources.any { it == path || path.value.startsWith("${it.value}/") }) return null
+        if (sources.isNotEmpty() && sources.all { it.value.substringBeforeLast('/', "") == path.value }) return null
+        return row
     }
 
     fun endTextSelection() {
@@ -887,15 +913,22 @@ class IdeInputAdapter(
     }
 
     private data class ExplorerCapture(
-        val source: IdeComputerNode,
+        val label: String,
         val pressX: Double,
         val pressY: Double,
-        val modifiers: Int,
-        val x: Double,
-        val y: Double,
-        val active: Boolean,
-        val destination: ProjectPath?,
-    )
+        val onClick: (IdePointerContext) -> Unit,
+        val onDrop: (ProjectPath?) -> Unit,
+        val sources: Set<ProjectPath> = emptySet(),
+        val x: Double = pressX,
+        val y: Double = pressY,
+        val active: Boolean = false,
+        val destination: IdeExplorerRow? = null,
+    ) {
+        fun pastThreshold(
+            x: Double,
+            y: Double,
+        ): Boolean = maxOf(kotlin.math.abs(x - pressX), kotlin.math.abs(y - pressY)) >= DRAG_THRESHOLD
+    }
 }
 
 class IdeSplitterInteraction(

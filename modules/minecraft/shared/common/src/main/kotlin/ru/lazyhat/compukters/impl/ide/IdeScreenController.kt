@@ -24,6 +24,7 @@ import ru.lazyhat.compukters.ide.client.analysis.IdeSemanticInteraction
 import ru.lazyhat.compukters.ide.client.analysis.IdeVisibleLatencyTrace
 import ru.lazyhat.compukters.ide.client.controller.IdeClientController
 import ru.lazyhat.compukters.ide.client.state.IdeCommand
+import ru.lazyhat.compukters.ide.client.state.IdeDialogState
 import ru.lazyhat.compukters.ide.client.state.IdeEditorInput
 import ru.lazyhat.compukters.ide.client.state.IdeEditorView
 import ru.lazyhat.compukters.ide.client.state.IdePageState
@@ -33,6 +34,7 @@ import ru.lazyhat.compukters.ide.client.target.IdeAttachedTarget
 import ru.lazyhat.compukters.ide.client.target.IdeTargetState
 import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 import ru.lazyhat.compukters.ide.project.tree.ProjectFileKind
+import ru.lazyhat.compukters.ide.project.tree.selectionRoots
 import ru.lazyhat.compukters.impl.ide.target.IdeNamedPeripheral
 import ru.lazyhat.compukters.impl.ide.target.IdePeripheralReference
 import ru.lazyhat.compukters.impl.ide.target.IdeTargetReference
@@ -233,6 +235,7 @@ class IdeScreenController(
     ): Boolean {
         if (sessionClosed || controller.isClosed()) return false
         input.endTextSelection()
+        input.cancelExplorerDrag()
         val viewport = viewport()
         val uiEvent = event.map(viewport)
         if (explorerMenu != null) {
@@ -421,15 +424,35 @@ class IdeScreenController(
                     treeSelection.extend(path, pointerContext.explorer, range, additive)
                     return true
                 }
-                treeSelection.select(path)
-                if (row is IdeExplorerRow.ProjectRoot) {
+                if (path == null) {
+                    treeSelection.select(null)
                     projectExpanded = !projectExpanded
-                } else if (row is IdeExplorerRow.ProjectEntry && row.expanded != null) {
-                    if (!collapsed.add(row.entry.path)) collapsed.remove(row.entry.path)
-                } else if (path != null) {
-                    controller.dispatch(IdeCommand.OpenFile(path))
-                    if (doubleClick) focusArea = IdeFocusArea.Editor
+                    return true
                 }
+                val workspace = (state.page as? IdePageState.Workspace)?.value ?: return true
+                treeSelection.context(path)
+                val sources = treeSelection.paths.selectionRoots()
+                input.projectPressed(
+                    uiEvent.x(),
+                    uiEvent.y(),
+                    sources,
+                    onClick = { context ->
+                        val pressed = input.explorerRowAt(uiEvent.x(), uiEvent.y(), context)
+                        if ((pressed as? IdeExplorerRow.ProjectEntry)?.entry?.path != path) return@projectPressed
+                        treeSelection.select(path)
+                        if (row.expanded != null) {
+                            if (!collapsed.add(path)) collapsed.remove(path)
+                        } else {
+                            controller.dispatch(IdeCommand.OpenFile(path))
+                            if (doubleClick) focusArea = IdeFocusArea.Editor
+                        }
+                    },
+                    onDrop = { directory ->
+                        projectExpanded = true
+                        if (directory != null) collapsed.remove(directory)
+                        controller.dispatch(IdeCommand.PasteEntries(sources, directory, workspace.tree, move = true))
+                    },
+                )
                 return true
             }
         }
@@ -540,9 +563,13 @@ class IdeScreenController(
             return true
         }
         val viewport = viewport()
-        if (!viewport.supported) return true
+        if (!viewport.supported) {
+            input.cancelExplorerDrag()
+            return true
+        }
         val uiEvent = event.map(viewport)
         synchronizeQuickOpen()
+        if (overlays.active || controller.viewState().dialog != null) input.cancelExplorerDrag()
         if (terminalOverlay.release()) return true
         if (scrollbarInteraction.release()) return true
         if (overlays.release()) return true
@@ -574,6 +601,23 @@ class IdeScreenController(
     private val scrollbarInteraction = IdeScrollbarInteraction()
     private var scrollbarDocument: Pair<ru.lazyhat.compukters.ide.client.state.IdeEditorSource, Long>? = null
 
+    private var confirmationId: Long? = null
+    private var confirmationFirstRow = 0
+
+    private fun confirmationRow(
+        dialog: IdeDialogState?,
+        delta: Int = 0,
+    ): Int {
+        val confirmation = dialog as? IdeDialogState.Confirmation ?: return 0
+        if (confirmationId != confirmation.actionId) {
+            confirmationId = confirmation.actionId
+            confirmationFirstRow = 0
+        }
+        val maximum = (confirmation.lines.size - IdeRenderer.CONFIRMATION_ROWS).coerceAtLeast(0)
+        confirmationFirstRow = (confirmationFirstRow + delta).coerceIn(0, maximum)
+        return confirmationFirstRow
+    }
+
     fun mouseScrolled(
         mouseX: Double,
         mouseY: Double,
@@ -589,7 +633,10 @@ class IdeScreenController(
         val geometry = geometry()
         synchronizeQuickOpen()
         if (overlays.scroll(uiMouseX, uiMouseY, scrollX, scrollY, geometry.panel)) return true
-        if (controller.viewState().dialog != null) return true
+        controller.viewState().dialog?.let {
+            confirmationRow(it, -scrollY.compareTo(0.0))
+            return true
+        }
         if ((controller.viewState().page as? IdePageState.Workspace)?.value?.git?.menu != null) {
             return input.scroll(uiMouseX, uiMouseY, scrollX, scrollY, pointerContext(geometry))
         }
@@ -668,6 +715,8 @@ class IdeScreenController(
     }
 
     private fun routeKey(event: IdeKeyInput): Boolean {
+        if (event.key == IdeKeyCode.ESCAPE && input.cancelExplorerDrag()) return true
+        if (input.explorerDragActive) return true
         if (
             event.key == IdeKeyCode.LEFT_CONTROL || event.key == IdeKeyCode.RIGHT_CONTROL ||
             event.modifiers and IdeModifier.CONTROL != 0
@@ -677,7 +726,23 @@ class IdeScreenController(
         if (!viewport().supported) return event.key != IdeKeyCode.ESCAPE
         synchronizeQuickOpen()
         if (overlays.key(event, geometry().panel)) return true
-        if (controller.viewState().dialog != null) return input.keyPressed(event, focusState())
+        controller.viewState().dialog?.let { dialog ->
+            if (dialog is IdeDialogState.Confirmation && dialog.lines.size > IdeRenderer.CONFIRMATION_ROWS) {
+                val delta =
+                    when (event.key) {
+                        IdeKeyCode.UP -> -1
+                        IdeKeyCode.DOWN -> 1
+                        IdeKeyCode.PAGE_UP -> -IdeRenderer.CONFIRMATION_ROWS
+                        IdeKeyCode.PAGE_DOWN -> IdeRenderer.CONFIRMATION_ROWS
+                        else -> 0
+                    }
+                if (delta != 0) {
+                    confirmationRow(dialog, delta)
+                    return true
+                }
+            }
+            return input.keyPressed(event, focusState())
+        }
         if ((controller.viewState().page as? IdePageState.Workspace)?.value?.git?.menu != null) {
             val handled = input.keyPressed(event, focusState())
             if ((controller.viewState().page as? IdePageState.Workspace)?.value?.git?.menu == null) focusArea = IdeFocusArea.Editor
@@ -801,7 +866,6 @@ class IdeScreenController(
             }
             return true
         }
-        if (event.key == IdeKeyCode.ESCAPE && input.cancelExplorerDrag()) return true
         if (splitters.captured) return true
         if (focusArea == IdeFocusArea.Terminal && terminalOverlay.keyPressed(event, host.clipboard) { host.clipboard = it }) {
             return true
@@ -1009,7 +1073,10 @@ class IdeScreenController(
         val workspace = (state.page as? IdePageState.Workspace)?.value
         val rows = explorerRows(workspace)
         val treeFirstRow = input.clampTree(rows.size, geometry.tree?.height ?: 0)
-        if (overlays.active || state.dialog != null || geometry.tree == null || workspace?.git?.visible != false) explorerMenu = null
+        if (overlays.active || state.dialog != null || geometry.tree == null || workspace?.git?.visible != false) {
+            explorerMenu = null
+            input.cancelExplorerDrag()
+        }
         val analysis = (workspace?.editor as? IdeEditorView.Text)?.analysis as? IdeAnalysisState.Active
         val editor = workspace?.editor as? IdeEditorView.Text
         if (overlays.active || state.dialog != null || projectSwitcherOpen || focusArea != IdeFocusArea.Editor) resources.dismiss()
@@ -1025,6 +1092,7 @@ class IdeScreenController(
                 resources = resources.view(editor),
                 blockLookup = resourceLookup,
                 prompt = prompt.state,
+                confirmationFirstRow = confirmationRow(state.dialog),
                 hoverScroll = hoverViewport.scroll,
                 hoverControlDown = controlDown,
                 hoverDocumentation = hoverViewport.documentation,
@@ -1546,6 +1614,7 @@ class IdeScreenController(
         if (explorerGeneration != generation || explorerProject != workspace?.project?.directoryName) {
             explorerGeneration = generation
             explorerProject = workspace?.project?.directoryName
+            input.cancelExplorerDrag()
             treeSelection.reset()
             explorerMenu = null
             collapsed.clear()
@@ -1641,7 +1710,7 @@ class IdeScreenController(
         ) {
             return
         }
-        if (treeSelection.paths.size > 1 && action != IdeHitAction.CopyEntries && action != IdeHitAction.CutEntries) return
+        if (treeSelection.paths.size > 1 && action !in setOf(IdeHitAction.CopyEntries, IdeHitAction.CutEntries, IdeHitAction.Delete)) return
         val path = selectedTreePath
         val entry = path?.let { key -> workspace.tree.flatten().firstOrNull { it.path == key } ?: return }
         val directory = entry?.kind is ProjectFileKind.Directory
@@ -1674,7 +1743,7 @@ class IdeScreenController(
             }
 
             IdeHitAction.Delete -> {
-                if (path != null) controller.dispatch(IdeCommand.RequestDelete(path))
+                if (path != null) controller.dispatch(IdeCommand.RequestDelete(treeSelection.paths.toSet()))
             }
 
             IdeHitAction.RefreshComputer -> {

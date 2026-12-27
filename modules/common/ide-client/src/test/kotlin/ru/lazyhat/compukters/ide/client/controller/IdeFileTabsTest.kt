@@ -35,6 +35,55 @@ import kotlin.test.assertTrue
 
 class IdeFileTabsTest {
     @Test
+    fun `one confirmation owns the entire selection and cancellation invalidates its id`() {
+        val f = fixture()
+        try {
+            openOther(f)
+            val delete = IdeCommand.RequestDelete(setOf(MAIN, OTHER))
+            f.controller.dispatch(delete)
+            f.controller.tick()
+            val first = assertIs<IdeDialogState.Confirmation>(f.controller.viewState().dialog)
+            assertEquals(listOf(MAIN.value, OTHER.value), first.message.lines())
+            f.controller.dispatch(IdeCommand.CancelDialog)
+            f.controller.dispatch(delete)
+            f.controller.tick()
+            val current = assertIs<IdeDialogState.Confirmation>(f.controller.viewState().dialog)
+            f.controller.dispatch(IdeCommand.ConfirmDialog(first.actionId))
+            f.controller.tick()
+            assertEquals(current, f.controller.viewState().dialog)
+            assertEquals(2, f.workspaceView().openFiles.size)
+            f.controller.dispatch(IdeCommand.ConfirmDialog(current.actionId))
+            repeat(3) { f.controller.tick() }
+            assertTrue(f.workspaceView().openFiles.isEmpty())
+            assertNull(f.workspaceView().activeFile)
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
+    fun `a dirty background descendant blocks deleting the entire group`() {
+        val f = fixture()
+        try {
+            openOther(f)
+            f.controller.dispatch(IdeCommand.SelectFileTab(MAIN))
+            f.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("draft")))
+            f.controller.dispatch(IdeCommand.SelectFileTab(OTHER))
+            val roots = setOf(ProjectPath.file("src"), ProjectPath.file("compukter.toml"))
+            f.controller.dispatch(IdeCommand.RequestDelete(roots))
+            f.controller.tick()
+            assertNull(f.controller.viewState().dialog)
+            assertTrue(MAIN.value in requireNotNull(f.workspaceView().status).message)
+            val tabs = f.workspaceView().openFiles
+            assertTrue(tabs.first().dirty)
+            val root = f.workspace.descriptor.handle.canonicalPath
+            assertTrue(roots.all { root.resolve(it.value).toFile().exists() })
+        } finally {
+            f.controller.close()
+        }
+    }
+
+    @Test
     fun `second save follows the requested tab even after switching away`() {
         val f = fixture()
         try {

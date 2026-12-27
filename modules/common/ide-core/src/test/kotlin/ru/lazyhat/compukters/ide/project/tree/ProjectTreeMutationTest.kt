@@ -37,6 +37,33 @@ import kotlin.test.assertTrue
 
 class ProjectTreeMutationTest {
     @Test
+    fun `group delete checks every root before removing any file and counts descendants once`() =
+        withProject { project ->
+            val store = ProjectTreeStore(project.handle)
+            val root = project.handle.canonicalPath
+            val note = ProjectPath.file("note.txt")
+            val folder = ProjectPath.file("src")
+            val main = ProjectPath.file("src/main.kt")
+            root.resolve(note.value).writeText("keep")
+            val paths = linkedSetOf(note, main, folder)
+            val admitted = store.admitDelete(paths)
+            assertEquals(setOf(note, folder), admitted.paths)
+            assertEquals(3, admitted.entries)
+            root.resolve("src/late.kt").writeText("new")
+            assertEquals(ProjectMutationResult.Conflict(folder), store.delete(admitted))
+            assertEquals("keep", root.resolve(note.value).readText())
+            assertTrue(root.resolve(main.value).exists())
+            val next = store.admitDelete(paths)
+            root.resolve(main.value).writeText("changed")
+            assertEquals(ProjectMutationResult.Conflict(main), store.delete(next))
+            assertTrue(root.resolve(note.value).exists())
+            assertIs<ProjectMutationResult.Changed>(store.delete(store.admitDelete(paths)))
+            assertFalse(root.resolve(note.value).exists())
+            assertFalse(root.resolve(folder.value).exists())
+            assertTrue(root.resolve("compukter.toml").exists())
+        }
+
+    @Test
     fun `create rename and confirmed recursive delete stay inside the project`() =
         withProject { project ->
             val store = ProjectTreeStore(project.handle, ProjectLimits())

@@ -60,6 +60,117 @@ import kotlin.test.assertTrue
 
 class IdeScreenControllerTest {
     @Test
+    fun `dragging a selection moves it to a folder or root without opening the pressed file`() {
+        Fixture().use { f ->
+            f.openMain()
+            val ui = f.ui
+            val folder = ProjectPath.file("out")
+            f.controller.dispatch(IdeCommand.CreateDirectory(folder))
+            f.awaitTree(folder)
+            val other = ProjectPath.file("src/other.kt")
+            f.controller.dispatch(IdeCommand.CreateText(other))
+            f.awaitTree(other)
+            for (name in listOf("main.kt", "other.kt")) {
+                val pointer = f.treePointer(name, IdeModifier.CONTROL)
+                assertTrue(ui.mouseClicked(pointer, false))
+                ui.mouseReleased(pointer)
+            }
+            val source = f.treePointer("other.kt")
+            val destination = f.treePointer("▾ out")
+            assertTrue(ui.mouseClicked(source, false))
+            assertTrue(ui.mouseDragged(destination))
+            val model = ui.frame(0, 0).model
+            assertTrue(model.text.any { it.kind == IdeTextKind.DragGhost && it.value == "2 entries" })
+            assertTrue(model.fills.any { it.kind == IdeFillKind.DropTarget })
+            assertTrue(ui.mouseReleased(destination))
+            f.awaitTree(ProjectPath.file("out/other.kt"))
+            f.awaitTree(ProjectPath.file("out/main.kt"))
+            f.awaitFile(ProjectPath.file("out/main.kt"))
+            val root = f.treePointer("▾ Project · demo")
+            assertTrue(ui.mouseClicked(f.treePointer("other.kt"), false))
+            assertTrue(ui.mouseDragged(root))
+            assertTrue(ui.mouseReleased(root))
+            f.awaitTree(ProjectPath.file("other.kt"))
+            val view = (f.controller.viewState().page as IdePageState.Workspace).value
+            assertEquals(ProjectPath.file("out/main.kt"), view.activeFile)
+            assertTrue(view.tree.flatten().none { it.path == other })
+        }
+    }
+
+    @Test
+    fun `cancel and invalid drag targets leave the folder expanded and the project unchanged`() {
+        Fixture().use { f ->
+            f.openMain()
+            val ui = f.ui
+            val child = ProjectPath.file("src/nested")
+            f.controller.dispatch(IdeCommand.CreateDirectory(child))
+            f.awaitTree(child)
+            val folder = f.treePointer("▾ src")
+            val nested = f.treePointer("▾ nested")
+            assertTrue(ui.mouseClicked(folder, false))
+            assertTrue(ui.mouseReleased(nested))
+            assertEquals(nested, f.treePointer("▾ nested"))
+            assertTrue(ui.mouseClicked(folder, false))
+            assertTrue(ui.mouseDragged(nested))
+            val model = ui.frame(0, 0).model
+            assertTrue(model.fills.none { it.kind == IdeFillKind.DropTarget })
+            assertTrue(ui.mouseReleased(nested))
+            val file = f.treePointer("main.kt")
+            assertTrue(ui.mouseClicked(file, false))
+            assertTrue(ui.mouseDragged(nested))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            ui.mouseReleased(nested)
+            val state = f.controller.viewState()
+            assertTrue(state.busy.isEmpty())
+            val view = (state.page as IdePageState.Workspace).value
+            assertTrue(view.tree.flatten().any { it.path.value == "src/main.kt" })
+            assertTrue(view.tree.flatten().none { it.path.value == "src/nested/main.kt" })
+        }
+    }
+
+    @Test
+    fun `delete range previews every path with wheel and keyboard before a single confirmation`() {
+        Fixture().use { f ->
+            f.openMain()
+            val ui = f.ui
+            for (index in 1..8) {
+                val path = ProjectPath.file("src/file$index.kt")
+                f.controller.dispatch(IdeCommand.CreateText(path))
+                f.awaitTree(path)
+            }
+            for ((file, modifier) in listOf("file1.kt" to IdeModifier.CONTROL, "file8.kt" to IdeModifier.SHIFT)) {
+                val pointer = f.treePointer(file, modifier)
+                assertTrue(ui.mouseClicked(pointer, false))
+                ui.mouseReleased(pointer)
+            }
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.DELETE)))
+            f.awaitConfirmation()
+
+            fun labels(): List<String> {
+                val model = ui.frame(0, 0).model
+                return model.text.filter { it.kind == IdeTextKind.Dialog }.map { it.value }
+            }
+            assertTrue("src/file1.kt" in labels())
+            assertFalse("src/file8.kt" in labels())
+            assertTrue(ui.mouseScrolled(100.0, 100.0, 0.0, -1.0))
+            assertTrue("src/file7.kt" in labels())
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.PAGE_DOWN)))
+            assertTrue("src/file8.kt" in labels())
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            val pointer = f.treePointer("file4.kt").copy(mouseButton = 1)
+            assertTrue(ui.mouseClicked(pointer, false))
+            f.click(IdeHitAction.Delete)
+            f.awaitConfirmation()
+            assertTrue("src/file1.kt" in labels())
+            f.click(IdeHitAction.Confirm)
+            f.awaitRemoval(ProjectPath.file("src/file8.kt"))
+            val view = (f.controller.viewState().page as IdePageState.Workspace).value
+            assertTrue(view.tree.flatten().none { it.path.value.startsWith("src/file") })
+            assertEquals(ProjectPath.file("src/main.kt"), view.activeFile)
+        }
+    }
+
+    @Test
     fun `tree shortcuts and menu copy a group and move only on paste without touching text clipboard`() {
         Fixture().use { fixture ->
             fixture.openMain()
@@ -88,7 +199,8 @@ class IdeScreenControllerTest {
             val menu = ui.frame(0, 0).model
             val group = menu.hitTargets.filter { it.enabled }
             assertTrue(group.any { it.action == IdeHitAction.CopyEntries })
-            assertTrue(group.none { it.action == IdeHitAction.Delete || it.action == IdeHitAction.Rename })
+            assertTrue(group.any { it.action == IdeHitAction.Delete })
+            assertTrue(group.none { it.action == IdeHitAction.Rename })
             fixture.click(IdeHitAction.CopyEntries)
             click("▾ Project · demo", button = 1)
             fixture.click(IdeHitAction.PasteEntries)
@@ -132,7 +244,9 @@ class IdeScreenControllerTest {
                 val row = rows().single { it.value.endsWith(name) }
                 val x = viewport.toMinecraftX(row.x + 2.0)
                 val y = viewport.toMinecraftY(row.y + 2.0)
-                assertTrue(ui.mouseClicked(IdePointerInput(x, y, button, 0), false))
+                val pointer = IdePointerInput(x, y, button, 0)
+                assertTrue(ui.mouseClicked(pointer, false))
+                ui.mouseReleased(pointer)
             }
 
             assertTrue(rows().any { it.value.endsWith("main.kt") })
@@ -1393,6 +1507,22 @@ class IdeScreenControllerTest {
             }
             assertTrue(controller.viewState().page is IdePageState.Start)
         }
+
+        fun treePointer(
+            label: String,
+            modifiers: Int = 0,
+        ): IdePointerInput {
+            val model = ui.frame(0, 0).model
+            val row = model.text.single { it.kind == IdeTextKind.TreeRow && it.value.trim() == label }
+            val viewport = host.viewport()
+            return IdePointerInput(viewport.toMinecraftX(row.x + 2.0), viewport.toMinecraftY(row.y + 2.0), 0, modifiers)
+        }
+
+        fun awaitRemoval(path: ProjectPath) =
+            await {
+                val view = (controller.viewState().page as IdePageState.Workspace).value
+                view.tree.flatten().none { it.path == path }
+            }
 
         fun openMain() {
             controller.dispatch(IdeCommand.CreateProject("demo"))

@@ -166,8 +166,10 @@ sealed interface IdeCommand {
     ) : IdeCommand
 
     data class RequestDelete(
-        val path: ProjectPath,
-    ) : IdeCommand
+        val paths: Set<ProjectPath>,
+    ) : IdeCommand {
+        constructor(path: ProjectPath) : this(setOf(path))
+    }
 
     data class ConfirmDialog(
         val actionId: Long,

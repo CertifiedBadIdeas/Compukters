@@ -2648,8 +2648,8 @@ internal class ControlledWorkspace(
 
     override fun admitDelete(
         project: ProjectHandle,
-        path: ProjectPath,
-    ): CompletableFuture<AdmittedProjectDelete> = completeCall { ProjectTreeStore(descriptor.handle).admitDelete(path) }
+        paths: Set<ProjectPath>,
+    ): CompletableFuture<AdmittedProjectDelete> = completeCall { ProjectTreeStore(descriptor.handle).admitDelete(paths) }
 
     fun completeSave() {
         val request = saveRequests.last()
