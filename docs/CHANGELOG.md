@@ -13,6 +13,16 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Store up to 18 drones in a stationary Drone Dock. Open it like a chest or
+  move whole drones through hoppers. Each drone takes one slot. Hover over
+  a stored drone to see its computer ID. Its VM hibernates while stored.
+  Files, equipment, cargo and XP follow it when you launch it again in the same world.
+- Guest core 13.11.23 adds `DroneDock.named("bay-01")`. Use `status().idAt(1)`
+  through `idAt(18)` to select a drone for `launch(id)`, or `launch()` for the
+  first occupied slot. Fly a drone to the block above the dock before calling
+  `recover(id)` or `recover()`. Recovery takes the first free slot. Keep the
+  shared exit clear for takeoff and retry `BUSY` after the checkpoint finishes.
+
 - Guest core 13.11.22 adds `Messages.resolve` and `MessageClient.resolve` to remember
   a service on a particular network interface. Pass the resulting `MessageTarget`
   to `send` or `request` across changes of IP or service binding. Use

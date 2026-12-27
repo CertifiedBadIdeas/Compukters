@@ -942,6 +942,21 @@ val generateRedstoneConformanceArtifact = tasks.register<Test>("generateRedstone
     systemProperty("compukter.vm.redstoneArtifact", redstoneConformanceArtifact.get().asFile.absolutePath)
 }
 
+val droneDockArtifact = layout.buildDirectory.file("generated/conformance/drone-dock.cpkt")
+val generateDroneDockConformanceArtifact = tasks.register<Test>("generateDroneDockConformanceArtifact") {
+    description = "Compiles the deterministic drone dock program for GameTest conformance."
+    group = "verification"
+    dependsOn(tasks.jar)
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("*drone dock program lowers deterministically for GameTest*")
+    inputs.file(workerJar)
+    outputs.file(droneDockArtifact)
+    systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
+    systemProperty("compukter.vm.droneDockArtifact", droneDockArtifact.get().asFile.absolutePath)
+}
+
 val redstonePortArtifact = layout.buildDirectory.file("generated/conformance/redstone-port.cpkt")
 val generateRedstonePortConformanceArtifact = tasks.register<Test>("generateRedstonePortConformanceArtifact") {
     description = "Compiles the deterministic remote redstone program for GameTest conformance."

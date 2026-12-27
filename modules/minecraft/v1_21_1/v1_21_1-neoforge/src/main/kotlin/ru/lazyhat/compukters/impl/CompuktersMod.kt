@@ -63,6 +63,8 @@ class CompuktersMod(
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.network.WireInstall::click)
         NeoForge.EVENT_BUS.addListener(ru.lazyhat.compukters.impl.network.WireInstall::useTool)
         DisplayPeripheralIntegration.register()
+        ru.lazyhat.compukters.minecraft.computer.DroneDockIntegration
+            .register()
         ru.lazyhat.compukters.minecraft.redstone.RedstonePortIntegration
             .register()
         ru.lazyhat.compukters.minecraft.peripheral.PeripheralNetworkAccess.install(

@@ -43,6 +43,7 @@ abstract class ComputerHousingBlockEntity internal constructor(
     identity: ComputerIdentityStorage,
     filesystemContextSource: ComputerFileSystemContextSource?,
 ) : BlockEntity(type, position, blockState) {
+    internal var enteringDock = false
     internal var computer = ComputerRuntime(this, carrierFactory, identity, filesystemContextSource)
         private set
 

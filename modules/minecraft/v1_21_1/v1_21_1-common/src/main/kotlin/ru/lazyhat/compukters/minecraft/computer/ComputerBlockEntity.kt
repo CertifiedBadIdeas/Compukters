@@ -53,6 +53,13 @@ open class ComputerBlockEntity internal constructor(
         (level as? net.minecraft.server.level.ServerLevel)?.neighborChanged(blockPos.relative(direction), blockState.block, blockPos)
     }
 
+    internal fun loadDroneState(
+        registries: HolderLookup.Provider,
+        data: CompoundTag,
+    ) {
+        loadAdditional(data, registries)
+    }
+
     override fun loadAdditional(
         tag: CompoundTag,
         registries: HolderLookup.Provider,

@@ -1,4 +1,5 @@
 {
+  "block.compukters.drone_dock": "Drone Dock",
   "block.compukters.drone": "Drone",
   "container.compukters.drone": "Cargo",
   "container.compukters.modules": "Modules",

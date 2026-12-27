@@ -1,0 +1,25 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "compukters:block/drone_dock"
+      }
+    },
+    {
+      "when": {
+        "occupied": "false"
+      },
+      "apply": {
+        "model": "compukters:block/drone_dock_empty"
+      }
+    },
+    {
+      "when": {
+        "occupied": "true"
+      },
+      "apply": {
+        "model": "compukters:block/drone_dock_full"
+      }
+    }
+  ]
+}

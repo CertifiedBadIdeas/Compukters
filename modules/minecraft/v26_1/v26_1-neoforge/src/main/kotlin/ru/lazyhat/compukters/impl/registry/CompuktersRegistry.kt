@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.impl.registry
 
+import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.BlockItem
@@ -25,6 +26,7 @@ import net.minecraft.world.item.CreativeModeTab
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntityType
+import net.minecraft.world.level.block.state.BlockState
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.neoforge.registries.DeferredBlock
 import net.neoforged.neoforge.registries.DeferredHolder
@@ -40,6 +42,8 @@ import ru.lazyhat.compukters.impl.terminal.TerminalNetwork
 import ru.lazyhat.compukters.minecraft.computer.ComputerAddonCreativeItems
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.computer.DroneBlock
+import ru.lazyhat.compukters.minecraft.computer.DroneDockBlock
+import ru.lazyhat.compukters.minecraft.computer.DroneDockBlockEntity
 import ru.lazyhat.compukters.minecraft.computer.ManipulatorItem
 import ru.lazyhat.compukters.minecraft.display.DisplayBlock
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
@@ -83,7 +87,21 @@ object CompuktersRegistry {
         )
 
     val MANIPULATOR = items.registerItem("manipulator", ::ManipulatorItem, UnaryOperator { props -> props.stacksTo(1) })
-    val DRONE_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(DRONE)
+    val DRONE_DOCK: DeferredBlock<DroneDockBlock> =
+        blocks.registerBlock(
+            "drone_dock",
+            { properties -> DroneDockBlock(properties, ::createDock) },
+            UnaryOperator { properties -> properties.strength(3.0f) },
+        )
+    val DRONE_DOCK_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(DRONE_DOCK)
+    val DRONE_ITEM: DeferredItem<BlockItem> =
+        items.registerItem(
+            "drone",
+            { props -> BlockItem(DRONE.get(), props) },
+            UnaryOperator { props ->
+                props.stacksTo(1).useBlockDescriptionPrefix()
+            },
+        )
     val COMPUTER_ITEM: DeferredItem<BlockItem> = items.registerSimpleBlockItem(COMPUTER)
 
     val DISPLAY: DeferredBlock<DisplayBlock> =
@@ -145,6 +163,7 @@ object CompuktersRegistry {
                     .displayItems { _, output ->
                         output.accept(COMPUTER_ITEM.get())
                         output.accept(DRONE_ITEM.get())
+                        output.accept(DRONE_DOCK_ITEM.get())
                         output.accept(MANIPULATOR.get())
                         output.accept(DISPLAY_ITEM.get())
                         output.accept(REDSTONE_PORT_ITEM.get())
@@ -165,6 +184,14 @@ object CompuktersRegistry {
                 BlockEntityType(::NeoForgeComputerBlockEntity, false, COMPUTER.get(), DRONE.get())
             },
         )
+
+    val DRONE_DOCK_BLOCK_ENTITY: DeferredHolder<BlockEntityType<*>, BlockEntityType<DroneDockBlockEntity>> =
+        blockEntities.register("drone_dock", Supplier { BlockEntityType(::createDock, false, DRONE_DOCK.get()) })
+
+    private fun createDock(
+        position: BlockPos,
+        state: BlockState,
+    ): DroneDockBlockEntity = DroneDockBlockEntity(DRONE_DOCK_BLOCK_ENTITY.get(), position, state, DRONE.get() as DroneBlock)
 
     val DISPLAY_BLOCK_ENTITY: DeferredHolder<BlockEntityType<*>, BlockEntityType<NeoForgeDisplayBlockEntity>> =
         blockEntities.register(

@@ -19,9 +19,13 @@
 package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.core.HolderLookup
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.util.ProblemReporter
 import net.minecraft.world.ContainerHelper
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.storage.TagValueInput
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
@@ -68,10 +72,17 @@ open class ComputerBlockEntity internal constructor(
     ) {
         val world = level
         val drone = state.block as? DroneBlock
-        if (world is net.minecraft.server.level.ServerLevel && drone != null) {
+        if (!enteringDock && world is net.minecraft.server.level.ServerLevel && drone != null) {
             computer.cargo?.let { drone.dropCargo(world, pos, it) }
         }
         super.preRemoveSideEffects(pos, state)
+    }
+
+    internal fun loadDroneState(
+        registries: HolderLookup.Provider,
+        data: CompoundTag,
+    ) {
+        loadAdditional(TagValueInput.create(ProblemReporter.DISCARDING, registries, data))
     }
 
     override fun loadAdditional(input: ValueInput) {

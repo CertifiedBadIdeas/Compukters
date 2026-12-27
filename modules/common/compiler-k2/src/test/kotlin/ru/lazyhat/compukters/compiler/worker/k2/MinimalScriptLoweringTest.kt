@@ -3855,6 +3855,36 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `drone dock program lowers deterministically for GameTest`() =
+        withAdapter { adapter ->
+            val source =
+                """
+                import compukter.drone.DroneDock
+
+                fun main() {
+                    val dock = DroneDock.named("bay-01")
+                    val status = dock.status()
+                    val outside = status.outsideId
+                    if (outside != null) {
+                        dock.recover(outside).getOrThrow()
+                    } else {
+                        require(status.exitClear)
+                        dock.launch().getOrThrow()
+                    }
+                    dock.close()
+                }
+                """.trimIndent()
+            val first = adapter.compile(request(source))
+            val artifact = assertNotNull(first.artifact, first.diagnostics.joinToString()).toByteArray()
+            val second = adapter.compile(request(source))
+            assertContentEquals(artifact, assertNotNull(second.artifact).toByteArray())
+            assertTrue(first.diagnostics.none { it.severity.name == "ERROR" }, first.diagnostics.toString())
+            System.getProperty("compukter.vm.droneDockArtifact")?.let { output ->
+                Path.of(output).also { it.parent.createDirectories() }.writeBytes(artifact)
+            }
+        }
+
+    @Test
     fun `redstone port program lowers deterministically for GameTest`() =
         withAdapter { adapter ->
             val source =

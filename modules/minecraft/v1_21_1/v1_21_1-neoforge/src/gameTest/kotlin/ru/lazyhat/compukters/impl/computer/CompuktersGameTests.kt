@@ -38,6 +38,10 @@ object CompuktersGameTests {
     fun peripheralTransfer(helper: GameTestHelper) = PeripheralTransferGameTestScenario.run(helper)
 
     @JvmStatic
+    @GameTest(batch = "drone_dock", template = EMPTY_TEMPLATE, templateNamespace = "compukters", timeoutTicks = TIMEOUT_TICKS)
+    fun droneDock(helper: GameTestHelper) = DroneDockGameTestScenario.run(helper)
+
+    @JvmStatic
     @GameTest(batch = "drone_cargo", template = EMPTY_TEMPLATE, templateNamespace = "compukters", timeoutTicks = TIMEOUT_TICKS)
     fun droneCargo(helper: GameTestHelper) = DroneCargoGameTestScenario.run(helper)
 

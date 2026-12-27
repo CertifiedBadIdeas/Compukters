@@ -1,4 +1,5 @@
 {
+  "block.compukters.drone_dock": "Док для дронов",
   "block.compukters.drone": "Дрон",
   "container.compukters.drone": "Груз",
   "container.compukters.modules": "Модули",

@@ -1,0 +1,15 @@
+{
+  "model": {
+    "type": "minecraft:composite",
+    "models": [
+      {
+        "type": "minecraft:model",
+        "model": "compukters:block/drone_dock"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "compukters:block/drone_dock_empty"
+      }
+    ]
+  }
+}

@@ -33,6 +33,7 @@ object CanonicalTrustedIntrinsics {
     val redstone = PlatformCapabilityId("compukter", "redstone", 1)
     val sound = PlatformCapabilityId("compukter", "sound", 1)
     val display = PlatformCapabilityId("compukters", "display", 1)
+    val droneDock = PlatformCapabilityId("compukters", "drone-dock", 1)
     val redstonePort = PlatformCapabilityId("compukters", "redstone-port", 1)
     val peripheral = PlatformCapabilityId("compukters", "peripheral", 1)
     val blockProbe = PlatformCapabilityId("compukters", "block-probe", 1)
@@ -53,6 +54,7 @@ object CanonicalTrustedIntrinsics {
             compiler,
             redstone,
             redstonePort,
+            droneDock,
             sound,
             display,
             peripheral,
@@ -431,6 +433,15 @@ object CanonicalTrustedIntrinsics {
             }
 
             capability("compukter", "core", "compukter.commands", "CommandBindings.submit", "fun(ByteArray):ByteArray", commands, 0u, true)
+
+            listOf(
+                Triple("status", "fun(Int):String", 0u),
+                Triple("launch", "fun(Int,String):Int", 1u),
+                Triple("recover", "fun(Int,String):Int", 2u),
+                Triple("close", "fun(Int):Unit", 3u),
+            ).forEach { (name, signature, operation) ->
+                capability("compukter", "core", "compukter.drone", "DockBindings.$name", signature, droneDock, operation, true)
+            }
 
             listOf(
                 Triple("count", "fun(Int):Int", 0u),

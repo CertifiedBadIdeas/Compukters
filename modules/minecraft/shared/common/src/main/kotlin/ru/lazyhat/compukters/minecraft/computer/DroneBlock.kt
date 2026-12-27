@@ -10,6 +10,9 @@ import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Containers
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockBehaviour
@@ -31,6 +34,20 @@ class DroneBlock(
 
     init {
         registerDefaultState(defaultBlockState().setValue(MANIPULATOR, false))
+    }
+
+    override fun setPlacedBy(
+        level: Level,
+        pos: BlockPos,
+        state: BlockState,
+        placer: LivingEntity?,
+        stack: ItemStack,
+    ) {
+        super.setPlacedBy(level, pos, state, placer, stack)
+        if (level is ServerLevel) {
+            val body = level.getBlockEntity(pos) as? ComputerBlockEntity ?: return
+            DroneItemState.restore(level, body, stack)
+        }
     }
 
     internal fun dropCargo(
