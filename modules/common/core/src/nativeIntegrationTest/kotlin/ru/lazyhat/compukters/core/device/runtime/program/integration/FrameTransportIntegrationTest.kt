@@ -193,6 +193,27 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `radio recovers a missing receipt and a lost command after a long interruption`(
+        @TempDir temp: Path,
+    ) {
+        var baseline = 0L
+        var interrupted = 0L
+        runNetworkPair(temp, false, List(2) { "radio-recovery" }, wireless = true) { tick, network, machines ->
+            // The warm-up exchange leaves a cached binding. Move the receiver
+            // just after the next data frame, before its receipt can travel.
+            if (tick <= 220L) {
+                baseline = network.status().delivered
+            } else if (interrupted == 0L && network.status().delivered > baseline) {
+                interrupted = tick
+                network.moveRadios(mapOf(machines[1] to RadioPosition(1, 1000, 0, 0)))
+            } else if (interrupted != 0L && tick == interrupted + 150L) {
+                network.moveRadios(mapOf(machines[1] to RadioPosition(1, 16, 0, 0)))
+            }
+        }
+        check(interrupted != 0L)
+    }
+
+    @Test
     fun `radio dispatch drains discovery and confirms distinct follow-up commands without duplicates`(
         @TempDir temp: Path,
     ) {

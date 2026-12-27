@@ -31,6 +31,7 @@ private class Delivery(
     val token: Int,
     val sequence: Int,
     val start: Long,
+    val expires: Long,
     val submitted: Long,
     val packet: ByteArray,
     val wantsReply: Boolean,
@@ -70,6 +71,7 @@ internal class Receipt(
     val sequence: Int,
     private val start: Int,
     val ticket: Int,
+    private val lifetime: Int,
 ) {
     private var response: ByteArray? = null
     var nextPacket: Receipt? = null
@@ -93,11 +95,11 @@ internal class Receipt(
     fun cachedReply(): ByteArray? = response
 
     fun deadline(now: Long, other: Long): Long {
-        val end = now + Lan.LIFETIME - (now.toInt() - start)
+        val end = now + lifetime - (now.toInt() - start)
         return if (other < 0L || end < other) end else other
     }
 
-    fun expired(now: Int): Boolean = now - start >= Lan.LIFETIME
+    fun expired(now: Int): Boolean = now - start >= lifetime
 
     fun matches(p: Ipv4Packet, target: Int, id: Int, stamp: Int): Boolean =
         peer == p.peer && ip == p.source && token == target && sequence == id && start == stamp
@@ -240,7 +242,7 @@ internal class ReliableMessages(
         val now = Network.tick
         for (d in old.outgoing) {
             if (net.mac != old.net.mac || net.address != old.net.address ||
-                now < d.start || now >= d.start + Lan.LIFETIME) {
+                now < d.start || now >= d.expires) {
                 d.answer(false)
             } else {
                 d.probing = true
@@ -253,8 +255,10 @@ internal class ReliableMessages(
         old.bytes = 0
     }
 
-    private fun checkLifetime(start: Long, now: Long) {
-        if (start > now || now - start >= Lan.LIFETIME) throw IOException("Expired message")
+    private fun deadline(start: Long, now: Long, kind: Int): Long {
+        val end = start + Lan.lifetime(net.nic, Lan.isRequest(kind))
+        if (start > now || now >= end) throw IOException("Expired message")
+        return end
     }
 
     private fun validate(b: ByteArray, generationOffset: Int) {
@@ -273,7 +277,7 @@ internal class ReliableMessages(
         if (length !in 1..65 || extra > 65 || b.size - offset - length - extra !in 0..4050) throw IOException("Invalid message")
         validate(b, NetProtocol.HEADER)
         val now = Network.tick
-        checkLifetime(NetProtocol.longValue(b), now)
+        deadline(NetProtocol.longValue(b), now, Wire.get16(b, 11))
         val name = CharArray(length)
         for (i in 0 until length) name[i] = b[offset + i].toInt().toChar()
         val key = String(name, 0, length)
@@ -310,7 +314,7 @@ internal class ReliableMessages(
         val kind = Wire.get16(b, 11)
         // A cold lookup consumes the original delivery window.
         val now = Network.tick
-        checkLifetime(start, now)
+        val end = deadline(start, now, kind)
         val body = ByteArray(size)
         b.copyInto(body, 16, offset, b.size)
         sequence++
@@ -318,7 +322,7 @@ internal class ReliableMessages(
         Wire.put32(body, 8, sequence)
         Wire.put32(body, 12, start.toInt())
         val packet = Ipv4.encode(net.address, ip, 253, 1, body)
-        outgoing.add(Delivery(pid, request, peer, ip, target, sequence, start, now, packet, Lan.isRequest(kind)))
+        outgoing.add(Delivery(pid, request, peer, ip, target, sequence, start, end, now, packet, Lan.isRequest(kind)))
         bytes += packet.size
     }
 
@@ -363,14 +367,14 @@ internal class ReliableMessages(
             val d: Delivery = outgoing[i]
             // Skip pending retries only within the original delivery window.
             // A clock rollback must still take the expiry path below.
-            if (scan >= d.start && scan < d.due && scan < d.start + Lan.LIFETIME) {
+            if (scan >= d.start && scan < d.due && scan < d.expires) {
                 i++
                 continue
             }
             val now = Network.tick
             if (Process.status(d.pid) != -1) {
                 remove(i)
-            } else if (now < d.start || now >= d.start + Lan.LIFETIME) {
+            } else if (now < d.start || now >= d.expires) {
                 if (d.sent && !d.admitted) cache.feedback(d.peer, d.ip, d.token, d.submitted, now, false)
                 d.answer(false)
                 remove(i)
@@ -379,15 +383,23 @@ internal class ReliableMessages(
             } else {
                 // Yield to inbound frames and IPC between transmissions.
                 var retry = now + 12L + (d.sequence and 7)
-                if (d.wantsReply && net.nic != 2 && !d.probing) {
+                val radioCommand = net.nic == 2 && !d.wantsReply
+                val wiredRequest = net.nic != 2 && d.wantsReply && !d.probing
+                if (radioCommand || wiredRequest) {
                     // After a lost receipt spread retries from synchronized callers.
                     val sender = (net.mac xor (net.mac ushr 32)).toInt()
                     val jitter = (sender * 1640531527 + d.sequence + d.retries * 1103515245) ushr 28
-                    retry = now + (if (d.retries == 0) 12L else 28L) + jitter
+                    // Do not fill the shared channel with duplicates while a
+                    // busy peer drains earlier commands and their receipts.
+                    val delay = if (d.wantsReply) {
+                        if (d.retries == 0) 12L else 28L
+                    } else {
+                        if (d.retries == 0) 24L else 48L
+                    }
+                    retry = now + delay + jitter
                     d.retries++
                 }
-                val end = d.start + Lan.LIFETIME
-                d.due = if (retry < end) retry else end
+                d.due = if (retry < d.expires) retry else d.expires
                 net.checkLink()
                 if (d.probing) {
                     transmit(d.peer, Ipv4.encode(net.address, d.ip, 253, 1, d.probe(generation)), false)
@@ -419,7 +431,7 @@ internal class ReliableMessages(
             val key = if (ticket != 0) ticket else Lan.token(Process.pid, c.handle)
             val payload = Lan.frame(kind, key, data)
             if (!c.socket.enqueue(Datagram(p.source, Lan.PORT, payload, p.peer))) return false
-            val receipt = Receipt(p.peer, p.source, token, id, stamp, ticket)
+            val receipt = Receipt(p.peer, p.source, token, id, stamp, ticket, Lan.lifetime(net.nic, ticket != 0))
             val table = index ?: ReceiptIndex()
             if (index == null) receipts = table
             table.add(receipt, now)
@@ -445,12 +457,12 @@ internal class ReliableMessages(
         val stamp = Wire.get32(b, 12)
         val now = Network.tick
         val age = now.toInt() - stamp
-        if (age < 0 || age >= Lan.LIFETIME) return
+        if (age < 0 || age >= Lan.lifetime(net.nic, Lan.isRequest(kind))) return
         if (Lan.isReply(kind) || (kind == Lan.ACCEPTED && b.size == 16) || (kind == Lan.RETRY && b.size == 24)) {
             for (i in 0 until outgoing.size) {
                 val d: Delivery = outgoing[i]
                 if (d.peer != p.peer || d.ip != p.source || d.token != token ||
-                    d.sequence != id || d.start.toInt() != stamp) continue
+                    d.sequence != id || d.start.toInt() != stamp || now >= d.expires) continue
                 if (Lan.isReply(kind) && d.wantsReply && d.sent) {
                     cache.feedback(d.peer, d.ip, d.token, d.submitted, now, true)
                     val data = ByteArray(b.size - 16)
@@ -479,6 +491,7 @@ internal class ReliableMessages(
         if (!probe && kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) return
         val receipt = receipts?.find(p, token, id, stamp)
         if (receipt != null) {
+            if (receipt.expired(now.toInt())) return
             val cached = receipt.cachedReply()
             if (cached == null) respond(p, Lan.ACCEPTED, 16) else transmit(p.peer, cached, true)
             return

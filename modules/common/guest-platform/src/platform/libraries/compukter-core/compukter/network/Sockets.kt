@@ -243,15 +243,16 @@ public class Sockets {
                 val oldest = active[0]
                 val elapsed = Network.tick - oldest.start
                 if (elapsed < 0L) throw IOException("Network clock changed")
+                val timeout = Lan.lifetime(nic, Lan.isRequest(oldest.command.kind)) + 16
                 var remaining = 0
-                if (elapsed >= Lan.LIFETIME + 16) {
-                    remaining = -1
-                } else if (active.size == Lan.RESOLVE_LIMIT || results.size == commands.size) {
+                if (elapsed >= timeout || active.size == Lan.RESOLVE_LIMIT || results.size == commands.size) {
                     try {
-                        remaining = Network.awaitMessage(Lan.LIFETIME + 16 - elapsed.toInt(), pid)
+                        // A result already in the mailbox wins even when this
+                        // process did not get a turn until after its deadline.
+                        remaining = Network.awaitMessage(if (elapsed >= timeout) 0 else timeout - elapsed.toInt(), pid)
                     } catch (interrupted: IOException) {
                         // An older command expiring during unload must not cancel newer ones.
-                        generation = rejoin(nic, active[active.size - 1].start, generation, interrupted)
+                        generation = rejoin(nic, active[active.size - 1], generation, interrupted)
                         continue
                     }
                 }
@@ -305,11 +306,12 @@ public class Sockets {
 
     // Checkpoint settlement interrupts the native wait. Rejoin the same IPC
     // operation only once per new connection, never resubmit.
-    private fun rejoin(nic: Int, start: Long, generation: Long, interrupted: IOException): Long {
+    private fun rejoin(nic: Int, call: LanCall, generation: Long, interrupted: IOException): Long {
         if (Process.isStopping) throw interrupted
         val current = Network.generation(nic)
-        val elapsed = Network.tick - start
-        if (current == 0L || current == generation || elapsed < 0L || elapsed >= Lan.LIFETIME) throw interrupted
+        val elapsed = Network.tick - call.start
+        val lifetime = Lan.lifetime(nic, Lan.isRequest(call.command.kind))
+        if (current == 0L || current == generation || elapsed < 0L || elapsed >= lifetime) throw interrupted
         return current
     }
 

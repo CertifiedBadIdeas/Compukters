@@ -231,7 +231,10 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         }
     }
 
-    /** Wait for queue admission. An unconfirmed command may already have run. */
+    /**
+     * Wait for queue admission for up to 256 link ticks on radio or 128 on cable.
+     * An unconfirmed command may already have run.
+     */
     public fun send(target: String, text: String) { deliver(target, Lan.TEXT, encodeUtf8(text, "message")) }
     public fun send(target: String, bytes: ByteArray) { deliver(target, Lan.BYTES, bytes) }
 
@@ -275,7 +278,10 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
 public object Messages {
     private fun client(): MessageClient = MessageClient(Sockets(), Network.defaultInterface())
     public fun open(service: String): MessageChannel = client().open(service)
-    /** Wait for queue admission. An unconfirmed command may already have run. */
+    /**
+     * Wait for queue admission for up to 256 link ticks on radio or 128 on cable.
+     * An unconfirmed command may already have run.
+     */
     public fun send(target: String, text: String) { client().send(target, text) }
     public fun send(target: String, bytes: ByteArray) { client().send(target, bytes) }
     /**

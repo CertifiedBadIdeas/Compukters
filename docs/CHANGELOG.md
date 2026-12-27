@@ -23,7 +23,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   keeps its turn for the next tick.
 - UDP sockets stay open when a busy network drops an ARP reply. A real link change
   or an expired address lease still invalidates the bindings.
-- Guest core 13.11.20 adds `Messages.request` and `MessageClient.request` for text and
+- Guest core 13.11.21 adds `Messages.request` and `MessageClient.request` for text and
   binary commands that need an application response. Check `message.isRequest` and call
   `message.reply` once. The daemon keeps the answer until the request expires, even
   after the channel closes. Short replies share the available cache space.
@@ -70,7 +70,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   2,400 ticks from discovery. Change announcements still invalidate cached names immediately.
   After an unconfirmed delivery times out, the next call can look up the service again.
 - `Messages.send` now waits for the remote service queue to accept
-  text or bytes. Retries reuse one command identity. If confirmation is lost, the command
+  text or bytes. Radio commands retry less often under load and allow 256 link ticks
+  for delivery, including discovery. Wired commands and application requests keep
+  the 128-tick limit. Retries reuse one command identity. If confirmation is lost, the command
   may already have run. After sender hibernation the daemon asks the original peer
   about the command before resending. The original deadline still applies. Update
   both daemons and rebuild clients together.

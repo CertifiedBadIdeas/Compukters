@@ -13697,6 +13697,50 @@ class MinimalScriptLoweringTest {
                             check(Process.status(daemon) == 0)
                         }
                         """.trimIndent(),
+                    "netd-radio-recovery" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.*
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            Network.tuneRadio(7)
+                            val id = Network.mac(2).toInt()
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd2.conf"), "static 10.0.0." + id + "/24")
+                            Messages.setName("node-" + id)
+                            val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            check(daemon > 0)
+                            while (Ipc.lookup("system.netd") != daemon) {
+                                check(Process.status(daemon) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            if (id == 1) {
+                                Tasks.sleepTicks(90)
+                                Messages.send("node-2/jobs", "warm")
+                                while (Network.tick < 220L) Tasks.sleepTicks(1)
+                                val results = Messages.sendAll(listOf(
+                                    LanCommand.text("node-2/jobs", "first"),
+                                    LanCommand.text("node-2/jobs", "second")
+                                ))
+                                check(results.size == 2)
+                                for (result in results) result.getOrThrow()
+                            } else {
+                                val jobs = Messages.open("jobs")
+                                check(jobs.receive(200)!!.text() == "warm")
+                                check(jobs.receive(200)!!.text() == "first")
+                                check(jobs.receive(300)!!.text() == "second")
+                                check(jobs.receive(90) == null)
+                                jobs.close()
+                            }
+                            check(Process.terminate(daemon))
+                            while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(daemon) == 0)
+                        }
+                        """.trimIndent(),
                     "netd-radio-window" to
                         """
                         import compukter.concurrent.Tasks

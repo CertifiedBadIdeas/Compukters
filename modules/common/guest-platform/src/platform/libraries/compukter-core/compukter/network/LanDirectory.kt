@@ -49,6 +49,10 @@ internal object Lan {
     val FIND_MANY: Int get() = 21
     val FIND_MANY_LIMIT: Int get() = 8
     val LIFETIME: Int get() = 128
+    // A radio command can outlive a burst of discovery and return traffic.
+    // The sender, admission check and duplicate receipts share one deadline.
+    fun lifetime(nic: Int, request: Boolean): Int = if (nic == 2 && !request) 256 else LIFETIME
+
     // Each pending caller counts, even when two lookups share a name.
     val RESOLVE_LIMIT: Int get() = 8
 
