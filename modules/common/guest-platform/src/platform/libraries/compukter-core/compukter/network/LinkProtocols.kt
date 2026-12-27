@@ -279,6 +279,12 @@ internal class LinkProtocols {
         return first
     }
 
+    private fun progressReceivers(net: IpStack) {
+        for (c in clients) {
+            if (c.waiting && c.outbound == null) progress(net, c)
+        }
+    }
+
     fun progressLink(net: IpStack, batch: ArrayList<ByteArray>) {
         var i = 0
         while (i < clients.size) {
@@ -286,12 +292,15 @@ internal class LinkProtocols {
         }
         val lan = directory!!
         if (net.nic == 2) {
-            // Processing eight discovery frames can take longer than the IPC
-            // allowance on a slow host. Always make progress on input, then
-            // leave time for the current and next batch of local socket calls.
-            val yieldAt = if (clients.size == 0) -1L else Network.tick + 16L
+            // Leave room in the 64-tick IPC grace period for local work.
+            // Keep draining discovery replies between timer checks: ending
+            // the turn early also advances retries for still-queued replies.
+            val yieldAt = if (clients.size == 0) -1L else Network.tick + 48L
             for (i in 0 until 8) {
-                if (i > 0 && yieldAt >= 0L && Network.tick >= yieldAt) break
+                if (i > 0 && yieldAt >= 0L) {
+                    if (Network.tick >= yieldAt) break
+                    if (i == 4) progressReceivers(net)
+                }
                 if (Process.isStopping || !net.pump(0, false)) break
                 lan.receive()
             }
@@ -300,9 +309,7 @@ internal class LinkProtocols {
         dispatch(net, batch)
         if (net.nic == 2) {
             // Outgoing probes and retries may suspend until radio emission.
-            for (c in clients) {
-                if (c.waiting && c.outbound == null) progress(net, c)
-            }
+            progressReceivers(net)
             lan.resolver.progress()
         }
         lan.delivery.progress()
