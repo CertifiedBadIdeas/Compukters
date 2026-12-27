@@ -31,11 +31,8 @@ private class Lookup(val key: String, val transaction: Int, val start: Long) {
     var sendAt = -1L
     var shared = false
     private var observed = 0
-    var first: LanHost? = null
-    var peer = 0L
-    var record = ""
-    var ambiguous = false
-    var stale = false
+    var sent = false
+    var hostFound = false
 
     // A bit for each tick in this lookup. Never accept unsolicited records.
     fun join(stamp: Int) {
@@ -72,13 +69,14 @@ private class Contact(
     val end: Long,
     val interval: Int,
     val waiting: Boolean,
-    var next: Long,
+    val start: Long,
 ) {
+    var next = start
     val service = key.substringAfter('/')
     var sent = false
 }
 
-/** Per-link positive cache. Keep one candidate and an ambiguity bit per lookup. */
+/** Resolve a name on the first usable reply. Only unanswered lookups need another probe. */
 internal class LanResolver(private val control: UdpSocket, private val net: IpStack) {
     val cache = LanCache()
     private val pending = ArrayList<Lookup>()
@@ -130,6 +128,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         if (group) query.join(id)
         val kind = if (group) Lan.GROUP_FIND else Lan.FIND
         control.send(-1, Lan.PORT, Lan.frame(kind, id, encodeUtf8(query.key, "LAN")))
+        if (!group) query.sent = true
     }
 
     // A fast dispatcher refills the command window one name at a time.
@@ -207,15 +206,8 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         enqueue(Lookup(key, sequence, now), now)
     }
 
-    // A qualified radio probe can reach the daemon before the application
-    // opens its service. The hostname still counts for duplicate detection,
-    // but no binding exists yet for a registration to invalidate.
-    private fun awaitingService(query: Lookup): Boolean =
-        net.nic == 2 && query.first?.services?.size == 0 && !query.key.endsWith("/")
-
     fun changed(peer: Long) {
-        // A newly published duplicate can invalidate even another host's entry.
-        cache.clear()
+        cache.invalidate(peer)
         if (net.nic == 2) {
             val until = Network.tick + 16L
             if (until > batchAfter) batchAfter = until
@@ -225,7 +217,6 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             i--
             val query = pending[i]
             if (query.callers.size == 0) pending.removeAt(i)
-            else if (query.first != null && query.peer == peer && !awaitingService(query)) query.stale = true
         }
     }
 
@@ -255,42 +246,29 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                 return
             }
         }
-        for (query in pending) {
-            if (query.ambiguous || query.stale) continue
+        for (i in 0 until pending.size) {
+            val query = pending[i]
             if (group) {
                 if (key != query.key || !query.heard(transaction)) continue
-            } else if (query.transaction != transaction) continue
+            } else if (query.transaction != transaction || !query.sent) continue
             val host = Lan.parse(d.source, text) ?: return
             val service = query.key.substringAfter('/')
             val qualified = query.key != service
             if (qualified && host.name != query.key.substringBefore('/')) return
             if (host.services.size > 1 || (host.services.size == 0 && !qualified)) return
             if (host.services.size == 1 && host.services[0].name != service) return
-            val record = d.source.toString() + " " + text
-            val first = query.first
-            if (first == null || (query.peer == d.peer && first.address == d.source &&
-                host.services.size == 1 && awaitingService(query))) {
-                query.first = host
-                query.peer = d.peer
-                query.record = record
-            } else if (query.peer != d.peer) query.ambiguous = true
-            else if (query.record != record) query.stale = true
+            // A namesake without the service can diagnose a miss, but must
+            // never mask a later match, including one from another peer.
+            if (host.services.size == 0 && service.isNotEmpty()) {
+                query.hostFound = true
+                return
+            }
+            pending.removeAt(i)
+            val bytes = encodeUtf8(d.source.toString() + " " + text, "LAN")
+            val token = if (host.services.size == 0) 0 else host.services[0].bindingId()
+            cache.remember(query.key, bytes, d.peer, d.source, token, Network.tick)
+            for (caller in query.callers) caller.resolved(bytes, d.peer, d.source, token)
             return
-        }
-    }
-
-    private fun finish(query: Lookup) {
-        val qualified = query.key.indexOf('/') >= 0
-        val match = query.first
-        if (query.stale) query.fail("LAN changed, retry resolution")
-        else if (query.ambiguous) query.fail(if (qualified) "Ambiguous computer name" else "Ambiguous service")
-        else if (match == null) query.fail(if (qualified) "Computer not found" else "Service not found")
-        else if (match.services.size == 0 && query.key.substringAfter('/').isNotEmpty()) query.fail("Service not found")
-        else {
-            val bytes = encodeUtf8(query.record, "LAN")
-            val token = if (match.services.size == 0) 0 else match.services[0].bindingId()
-            cache.remember(query.key, bytes, query.peer, match.address, token, Network.tick)
-            for (caller in query.callers) caller.resolved(bytes, query.peer, match.address, token)
         }
     }
 
@@ -303,8 +281,10 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             val c = contacts[i]
             if (now >= c.end) {
                 contacts.removeAt(i)
-                if (c.waiting) c.request.answer(NetProtocol.TIMEOUT, ByteArray(0))
-                else c.request.answer(NetProtocol.ERROR, encodeUtf8("Service not found", "LAN"))
+                if (c.waiting) {
+                    if (c.sent) cache.contactMissed(c.key, c.start, now)
+                    c.request.answer(NetProtocol.TIMEOUT, ByteArray(0))
+                } else c.request.answer(NetProtocol.ERROR, encodeUtf8("Service not found", "LAN"))
                 continue
             }
             if (now >= c.next && (next == null || c.next < next.next)) next = c
@@ -333,7 +313,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         var next: Lookup? = null
         // Probes and replies compete for radio airtime. Allow
         // queued probes more time, keeping 32 ticks of the command lifetime
-        // for data and confirmation. Uncontended rounds still take 16 each.
+        // for data and confirmation. Retry only if no binding matched.
         val queueLimit = if (net.nic == 2) Lan.LIFETIME - 32 else 64
         var i = 0
         while (i < pending.size) {
@@ -342,11 +322,10 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             // Shared discoveries still use a fixed 32-tick observation mask.
             val direct = !query.shared
             val overdue = direct && now >= query.start + queueLimit
-            if (overdue && (!query.second || query.sendAt >= 0L)) query.stale = true
             if (now >= query.end && (!direct || query.sendAt < 0L || overdue)) {
-                if (!query.second && !query.ambiguous && !query.stale && (direct || now < query.start + 32L)) {
+                if (!query.second && !overdue && (direct || now < query.start + 32L)) {
                     query.second = true
-                    if (query.contended && query.first == null && now >= batchAfter && now < query.start + 48L) {
+                    if (query.contended && !query.hostFound && now >= batchAfter && now < query.start + 48L) {
                         // Radios calling the same host can saturate its receive
                         // queue. Spread the second probe after the first burst
                         // and keep listening on our own transaction throughout.
@@ -358,17 +337,17 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                         query.end += 16L
                     }
                 } else if (now < batchAfter && query.second && !query.registrationProbe &&
-                    !query.ambiguous && !query.stale && now + 16L <= query.start + queueLimit &&
-                    (query.first == null || awaitingService(query))) {
+                    now + 16L <= query.start + queueLimit) {
                     // Both probes can precede registration during radio startup.
-                    // Give a miss one last round, retaining any observed peer
-                    // and the original deadline. No command has been sent yet.
+                    // Give a miss one last chance within the command deadline.
                     query.registrationProbe = true
                     query.sendAt = now
                     query.end = now + 16L
                 } else {
                     pending.removeAt(i)
-                    finish(query)
+                    if (overdue && (!query.second || query.sendAt >= 0L)) query.fail("LAN changed, retry resolution")
+                    else if (!query.hostFound && query.key.indexOf('/') >= 0) query.fail("Computer not found")
+                    else query.fail("Service not found")
                     continue
                 }
             }
@@ -422,6 +401,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         }
         try {
             control.send(-1, Lan.PORT, packet)
+            for (q in queries) q.sent = true
         } catch (failure: IOException) {
             // As for FIND, each lookup retains its own retry and timeout.
         }

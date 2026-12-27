@@ -160,8 +160,8 @@ class FrameTransportIntegrationTest {
     fun `two clients share a lookup and positive hits expire without change announcements`(
         @TempDir temp: Path,
     ) {
-        // Cold lookup and one refresh, each with two query and reply pairs.
-        runNetworkPair(temp, false, listOf("cache", "cache"), expectedFrames = 8L)
+        // Cold lookup and one refresh, each with one query and one reply.
+        runNetworkPair(temp, false, listOf("cache", "cache"), expectedFrames = 4L)
     }
 
     @Test
@@ -228,6 +228,31 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `radio scans keep namesakes separate and respect the requested window`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, List(3) { "radio-scan" }, wireless = true)
+    }
+
+    @Test
+    fun `a cold radio request completes on the first service reply and the next reuses it`(
+        @TempDir temp: Path,
+    ) {
+        var baseline = 0L
+        var cold = 0L
+        var warm = 0L
+        runNetworkPair(temp, false, List(2) { "radio-first" }, wireless = true) { tick, network, _ ->
+            val delivered = network.status().delivered
+            if (tick <= 100L) baseline = delivered
+            if (tick == 150L) cold = delivered - baseline
+            if (tick in 151L..166L) warm = delivered - baseline - cold
+        }
+        // Only the first request needs a discovery probe and its reply.
+        check(warm > 0)
+        assertEquals(warm + 2, cold)
+    }
+
+    @Test
     fun `radio clients accept late direct lookup replies from a busy dispatcher`(
         @TempDir temp: Path,
     ) {
@@ -255,7 +280,7 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
-    fun `cold find separates overlapping keys and rejects a duplicate host missing the service`(
+    fun `cold find separates overlapping keys and skips a namesake missing the service`(
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, List(35) { "mixed" })
@@ -324,14 +349,14 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
-    fun `batch results isolate missing ambiguous and invalid targets while preserving unrelated mail`(
+    fun `batch results isolate missing and invalid targets from namesakes while preserving unrelated mail`(
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, List(4) { "batch-errors" })
     }
 
     @Test
-    fun `radio batch discovery rejects malformed probes and a duplicate answering only the second round`(
+    fun `radio batch discovery rejects malformed probes and selects the matching service without retrying`(
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, List(4) { "batch-errors" }, wireless = true)

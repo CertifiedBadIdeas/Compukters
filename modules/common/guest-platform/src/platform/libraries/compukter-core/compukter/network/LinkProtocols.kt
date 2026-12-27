@@ -125,7 +125,7 @@ internal class LinkProtocols {
             return
         }
         if (op == NetProtocol.DISCOVER) {
-            directory!!.discover(pid, id)
+            directory!!.discover(pid, id, if (port == 0) 20 else port)
             return
         }
         if (op == NetProtocol.BIND) {

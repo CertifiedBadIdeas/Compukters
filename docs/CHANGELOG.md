@@ -13,6 +13,13 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 13.11.25 selects the first matching LAN reply on a cache miss.
+  A computer without the requested service cannot win a lookup for `station/door`.
+  Names can repeat. Use `Messages.resolve` once and keep the resulting `MessageTarget`
+  to continue addressing the same peer. An unconfirmed command stays with its original peer.
+  `Messages.discover(timeout = 20)` and `MessageClient.discover` collect distinct computers
+  in one scan. Choose a window of 1–65,535 link ticks. Rebuild clients and update `netd`.
+
 - Store up to 18 drones in a stationary Drone Dock. Open it like a chest or
   move whole drones through hoppers. Each drone takes one slot. Hover over
   a stored drone to see its computer ID. Its VM hibernates while stored.
@@ -36,7 +43,6 @@ headings so this page has one stable URL that can be shared outside the reposito
   a service on a particular network interface. Pass the resulting `MessageTarget`
   to `send` or `request` across changes of IP or service binding. Use
   `awaitContact(target, timeout, interval)` for a fresh reachability check.
-  Name-based calls retain their usual discovery and duplicate-name checks.
 
 - Fixed radio communication between Sable constructions and with computers on
   the ground. Antennas follow the position and rotation of their construction.
@@ -82,7 +88,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   Radios stagger their first service announcements during simultaneous startup.
   A direct lookup can still reach a service while its announcement is pending.
   One discovery frame on cable or radio can look up the same service on up to
-  eight computers. Each name keeps its own result and duplicate check. Radios
+  eight computers. Each name keeps its own result. Radios
   use individual probes during startup and while service announcements are
   arriving. On a settled channel, concurrent lookups can wait up to three
   ticks to share a probe, or six for names requested ahead of time.
@@ -102,7 +108,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   waiting for a worker to wake. Concurrent links keep independent workers.
 - `netd` caches up to 256 LAN destinations per link for an initial 200 ticks.
   A delivery confirmation or reply extends the service entry for 1,200 ticks, up to
-  2,400 ticks from discovery. Change announcements still invalidate cached names immediately.
+  2,400 ticks from discovery. Change announcements invalidate that peer’s entries.
   After an unconfirmed delivery times out, the next call can look up the service again.
 - `Messages.send` now waits for the remote service queue to accept
   text or bytes. Radio commands retry less often under load and allow 256 link ticks

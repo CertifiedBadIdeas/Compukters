@@ -34,6 +34,7 @@ internal object NetProtocol {
     val INFO: Int get() = 5
     val ERROR: Int get() = 6
     val TIMEOUT: Int get() = 7
+    // The port field carries the scan window in link ticks. Zero selects the default.
     val DISCOVER: Int get() = 8
     val RENAMED: Int get() = 9
     val ECHO: Int get() = 10
@@ -338,7 +339,7 @@ public class Sockets {
             val id = sequence
             val request = NetProtocol.packet(op, id, handle, port, ip, payload)
             NetProtocol.route(request, nic)
-            var remaining = if (op == NetProtocol.RECEIVE) port + 64 else 128
+            var remaining = if (op == NetProtocol.RECEIVE || op == NetProtocol.DISCOVER) port + 64 else 128
             if (op == NetProtocol.RESOLVE && port > 0) {
                 NetProtocol.putLong(request, Network.tick + ip)
                 remaining = ip + 16

@@ -12780,12 +12780,7 @@ class MinimalScriptLoweringTest {
                 if (!mixed || id % 2 == 0) {
                     check(Messages.resolveHost("station") == 0x0a000000 + station)
                 } else {
-                    try {
-                        Messages.send("twin/jobs", "wrong")
-                        error("selected a duplicate host")
-                    } catch (expected: IOException) {
-                        check(expected.message == "Ambiguous computer name")
-                    }
+                    check(Messages.resolve("twin/jobs").service == "jobs")
                 }
             }
             check(Process.terminate(daemon))
@@ -12898,7 +12893,7 @@ class MinimalScriptLoweringTest {
             val id = Network.mac(nic).toInt()
             if ($mixed && id == 4) {
                 // A second computer with the same hostname but no service.
-                // Lose its first reply. The second round must still detect it.
+                // A hostname alone cannot satisfy the qualified lookup.
                 val stack = IpStack(nic)
                 stack.configure(0x0a000004, 24, 0, 0)
                 val control = stack.bind(5353)
@@ -12981,7 +12976,7 @@ class MinimalScriptLoweringTest {
                     } else continue
                     if (duplicate == 0) check(missing < 2)
                     duplicate++
-                    if (duplicate % 2 == 0) {
+                    if (duplicate == 1) {
                         val found = ByteArray(17)
                         data.copyInto(found, 0, 0, 3)
                         found[3] = 11
@@ -12993,7 +12988,7 @@ class MinimalScriptLoweringTest {
                 check(verified)
                 check(packedDuplicate)
                 check(missing == 2)
-                check(duplicate >= 2)
+                check(duplicate == 1)
                 if (nic == 2) check(late == 3)
                 return
             }
@@ -13047,7 +13042,7 @@ class MinimalScriptLoweringTest {
                     // must probe it before the current lookups finish.
                     val duplicate = 8
                     for (i in 2 until duplicate) commands.add(LanCommand.text("missing/jobs", "never"))
-                    commands.add(LanCommand.text("duplicate/jobs", "never"))
+                    commands.add(LanCommand.text("duplicate/jobs", "selected"))
                     commands.add(LanCommand.text("bad/name/jobs", "never"))
                     commands.add(LanCommand.bytes("node-2/jobs", ByteArray(4051)))
                     data[0] = 0
@@ -13055,7 +13050,7 @@ class MinimalScriptLoweringTest {
                     check(results.size == duplicate + 3)
                     check(results[0].isSuccess && results[1].isSuccess)
                     for (i in 2 until duplicate) check(results[i].exceptionOrNull()?.message == "Computer not found")
-                    check(results[duplicate].exceptionOrNull()?.message == "Ambiguous computer name")
+                    check(results[duplicate].isSuccess)
                     check(results[duplicate + 1].isFailure && results[duplicate + 2].isFailure)
                     check(sockets.receiveMessage(false)!!.text() == "unrelated")
                     // With an 11-byte name, 4048 bytes fill a 4092-byte IPC
@@ -13116,7 +13111,7 @@ class MinimalScriptLoweringTest {
                         check(exact.size == 4048 && exact[4047].toInt() == 42)
                         check(large.size == 4050 && large[4049].toInt() == 43)
                         check(jobs.receive(300)!!.text() == "after")
-                    }
+                    } else check(jobs.receive(300)!!.text() == "selected")
                     check(jobs.receive(250) == null)
                 } else {
                     val job = jobs.receive(1300)!!
@@ -13794,7 +13789,10 @@ class MinimalScriptLoweringTest {
                                 check(!Messages.awaitContact(base, 30))
                                 while (Network.tick < 280L) Tasks.sleepTicks(1)
                                 check(!Messages.awaitContact(base, 24))
+                                val missed = Network.tick
                                 check(runCatching { Messages.send(base, "wrong") }.isFailure)
+                                // Re-probe the pinned MAC before committing to a full delivery timeout.
+                                check(Network.tick - missed < 64L)
                                 check(Messages.awaitContact(base, timeout = 400, interval = 3))
                                 check(Messages.request(base, "flyby").text() == "back")
                                 while (Network.tick < 810L) Tasks.sleepTicks(1)
@@ -13822,6 +13820,59 @@ class MinimalScriptLoweringTest {
                                 val decoy = Messages.open("landing-yard")
                                 check(decoy.receive(640) == null)
                                 decoy.close()
+                            }
+                            """,
+                        ),
+                    "netd-radio-scan" to
+                        radioClient(
+                            """
+                            if (id == 1) {
+                                while (Network.tick < 80L) Tasks.sleepTicks(1)
+                                val client = MessageClient(Sockets(), 2)
+                                for (invalid in listOf(0, 65536)) {
+                                    try {
+                                        client.discover(invalid)
+                                        error("invalid scan window")
+                                    } catch (expected: IllegalArgumentException) {
+                                        // Invalid windows must not send a query.
+                                    }
+                                }
+                                client.discover(1)
+                                // A short snapshot cannot satisfy a longer request.
+                                val start = Network.tick
+                                val peers = client.discover(24)
+                                check(Network.tick - start in 24L..31L)
+                                check(peers.size == 2 && peers[0].address != peers[1].address)
+                                for (peer in peers) check(peer.name == "twin")
+                                val cached = Network.tick
+                                check(client.discover().size == 2)
+                                check(Network.tick - cached < 20L)
+                            } else {
+                                Messages.setName("twin")
+                                Tasks.sleepTicks(160)
+                            }
+                            """,
+                        ),
+                    "netd-radio-first" to
+                        radioClient(
+                            """
+                            if (id == 1) {
+                                val echo = Messages.open("echo")
+                                repeat(2) {
+                                    val request = echo.receive(180)!!
+                                    request.reply(request.text())
+                                }
+                                Tasks.sleepTicks(20)
+                                echo.close()
+                            } else {
+                                val client = MessageClient(Sockets(), 2)
+                                for (start in listOf(100L, 150L)) {
+                                    while (Network.tick < start) Tasks.sleepTicks(1)
+                                    val sent = Network.tick
+                                    check(client.request("node-1/echo", "test").text() == "test")
+                                    // Even the cold request finishes before the retry timer.
+                                    check(Network.tick - sent < 16L)
+                                }
                             }
                             """,
                         ),
@@ -13939,7 +13990,7 @@ class MinimalScriptLoweringTest {
                                 Tasks.sleepTicks(25)
                                 val cold = Network.tick
                                 check(Messages.resolveHost("station") == 0x0a000002)
-                                check(Network.tick - cold >= 32)
+                                check(Network.tick - cold in 1L..31L)
                             } else Tasks.sleepTicks(360)
                             check(Process.terminate(daemon))
                             while (Process.status(daemon) == -1) Tasks.sleepTicks(1)
@@ -13980,7 +14031,7 @@ class MinimalScriptLoweringTest {
                                 // Service receipts cannot renew an address-only lookup on the same peer.
                                 val cold = Network.tick
                                 check(Messages.resolveHost("station") == 0x0a000002)
-                                check(Network.tick - cold >= 32)
+                                check(Network.tick - cold in 1L..31L)
                                 Messages.send("station/jobs", "close")
                             } else {
                                 val jobs = Messages.open("jobs")
@@ -14027,12 +14078,7 @@ class MinimalScriptLoweringTest {
                                 val hit = Network.tick
                                 check(Messages.resolveHost("warehouse") == 0x0a000041)
                                 check(Network.tick - hit < 32)
-                                try {
-                                    Messages.send("twin/private", "wrong")
-                                    error("duplicate hostname")
-                                } catch (expected: IOException) {
-                                    check(expected.message == "Ambiguous computer name")
-                                }
+                                Messages.send("twin/private", "selected")
                                 try {
                                     Messages.send("storage", ByteArray(4051))
                                     error("oversized message")
@@ -14064,7 +14110,7 @@ class MinimalScriptLoweringTest {
                                 check(next.receive(110)!!.text() == "rebound")
                                 next.close()
                             } else {
-                                if (id == 2) Messages.open("private")
+                                if (id == 2) check(Messages.open("private").receive(240)!!.text() == "selected")
                                 Tasks.sleepTicks(320)
                             }
                             check(Process.terminate(daemon))
@@ -14097,13 +14143,15 @@ class MinimalScriptLoweringTest {
                             if (id == 1) {
                                 val inbox = Messages.open("reply")
                                 Tasks.sleepTicks(25)
+                                val scan = Network.tick
                                 check(Messages.discover().size == 2)
-                                try {
-                                    Messages.send("door", "wrong")
-                                    error("ambiguous service")
-                                } catch (expected: IOException) {
-                                    check(expected.message == "Ambiguous service")
-                                }
+                                check(Network.tick - scan in 20L..31L)
+                                val first = Messages.request("door", "first")
+                                check(first.text() == "ready")
+                                // Let the other provider's reply arrive before using the cache.
+                                Tasks.sleepTicks(10)
+                                val next = Messages.request("door", "next")
+                                check(next.source == first.source && next.text() == "same")
                                 check(Messages.ping("pc-2") >= 0L)
                                 Messages.send("pc-2/door", "открыть")
                                 val response = inbox.receive(100)!!
@@ -14117,7 +14165,9 @@ class MinimalScriptLoweringTest {
                                 Tasks.sleepTicks(5)
                                 check(Messages.discover().size == 2)
                                 Tasks.sleepTicks(70)
-                                check(Messages.discover().size == 1)
+                                val start = Network.tick
+                                check(Messages.discover(140).size == 1)
+                                check(Network.tick - start >= 140L)
                                 Messages.send("door", "stop")
                                 inbox.close()
                                 try {
@@ -14134,7 +14184,14 @@ class MinimalScriptLoweringTest {
                                 } catch (expected: IOException) {
                                     check(Sockets().info(0).sockets == 1)
                                 }
-                                val request = door.receive(600)!!
+                                var request = door.receive(600)!!
+                                if (request.text() == "first") {
+                                    request.reply("ready")
+                                    val next = door.receive(100)!!
+                                    check(next.text() == "next")
+                                    next.reply("same")
+                                    request = door.receive(450)!!
+                                }
                                 check(request.isText)
                                 door.close()
                                 if (id == 2) {

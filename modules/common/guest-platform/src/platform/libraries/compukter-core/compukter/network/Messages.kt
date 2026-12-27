@@ -197,9 +197,14 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         return MessageChannel(sockets.bindService(nic, 0, encodeUtf8(service, "service")))
     }
 
-    public fun discover(): List<LanHost> {
+    /**
+     * Collect distinct peers for up to [timeout] link ticks (1..65535). Names may repeat.
+     * A snapshot collected for at least this long can be reused for 60 ticks.
+     */
+    public fun discover(timeout: Int = 20): List<LanHost> {
+        require(timeout in 1..65535)
         val pid = Ipc.lookup(NetProtocol.name(nic))
-        val response = sockets.request(nic, pid, NetProtocol.DISCOVER, 0, 0, 0, ByteArray(0))
+        val response = sockets.request(nic, pid, NetProtocol.DISCOVER, 0, timeout, 0, ByteArray(0))
         val hosts = ArrayList<LanHost>()
         for (row in decodeUtf8(NetProtocol.payload(response), "LAN").split('\n')) {
             if (row.isEmpty()) continue
@@ -213,7 +218,7 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     private fun resolve(pid: Int, key: String): ByteArray =
         sockets.request(nic, pid, NetProtocol.RESOLVE, 0, 0, 0, encodeUtf8(key, "LAN"))
 
-    /** Look up a unique service once, retaining its MAC on this interface. */
+    /** Use a cached match or the first reply offering this service. The target retains its MAC on this interface. */
     public fun resolve(target: String): MessageTarget {
         require(Lan.validKey(target) && !target.endsWith("/"))
         val pid = Ipc.lookup(NetProtocol.name(nic))
@@ -236,7 +241,7 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         return response[2].toInt() != NetProtocol.TIMEOUT
     }
 
-    /** Resolve a single computer on this interface, without enumerating the LAN. */
+    /** Use a cached address or the first computer to answer to this name. */
     public fun resolveHost(name: String): Int {
         require(Lan.valid(name))
         return lanRecord(resolve(Ipc.lookup(NetProtocol.name(nic)), name + "/")).address
@@ -327,7 +332,10 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     }
 }
 
-/** Simple LAN programs use the default interface. Remembered targets retain their original interface. */
+/**
+ * Simple LAN programs use the default interface. Names select a cached match or the first
+ * matching reply. Use [resolve] to keep addressing the same peer on the original interface.
+ */
 public object Messages {
     private fun client(): MessageClient = MessageClient(Sockets(), Network.defaultInterface())
     private fun client(target: MessageTarget): MessageClient = MessageClient(Sockets(), target.nic)
@@ -362,7 +370,8 @@ public object Messages {
     public fun request(target: MessageTarget, text: String): LanMessage = client(target).request(target, text)
     public fun request(target: MessageTarget, bytes: ByteArray): LanMessage = client(target).request(target, bytes)
     public fun resolveHost(name: String): Int = client().resolveHost(name)
-    public fun discover(): List<LanHost> = client().discover()
+    /** Collect distinct peers in one scan. Multiple computers can share a name. */
+    public fun discover(timeout: Int = 20): List<LanHost> = client().discover(timeout)
     public fun ping(name: String): Long = client().ping(name)
     public fun ping(address: Int): Long = client().ping(address)
 

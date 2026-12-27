@@ -162,6 +162,8 @@ internal class ScanRequest(
     }
 }
 
+private class ScanWaiter(val request: ScanRequest, val deadline: Long)
+
 /** Per-link discovery, service announcements and confirmed delivery. */
 internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
     private val control = net.bind(Lan.PORT)
@@ -172,13 +174,14 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         if (announceAt >= 0L && (due < 0L || announceAt < due)) return announceAt
         return due
     }
-    private val waiting = ArrayList<ScanRequest>()
+    private val waiting = ArrayList<ScanWaiter>()
     private val peers = ArrayList<Long>()
     private var records = ""
     private var overflow = false
     private var expires = 0L
     private var transaction = 0
-    private var retry = false
+    private var scanStart = 0L
+    private var scanWindow = 0
     private var announceAt = -1L
     private var firstBind = true
     private var startupHints = 0
@@ -235,24 +238,35 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         request.answer(op, encodeUtf8(text, "LAN"))
     }
 
-    fun discover(pid: Int, id: Int) {
+    fun discover(pid: Int, id: Int, timeout: Int) {
         val now = Network.tick
-        if (now < expires) {
-            answer(ScanRequest(pid, id))
+        val request = ScanRequest(pid, id)
+        if (now < expires && timeout <= scanWindow) {
+            answer(request)
             return
         }
         if (waiting.size >= 8) throw IOException("Discovery busy")
         if (waiting.size == 0) {
             transaction++
             control.send(-1, Lan.PORT, Lan.frame(Lan.QUERY, transaction, ByteArray(0)))
+            scanStart = Network.tick
+            scanWindow = 0
+            expires = 0L
             stale = false
             records = ""
             overflow = false
             peers.clear()
-            retry = true
-            scanDeadline = now + 16
         }
-        waiting.add(ScanRequest(pid, id))
+        // Share the broadcast, but a long scan must not hold up shorter callers
+        // or let a short cached snapshot satisfy a longer request.
+        val until = scanStart + timeout
+        if (now >= until) {
+            answer(request)
+            return
+        }
+        if (timeout > scanWindow) scanWindow = timeout
+        if (scanDeadline < 0L || until < scanDeadline) scanDeadline = until
+        waiting.add(ScanWaiter(request, until))
     }
 
     private fun reply(d: Datagram, kind: Int, id: Int, text: String) {
@@ -287,8 +301,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         }
         if (!qualified && entry.isEmpty()) return
         val name = localName()
-        // Report a matching hostname even without the service, so duplicate
-        // hostnames cannot silently select whichever computer has the port.
+        // A bare hostname distinguishes a missing service from an unknown host.
         if (qualified && key.substringBefore('/') != name) return
         if (group) {
             val text = key + " " + name + entry
@@ -406,29 +419,26 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     }
 
     fun progress() {
-        if (scanDeadline >= 0L && Network.tick >= scanDeadline) {
-            // A second round covers late responders. Keep the transaction and deduplicate by MAC.
-            if (retry && !stale && !overflow && Network.tick < scanDeadline + 16) {
-                retry = false
-                scanDeadline += 16
-                try {
-                    control.send(-1, Lan.PORT, Lan.frame(Lan.QUERY, transaction, ByteArray(0)))
-                } catch (failure: IOException) {
-                    // Keep the first round and accept outstanding replies until the deadline.
-                }
-                return
-            }
-            scanDeadline = -1L
-            expires = if (stale) 0L else Network.tick + 60
-            for (request in waiting) answer(request)
-            waiting.clear()
+        if (scanDeadline < 0L) return
+        val now = Network.tick
+        if (now < scanDeadline) return
+        scanDeadline = -1L
+        var i = waiting.size
+        while (i > 0) {
+            i--
+            val waiter = waiting[i]
+            if (waiter.deadline <= now) {
+                waiting.removeAt(i)
+                answer(waiter.request)
+            } else if (scanDeadline < 0L || waiter.deadline < scanDeadline) scanDeadline = waiter.deadline
         }
+        if (waiting.size == 0 && !stale) expires = now + 60L
     }
 
     fun disconnect() {
         resolver.disconnect()
-        for (request in waiting) {
-            request.answer(NetProtocol.ERROR, encodeUtf8("Link changed", "LAN"))
+        for (waiter in waiting) {
+            waiter.request.answer(NetProtocol.ERROR, encodeUtf8("Link changed", "LAN"))
         }
         waiting.clear()
     }

@@ -40,8 +40,7 @@ private class Resolved(
     fun feedback(submitted: Long, now: Long, accepted: Boolean) {
         if (submitted < created || now >= until) return
         if (accepted) {
-            // A receipt proves this binding is reachable. It cannot rule out a
-            // duplicate name after a lost CHANGED, so still require rediscovery.
+            // A receipt proves reachability, but a rename hint may have been lost.
             confirmed = now
             val limit = created + 2400L
             val renewed = now + 1200L
@@ -68,6 +67,16 @@ internal class LanCache {
             if (entry.matches(peer, ip, token)) entry.feedback(submitted, now, accepted)
             entry = entry.next
         }
+    }
+
+    // Only the pinned key needs a fresh probe. A newer reply or receipt wins.
+    fun contactMissed(key: String, start: Long, now: Long) {
+        cache[key]?.feedback(start, now, false)
+    }
+
+    fun invalidate(peer: Long) {
+        if (cache.isEmpty()) return
+        for (entry in cache.values) if (entry.peer == peer) entry.until = 0L
     }
 
     fun clear() {
