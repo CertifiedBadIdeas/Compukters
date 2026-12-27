@@ -52,6 +52,25 @@ import kotlin.test.assertTrue
 
 class IdeInputAdapterTest {
     @Test
+    fun `range selection follows visible order and ctrl toggles individual paths`() {
+        val selection = IdeExplorerSelection()
+        val paths = listOf("src/a.kt", "src/b.kt", "src/c.kt", "src/d.kt").map(ProjectPath::file)
+        val rows = paths.map { IdeExplorerRow.ProjectEntry(ProjectTreeEntry(it, ProjectFileKind.Text(1), null)) }
+        selection.select(paths[2])
+        selection.extend(paths[0], rows, range = true, additive = false)
+        assertEquals(paths.take(3).toSet(), selection.paths)
+        selection.extend(paths[1], rows, range = true, additive = false)
+        assertEquals(setOf(paths[1], paths[2]), selection.paths)
+        selection.extend(paths[1], rows, range = false, additive = true)
+        assertEquals(setOf(paths[2]), selection.paths)
+        selection.extend(paths[3], rows, range = false, additive = true)
+        selection.context(paths[2])
+        assertEquals(setOf(paths[2], paths[3]), selection.paths)
+        selection.context(paths[0])
+        assertEquals(setOf(paths[0]), selection.paths)
+    }
+
+    @Test
     fun `find clipboard shortcuts only affect selected query text`() {
         val commands = mutableListOf<IdeCommand>()
         val writes = mutableListOf<String>()

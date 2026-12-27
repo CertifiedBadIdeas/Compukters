@@ -44,6 +44,7 @@ import ru.lazyhat.compukters.ide.client.target.IdeTargetProfileId
 import ru.lazyhat.compukters.ide.client.target.IdeVerificationTicket
 import ru.lazyhat.compukters.ide.client.target.IdeVerifyResult
 import ru.lazyhat.compukters.ide.client.workspace.DefaultIdeWorkspace
+import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 import ru.lazyhat.compukters.impl.ide.target.IdeNamedPeripheral
 import ru.lazyhat.compukters.impl.ide.target.IdePeripheralReference
 import ru.lazyhat.compukters.impl.ide.target.IdeTargetReference
@@ -58,6 +59,59 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class IdeScreenControllerTest {
+    @Test
+    fun `tree shortcuts and menu copy a group and move only on paste without touching text clipboard`() {
+        Fixture().use { fixture ->
+            fixture.openMain()
+            val ui = fixture.ui
+            val viewport = fixture.host.viewport()
+            fixture.host.clipboard = "editor text"
+
+            fun click(
+                label: String,
+                button: Int = 0,
+                modifiers: Int = 0,
+            ) {
+                val model = ui.frame(0, 0).model
+                val row = model.text.first { it.kind == IdeTextKind.TreeRow && it.value.trim() == label }
+                val x = viewport.toMinecraftX(row.x + 2.0)
+                val y = viewport.toMinecraftY(row.y + 2.0)
+                assertTrue(ui.mouseClicked(IdePointerInput(x, y, button, modifiers), false))
+            }
+
+            click("main.kt", button = 1)
+            fixture.click(IdeHitAction.CopyEntries)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.V, IdeModifier.CONTROL, paste = true)))
+            fixture.awaitTree(ProjectPath.file("src/main_copy.kt"))
+            click("main_copy.kt", modifiers = IdeModifier.CONTROL)
+            click("main.kt", button = 1)
+            val menu = ui.frame(0, 0).model
+            val group = menu.hitTargets.filter { it.enabled }
+            assertTrue(group.any { it.action == IdeHitAction.CopyEntries })
+            assertTrue(group.none { it.action == IdeHitAction.Delete || it.action == IdeHitAction.Rename })
+            fixture.click(IdeHitAction.CopyEntries)
+            click("▾ Project · demo", button = 1)
+            fixture.click(IdeHitAction.PasteEntries)
+            fixture.awaitTree(ProjectPath.file("main_copy.kt"))
+            fixture.awaitTree(ProjectPath.file("main.kt"))
+            val folder = ProjectPath.file("out")
+            fixture.controller.dispatch(IdeCommand.CreateDirectory(folder))
+            fixture.awaitTree(folder)
+            click("main_copy.kt", button = 1)
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.ESCAPE)))
+            assertTrue(ui.keyPressed(IdeKeyInput(IdeKeyCode.X, IdeModifier.CONTROL)))
+
+            fun workspace() = (fixture.controller.viewState().page as IdePageState.Workspace).value
+            assertTrue(workspace().tree.flatten().any { it.path.value == "main_copy.kt" })
+            click("▾ out", button = 1)
+            fixture.click(IdeHitAction.PasteEntries)
+            fixture.awaitTree(ProjectPath.file("out/main_copy.kt"))
+            assertTrue(workspace().tree.flatten().none { it.path.value == "main_copy.kt" })
+            assertTrue(workspace().tree.flatten().any { it.path.value == "src/main_copy.kt" })
+            assertEquals("editor text", fixture.host.clipboard)
+        }
+    }
+
     @Test
     fun `project tree folds and context actions follow the clicked row instead of the editor`() {
         Fixture().use { fixture ->

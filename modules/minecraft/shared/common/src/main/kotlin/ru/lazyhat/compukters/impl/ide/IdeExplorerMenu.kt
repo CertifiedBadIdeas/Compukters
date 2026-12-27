@@ -27,15 +27,25 @@ data class IdeExplorerMenu(
     val x: Int,
     val y: Int,
     val index: Int = -1,
+    val count: Int = 1,
+    val canPaste: Boolean = false,
 ) {
     val items =
         buildList {
             if (computer) {
                 add(IdeHitAction.RefreshComputer to "Refresh computer")
             } else {
-                add(IdeHitAction.CreateText to "New file…")
-                add(IdeHitAction.CreateDirectory to "New directory…")
+                if (count <= 1) {
+                    add(IdeHitAction.CreateText to "New file…")
+                    add(IdeHitAction.CreateDirectory to "New directory…")
+                }
                 if (path != null) {
+                    val suffix = if (count > 1) " ($count)" else ""
+                    add(IdeHitAction.CopyEntries to "Copy$suffix    Ctrl+C")
+                    add(IdeHitAction.CutEntries to "Cut$suffix     Ctrl+X")
+                }
+                if (canPaste && count <= 1) add(IdeHitAction.PasteEntries to "Paste       Ctrl+V")
+                if (path != null && count <= 1) {
                     add(IdeHitAction.Rename to "Rename…    F2")
                     add(IdeHitAction.MoveEntry to "Move…")
                     add(IdeHitAction.Delete to "Delete…     Del")

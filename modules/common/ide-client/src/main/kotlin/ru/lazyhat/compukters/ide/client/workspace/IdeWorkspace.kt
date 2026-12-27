@@ -143,6 +143,17 @@ sealed interface IdeMutationRequest {
         val path: ProjectPath,
     ) : IdeMutationRequest
 
+    data class Transfer(
+        override val project: ProjectHandle,
+        val expected: ProjectTree,
+        val move: Boolean,
+        val entries: List<Pair<ProjectPath, ProjectPath>>,
+        val index: Int = 0,
+    ) : IdeMutationRequest {
+        val source get() = entries[index].first
+        val target get() = entries[index].second
+    }
+
     data class Rename(
         override val project: ProjectHandle,
         val source: ProjectPath,

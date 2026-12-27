@@ -115,6 +115,7 @@ import ru.lazyhat.compukters.ide.project.document.DocumentSaveResult
 import ru.lazyhat.compukters.ide.project.document.FileRevision
 import ru.lazyhat.compukters.ide.project.fs.ProjectPath
 import ru.lazyhat.compukters.ide.project.tree.AdmittedProjectDelete
+import ru.lazyhat.compukters.ide.project.tree.ProjectFileKind
 import ru.lazyhat.compukters.ide.project.tree.ProjectImport
 import ru.lazyhat.compukters.ide.project.tree.ProjectMutationResult
 import ru.lazyhat.compukters.ide.project.tree.ProjectTree
@@ -598,6 +599,10 @@ class IdeClientController(
 
             is IdeCommand.CreateDirectory -> {
                 mutate(IdeMutationRequest.CreateDirectory(requireProject(), command.path))
+            }
+
+            is IdeCommand.PasteEntries -> {
+                pasteEntries(command)
             }
 
             is IdeCommand.Rename -> {
@@ -2242,6 +2247,47 @@ class IdeClientController(
         mutate(IdeMutationRequest.Delete(requireProject(), admitted))
     }
 
+    private fun pasteEntries(command: IdeCommand.PasteEntries) {
+        val current = tree ?: return
+        if (state.busy.isNotEmpty() || state.dialog != null) return publishProblem("Finish the current operation before pasting")
+        if (command.sources.isEmpty()) return
+        val selected = command.sources.mapTo(hashSetOf()) { it.value }
+        val directory = command.directory
+        val entries = current.flatten().associateBy { it.path }
+        if (directory != null && entries[directory]?.kind !is ProjectFileKind.Directory) return publishProblem("Folder unavailable")
+        val reserved = entries.keys.toMutableSet()
+        val transfers = mutableListOf<Pair<ProjectPath, ProjectPath>>()
+        val prefix = directory?.let { "${it.value}/" }.orEmpty()
+        for (source in command.sources) {
+            // Moving a selected folder also transfers all of its selected descendants.
+            if (source.value.indices.any { source.value[it] == '/' && source.value.substring(0, it) in selected }) continue
+            val entry = entries[source] ?: return publishProblem("Source unavailable: $source")
+            if (directory?.isWithin(source) == true) return publishProblem("Cannot paste a folder inside itself")
+            if (!command.move && documents.values.any { it.path.isWithin(source) && (it.dirty || it.conflict) }) {
+                return publishProblem("Save changes in $source before copying")
+            }
+            val name = source.value.substringAfterLast('/')
+            var target = ProjectPath.file(prefix + name)
+            if (source == target) {
+                if (command.move) continue
+                val dot = name.lastIndexOf('.').takeIf { it > 0 && entry.kind !is ProjectFileKind.Directory } ?: name.length
+                var suffix = 1
+                do {
+                    val tag = if (suffix == 1) "_copy" else "_copy$suffix"
+                    target =
+                        runCatching { ProjectPath.file(prefix + name.take(dot) + tag + name.drop(dot)) }
+                            .getOrElse { return publishProblem("Copy name is too long") }
+                    suffix++
+                } while (target in reserved)
+            }
+            if (!reserved.add(target) || documents.keys.any { it.isWithin(target) }) {
+                return publishProblem("Destination already exists: $target")
+            }
+            transfers += source to target
+        }
+        if (transfers.isNotEmpty()) mutate(IdeMutationRequest.Transfer(requireProject(), command.expected, command.move, transfers))
+    }
+
     private fun mutate(request: IdeMutationRequest) {
         val operationId = nextOperationId++
         latestMutationOperation = operationId
@@ -2966,13 +3012,30 @@ class IdeClientController(
                 tree = result.tree
                 if (configurationChanged) requestLibraryPreparation()
                 when (val request = event.request) {
-                    is IdeMutationRequest.Rename -> applyRename(request.source, request.target)
+                    is IdeMutationRequest.Rename -> {
+                        applyRename(request.source, request.target)
+                    }
 
-                    is IdeMutationRequest.Delete -> applyDelete(request.admitted.path)
+                    is IdeMutationRequest.Transfer -> {
+                        if (request.move) applyRename(request.source, request.target)
+                        if (request.index < request.entries.lastIndex) {
+                            mutate(request.copy(index = request.index + 1))
+                        } else {
+                            val verb = if (request.move) "Moved" else "Copied"
+                            val detail = if (request.entries.size == 1) request.target.value else "${request.entries.size} entries"
+                            publishStatus("$verb $detail", IdeProblemSeverity.Info)
+                        }
+                    }
+
+                    is IdeMutationRequest.Delete -> {
+                        applyDelete(request.admitted.path)
+                    }
 
                     is IdeMutationRequest.CreateText,
                     is IdeMutationRequest.CreateDirectory,
-                    -> Unit
+                    -> {
+                        Unit
+                    }
                 }
                 invalidateUsages()
                 editor?.let(::openAnalysis)

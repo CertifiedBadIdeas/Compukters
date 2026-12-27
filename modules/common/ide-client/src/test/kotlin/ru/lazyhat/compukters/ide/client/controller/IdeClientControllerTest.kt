@@ -106,6 +106,71 @@ import kotlin.test.assertTrue
 
 class IdeClientControllerTest {
     @Test
+    fun `copying a folder and selected child duplicates only the subtree and reserves fresh names`() {
+        val fixture = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            fixture.startAndTick()
+            val paths = setOf(ProjectPath.file("src/main.kt"), ProjectPath.file("src"))
+            val paste = IdeCommand.PasteEntries(paths, null, fixture.workspaceView().tree, move = false)
+            repeat(2) {
+                fixture.controller.dispatch(paste)
+                fixture.controller.tick()
+            }
+            val tree = fixture.workspaceView().tree
+            val files = tree.flatten().map { it.path.value }
+            assertTrue("src_copy/main.kt" in files)
+            assertTrue("src_copy2/main.kt" in files)
+            assertTrue("main.kt" !in files)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `copy refuses unsaved contents and cut moves the open draft with its tab`() {
+        val fixture = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            fixture.startAndTick()
+            val source = ProjectPath.file("src/main.kt")
+            val paste = IdeCommand.PasteEntries(setOf(source), null, fixture.workspaceView().tree, move = false)
+            fixture.controller.dispatch(IdeCommand.Edit(IdeEditorInput.Type("// unsaved")))
+            val draft = fixture.textEditor().visibleLines
+            fixture.controller.dispatch(paste)
+            fixture.controller.tick()
+            val view = fixture.workspaceView()
+            assertTrue("Save changes" in requireNotNull(view.status).message)
+            assertTrue(view.tree.flatten().none { it.path.value == "main.kt" })
+            fixture.controller.dispatch(paste.copy(move = true))
+            fixture.controller.tick()
+            assertEquals(ProjectPath.file("main.kt"), fixture.workspaceView().activeFile)
+            assertEquals(draft, fixture.textEditor().visibleLines)
+            assertTrue(fixture.textEditor().dirty)
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
+    fun `a destination conflict blocks the whole group before moving its first file`() {
+        val fixture = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
+        try {
+            val root = fixture.workspace.descriptor.handle.canonicalPath
+            root.resolve("src/other.kt").toFile().writeText("original")
+            root.resolve("other.kt").toFile().writeText("existing")
+            fixture.startAndTick()
+            val sources = linkedSetOf(ProjectPath.file("src/main.kt"), ProjectPath.file("src/other.kt"))
+            fixture.controller.dispatch(IdeCommand.PasteEntries(sources, null, fixture.workspaceView().tree, move = true))
+            fixture.controller.tick()
+            val status = requireNotNull(fixture.workspaceView().status)
+            assertTrue("already exists" in status.message)
+            assertTrue(root.resolve("src/main.kt").toFile().exists())
+            assertEquals("existing", root.resolve("other.kt").toFile().readText())
+        } finally {
+            fixture.controller.close()
+        }
+    }
+
+    @Test
     fun `background change removal returns from diff without losing the commit draft`() {
         val f = ControllerFixture(preferences = preferences("demo", "src/main.kt"))
         try {
@@ -2643,6 +2708,7 @@ internal class ControlledWorkspace(
                 is IdeMutationRequest.CreateText -> store.createText(request.path)
                 is IdeMutationRequest.CreateDirectory -> store.createDirectory(request.path)
                 is IdeMutationRequest.Rename -> store.rename(request.source, request.target)
+                is IdeMutationRequest.Transfer -> store.transfer(request.source, request.target, request.expected, request.move)
                 is IdeMutationRequest.Delete -> store.delete(request.admitted)
             }
         }

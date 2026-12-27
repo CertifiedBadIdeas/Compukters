@@ -179,6 +179,7 @@ class DefaultIdeWorkspace internal constructor(
                 is IdeMutationRequest.CreateText -> store.createText(request.path)
                 is IdeMutationRequest.CreateDirectory -> store.createDirectory(request.path)
                 is IdeMutationRequest.Rename -> store.rename(request.source, request.target)
+                is IdeMutationRequest.Transfer -> store.transfer(request.source, request.target, request.expected, request.move)
                 is IdeMutationRequest.Delete -> store.delete(request.admitted)
             }
         }

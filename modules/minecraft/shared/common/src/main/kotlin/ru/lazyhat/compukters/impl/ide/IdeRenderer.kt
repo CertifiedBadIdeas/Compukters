@@ -68,6 +68,8 @@ object IdeRenderer {
         prompt: IdePromptState? = null,
         treeFirstRow: Int = 0,
         selectedTreePath: ProjectPath? = null,
+        selectedTreePaths: Set<ProjectPath> = setOfNotNull(selectedTreePath),
+        cutTreePaths: Set<ProjectPath> = emptySet(),
         explorerRows: List<IdeExplorerRow>? = null,
         explorerMenu: IdeExplorerMenu? = null,
         terminalState: IdeTerminalStatus = IdeTerminalStatus.Closed,
@@ -96,7 +98,8 @@ object IdeRenderer {
                 geometry,
                 geometry.font,
                 treeFirstRow,
-                selectedTreePath,
+                selectedTreePaths,
+                cutTreePaths,
                 explorerRows,
                 terminalState,
                 terminalVisible,
@@ -184,7 +187,8 @@ object IdeRenderer {
         private val geometry: IdeRenderGeometry,
         font: IdeCodeFontProfile,
         private val treeFirstRow: Int,
-        private val selectedTreePath: ProjectPath?,
+        private val selectedTreePaths: Set<ProjectPath>,
+        private val cutTreePaths: Set<ProjectPath>,
         private val explorerRows: List<IdeExplorerRow>?,
         private val terminalState: IdeTerminalStatus,
         private val terminalVisible: Boolean,
@@ -1123,7 +1127,8 @@ object IdeRenderer {
                                     false -> "▸ "
                                     null -> "  "
                                 }
-                            val selected = entry.path == (selectedTreePath ?: workspace.activeFile)
+                            val selected =
+                                entry.path in selectedTreePaths || (selectedTreePaths.isEmpty() && entry.path == workspace.activeFile)
                             if (selected) {
                                 fills +=
                                     IdeFillDraw(
@@ -1139,7 +1144,7 @@ object IdeRenderer {
                                 entry.path.value.count {
                                     it == '/'
                                 } + 1,
-                                fileColors.color(entry.path.value),
+                                if (entry.path in cutTreePaths) IdeColors.MUTED else fileColors.color(entry.path.value),
                             )
                         }
 
@@ -1168,7 +1173,18 @@ object IdeRenderer {
                         }
                     }
                 val refreshVisible = row is IdeExplorerRow.ComputerRoot && row.state !is IdeComputerTreeState.NoTarget
-                val right = bounds.right - if (refreshVisible) 52 else 5
+                val severity =
+                    when (row) {
+                        is IdeExplorerRow.ProjectEntry -> workspace.diagnostics.treeSeverities[row.entry.path.value]
+                        is IdeExplorerRow.ProjectRoot -> workspace.diagnostics.treeSeverities[""]
+                        else -> null
+                    }
+                var right = bounds.right - if (refreshVisible) 52 else 5
+                if (severity != null) {
+                    val marker = IdeRect(right - 6, y + 6, right, y + 12)
+                    fills += IdeFillDraw(IdeFillKind.TreeDiagnostic, marker, problemColor(severity.name), Z_TEXT, 3)
+                    right -= 10
+                }
                 val start = bounds.left + 7
                 val indent = minOf(depth * 8, (right - start - 12 * font.cellWidth).coerceAtLeast(0))
                 val x = start + indent

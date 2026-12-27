@@ -62,6 +62,23 @@ class IdeDiagnostics(
     val errors: Int get() = rows.count { it.diagnostic.severity == EditorDiagnosticSeverity.Error }
     val warnings: Int get() = rows.count { it.diagnostic.severity == EditorDiagnosticSeverity.Warning }
 
+    /** Empty path denotes the project root. Collapsed folders keep the most severe child marker. */
+    val treeSeverities: Map<String, EditorDiagnosticSeverity> by lazy {
+        buildMap {
+            for ((diagnostic) in rows) {
+                val severity = diagnostic.severity
+                if (severity == EditorDiagnosticSeverity.Info) continue
+                var path = diagnostic.path?.value ?: continue
+                while (true) {
+                    if (get(path) == EditorDiagnosticSeverity.Error) break
+                    put(path, severity)
+                    if (path.isEmpty()) break
+                    path = path.substringBeforeLast('/', "")
+                }
+            }
+        }
+    }
+
     fun next(
         path: ProjectPath?,
         caretUtf16: Int,

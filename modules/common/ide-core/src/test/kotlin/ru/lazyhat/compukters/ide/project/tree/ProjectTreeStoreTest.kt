@@ -42,6 +42,40 @@ import kotlin.test.assertTrue
 
 class ProjectTreeStoreTest {
     @Test
+    fun `paste copies a directory including binary data and empty folders without replacement`() =
+        withProject { project ->
+            val store = ProjectTreeStore(project.handle)
+            val root = project.handle.canonicalPath
+            val bytes = byteArrayOf(-1, 0, 2)
+            write(project, "src/nested/data.bin", bytes)
+            root.resolve("src/empty").createDirectories()
+            val source = ProjectPath.file("src")
+            val target = ProjectPath.file("src_copy")
+            val original = store.scan()
+            assertIs<ProjectMutationResult.Changed>(store.transfer(source, target, original, move = false))
+            assertTrue(Files.readAllBytes(root.resolve("src_copy/nested/data.bin")).contentEquals(bytes))
+            assertTrue(Files.isDirectory(root.resolve("src_copy/empty")))
+            assertIs<ProjectMutationResult.Conflict>(store.transfer(source, target, original, move = true))
+            assertTrue(Files.exists(root.resolve("src/main.kt")))
+        }
+
+    @Test
+    fun `paste rejects recursive destinations and stale sources for both copy and move`() =
+        withProject { project ->
+            val store = ProjectTreeStore(project.handle)
+            val source = ProjectPath.file("src")
+            val original = store.scan()
+            for (move in listOf(false, true)) {
+                assertIs<ProjectMutationResult.Conflict>(store.transfer(source, ProjectPath.file("src/src"), original, move))
+            }
+            write(project, "src/late.kt", byteArrayOf(1))
+            for (move in listOf(false, true)) {
+                assertIs<ProjectMutationResult.Conflict>(store.transfer(source, ProjectPath.file("other"), original, move))
+            }
+            assertTrue(Files.notExists(project.handle.canonicalPath.resolve("other")))
+        }
+
+    @Test
     fun `git metadata does not consume editable content limits and cannot be mutated`() =
         withProject { project ->
             write(project, "src/main.kt", "fun main() {}".encodeToByteArray())

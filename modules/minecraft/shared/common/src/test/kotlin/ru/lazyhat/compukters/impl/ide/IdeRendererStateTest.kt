@@ -102,6 +102,29 @@ import kotlin.time.TimeMark
 
 class IdeRendererStateTest {
     @Test
+    fun `tree markers propagate errors to collapsed ancestors and clear with diagnostics`() {
+        val state = workspaceState(IdeEditorView.Empty, IdeBuildState.Idle)
+        val workspace = (state.page as IdePageState.Workspace).value
+        val path = VirtualSourcePath.kotlin("src/main.kt")
+        val warning = IdeDiagnosticRow(EditorDiagnostic(EditorDiagnosticSeverity.Warning, "Warning", path))
+        val error = IdeDiagnosticRow(EditorDiagnostic(EditorDiagnosticSeverity.Error, "Error", path))
+        val bounds = geometry()
+
+        fun markers(
+            diagnostics: List<IdeDiagnosticRow>,
+            collapsed: Set<ProjectPath> = emptySet(),
+        ): List<Int> {
+            val page = IdePageState.Workspace(workspace.copy(diagnostics = IdeDiagnostics(diagnostics)))
+            val model = IdeRenderer.extract(state.copy(page = page), bounds, explorerRows = workspace.explorerRows(collapsed))
+            return model.fills.filter { it.kind == IdeFillKind.TreeDiagnostic && bounds.tree!!.contains(it.bounds) }.map { it.color }
+        }
+        assertEquals(List(3) { IdeColors.ERROR }, markers(listOf(error, warning)))
+        assertEquals(List(2) { IdeColors.ERROR }, markers(listOf(warning, error), setOf(ProjectPath.file("src"))))
+        assertEquals(List(3) { IdeColors.WARNING }, markers(listOf(warning)))
+        assertTrue(markers(emptyList()).isEmpty())
+    }
+
+    @Test
     fun `missing diff path keeps visible source available to pointer and keyboard`() {
         val editor = semanticEditor("source") { _, _ -> IdeSemanticInteraction.None }
         val state = workspaceState(editor, IdeBuildState.Idle)

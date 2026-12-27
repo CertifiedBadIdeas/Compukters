@@ -87,6 +87,41 @@ class ProjectTreeStore(
             ProjectMutationResult.Changed(scan())
         }
 
+    /** A paste must still refer to the subtree the user selected. Never replace a destination. */
+    fun transfer(
+        source: ProjectPath,
+        target: ProjectPath,
+        expected: ProjectTree,
+        move: Boolean,
+    ): ProjectMutationResult =
+        mutate(source) {
+            val current = scan()
+            val revisions = current.subtreeRevisions(source)
+            if (revisions.isEmpty() || revisions != expected.subtreeRevisions(source)) {
+                return@mutate ProjectMutationResult.Conflict(source)
+            }
+            if (current.find(target) != null || target.value.startsWith("${source.value}/")) {
+                return@mutate ProjectMutationResult.Conflict(target)
+            }
+            if (move) return@mutate rename(source, target)
+            val root = target.value.substringAfterLast('/')
+            val entries = mutableListOf<ProjectImportEntry>()
+            for ((path, revision) in revisions) {
+                val relative = root + path.value.removePrefix(source.value)
+                if (revision == null) {
+                    entries += ProjectImportEntry.Directory(relative)
+                } else {
+                    val bytes =
+                        SecureProjectFiles.readFile(handle.identity, path, limits.projectFileBytes)
+                            ?: return@mutate ProjectMutationResult.Conflict(path)
+                    if (FileRevision.Present(hash(bytes)) != revision) return@mutate ProjectMutationResult.Conflict(path)
+                    entries += ProjectImportEntry.File(relative, bytes)
+                }
+            }
+            entries.sortWith(compareBy(TomlSupport.utf8Comparator) { it.relativePath })
+            importTree(ProjectImport.admit(target, false, entries, limits))
+        }
+
     fun admitDelete(path: ProjectPath): AdmittedProjectDelete =
         synchronized(handle.identity) {
             val tree = scan()

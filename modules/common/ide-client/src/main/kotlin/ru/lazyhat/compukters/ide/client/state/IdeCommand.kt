@@ -22,6 +22,7 @@ import ru.lazyhat.compukters.ide.client.target.IdeTargetVirtualPath
 import ru.lazyhat.compukters.ide.git.GitCredentials
 import ru.lazyhat.compukters.ide.git.GitOperation
 import ru.lazyhat.compukters.ide.project.fs.ProjectPath
+import ru.lazyhat.compukters.ide.project.tree.ProjectTree
 
 sealed interface IdeCommand {
     data class CreateProject(
@@ -146,6 +147,13 @@ sealed interface IdeCommand {
 
     data class CreateDirectory(
         val path: ProjectPath,
+    ) : IdeCommand
+
+    data class PasteEntries(
+        val sources: Set<ProjectPath>,
+        val directory: ProjectPath?,
+        val expected: ProjectTree,
+        val move: Boolean,
     ) : IdeCommand
 
     data class Rename(

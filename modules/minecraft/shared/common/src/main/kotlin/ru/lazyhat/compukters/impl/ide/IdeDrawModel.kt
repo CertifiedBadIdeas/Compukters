@@ -79,6 +79,7 @@ enum class IdeTextRotation { None, Clockwise90 }
 enum class IdeFillKind {
     CurrentLine,
     DiagnosticMarker,
+    TreeDiagnostic,
     DiagnosticUnderline,
     ParameterInfoActive,
     GitChange,
@@ -146,6 +147,9 @@ enum class IdeHitAction {
     CreateDirectory,
     Rename,
     MoveEntry,
+    CopyEntries,
+    CutEntries,
+    PasteEntries,
     RenameSymbol,
     Delete,
     Format,
