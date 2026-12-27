@@ -262,6 +262,20 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `radio discovery traffic cannot starve a receive timer on a slow host`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(
+            temp,
+            false,
+            listOf("radio-timer", "radio-queries"),
+            wireless = true,
+            // Let the daemon start at full speed before limiting the receiver.
+            firstBudget = { tick -> if (tick >= 85L) 500 else 131072 },
+        )
+    }
+
+    @Test
     fun `radio dispatch drains discovery and confirms distinct follow-up commands without duplicates`(
         @TempDir temp: Path,
     ) {
@@ -388,6 +402,7 @@ class FrameTransportIntegrationTest {
         tickLimit: Long = 750L,
         framesPerTick: Int = 1,
         pauseFirst: LongRange = LongRange.EMPTY,
+        firstBudget: (Long) -> Int = { 131072 },
         beforeTick: ((Long, FleetNetwork, List<Long>) -> Unit)? = null,
     ) {
         installFfmRuntime()
@@ -507,7 +522,8 @@ class FrameTransportIntegrationTest {
                             if (machine in halted || (machine == machines.first() && tick in pauseFirst)) continue
                             while (true) {
                                 try {
-                                    fleet.grantFrame(machine, tick, 131072, 1_000_000_000L, deadline)
+                                    val budget = if (machine == machines.first()) firstBudget(tick) else 131072
+                                    fleet.grantFrame(machine, tick, budget, 1_000_000_000L, deadline)
                                     break
                                 } catch (busy: VmFleetBusyException) {
                                     // Let workers publish outcomes while their input queue is full.

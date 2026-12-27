@@ -13,6 +13,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 13.11.26 counts radio receive time from the caller's request.
+  On slow computers, `netd` checks waiting sockets between shorter bursts
+  of incoming frames so discovery traffic is less likely to stall a receive.
+  Recompile clients and update `netd` together.
 - Guest core 13.11.25 selects the first matching LAN reply on a cache miss.
   A computer without the requested service cannot win a lookup for `station/door`.
   Names can repeat. Use `Messages.resolve` once and keep the resulting `MessageTarget`

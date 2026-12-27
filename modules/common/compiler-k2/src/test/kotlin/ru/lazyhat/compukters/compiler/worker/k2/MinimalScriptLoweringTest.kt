@@ -13915,6 +13915,38 @@ class MinimalScriptLoweringTest {
                             }
                             """,
                         ),
+                    "netd-radio-timer" to
+                        radioClient(
+                            """
+                            val idle = MessageClient(Sockets(), 2).open("idle")
+                            while (Network.tick < 90L) Tasks.sleepTicks(1)
+                            val start = Network.tick
+                            check(idle.receive(80) == null)
+                            check(Network.tick - start >= 80L)
+                            check(idle.receive(0) == null)
+                            idle.close()
+                            """,
+                        ),
+                    "netd-radio-queries" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.network.IpStack
+                        import compukter.network.Network
+
+                        fun main() {
+                            Network.tuneRadio(7)
+                            val link = IpStack(2)
+                            link.configure(0x0a000002, 24, 0, 0)
+                            val directory = link.bind(5353)
+                            while (Network.tick < 100L) Tasks.sleepTicks(1)
+                            // A burst of discovery requests unrelated to the waiting socket.
+                            for (i in 1..16) {
+                                directory.send(-1, 5353, byteArrayOf(67, 77, 1, 1, 0, 0, 0, i.toByte()))
+                            }
+                            Tasks.sleepTicks(200)
+                            directory.close()
+                        }
+                        """.trimIndent(),
                     "netd-radio-window" to
                         radioClient(
                             """

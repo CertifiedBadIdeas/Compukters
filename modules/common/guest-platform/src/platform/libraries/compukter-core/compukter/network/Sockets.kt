@@ -344,6 +344,9 @@ public class Sockets {
                 NetProtocol.putLong(request, Network.tick + ip)
                 remaining = ip + 16
             }
+            // A receive can spend several link ticks behind a busy radio worker.
+            // Count those ticks once, within the caller's original wait.
+            if (nic == 2 && op == NetProtocol.RECEIVE && port > 0) NetProtocol.putLong(request, Network.tick + port)
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
             if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")

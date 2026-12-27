@@ -174,9 +174,13 @@ internal class LinkProtocols {
                     c.probeAt = now
                 } else if (op == NetProtocol.RECEIVE) {
                     c.outbound = null
-                    // A queued datagram wins even a zero-duration poll.
-                    // Only an empty socket needs a timeout on the link clock.
-                    c.deadline = if (c.socket.peek() != null) 0L else Network.tick + port
+                    // A queued datagram wins even a zero-duration poll. Never let a
+                    // supplied deadline extend the requested interval.
+                    c.deadline = if (port == 0 || c.socket.peek() != null) 0L else {
+                        val limit = Network.tick + port
+                        val until = if (net.nic == 2) NetProtocol.longValue(b) else 0L
+                        if (until > 0L && until < limit) until else limit
+                    }
                 } else throw IOException("Invalid operation")
                 c.request = id
                 c.waiting = true
@@ -282,22 +286,30 @@ internal class LinkProtocols {
         }
         val lan = directory!!
         if (net.nic == 2) {
-            // A radio write suspends until emission. Even a timer or IPC wake can
-            // have replies waiting behind it. Consume each frame before reading
-            // another, and bound the drain so local calls and timers still run.
+            // Processing eight discovery frames can take longer than the IPC
+            // allowance on a slow host. Always make progress on input, then
+            // leave time for the current and next batch of local socket calls.
+            val yieldAt = if (clients.size == 0) -1L else Network.tick + 16L
             for (i in 0 until 8) {
+                if (i > 0 && yieldAt >= 0L && Network.tick >= yieldAt) break
                 if (Process.isStopping || !net.pump(0, false)) break
                 lan.receive()
             }
         } else lan.receive()
         lan.progress()
         dispatch(net, batch)
-        if (net.nic == 2) lan.resolver.progress()
+        if (net.nic == 2) {
+            // Outgoing probes and retries may suspend until radio emission.
+            for (c in clients) {
+                if (c.waiting && c.outbound == null) progress(net, c)
+            }
+            lan.resolver.progress()
+        }
         lan.delivery.progress()
         progressEchoes(net)
         lan.announce(force = false)
         for (c in clients) {
-            if (c.waiting) {
+            if (c.waiting && (net.nic != 2 || c.outbound != null)) {
                 try {
                     progress(net, c)
                 } catch (failure: IOException) {
