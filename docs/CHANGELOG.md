@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Fixed radio communication between Sable constructions and with computers on
+  the ground. Antennas follow the position and rotation of their construction.
+
 - Drones use experience from mining to mend the tool in hand and store up to
   100,000 remaining points. Sneak and right-click a drone with an empty hand to
   collect its experience. Excess points and the balance of a broken drone drop

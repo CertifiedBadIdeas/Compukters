@@ -42,10 +42,10 @@ import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordField
 import ru.lazyhat.compukters.lang.runtime.capability.HostRecordSchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostValueType
-import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralContract
 import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralRuntime
+import ru.lazyhat.compukters.minecraft.peripheral.PeripheralWorldPositions
 import java.util.concurrent.CopyOnWriteArrayList
 
 fun interface ComputerAddonHostFactory {
@@ -252,11 +252,10 @@ object ComputerAddonHosts {
             }
         // Release the schema probe. Only processes that actually use a world host pin the housing.
         delegate.reset()
-        val position = binding.position
         return WiredNetworkHost(
             delegate,
             ComputerCableMessages.fabric(level),
-            RadioPosition(ComputerCableMessages.radioWorld(level), position.x, position.y, position.z),
+            binding.antenna::sample,
             { ComputerCableMessages.interfaceRevision(level, binding.position) },
             { ComputerCableMessages.interfaces(level, binding.position) },
         )
@@ -330,6 +329,7 @@ internal class ComputerWorldBinding(
         private set
     private var sessions = 0
     val pinned get() = sessions != 0
+    val antenna = RadioAntenna(ComputerCableMessages.radioWorld(level), position) { PeripheralWorldPositions.project(level, it) }
     val host = ComputerAddonHosts.create(this)
 
     fun move(
@@ -338,7 +338,7 @@ internal class ComputerWorldBinding(
     ) {
         this.position = position.immutable()
         this.state = state
-        host.moveRadio(position.x, position.y, position.z)
+        antenna.move(position)
     }
 
     fun track(delegate: ProgramAddonHost): ProgramAddonHost {

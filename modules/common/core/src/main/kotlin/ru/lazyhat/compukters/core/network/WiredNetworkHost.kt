@@ -31,24 +31,12 @@ import ru.lazyhat.compukters.lang.runtime.vm.RadioTerrain
 class WiredNetworkHost(
     delegate: ProgramAddonHost,
     val fabric: WiredFabric,
-    radio: RadioPosition? = null,
+    private val antenna: () -> RadioPosition? = { null },
     val interfaceRevision: () -> Long = { fabric.revision },
     val interfaces: () -> List<WiredAttachment?>,
 ) : ProgramAddonHost by delegate {
-    var radio: RadioPosition? = radio
-        private set
-
-    /** Called by the owning server thread before the network tick. */
-    fun moveRadio(
-        x: Int,
-        y: Int,
-        z: Int,
-    ) {
-        val current = checkNotNull(radio)
-        if (current.x != x || current.y != y || current.z != z) {
-            radio = current.copy(x = x, y = y, z = z)
-        }
-    }
+    /** Sampled once on the server thread before terrain and frame processing. */
+    val radio: RadioPosition? get() = antenna()
 
     override val capabilitySchemas = delegate.capabilitySchemas + SCHEMA
 

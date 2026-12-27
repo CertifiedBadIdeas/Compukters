@@ -353,37 +353,38 @@ class NativeProgramRuntimeService(
                 networkDirty = true
                 registration.trunkRevision = trunks
             }
+            val port = registration.ports[2]
+            val radio = if (machine == null) null else cable.radio
+            if (machine != null && radio != null) {
+                if (port == null || port.machine != machine || port.segment != radio.world) {
+                    registration.ports[2] =
+                        FleetNetworkPort(
+                            machine,
+                            radio.world,
+                            registration.address xor 0x4000000000008000L,
+                            directional = true,
+                            index = 2,
+                            radio = radio,
+                        )
+                    networkDirty = true
+                } else if (port.radio != radio) {
+                    movedRadios[machine] = radio
+                    registration.ports[2] = port.copy(radio = radio)
+                }
+            } else if (port != null) {
+                // An unloaded construction must not leave a transmitter at its last known position.
+                registration.ports[2] = null
+                networkDirty = true
+            }
             val revision = cable.interfaceRevision()
             if (registration.networkRevision == revision && registration.networkMachine == machine) {
-                if (machine != null) {
-                    active = true
-                    val port = registration.ports[2]
-                    val position = cable.radio
-                    if (port != null && position != null && port.radio != position) {
-                        movedRadios[machine] = position
-                        registration.ports[2] = port.copy(radio = position)
-                    }
-                }
+                if (machine != null) active = true
                 continue
             }
             registration.networkRevision = revision
             registration.networkMachine = machine
             networkDirty = true
             val wires = if (machine == null) emptyList() else cable.interfaces()
-            val radio = cable.radio
-            registration.ports[2] =
-                if (machine == null || radio == null) {
-                    null
-                } else {
-                    FleetNetworkPort(
-                        machine,
-                        radio.world,
-                        registration.address xor 0x4000000000008000L,
-                        directional = true,
-                        index = 2,
-                        radio = radio,
-                    )
-                }
             for (index in 0..1) {
                 val previous = registration.ports[index]
                 val wire = wires.getOrNull(index)
