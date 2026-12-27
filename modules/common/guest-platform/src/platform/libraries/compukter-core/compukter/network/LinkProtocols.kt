@@ -309,7 +309,9 @@ internal class LinkProtocols {
         progressEchoes(net)
         lan.announce(force = false)
         for (c in clients) {
-            if (c.waiting && (net.nic != 2 || c.outbound != null)) {
+            // Recheck receives too. A suspended transmission can cross
+            // their deadline before the next drain even starts.
+            if (c.waiting) {
                 try {
                     progress(net, c)
                 } catch (failure: IOException) {
