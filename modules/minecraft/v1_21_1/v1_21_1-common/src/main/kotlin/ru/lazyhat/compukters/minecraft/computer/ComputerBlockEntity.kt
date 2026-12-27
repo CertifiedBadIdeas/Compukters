@@ -64,6 +64,7 @@ open class ComputerBlockEntity internal constructor(
         }
         computer.closeCarrier()
         val payload = tag.takeIf { it.contains(ROOT_KEY) }?.getCompound(ROOT_KEY)
+        computer.cargo?.experience?.load(payload?.getInt(DroneExperience.KEY) ?: 0)
         computer.identity.load(payload)
         computer.committedRedstoneOutput =
             payload
@@ -83,6 +84,7 @@ open class ComputerBlockEntity internal constructor(
         computer.cargo?.let { ContainerHelper.saveAllItems(tag, it.items, registries) }
         val payload = CompoundTag()
         computer.identity.save(payload)
+        computer.cargo?.experience?.let { payload.putInt(DroneExperience.KEY, it.points) }
         payload.putInt(REDSTONE_OUTPUT_KEY, computer.committedRedstoneOutput)
         payload.putBoolean(RESUME_EXPECTED_KEY, computer.resumeExpected)
         computer.powerOffReason?.let { payload.putString(POWER_OFF_KEY, it) }

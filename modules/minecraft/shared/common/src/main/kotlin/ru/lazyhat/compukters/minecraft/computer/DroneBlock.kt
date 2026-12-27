@@ -7,7 +7,9 @@
 package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.Containers
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockBehaviour
@@ -29,6 +31,16 @@ class DroneBlock(
 
     init {
         registerDefaultState(defaultBlockState().setValue(MANIPULATOR, false))
+    }
+
+    internal fun dropCargo(
+        level: ServerLevel,
+        pos: BlockPos,
+        cargo: DroneCargo,
+    ) {
+        val points = cargo.experience.withdraw(DroneExperience.CAPACITY)
+        if (points > 0) popExperience(level, pos, points)
+        Containers.dropContents(level, pos, cargo)
     }
 
     companion object {

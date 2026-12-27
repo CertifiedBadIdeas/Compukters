@@ -58,6 +58,8 @@ abstract class ComputerHousingBlockEntity internal constructor(
     val armDriver: ArmDriver?
         get() = computer.armDriver ?: createArmDriver()?.also { computer.armDriver = it }
 
+    val droneExperience: DroneExperience? get() = computer.cargo?.experience
+
     fun cargoInventory(): net.minecraft.world.Container? = computer.cargo
 
     /** Capture once on the server. The bound runtime follows housing transfers. */

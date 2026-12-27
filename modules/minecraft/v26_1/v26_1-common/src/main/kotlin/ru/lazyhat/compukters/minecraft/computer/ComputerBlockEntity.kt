@@ -20,7 +20,6 @@ package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.world.ContainerHelper
-import net.minecraft.world.Containers
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.storage.ValueInput
@@ -68,7 +67,10 @@ open class ComputerBlockEntity internal constructor(
         state: BlockState,
     ) {
         val world = level
-        if (world is net.minecraft.server.level.ServerLevel) computer.cargo?.let { Containers.dropContents(world, pos, it) }
+        val drone = state.block as? DroneBlock
+        if (world is net.minecraft.server.level.ServerLevel && drone != null) {
+            computer.cargo?.let { drone.dropCargo(world, pos, it) }
+        }
         super.preRemoveSideEffects(pos, state)
     }
 
@@ -80,6 +82,7 @@ open class ComputerBlockEntity internal constructor(
         }
         computer.closeCarrier()
         val payload = input.child(ROOT_KEY).orElse(null)
+        computer.cargo?.experience?.load(payload?.getIntOr(DroneExperience.KEY, 0) ?: 0)
         computer.identity.load(payload)
         computer.committedRedstoneOutput =
             payload?.getInt(REDSTONE_OUTPUT_KEY)?.orElse(0)?.let { packed ->
@@ -95,6 +98,7 @@ open class ComputerBlockEntity internal constructor(
         computer.cargo?.let { ContainerHelper.saveAllItems(output, it.items) }
         val payload = output.child(ROOT_KEY)
         computer.identity.save(payload)
+        computer.cargo?.experience?.let { payload.putInt(DroneExperience.KEY, it.points) }
         payload.putInt(REDSTONE_OUTPUT_KEY, computer.committedRedstoneOutput)
         payload.putBoolean(RESUME_EXPECTED_KEY, computer.resumeExpected)
         computer.powerOffReason?.let { payload.putString(POWER_OFF_KEY, it) }

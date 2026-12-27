@@ -25,6 +25,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.SimpleMenuProvider
 import net.neoforged.bus.api.SubscribeEvent
 import net.neoforged.fml.common.EventBusSubscriber
+import net.neoforged.neoforge.common.util.FakePlayer
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
 import net.neoforged.neoforge.event.tick.ServerTickEvent
 import net.neoforged.neoforge.network.PacketDistributor
@@ -82,7 +83,24 @@ object TerminalNetwork {
     fun open(
         player: ServerPlayer,
         entity: ComputerBlockEntity,
-    ) = openObservation(player, TerminalTarget(entity), openScreen = true)
+    ) {
+        val target = TerminalTarget(entity)
+        val xp = entity.droneExperience
+        if (xp != null && player.isShiftKeyDown && player.mainHandItem.isEmpty) {
+            if (player is FakePlayer || player.isSpectator || !player.isAlive || target.current(player) !== entity) return
+            val level = entity.level as? ServerLevel ?: return
+            if (!level.mayInteract(player, entity.blockPos)) return
+            val before = player.totalExperience
+            val taken = xp.withdraw(Int.MAX_VALUE - before.coerceAtLeast(0))
+            if (taken > 0) {
+                player.giveExperiencePoints(taken)
+                // NeoForge allows other mods to cancel an XP grant.
+                if (player.totalExperience == before) xp.deposit(taken)
+            }
+            return
+        }
+        openObservation(player, target, openScreen = true)
+    }
 
     private fun openObservation(
         player: ServerPlayer,

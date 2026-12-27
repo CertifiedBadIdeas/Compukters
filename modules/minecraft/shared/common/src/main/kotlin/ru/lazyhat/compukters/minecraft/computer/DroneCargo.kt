@@ -23,6 +23,7 @@ internal class DroneCargo(
     private val housing: () -> ComputerHousingBlockEntity,
 ) : SimpleContainer(DroneEquipment.END),
     CargoPort {
+    val experience = DroneExperience { housing().setChanged() }
     private var equipmentDirty = true
 
     override fun canPlaceItem(

@@ -20,10 +20,13 @@ import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ServerItemCooldowns
+import net.minecraft.world.item.enchantment.EnchantmentEffectComponents
+import net.minecraft.world.item.enchantment.EnchantmentHelper
 import net.minecraft.world.level.GameType
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
+import net.neoforged.bus.api.EventPriority
 import net.neoforged.neoforge.common.CommonHooks
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayer
@@ -72,7 +75,7 @@ private class ArmPlayer(
 
     companion object {
         init {
-            NeoForge.EVENT_BUS.addListener(BlockDropsEvent::class.java) { event ->
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, BlockDropsEvent::class.java) { event ->
                 (event.breaker as? ArmPlayer)?.capture?.invoke(event)
             }
         }
@@ -188,7 +191,7 @@ internal class NeoForgeArm(
                 }
                 state.attack(level, target, player)
                 if (level.getBlockState(target) == state && state.getDestroyProgress(player, level, target) >= 1f &&
-                    !player.gameMode.destroyBlock(target)
+                    !destroy(level, target, player, null)
                 ) {
                     return ArmStatus.DENIED
                 }
@@ -207,6 +210,61 @@ internal class NeoForgeArm(
                 else -> ArmStatus.NO_ACTION
             }
         }
+    }
+
+    // Capture only this break. Keep the final event until destruction returns so
+    // a later cancellation cannot grant XP. Never sweep nearby players' orbs.
+    private fun destroy(
+        level: ServerLevel,
+        target: BlockPos,
+        player: ArmPlayer,
+        drops: MutableList<ItemEntity>?,
+    ): Boolean {
+        val source = body
+        val balance = requireNotNull(source.droneExperience)
+        val state = level.getBlockState(target)
+        var captured: BlockDropsEvent? = null
+        var points = 0
+        player.capture = { event ->
+            if (event.level === level && event.pos == target && !event.isCanceled) {
+                drops?.addAll(event.drops)
+                if (captured == null && event.droppedExperience > 0 && !level.restoringBlockSnapshots && level.blockDropsEnabled()) {
+                    captured = event
+                    points = event.droppedExperience
+                    event.droppedExperience = 0
+                }
+            }
+        }
+        val destroyed =
+            try {
+                player.gameMode.destroyBlock(target)
+            } finally {
+                player.capture = null
+            }
+        if (destroyed && captured?.isCanceled == false) {
+            val excess =
+                if (source !== body || source.isRemoved) {
+                    points
+                } else {
+                    balance.deposit(mend(level, player.mainHandItem, points))
+                }
+            if (excess > 0) state.block.popExperience(level, target, excess)
+        }
+        return destroyed
+    }
+
+    // Same repair effect, modded tool ratio and proportional cost as ExperienceOrb.
+    private fun mend(
+        level: ServerLevel,
+        tool: ItemStack,
+        points: Int,
+    ): Int {
+        if (!tool.isDamaged || !EnchantmentHelper.has(tool, EnchantmentEffectComponents.REPAIR_WITH_XP)) return points
+        val available = EnchantmentHelper.modifyDurabilityToRepairFromXp(level, tool, (points * tool.xpRepairRatio).toInt())
+        if (available <= 0) return points
+        val repaired = minOf(tool.damageValue, available)
+        tool.damageValue -= repaired
+        return points - (repaired.toLong() * points / available).toInt()
     }
 
     private inline fun <T> withHand(
@@ -307,14 +365,7 @@ internal class NeoForgeArm(
                         return null
                     }
                     if (!sameTarget()) return ArmStatus.INTERRUPTED
-                    player.capture = { event ->
-                        if (event.level === level && event.pos == target) drops.addAll(event.drops)
-                    }
-                    try {
-                        player.gameMode.destroyBlock(target)
-                    } finally {
-                        player.capture = null
-                    }
+                    destroy(level, target, player, drops)
                 }
             if (!result) return ArmStatus.DENIED
             if (body === source && !source.isRemoved) {

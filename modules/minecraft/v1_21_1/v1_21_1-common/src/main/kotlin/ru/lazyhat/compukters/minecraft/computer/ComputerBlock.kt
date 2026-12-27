@@ -114,12 +114,9 @@ open class ComputerBlock(
         newState: BlockState,
         movedByPiston: Boolean,
     ) {
-        if (mobile && level is net.minecraft.server.level.ServerLevel && newState.block !== state.block) {
+        if (this is DroneBlock && level is net.minecraft.server.level.ServerLevel && newState.block !== state.block) {
             val entity = level.getBlockEntity(position) as? ComputerBlockEntity
-            entity?.computer?.cargo?.let {
-                net.minecraft.world.Containers
-                    .dropContents(level, position, it)
-            }
+            entity?.computer?.cargo?.let { dropCargo(level, position, it) }
         }
         super.onRemove(state, level, position, newState, movedByPiston)
         if (level is net.minecraft.server.level.ServerLevel &&

@@ -13,6 +13,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Drones use experience from mining to mend the tool in hand and store up to
+  100,000 remaining points. Sneak and right-click a drone with an empty hand to
+  collect its experience. Excess points and the balance of a broken drone drop
+  as experience orbs.
+
 - Programs with several active tasks can keep using the rest of the tick after
   the VM answers a pending local call. A program can also keep running after checking
   a process ID, status or endpoint if no other process is ready. This reduces delays

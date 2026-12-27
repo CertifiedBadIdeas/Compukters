@@ -301,6 +301,7 @@ internal object ComputerNetworkGameTestScenario {
                 equipment.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
                 beforeFlight = observeClick(origin.south(), Direction.NORTH, true)
                 beforeFlight.cooldowns.addCooldown(armTestItem, 100000)
+                requireNotNull(d.droneExperience).deposit(11)
                 setup = launch(d, "drone-flight")
             }.thenWaitUntil {
                 helper.assertTrue(setup!!.isDone, "flight deployment")
@@ -311,6 +312,7 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(target.computerId() == id && helper.getBlockState(origin).isAir, "mobile identity")
                 helper.assertTrue(target.cargoInventory() === flightCargo, "flight detached the inventory")
                 helper.assertTrue(requireNotNull(d.cargoInventory()).isEmpty, "retired housing retained cargo")
+                helper.assertTrue(target.droneExperience?.points == 11 && d.droneExperience?.points == 0, "flight duplicated XP")
                 d = target
                 computers[3] = d
                 prompts = ShellPromptProbe(helper, *computers.toTypedArray())
