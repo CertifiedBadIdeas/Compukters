@@ -74,6 +74,21 @@ internal object DroneDockGameTestScenario {
             }
         }
 
+        fun expectOutput(
+            body: () -> ComputerBlockEntity,
+            expected: String,
+        ) {
+            var pending: CompletableFuture<TerminalState?>? = null
+            sequence.thenWaitUntil {
+                ComputerGameTestFixtures.paceWorkerWait(helper)
+                val future = pending ?: body().terminalFullStateAsync().also { pending = it }
+                val state = ComputerGameTestFixtures.awaitObservation(helper, future) { pending = null }
+                pending = null
+                val text = state?.let { buildString { for (cell in it.cells) appendCodePoint(cell.codePoint) } }
+                helper.assertTrue(text?.contains(expected) == true, "waiting for $expected: $text")
+            }
+        }
+
         fun command() =
             await {
                 computer
@@ -133,6 +148,7 @@ internal object DroneDockGameTestScenario {
                         .size == 18,
                     "lost IDs on load",
                 )
+                helper.assertTrue(dock.launch(id, 1) == DockOutcome.WRONG_DRONE && dock.occupant(0) == id, "launched from another slot")
                 helper.assertTrue(dock.launch(UUID.randomUUID()) == DockOutcome.WRONG_DRONE, "wrong ID accepted")
                 helper.setBlock(exit, Blocks.STONE)
                 helper.assertTrue(dock.launch(id) == DockOutcome.BLOCKED && dock.occupant(0) == id, "blocked launch lost drone")
@@ -174,7 +190,6 @@ internal object DroneDockGameTestScenario {
         // A never-placed item has no filesystem yet. It should boot unaided and accept a first deployment.
         val pad = BlockPos(5, 2, 6)
         lateinit var fresh: ComputerBlockEntity
-        lateinit var freshPrompt: ShellPromptProbe
         lateinit var second: DroneDockBlockEntity
         lateinit var freshId: UUID
         sequence
@@ -183,15 +198,22 @@ internal object DroneDockGameTestScenario {
                 second = level.getBlockEntity(helper.absolutePos(pad)) as DroneDockBlockEntity
                 second.setItem(17, ItemStack(CompuktersRegistry.DRONE_ITEM.get()))
                 freshId = requireNotNull(second.occupant(17))
-                helper.assertTrue(second.launch(freshId) == DockOutcome.SUCCESS && second.isEmpty, "fresh launch failed")
-                fresh = helper.compuktersComputerBlockEntity(pad.above())
-                freshPrompt = ShellPromptProbe(helper, fresh)
-            }.thenWaitUntil {
-                ComputerGameTestFixtures.paceWorkerWait(helper)
-                helper.assertTrue(freshPrompt.ready(), "new drone did not boot on its own")
+                PeripheralNetworkGameTestFixtures.bind(helper, controller, pad)
+                ComputerPeripheralNames.setName(
+                    level,
+                    ComputerPeripheralIdentity("compukters-dock", helper.absolutePos(pad), "drone_dock"),
+                    "bay-02",
+                )
             }
+        await { computer.submitCanonicalLineAsync("bay install $freshId".toCharArray()).thenAccept { check(it) } }
+        expectOutput({ computer }, "INSTALLED")
+        sequence.thenExecute {
+            helper.assertTrue(second.isEmpty, "fresh launch failed")
+            fresh = helper.compuktersComputerBlockEntity(pad.above())
+        }
+        expectOutput({ fresh }, "MINER 42")
         await { fresh.fileStatAsync(VmVirtualPath.of("/etc/autostart/netd")).thenAccept { check(it != null) } }
-        await { deploy(fresh).thenAccept { check(it != null) } }
+        await { fresh.fileStatAsync(VmVirtualPath.of("/home/bay")).thenAccept { check(it != null) } }
         sequence
             .thenExecute {
                 helper.assertTrue(second.recover(freshId) == DockOutcome.SUCCESS, "new drone did not keep its ID")

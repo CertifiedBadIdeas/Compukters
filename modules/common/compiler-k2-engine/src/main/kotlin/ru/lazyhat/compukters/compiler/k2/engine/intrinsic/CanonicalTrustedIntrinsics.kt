@@ -439,6 +439,8 @@ object CanonicalTrustedIntrinsics {
                 Triple("launch", "fun(Int,String):Int", 1u),
                 Triple("recover", "fun(Int,String):Int", 2u),
                 Triple("close", "fun(Int):Unit", 3u),
+                Triple("deploy", "fun(Int,String,String,String):Int", 4u),
+                Triple("launchAt", "fun(Int,String,Int):Int", 5u),
             ).forEach { (name, signature, operation) ->
                 capability("compukter", "core", "compukter.drone", "DockBindings.$name", signature, droneDock, operation, true)
             }

@@ -17,6 +17,15 @@ headings so this page has one stable URL that can be shared outside the reposito
   move whole drones through hoppers. Each drone takes one slot. Hover over
   a stored drone to see its computer ID. Its VM hibernates while stored.
   Files, equipment, cargo and XP follow it when you launch it again in the same world.
+- Guest core 13.11.24 adds `dock.launch(3)` for a specific slot and
+  `dock.launch(3, "pit", "miner 1")` to install and start a program as well.
+  Omit the slot to select the first occupied slot. Use `dock[3]` or a single
+  `dock.status()` snapshot to inspect slots. Launching from a snapshot checks
+  both the slot and the drone ID. Check `result.launched` if installation fails.
+  The separate `dock.deploy(id, "pit", "miner 1")` waits for the shell and
+  copies the controller's executable from `/home/pit` without overwriting
+  an existing file. Only the drone just released and still above this dock
+  is eligible. Wait for registration before counting a miner as ready.
 - Guest core 13.11.23 adds `DroneDock.named("bay-01")`. Use `status().idAt(1)`
   through `idAt(18)` to select a drone for `launch(id)`, or `launch()` for the
   first occupied slot. Fly a drone to the block above the dock before calling

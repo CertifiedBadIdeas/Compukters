@@ -47,6 +47,19 @@ abstract class DroneDockStorage(
 
     private val exit get() = blockPos.above()
     private var transferring = false
+    private var released = java.lang.ref.WeakReference<ComputerBlockEntity>(null)
+
+    /** Visiting drones, replacement housings and reloaded chunks never inherit commissioning access. */
+    internal fun releasedDrone(expected: UUID): ComputerBlockEntity? {
+        val world = world() ?: return null
+        if (transferring || PeripheralBlockTransfers.blocksComputer(world, blockPos) ||
+            PeripheralBlockTransfers.blocksComputer(world, exit)
+        ) {
+            return null
+        }
+        val body = released.get() ?: return null
+        return body.takeIf { !it.isRemoved && it === outside(world) && id(it) == expected }
+    }
 
     private fun world(): ServerLevel? {
         val world = level as? ServerLevel ?: return null
@@ -184,6 +197,7 @@ abstract class DroneDockStorage(
             } finally {
                 body.enteringDock = false
             }
+            released.clear()
             drones[slot] = item
             closing[slot] = body.prepareBlockTransferAsync()
             DockOutcome.SUCCESS
@@ -194,15 +208,18 @@ abstract class DroneDockStorage(
         return Direction.entries.firstOrNull { it.axis.isHorizontal && it.serializedName == name }
     }
 
-    override fun launch(expected: UUID): DockOutcome =
+    override fun launch(
+        expected: UUID,
+        slot: Int?,
+    ): DockOutcome =
         change { world ->
             if (isEmpty()) return@change DockOutcome.EMPTY
-            val slot = drones.indexOfFirst { itemId(it) == expected }
-            if (slot < 0) return@change DockOutcome.WRONG_DRONE
-            val pending = closing[slot]
+            val index = slot ?: drones.indexOfFirst { itemId(it) == expected }
+            if (index !in drones.indices || itemId(drones[index]) != expected) return@change DockOutcome.WRONG_DRONE
+            val pending = closing[index]
             if (pending != null && !pending.isDone) return@change DockOutcome.BUSY
             if (pending?.isCompletedExceptionally == true) return@change DockOutcome.UNAVAILABLE
-            val saved = drones[slot]
+            val saved = drones[index]
             val tag = DroneItemState.data(saved) ?: return@change DockOutcome.UNAVAILABLE
             if (!clear(world)) return@change DockOutcome.BLOCKED
             val facing = direction(tag) ?: return@change DockOutcome.UNAVAILABLE
@@ -214,8 +231,9 @@ abstract class DroneDockStorage(
                 return@change DockOutcome.UNAVAILABLE
             }
             DroneItemState.restore(world, body, saved)
-            drones[slot] = ItemStack.EMPTY
-            closing[slot] = null
+            released = java.lang.ref.WeakReference(body)
+            drones[index] = ItemStack.EMPTY
+            closing[index] = null
             DockOutcome.SUCCESS
         }
 

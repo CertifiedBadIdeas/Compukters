@@ -11774,7 +11774,7 @@ private fun capabilityShape(
                 "compukter" to "redstone" -> 8u
                 "compukters" to "peripheral" -> 6u
                 "compukters" to "redstone-port" -> 6u
-                "compukters" to "drone-dock" -> 4u
+                "compukters" to "drone-dock" -> 6u
                 "compukter" to "sound" -> 1u
                 "compukters" to "display" -> 23u
                 "compukters" to "network" -> 14u

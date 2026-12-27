@@ -39,8 +39,20 @@ object DroneDockIntegration {
     fun register() {
         ComputerAddonHosts.registerPeripheral(
             factory =
-                ComputerPeripheralHostFactory { _, _, _, peripherals ->
-                    DroneDockHost({ peripherals.endpoint(contract, it) }, { peripherals.close(contract, it) })
+                ComputerPeripheralHostFactory { level, position, _, peripherals ->
+                    DroneDockHost(
+                        { peripherals.endpoint(contract, it) },
+                        { peripherals.close(contract, it) },
+                    ) { endpoint, id, program, args ->
+                        val dock = endpoint as DroneDockStorage
+                        val owner = level.getBlockEntity(position) as? ComputerBlockEntity
+                        val target = dock.releasedDrone(id)
+                        if (owner == null || target == null || owner === target) {
+                            null
+                        } else {
+                            DroneInstallation(owner, dock, target, id, program, args)
+                        }
+                    }
                 },
             registrationIdentity = this,
             contracts = listOf(contract),

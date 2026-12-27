@@ -21,9 +21,9 @@ package ru.lazyhat.compukters.impl.terminal
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 
 /** Foreground shell readiness is independent of timers and services on the same VM. */
-internal fun TerminalState.hasShellPrompt(): Boolean = cursor.x == 2 && terminalRow(cursor.y) == ">"
+fun TerminalState.hasShellPrompt(): Boolean = cursor.x == 2 && terminalRow(cursor.y) == ">"
 
-internal fun TerminalState.terminalRow(y: Int): String {
+fun TerminalState.terminalRow(y: Int): String {
     if (y !in 0 until height) return ""
     return buildString {
         for (x in 0 until width) appendCodePoint(cells[y * width + x].codePoint)

@@ -3860,16 +3860,43 @@ class MinimalScriptLoweringTest {
             val source =
                 """
                 import compukter.drone.DroneDock
+                import compukter.drone.DockError
 
-                fun main() {
-                    val dock = DroneDock.named("bay-01")
+                fun main(args: Array<String>) {
+                    if (args.size == 2 && args[0] == "miner") {
+                        println("MINER " + args[1])
+                        return
+                    }
+                    val dock = DroneDock.named(if (args.size == 2) "bay-02" else "bay-01")
+                    if (args.size == 2 && args[0] == "install") {
+                        val id = args[1]
+                        check(dock[18].droneId == id)
+                        check(dock.launch(1).error == DockError.EMPTY)
+                        val missing = dock.launch("missing", "")
+                        check(missing.launched && missing.error == DockError.NO_PROGRAM)
+                        check(dock.status().outsideId == id)
+                        dock.deploy(id, "bay", "miner 42").getOrThrow()
+                        check(dock.deploy(id, "bay").error == DockError.EXISTS)
+                        check(dock.launch().error == DockError.EMPTY)
+                        check(dock.launch("bay", "miner 42").error == DockError.EMPTY)
+                        println("INSTALLED")
+                        dock.close()
+                        return
+                    }
                     val status = dock.status()
                     val outside = status.outsideId
                     if (outside != null) {
+                        check(dock.deploy(outside, "bay").error == DockError.WRONG_DRONE)
                         dock.recover(outside).getOrThrow()
                     } else {
                         require(status.exitClear)
-                        dock.launch().getOrThrow()
+                        val first = dock[1]
+                        check(first.number == 1 && !first.isEmpty && first.droneId == status.idAt(1))
+                        check(dock.launch(1, "../bad").error == DockError.INVALID_ARGUMENT)
+                        dock.launch(1).getOrThrow()
+                        check(dock[1].isEmpty && dock.launch(1).error == DockError.EMPTY)
+                        val duplicate = first.launch("bay")
+                        check(!duplicate.launched && duplicate.error == DockError.WRONG_DRONE)
                     }
                     dock.close()
                 }
