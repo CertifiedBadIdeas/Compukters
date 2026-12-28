@@ -314,7 +314,10 @@ object PlatformBundleCodec {
                     when (argument) {
                         null -> {}
 
-                        is PlatformDefaultArgument.IntValue, PlatformDefaultArgument.NullValue -> {}
+                        is PlatformDefaultArgument.BooleanValue,
+                        is PlatformDefaultArgument.IntValue,
+                        PlatformDefaultArgument.NullValue,
+                        -> {}
 
                         PlatformDefaultArgument.ReceiverArraySize -> {
                             validateReceiverDefaults(declaration)
@@ -499,6 +502,10 @@ object PlatformBundleCodec {
                             i32(argument.value)
                         }
 
+                        is PlatformDefaultArgument.BooleanValue -> {
+                            output.write(if (argument.value) 6 else 5)
+                        }
+
                         PlatformDefaultArgument.NullValue -> {
                             output.write(4)
                         }
@@ -656,6 +663,8 @@ object PlatformBundleCodec {
                                     2 -> PlatformDefaultArgument.IntValue(i32())
                                     3 -> PlatformDefaultArgument.ReceiverArraySize
                                     4 -> PlatformDefaultArgument.NullValue
+                                    5 -> PlatformDefaultArgument.BooleanValue(false)
+                                    6 -> PlatformDefaultArgument.BooleanValue(true)
                                     else -> throw IllegalArgumentException("invalid platform default argument tag: $tag")
                                 }
                             },

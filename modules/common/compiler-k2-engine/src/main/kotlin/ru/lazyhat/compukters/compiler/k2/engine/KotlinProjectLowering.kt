@@ -7928,6 +7928,15 @@ private class FunctionCompiler(
                         allocate(ValueType.I32).also { emit(Instruction.ArrayLength(it, receiver)) }
                     }
 
+                    is PlatformDefaultArgument.BooleanValue -> {
+                        if (valueType(expectedType, function) != ValueType.Bool) {
+                            throw UnsupportedKotlinIr(function, "Boolean default requires a Boolean parameter")
+                        }
+                        allocate(ValueType.Bool).also { destination ->
+                            emit(Instruction.Const(destination, requireNotNull(constantIds[Constant.Bool(value.value)])))
+                        }
+                    }
+
                     is PlatformDefaultArgument.IntValue -> {
                         val constantId =
                             constantIds[Constant.I32(value.value)]

@@ -73,6 +73,10 @@ sealed interface PlatformDefaultArgument {
 
     data object ReceiverArraySize : PlatformDefaultArgument
 
+    data class BooleanValue(
+        val value: Boolean,
+    ) : PlatformDefaultArgument
+
     data class IntValue(
         val value: Int,
     ) : PlatformDefaultArgument
