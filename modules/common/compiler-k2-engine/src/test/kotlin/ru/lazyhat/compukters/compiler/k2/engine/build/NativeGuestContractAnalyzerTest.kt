@@ -73,6 +73,10 @@ class NativeGuestContractAnalyzerTest {
     @Test
     fun `invalid transport shapes and constraint contracts are rejected natively`() {
         listOf(
+            "@GuestService interface Api { @GuestCall @Controlled fun run(): Unit }",
+            "@GuestResource interface Token { @GuestCall @Controlled fun change(): Unit }",
+            "@GuestDevice(\"fixture:a\") interface A { @GuestWait @Controlled fun waitForIt(): Unit }",
+            "@GuestDevice(\"fixture:a\") interface A { @GuestCall @Controlled fun change(): Unit\n @GuestCall fun release(): Unit }",
             "abstract class Accidental { @GuestCall abstract fun value(): Int }",
             "interface Accidental { @GuestCall fun value(): Int }",
             "class Outer { @GuestService interface Nested { @GuestCall fun value(): Int } }",

@@ -71,6 +71,8 @@ data class GuestContractOperation(
     val device: Boolean,
     val parameters: List<GuestContractParameter>,
     val documentation: String,
+    val controlledDevice: String? = null,
+    val releaseDevice: String? = null,
 )
 
 data class GuestContractParameter(

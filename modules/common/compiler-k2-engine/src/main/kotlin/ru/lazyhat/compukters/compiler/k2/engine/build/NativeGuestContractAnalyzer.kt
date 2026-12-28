@@ -129,61 +129,84 @@ fun analyzeNativeGuestContract(
                 val bindings = annotation.string("bindings").ifEmpty { "${klass.name.asString()}Bindings" }
                 require(bindings.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) { "Invalid bindings owner: $bindings" }
                 val operations =
-                    klass.declarations.filterIsInstance<FirNamedFunction>().mapNotNull { function ->
-                        val operationAnnotations =
-                            GuestContractAnnotations.operations.mapNotNull { id ->
-                                function.symbol.getAnnotationByClassId(id, session)?.let { id to it }
-                            }
-                        if (operationAnnotations.isEmpty()) {
+                    klass.declarations
+                        .filterIsInstance<FirNamedFunction>()
+                        .mapNotNull { function ->
+                            val operationAnnotations =
+                                GuestContractAnnotations.operations.mapNotNull { id ->
+                                    function.symbol.getAnnotationByClassId(id, session)?.let { id to it }
+                                }
+                            val controlled = function.symbol.getAnnotationByClassId(GuestContractAnnotations.controlled, session) != null
                             require(
-                                function.body != null,
-                            ) { "$owner.${function.name}: bodyless methods require a server operation annotation" }
-                            return@mapNotNull null
-                        }
-                        require(
-                            operationAnnotations.size == 1 && function.body == null,
-                        ) { "$owner.${function.name}: server operations must have no body" }
-                        require(
-                            function.typeParameters.isEmpty() && function.contextParameters.isEmpty() && function.receiverParameter == null,
-                        ) {
-                            "$owner.${function.name}: server operations cannot have type parameters or context/extension receivers"
-                        }
-                        val (operationId, operationAnnotation) = operationAnnotations.single()
-                        val operationKind =
-                            if (operationId.shortClassName.asString() ==
-                                "GuestCall"
+                                !controlled ||
+                                    (deviceId != null && operationAnnotations.singleOrNull()?.first == GuestContractAnnotations.call),
                             ) {
-                                GuestOperationKind.CALL
-                            } else {
-                                GuestOperationKind.WAIT
+                                "$owner.${function.name}: @Controlled requires an immediate @GuestCall on a @GuestDevice"
                             }
-                        val result = resolver.type(function.symbol.resolvedReturnType)
-                        val parameters =
-                            function.valueParameters.map { parameter ->
+                            if (operationAnnotations.isEmpty()) {
                                 require(
-                                    parameter.defaultValue == null && !parameter.isVararg,
-                                ) { "${function.name}: server parameters cannot have defaults or varargs" }
-                                val type = resolver.type(parameter.symbol.resolvedReturnType)
-                                require(type != "Unit") { "${function.name}: server parameters cannot be Unit" }
-                                val constraints = parameter.annotations.mapNotNull { value -> constraint(value, type, session) }
-                                GuestContractParameter(parameter.name.asString(), type, constraints)
+                                    function.body != null,
+                                ) { "$owner.${function.name}: bodyless methods require a server operation annotation" }
+                                return@mapNotNull null
                             }
-                        val binding =
-                            operationAnnotation.string("binding").ifEmpty {
-                                klass.name.asString().replaceFirstChar(Char::lowercase) +
-                                    function.name.asString().replaceFirstChar(Char::uppercase)
+                            require(
+                                operationAnnotations.size == 1 && function.body == null,
+                            ) { "$owner.${function.name}: server operations must have no body" }
+                            require(
+                                function.typeParameters.isEmpty() && function.contextParameters.isEmpty() &&
+                                    function.receiverParameter == null,
+                            ) {
+                                "$owner.${function.name}: server operations cannot have type parameters or context/extension receivers"
                             }
-                        require(binding.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) { "Invalid binding: $binding" }
+                            val (operationId, operationAnnotation) = operationAnnotations.single()
+                            val operationKind =
+                                if (operationId == GuestContractAnnotations.call) {
+                                    GuestOperationKind.CALL
+                                } else {
+                                    GuestOperationKind.WAIT
+                                }
+                            val result = resolver.type(function.symbol.resolvedReturnType)
+                            val parameters =
+                                function.valueParameters.map { parameter ->
+                                    require(
+                                        parameter.defaultValue == null && !parameter.isVararg,
+                                    ) { "${function.name}: server parameters cannot have defaults or varargs" }
+                                    val type = resolver.type(parameter.symbol.resolvedReturnType)
+                                    require(type != "Unit") { "${function.name}: server parameters cannot be Unit" }
+                                    val constraints = parameter.annotations.mapNotNull { value -> constraint(value, type, session) }
+                                    GuestContractParameter(parameter.name.asString(), type, constraints)
+                                }
+                            val binding =
+                                operationAnnotation.string("binding").ifEmpty {
+                                    klass.name.asString().replaceFirstChar(Char::lowercase) +
+                                        function.name.asString().replaceFirstChar(Char::uppercase)
+                                }
+                            require(binding.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) { "Invalid binding: $binding" }
+                            GuestContractOperation(
+                                function.name.asString(),
+                                result,
+                                operationKind,
+                                "$pkg.$bindings.$binding",
+                                device,
+                                parameters,
+                                "",
+                                controlledDevice = if (controlled) deviceId else null,
+                            )
+                        }.toMutableList()
+                if (operations.any { it.controlledDevice != null }) {
+                    val release = klass.name.asString().replaceFirstChar(Char::lowercase) + "ReleaseControl"
+                    operations +=
                         GuestContractOperation(
-                            function.name.asString(),
-                            result,
-                            operationKind,
-                            "$pkg.$bindings.$binding",
-                            device,
-                            parameters,
+                            "release",
+                            "Unit",
+                            GuestOperationKind.CALL,
+                            "$pkg.$bindings.$release",
+                            true,
+                            emptyList(),
                             "",
+                            releaseDevice = deviceId,
                         )
-                    }
+                }
                 val psi = (klass.source as KtPsiSourceElement).psi as KtClass
                 val body = requireNotNull(psi.body) { "$owner must declare an interface body" }
                 val companion = psi.companionObjects.singleOrNull()

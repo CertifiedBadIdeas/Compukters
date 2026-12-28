@@ -69,8 +69,16 @@ class PeripheralContract<I : Any, T : Any>(
     val id: String,
     val providerId: String,
     val deviceKey: String,
+    val shared: Boolean,
     val resolve: (PeripheralIdentity<I>) -> PeripheralEndpoint<T>?,
 ) {
+    constructor(
+        id: String,
+        providerId: String,
+        deviceKey: String,
+        resolve: (PeripheralIdentity<I>) -> PeripheralEndpoint<T>?,
+    ) : this(id, providerId, deviceKey, false, resolve)
+
     init {
         require(id.length <= 128 && Regex("[a-z][a-z0-9_.-]*:[a-z][a-z0-9_.-]*").matches(id)) { "invalid peripheral contract id" }
     }
@@ -197,7 +205,7 @@ class PeripheralSession<I : Any>(
         if (contracts[contract.id] !== contract) invalid("Peripheral contract is not registered in this program")
         val retained = handles[handle] ?: stale("Unknown or expired peripheral handle")
         if (retained.contract !== contract) invalid("Peripheral handle belongs to a different contract")
-        if (!retained.acquired || !retained.endpoint.valid()) {
+        if (!retained.endpoint.valid()) {
             handles.remove(handle)
             retained.release()
             stale("Peripheral was removed, replaced, disconnected, or unloaded")
@@ -205,6 +213,31 @@ class PeripheralSession<I : Any>(
         // Contract identity was checked above; only its typed resolver can create the endpoint.
         @Suppress("UNCHECKED_CAST")
         return retained.endpoint.value as T
+    }
+
+    /** Checkpoint policies can inspect existing claims without probing a detaching world. */
+    fun controls(contract: PeripheralContract<I, *>): Boolean = handles.values.any { it.contract === contract && it.acquired }
+
+    /** Returns true only for the first command in this control session. */
+    fun acquireControl(
+        contract: PeripheralContract<I, *>,
+        handle: Int,
+    ): Boolean {
+        endpoint(contract, handle)
+        val retained = handles.getValue(handle)
+        if (retained.acquired) return false
+        retained.acquire()
+        return true
+    }
+
+    /** Keep the reference usable for telemetry and subsequent control. */
+    fun releaseControl(
+        contract: PeripheralContract<I, *>,
+        handle: Int,
+    ) {
+        endpoint(contract, handle)
+        if (!contract.shared) invalid("Exclusive handles must be closed")
+        handles.getValue(handle).release()
     }
 
     fun <T : Any> close(
@@ -217,7 +250,7 @@ class PeripheralSession<I : Any>(
 
     fun checkpoint(): ByteArray {
         val writer = ResourceCheckpointWriter()
-        writer.int(2)
+        writer.int(3)
         writer.int(nextHandle)
         writer.int(nextSnapshot)
 
@@ -230,6 +263,7 @@ class PeripheralSession<I : Any>(
         handles.forEach { (id, value) ->
             writer.int(id)
             retained(value)
+            writer.int(if (value.acquired) 1 else 0)
         }
         writer.int(snapshots.size)
         snapshots.forEach { (id, entries) ->
@@ -242,7 +276,8 @@ class PeripheralSession<I : Any>(
 
     fun restoreCheckpoint(state: ByteArray) {
         val reader = ResourceCheckpointReader(state)
-        require(reader.int() == 2)
+        val version = reader.int()
+        require(version in 2..3)
         val handleCursor = reader.int()
         val snapshotCursor = reader.int()
         require(handleCursor > 0 && snapshotCursor > 0)
@@ -258,11 +293,16 @@ class PeripheralSession<I : Any>(
                     ?: PeripheralEndpoint(Unit, Any()) { false }
             return Retained(contract, identity, endpoint, ownership, owner)
         }
+        val controlled = mutableSetOf<Int>()
         val restoredHandles = linkedMapOf<Int, Retained<I>>()
         repeat(reader.count(maximumHandles)) {
             val id = reader.int()
             require(id in 1 until handleCursor && id !in restoredHandles)
-            restoredHandles[id] = retained()
+            val value = retained()
+            restoredHandles[id] = value
+            // Old snapshots only contained exclusive handles. Never grant a new shared contract implicit control.
+            val active = if (version == 2) !value.contract.shared else reader.count(1) == 1
+            if (active || !value.contract.shared) controlled.add(id)
         }
         val restoredSnapshots = linkedMapOf<Int, List<Retained<I>>>()
         repeat(reader.count(maximumSnapshots)) {
@@ -276,7 +316,7 @@ class PeripheralSession<I : Any>(
         nextSnapshot = snapshotCursor
         try {
             restoredHandles.forEach { (id, retained) ->
-                retained.acquire()
+                if (id in controlled && retained.endpoint.valid()) retained.acquire()
                 handles[id] = retained
             }
         } catch (failure: Throwable) {
@@ -298,7 +338,7 @@ class PeripheralSession<I : Any>(
         val iterator = handles.iterator()
         while (iterator.hasNext()) {
             val retained = iterator.next().value
-            if (!retained.acquired || !retained.endpoint.valid()) {
+            if (!retained.endpoint.valid()) {
                 iterator.remove()
                 retained.release()
             }
@@ -321,7 +361,7 @@ class PeripheralSession<I : Any>(
             }?.let { return it.key }
         if (handles.size >= maximumHandles) unavailable("Peripheral handle limit reached")
         val id = nextId(nextHandle, "handle")
-        retained.acquire()
+        if (!retained.contract.shared) retained.acquire()
         nextHandle += 1
         handles[id] = retained
         return id

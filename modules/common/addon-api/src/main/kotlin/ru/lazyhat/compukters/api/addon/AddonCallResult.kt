@@ -56,6 +56,20 @@ sealed interface AddonCallResult<out T> {
     ) : AddonCallResult<T>
 }
 
+/** Shared device dispatch used by generated hosts after decoding and validating arguments. */
+interface AddonDeviceControl {
+    fun <T> controlled(
+        contract: String,
+        handle: Int,
+        invoke: () -> AddonCallResult<T>,
+    ): AddonCallResult<T>
+
+    fun releaseControl(
+        contract: String,
+        handle: Int,
+    ): AddonCallResult<Unit>
+}
+
 interface AddonHostHandler : AutoCloseable {
     /** Legacy host compatibility only; declarative contracts derive eligibility from @GuestCall. */
     @Deprecated("Declare @GuestCall in the addon contract; generated hosts ignore this set")

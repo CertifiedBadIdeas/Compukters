@@ -50,6 +50,11 @@ annotation class GuestCall(
     val binding: String = "",
 )
 
+/** This immediate device command takes control until release(), close() or loss of the device. */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Controlled
+
 /**
  * Explicitly allows a host operation to retain a pending continuation. Never generates a batch command.
  * @param binding Optional ABI name; defaults to the class name in camelCase followed by the capitalized method name.

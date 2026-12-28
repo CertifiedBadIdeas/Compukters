@@ -38,6 +38,10 @@ internal fun generateNativeGuestSources(contract: DeclarativeGuestContract): Map
         val factories =
             buildString {
                 type.operations.filter { it.kind == GuestOperationKind.CALL }.forEach { operation ->
+                    if (operation.releaseDevice != null) {
+                        appendLine("\n    /** Relinquish program control while keeping this device reference. */")
+                        appendLine("    public fun release(): Unit")
+                    }
                     appendLine(
                         "\n    public fun ${operation.name}Command(${operation.nativeParameters()}): compukter.commands.Command<${operation.result}>",
                     )

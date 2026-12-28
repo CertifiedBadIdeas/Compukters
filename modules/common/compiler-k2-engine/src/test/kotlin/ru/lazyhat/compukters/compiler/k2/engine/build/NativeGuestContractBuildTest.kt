@@ -18,6 +18,26 @@ import kotlin.test.assertTrue
 
 class NativeGuestContractBuildTest {
     @Test
+    fun `controlled device builds both release forms without changing other bindings`() =
+        build(
+            """
+            @GuestDevice("fixture:wheel") interface Wheel {
+                @GuestCall @Controlled fun steer(signal: Int): Unit
+                @GuestCall fun angle(): Double
+                fun yieldControl() { release() }
+            }
+            fun queued() { Wheel.first().releaseCommand() }
+            """.trimIndent(),
+            AddonAbiLock.empty(),
+        ) { resolved, _, declaration ->
+            val operations = declaration.operations.associateBy { it.name }
+            assertEquals("fixture:wheel", operations.getValue("steer").controlledDevice)
+            assertEquals(null, operations.getValue("angle").controlledDevice)
+            assertEquals("fixture:wheel", operations.getValue("release").releaseDevice)
+            assertTrue(resolved.expectedLock.entries.any { it.symbol == "fixture.WheelBindings.wheelReleaseControl" })
+        }
+
+    @Test
     fun `expanded native interfaces compile executable helpers and preserve logical ABI identities`() =
         build(
             """

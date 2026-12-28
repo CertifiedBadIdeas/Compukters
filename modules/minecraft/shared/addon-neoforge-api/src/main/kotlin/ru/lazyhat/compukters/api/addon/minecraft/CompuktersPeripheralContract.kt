@@ -19,7 +19,7 @@ import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralLookup
 interface CompuktersPeripheralEndpoint {
     /**
      * Return the same identity object for every resolution/contract of one logical device.
-     * Typed acquisition uses referential identity for exclusive program ownership, including reads.
+     * Ownership uses referential identity across contracts. Shared registration defers it to controlled calls.
      */
     val identity: Any
 
@@ -30,7 +30,10 @@ interface CompuktersPeripheralEndpoint {
 interface CompuktersLeasedPeripheralEndpoint : CompuktersPeripheralEndpoint {
     fun acquire()
 
-    /** Called once on close, program stop or disconnection. Must tolerate an already removed device. */
+    /**
+     * Called once per successful acquire, including rollback of a rejected first command.
+     * A shared reference may acquire again after explicit release. Tolerate an already removed device.
+     */
     fun release()
 }
 

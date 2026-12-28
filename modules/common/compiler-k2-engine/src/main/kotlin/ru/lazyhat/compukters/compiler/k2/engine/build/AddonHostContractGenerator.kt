@@ -40,6 +40,19 @@ fun renderAddonHostContract(
     val bindings = resolved.bindings.groupBy(AddonGuestApiBinding::capability)
     val declaredOperations = declaration?.operations?.associateBy { declaration.bindingSymbol(it) }
     val boundary = declaration?.let(::GuestBoundaryTypes)
+    val controls = declaration?.operations?.any { it.controlledDevice != null } == true
+
+    // Both direct calls and batch commands must pass through the same gate after argument validation.
+    fun invocation(
+        binding: AddonGuestApiBinding,
+        arguments: String,
+    ): String {
+        val operation = declaredOperations?.getValue(binding.symbol)
+        val call = "${binding.capability.name}Handler.${binding.callableName}($arguments)"
+        operation?.releaseDevice?.let { return "control.releaseControl(\"$it\", argument0)" }
+        operation?.controlledDevice?.let { return "control.controlled(\"$it\", argument0) { $call }" }
+        return call
+    }
 
     fun checks(binding: AddonGuestApiBinding): List<String> =
         declaredOperations
@@ -141,8 +154,9 @@ fun renderAddonHostContract(
         }
         handlers.forEach { (capability, handlerName) ->
             appendLine("public interface $handlerName : AddonHostHandler {")
-            bindings.getValue(capability).sortedBy(AddonGuestApiBinding::operation).forEach { binding ->
+            bindings.getValue(capability).sortedBy(AddonGuestApiBinding::operation).forEach operation@{ binding ->
                 val operation = schemas.getValue(binding.capability).operations[binding.operation]
+                if (declaredOperations?.getValue(binding.symbol)?.releaseDevice != null) return@operation
                 val parameters = hostParameters(binding)
                 appendLine(
                     "    public fun ${binding.callableName}($parameters): AddonCallResult<${operation.resultRecord?.simpleName() ?: operation.result.kotlinType()}>",
@@ -168,13 +182,17 @@ fun renderAddonHostContract(
                 "${capability.name}Handler: $handlerName"
             }
         val handlerArguments = handlers.keys.joinToString { "${it.name}Handler" }
-        appendLine("    public fun host($handlerParameters): ProgramAddonHost = GeneratedAddonHost($handlerArguments)")
+        val controlType = "ru.lazyhat.compukters.api.addon.AddonDeviceControl"
+        val parameter = if (controls) ", control: $controlType" else ""
+        val argument = if (controls) ", control" else ""
+        appendLine("    public fun host($handlerParameters$parameter): ProgramAddonHost = GeneratedAddonHost($handlerArguments$argument)")
         appendLine("}")
         appendLine()
         appendLine("private class GeneratedAddonHost(")
         handlers.forEach { (capability, handlerName) ->
             appendLine("    private val ${capability.name}Handler: $handlerName,")
         }
+        if (controls) appendLine("    private val control: $controlType,")
         appendLine(") : ProgramAddonHost, ProgramCommandProvider {")
         appendLine("    private val pending = linkedMapOf<VmHostRequestIdentity, () -> HostResponse?>()")
         appendLine("    override val capabilitySchemas: List<HostCapabilitySchema> = SCHEMAS")
@@ -221,7 +239,7 @@ fun renderAddonHostContract(
                     operation.resultRecord?.let { "encode${it.simpleName()}(it)" }
                         ?: operation.result.encodeExpression("it")
                 appendLine(
-                    "                acceptCommand(${capability.name}Handler.${binding.callableName}($arguments)) { $resultEncoder }",
+                    "                acceptCommand(${invocation(binding, arguments)}) { $resultEncoder }",
                 )
                 appendLine("            }))")
                 appendLine("        }")
@@ -290,7 +308,7 @@ fun renderAddonHostContract(
                 val allowPending = declaredOperations?.getValue(binding.symbol)?.let { it.kind == GuestOperationKind.WAIT } ?: true
                 appendLine(
                     "                accept(request.identity, " +
-                        "${capability.name}Handler.${binding.callableName}($arguments), $allowPending) " +
+                        "${invocation(binding, arguments)}, $allowPending) " +
                         "{ ${operation.resultRecord?.let { "encode${it.simpleName()}(it)" } ?: operation.result.encodeExpression("it")} }",
                 )
                 appendLine("            }")

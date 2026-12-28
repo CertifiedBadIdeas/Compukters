@@ -26,6 +26,11 @@ class ComputerPeripheralContract<T : Any>(
     val ownsReachability: Boolean,
     internal val resolve: (ServerLevel, BlockPos, ComputerPeripheralIdentity) -> PeripheralEndpoint<T>?,
 ) {
+    private var shared = false
+    internal val sharedAccess: Boolean get() = shared
+
+    fun withSharedAccess() = apply { shared = true }
+
     private var lookupType: String? = null
     val guestLookupType: String? get() = lookupType
 
@@ -81,6 +86,27 @@ class ComputerPeripheralRuntime internal constructor(
         return session.endpoint(bound, handle)
     }
 
+    fun controls(contract: ComputerPeripheralContract<*>): Boolean {
+        requireRegistered(contract)
+        return session.controls(contracts.getValue(contract))
+    }
+
+    fun acquireControl(
+        contract: ComputerPeripheralContract<*>,
+        handle: Int,
+    ): Boolean {
+        requireRegistered(contract)
+        return session.acquireControl(contracts.getValue(contract), handle)
+    }
+
+    fun releaseControl(
+        contract: ComputerPeripheralContract<*>,
+        handle: Int,
+    ) {
+        requireRegistered(contract)
+        session.releaseControl(contracts.getValue(contract), handle)
+    }
+
     fun at(
         contract: ComputerPeripheralContract<*>,
         side: Int,
@@ -112,7 +138,7 @@ class ComputerPeripheralRuntime internal constructor(
     }
 
     private fun <T : Any> bind(descriptor: ComputerPeripheralContract<T>): PeripheralContract<PeripheralCheckpointLocation, T> =
-        PeripheralContract(descriptor.id, descriptor.providerId, descriptor.deviceKey) { identity ->
+        PeripheralContract(descriptor.id, descriptor.providerId, descriptor.deviceKey, descriptor.sharedAccess) { identity ->
             requireServerThread()
             val anchor =
                 identity.location.resolve(level.dimension().toString(), PeripheralNetworkStorage.get(level).directory)

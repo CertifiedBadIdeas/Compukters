@@ -24,8 +24,13 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ItemLike
 import net.minecraft.world.phys.AABB
 import ru.lazyhat.compukters.addon.api.AddonGuestApiBundle
+import ru.lazyhat.compukters.api.addon.AddonCallResult
+import ru.lazyhat.compukters.api.addon.AddonDeviceControl
 import ru.lazyhat.compukters.api.addon.ProgramAddonHost
+import ru.lazyhat.compukters.api.addon.addonCompleted
+import ru.lazyhat.compukters.api.addon.addonFailed
 import ru.lazyhat.compukters.core.device.runtime.peripheral.PeripheralFailure
+import ru.lazyhat.compukters.lang.runtime.vm.HostFailureKind
 import ru.lazyhat.compukters.minecraft.computer.ComputerAddonCreativeItems
 import ru.lazyhat.compukters.minecraft.computer.ComputerAddonHostFactory
 import ru.lazyhat.compukters.minecraft.computer.ComputerAddonHosts
@@ -47,7 +52,52 @@ class CompuktersComputerContext internal constructor(
     private val providerId: String,
     private val peripherals: ComputerPeripheralRuntime? = null,
     private val contracts: Map<CompuktersPeripheralContract<*>, ComputerPeripheralContract<*>> = emptyMap(),
-) {
+) : AddonDeviceControl {
+    private val controls = contracts.values.associateBy { it.id }
+
+    /** Whether this program currently drives a device provided by this addon. */
+    val hasDeviceControl: Boolean
+        get() = controls.values.any { checkNotNull(peripherals).controls(it) }
+
+    override fun <T> controlled(
+        contract: String,
+        handle: Int,
+        invoke: () -> AddonCallResult<T>,
+    ): AddonCallResult<T> {
+        val device = controls[contract] ?: return addonFailed(HostFailureKind.OTHER, "Unknown device contract")
+        val runtime = checkNotNull(peripherals)
+        val acquired =
+            try {
+                runtime.acquireControl(device, handle)
+            } catch (failure: PeripheralFailure) {
+                return addonFailed(failure.kind, failure.message)
+            } catch (failure: IllegalStateException) {
+                return addonFailed(HostFailureKind.UNAVAILABLE, "Device cannot take control")
+            }
+        var keep = false
+        try {
+            val result = invoke()
+            keep = result is AddonCallResult.Completed
+            return result
+        } finally {
+            // A rejected first command must not strand a claim or drop an existing controller.
+            if (acquired && !keep) releaseControl(contract, handle)
+        }
+    }
+
+    override fun releaseControl(
+        contract: String,
+        handle: Int,
+    ): AddonCallResult<Unit> {
+        val device = controls[contract] ?: return addonFailed(HostFailureKind.OTHER, "Unknown device contract")
+        return try {
+            checkNotNull(peripherals).releaseControl(device, handle)
+            addonCompleted(Unit)
+        } catch (failure: PeripheralFailure) {
+            addonFailed(failure.kind, failure.message)
+        }
+    }
+
     fun <T : CompuktersPeripheralEndpoint> peripheral(
         contract: CompuktersPeripheralContract<T>,
         handle: Int,
@@ -188,9 +238,29 @@ object CompuktersAddonRegistry {
         factory: CompuktersAddonHostFactory,
         peripheralProvider: CompuktersPeripheralProvider,
         contracts: List<CompuktersPeripheralContract<*>>,
+    ) = registerDevices(guestApi, factory, peripheralProvider, contracts, false)
+
+    /**
+     * Share device references between programs. Generated hosts must receive the computer
+     * context to arbitrate @Controlled operations. Unmarked operations can run for any reader.
+     */
+    @JvmStatic
+    fun registerShared(
+        guestApi: AddonGuestApiBundle,
+        factory: CompuktersAddonHostFactory,
+        peripheralProvider: CompuktersPeripheralProvider,
+        contracts: List<CompuktersPeripheralContract<*>>,
+    ) = registerDevices(guestApi, factory, peripheralProvider, contracts, true)
+
+    private fun registerDevices(
+        guestApi: AddonGuestApiBundle,
+        factory: CompuktersAddonHostFactory,
+        peripheralProvider: CompuktersPeripheralProvider,
+        contracts: List<CompuktersPeripheralContract<*>>,
+        shared: Boolean,
     ) {
         val providerId = guestApi.identity.id
-        val bound = contracts.associateWith { it.bind(providerId) }
+        val bound = contracts.associateWith { it.bind(providerId).also { descriptor -> if (shared) descriptor.withSharedAccess() } }
         require(bound.size == contracts.size) { "duplicate peripheral contract descriptor" }
         ComputerAddonHosts.registerPeripheral(
             ComputerPeripheralHostFactory { level, position, state, peripherals ->

@@ -13,6 +13,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 14.2.0 and SDK 10.0 support shared peripheral references. Addons
+  can mark commands with `@Controlled` to reserve a mechanism on first use.
+  Call `release()` to return control and keep reading telemetry. Existing
+  exclusive registrations keep their previous behavior.
+
 - Guest core 14.1.0 adds `net stats [-w|--watch] [eth0|eth1|wlan0]` and
   `Sockets.stats(nic)`. Inspect the default interface or select one explicitly.
   Use `net stats -w wlan0` to sample every 20 ticks. Lookup and delivery

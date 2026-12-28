@@ -64,6 +64,7 @@ object GuestContractAnnotations {
     val device = ClassId.topLevel(FqName("$PACKAGE.GuestDevice"))
     val service = ClassId.topLevel(FqName("$PACKAGE.GuestService"))
     val resource = ClassId.topLevel(FqName("$PACKAGE.GuestResource"))
+    val controlled = ClassId.topLevel(FqName("$PACKAGE.Controlled"))
     val call = ClassId.topLevel(FqName("$PACKAGE.GuestCall"))
     val operations = listOf("GuestCall", "GuestWait").map { ClassId.topLevel(FqName("$PACKAGE.$it")) }
 }
@@ -71,6 +72,7 @@ object GuestContractAnnotations {
 private val devicePredicate = LookupPredicate.create { annotated(GuestContractAnnotations.device.asSingleFqName()) }
 private val servicePredicate = LookupPredicate.create { annotated(GuestContractAnnotations.service.asSingleFqName()) }
 private val resourcePredicate = LookupPredicate.create { annotated(GuestContractAnnotations.resource.asSingleFqName()) }
+private val controlledPredicate = LookupPredicate.create { annotated(GuestContractAnnotations.controlled.asSingleFqName()) }
 private val callPredicate = LookupPredicate.create { annotated(GuestContractAnnotations.call.asSingleFqName()) }
 private val operationPredicate = LookupPredicate.create { annotated(GuestContractAnnotations.operations.map { it.asSingleFqName() }) }
 private val companionPredicate =
@@ -133,7 +135,15 @@ private class GuestContractDeclarations(
     session: FirSession,
 ) : FirDeclarationGenerationExtension(session) {
     override fun FirDeclarationPredicateRegistrar.registerPredicates() {
-        register(devicePredicate, servicePredicate, resourcePredicate, callPredicate, operationPredicate, companionPredicate)
+        register(
+            devicePredicate,
+            servicePredicate,
+            resourcePredicate,
+            callPredicate,
+            controlledPredicate,
+            operationPredicate,
+            companionPredicate,
+        )
     }
 
     private fun FirClassSymbol<*>.isDevice() = session.predicateBasedProvider.matches(devicePredicate, this)
@@ -189,6 +199,10 @@ private class GuestContractDeclarations(
         val contract = if (outer?.isService() == true) outer else classSymbol.takeIf { it.isContract() } ?: return emptySet()
         return buildSet {
             if (outer != null && classSymbol.fir.origin == GuestContractKey.origin) add(SpecialNames.INIT)
+            if (hasControl(contract)) {
+                add(Name.identifier("release"))
+                add(Name.identifier("releaseCommand"))
+            }
             functions(contract).forEach { function ->
                 if (outer != null &&
                     GuestContractAnnotations.operations.any { function.symbol.hasAnnotation(it, session) }
@@ -224,6 +238,16 @@ private class GuestContractDeclarations(
             )
         }
         val contract = if (outer?.isService() == true) outer else owner.takeIf { it.isContract() } ?: return emptyList()
+        val name = callableId.callableName.asString()
+        if ((name == "release" || name == "releaseCommand") && hasControl(contract)) {
+            val unit = session.builtinTypes.unitType.coneType
+            val result = if (name == "release") unit else command.constructClassLikeType(arrayOf(unit), false)
+            return listOf(
+                createMemberFunction(owner, GuestContractKey, callableId.callableName, result) {
+                    modality = Modality.ABSTRACT
+                }.symbol,
+            )
+        }
         return functions(contract).mapNotNull { function ->
             val factory =
                 callableId.callableName.asString() == "${function.name.asString()}Command" &&
@@ -253,6 +277,9 @@ private class GuestContractDeclarations(
             }.symbol
         }
     }
+
+    private fun hasControl(owner: FirClassSymbol<*>): Boolean =
+        owner.isDevice() && functions(owner).any { session.predicateBasedProvider.matches(controlledPredicate, it.symbol) }
 
     // Inspect the author's declarations, excluding this extension's own generated members.
     @OptIn(DirectDeclarationsAccess::class)
