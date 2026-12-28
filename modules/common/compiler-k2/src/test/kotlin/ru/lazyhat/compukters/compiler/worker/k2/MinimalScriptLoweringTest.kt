@@ -13947,6 +13947,30 @@ class MinimalScriptLoweringTest {
                             directory.close()
                         }
                         """.trimIndent(),
+                    "netd-radio-slow-sender" to
+                        radioClient(
+                            """
+                            if (id == 1) {
+                                while (Network.tick < 90L) Tasks.sleepTicks(1)
+                                val commands = ArrayList<LanCommand>()
+                                for (i in 2..9) {
+                                    if (i == 5) commands.add(LanCommand.text("bad/", "invalid"))
+                                    commands.add(LanCommand.text("node-" + i + "/jobs", "job-" + i))
+                                }
+                                val results = Messages.sendAll(commands)
+                                check(results.size == 9)
+                                for (i in 0 until results.size) {
+                                    if (i == 3) check(results[i].exceptionOrNull()?.message == "Invalid LAN command")
+                                    else results[i].getOrThrow()
+                                }
+                            } else {
+                                val jobs = Messages.open("jobs")
+                                check(jobs.receive(900)!!.text() == "job-" + id)
+                                check(jobs.receive(180) == null)
+                                jobs.close()
+                            }
+                            """,
+                        ),
                     "netd-radio-window" to
                         radioClient(
                             """

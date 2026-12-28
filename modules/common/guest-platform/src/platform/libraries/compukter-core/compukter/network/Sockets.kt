@@ -204,6 +204,20 @@ public class Sockets {
         return key
     }
 
+    // A cold radio lookup shares its deadline with the command. Probe with
+    // two calls and grow only if the measured rate could drain a full window
+    // with a quarter of the delivery lifetime left for jitter and retries.
+    private fun radioWidth(width: Int, elapsed: Long, results: ArrayList<Result<Unit>>): Int {
+        val budget = Lan.lifetime(2, false) * 3 / 4
+        val reduced = if (width > 2) width / 2 else 2
+        if (elapsed < 0L || elapsed >= budget) return reduced
+        for (i in results.size - width until results.size) {
+            if (results[i].isFailure) return reduced
+        }
+        if (width < Lan.RESOLVE_LIMIT && elapsed * Lan.RESOLVE_LIMIT <= budget * width) return width * 2
+        return width
+    }
+
     // Only the result list grows with the input. Active calls stay in start
     // order even when their replies arrive in a different order.
     internal fun exchangeWindow(nic: Int, commands: List<LanCommand>, results: ArrayList<Result<Unit>>): ByteArray? {
@@ -217,9 +231,19 @@ public class Sockets {
             val pid = Ipc.lookup(endpoint)
             if (pid == 0) throw IOException("Network service unavailable")
             var generation = 0L
+            val adaptive = nic == 2 && commands.size > 2
+            var width = if (adaptive) 2 else Lan.RESOLVE_LIMIT
+            var end = if (adaptive) width else commands.size
+            var started = if (adaptive) Network.tick else 0L
             while (true) {
-                if (results.size < commands.size) generation = Network.generation(nic)
-                while (active.size < Lan.RESOLVE_LIMIT && results.size < commands.size) {
+                if (active.size == 0 && results.size == end && end < commands.size) {
+                    val now = Network.tick
+                    width = radioWidth(width, now - started, results)
+                    started = now
+                    end = if (commands.size - end > width) end + width else commands.size
+                }
+                if (results.size < end) generation = Network.generation(nic)
+                while (active.size < Lan.RESOLVE_LIMIT && results.size < end) {
                     val index = results.size
                     val command = commands[index]
                     val key = command.target
@@ -230,12 +254,19 @@ public class Sockets {
                     val call = LanCall(index, command, Network.tick, generation)
                     sequence++
                     call.id = sequence
-                    val hint = lookahead(commands, index + Lan.RESOLVE_LIMIT)
+                    // Preserve batched discovery on fast senders. A first call
+                    // prepared in the starting tick can carry the usual hint.
+                    val first = adaptive && index == 0 && call.start == started
+                    val hint = if (first || width == Lan.RESOLVE_LIMIT) lookahead(commands, index + Lan.RESOLVE_LIMIT) else ""
                     if (submit(nic, pid, call, call.initial(hint))) {
                         // Reserve the input position. Every failure replaces this
                         // result, including a daemon exit while the slot is live.
                         results.add(Result.success(Unit))
                         active.add(call)
+                        if (first && Network.tick == started) {
+                            width = Lan.RESOLVE_LIMIT
+                            end = if (width < commands.size) width else commands.size
+                        }
                     } else {
                         results.add(Result.failure<Unit>(IOException("Network service busy")))
                         // Give queued replies a turn before spending another four
@@ -243,13 +274,17 @@ public class Sockets {
                         if (active.size > 0) break
                     }
                 }
-                if (active.size == 0) break
+                if (active.size == 0) {
+                    if (results.size == commands.size) break
+                    // A whole batch can fail validation or IPC submission.
+                    continue
+                }
                 val oldest = active[0]
                 val elapsed = Network.tick - oldest.start
                 if (elapsed < 0L) throw IOException("Network clock changed")
                 val timeout = Lan.lifetime(nic, Lan.isRequest(oldest.command.kind)) + 16
                 var remaining = 0
-                if (elapsed >= timeout || active.size == Lan.RESOLVE_LIMIT || results.size == commands.size) {
+                if (elapsed >= timeout || active.size == Lan.RESOLVE_LIMIT || results.size == end) {
                     try {
                         // A result already in the mailbox wins even when this
                         // process did not get a turn until after its deadline.

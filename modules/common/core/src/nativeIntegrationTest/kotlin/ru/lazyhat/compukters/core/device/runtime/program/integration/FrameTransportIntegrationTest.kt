@@ -276,6 +276,20 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `a slow radio sender confirms a cold batch in input order without replaying commands`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(
+            temp,
+            false,
+            List(9) { "radio-slow-sender" },
+            wireless = true,
+            tickLimit = 1200L,
+            firstBudget = { tick -> if (tick >= 85L) 600 else 131072 },
+        )
+    }
+
+    @Test
     fun `radio dispatch drains discovery and confirms distinct follow-up commands without duplicates`(
         @TempDir temp: Path,
     ) {

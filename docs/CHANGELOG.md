@@ -13,6 +13,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 13.11.27 adapts radio `Messages.sendAll` batches from two
+  to eight commands as confirmations arrive. Slow senders spend less of
+  each command's lifetime waiting behind other lookups. Recompile sending
+  programs to pick up the change.
 - Guest core 13.11.26 counts radio receive time from the caller's request.
   On slow computers, `netd` checks waiting sockets between shorter bursts
   of incoming frames so discovery traffic is less likely to stall a receive.
