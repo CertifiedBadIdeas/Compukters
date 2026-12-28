@@ -18,17 +18,23 @@
 
 package ru.lazyhat.compukters.compiler.k2.engine
 
+import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.ir.IrElement
+import org.jetbrains.kotlin.ir.builders.declarations.addValueParameter
+import org.jetbrains.kotlin.ir.builders.declarations.buildFun
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrFunction
+import org.jetbrains.kotlin.ir.declarations.IrPackageFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrProperty
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrDelegatingConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
 import org.jetbrains.kotlin.ir.expressions.IrGetObjectValue
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
@@ -44,8 +50,10 @@ import org.jetbrains.kotlin.ir.types.IrTypeSubstitutor
 import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.util.parentAsClass
+import org.jetbrains.kotlin.ir.util.parents
 import org.jetbrains.kotlin.ir.util.resolveFakeOverrideMaybeAbstract
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.types.Variance
 import ru.lazyhat.compukters.compiler.artifact.model.FieldRef
 import ru.lazyhat.compukters.compiler.artifact.model.ImportId
@@ -60,17 +68,19 @@ internal data class GuestPlatformLinks(
 )
 
 internal fun discoverGuestPlatformLinks(
+    context: IrPluginContext,
     functionRoots: List<IrElement>,
     symbolRoots: List<IrElement>,
     session: CompilationSession,
     resolvedTypes: List<IrType> = emptyList(),
 ): GuestPlatformLinks =
     GuestPlatformLinks(
-        linkedPlatformFunctions(functionRoots, session),
+        linkedPlatformFunctions(functionRoots, session, context),
         linkedPlatformSymbols(symbolRoots, session, resolvedTypes),
     )
 
 /** ABI signature dependencies of the same imported call targets used by emission. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
 internal fun linkedPlatformSignatureTypes(
     roots: List<IrElement>,
     session: CompilationSession,
@@ -87,7 +97,9 @@ internal data class GuestFunctionImports(
     val singletons: Map<IrClassSymbol, ExternalFieldTarget>,
     val defaultEnumEntries: Map<String, ExternalFieldTarget>,
     val functions: Map<IrFunctionSymbol, ExternalFunctionTarget>,
-)
+) {
+    val defaultHelpers = functions.values.filter { it.defaultHelper }.associateBy { it.exportName }
+}
 
 /** Deterministic library import tables shared by artifact assembly and function emission. */
 internal data class GuestPlatformImports(
@@ -219,6 +231,7 @@ internal fun bindGuestPlatformImports(
 internal data class ExternalFunctionTarget(
     val exportName: String,
     val moduleHash: ByteArray,
+    val defaultHelper: Boolean = false,
     val importId: ImportId = ImportId.of(0u),
 ) {
     val sortKey: String get() = "${moduleHash.joinToString("") { "%02x".format(it) }}:$exportName"
@@ -331,6 +344,12 @@ private fun linkedPlatformSymbols(
                 val target = expression.symbol.owner
                 considerType(target.returnType)
                 target.parameters.forEach { considerType(it.type) }
+                if (expression.arguments.any { it == null }) {
+                    session.inheritedDefaults(target)?.let { (base, link) ->
+                        base.parameters.forEach { considerType(it.type) }
+                        link.defaultArguments.filterNotNullTo(neededDefaultArguments)
+                    }
+                }
                 val targetSymbol = target.fqNameWhenAvailable?.asString()
                 val targetSignature = target.canonicalPlatformSignature()
                 if ((target.resolveFakeOverrideMaybeAbstract() ?: target).symbol in importedFunctions) {
@@ -417,11 +436,62 @@ private fun linkedPlatformSymbols(
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
+internal fun CompilationSession.inheritedDefaults(target: IrSimpleFunction): Pair<IrSimpleFunction, PlatformFunctionLink>? {
+    if (target.overriddenSymbols.isEmpty()) return null
+    val visited = mutableSetOf<IrSimpleFunctionSymbol>()
+
+    fun find(method: IrSimpleFunction): Pair<IrSimpleFunction, PlatformFunctionLink>? =
+        method.overriddenSymbols.firstNotNullOfOrNull { symbol ->
+            if (!visited.add(symbol)) return@firstNotNullOfOrNull null
+            val base = symbol.owner
+            val link =
+                platformFunctionsFor(base.fqNameWhenAvailable?.asString()).singleOrNull {
+                    it.defaultArguments.isNotEmpty() && it.signature == base.canonicalPlatformSignature()
+                }
+            if (link != null) base to link else find(base)
+        }
+    return find(target)
+}
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun linkedPlatformFunctions(
     elements: List<IrElement>,
     session: CompilationSession,
+    context: IrPluginContext? = null,
 ): Map<IrFunctionSymbol, ExternalFunctionTarget> {
     val result = linkedMapOf<IrFunctionSymbol, ExternalFunctionTarget>()
+    val helpers = mutableSetOf<String>()
+
+    // Import only omitted defaults. The synthetic signature never enters FIR or the caller's source namespace.
+    fun importDefaults(
+        call: IrFunctionAccessExpression,
+        link: PlatformFunctionLink,
+        owner: IrFunction = call.symbol.owner,
+    ) {
+        if (context == null || link.defaultArguments.isEmpty()) return
+        val offset = owner.parameters.size - link.defaultArguments.size
+        if (offset !in 0..1 || call.arguments.size != owner.parameters.size) {
+            throw UnsupportedKotlinIr(call, "platform default parameters do not match ${link.symbol}")
+        }
+        link.defaultArguments.forEachIndexed { index, argument ->
+            if (argument !is PlatformDefaultArgument.Computed || call.arguments[index + offset] != null) return@forEachIndexed
+            if (!helpers.add(argument.exportName)) return@forEachIndexed
+            val stub =
+                context.irFactory
+                    .buildFun {
+                        name = Name.identifier(argument.exportName.substringBefore('#').substringAfterLast('.'))
+                        returnType = owner.parameters[index + offset].type
+                    }.apply {
+                        // Helpers are top-level even when the API method belongs to a stateless object.
+                        parent = owner.parents.filterIsInstance<IrPackageFragment>().first()
+                    }
+            argument.inputs.forEach { input ->
+                stub.addValueParameter("arg$input", owner.parameters[input + offset].type)
+            }
+            result[stub.symbol] = ExternalFunctionTarget(argument.exportName, link.moduleHash.copyOf(), defaultHelper = true)
+        }
+    }
+
     val visitor =
         object : IrVisitorVoid() {
             override fun visitElement(element: IrElement) {
@@ -437,27 +507,35 @@ private fun linkedPlatformFunctions(
                         .singleOrNull { link -> link.symbol == symbol && link.signature == signature }
                         ?.let { link ->
                             result[target.symbol] = ExternalFunctionTarget(link.exportName, link.moduleHash.copyOf())
+                            importDefaults(expression, link)
                         }
+                }
+                if (context != null && expression.arguments.any { it == null }) {
+                    session.inheritedDefaults(expression.symbol.owner)?.let { (base, link) -> importDefaults(expression, link, base) }
                 }
                 super.visitCall(expression)
             }
 
-            private fun constructor(target: IrConstructor) {
+            private fun constructor(
+                expression: IrFunctionAccessExpression,
+                target: IrConstructor,
+            ) {
                 val symbol = "${target.parentAsClass.fqNameWhenAvailable}.<init>"
                 session.platformFunctions
                     .singleOrNull { it.symbol == symbol && it.signature == target.platformConstructorSignature() }
                     ?.let { link ->
                         result[target.symbol] = ExternalFunctionTarget(link.exportName, link.moduleHash.copyOf())
+                        importDefaults(expression, link)
                     }
             }
 
             override fun visitConstructorCall(expression: IrConstructorCall) {
-                constructor(expression.symbol.owner)
+                constructor(expression, expression.symbol.owner)
                 super.visitConstructorCall(expression)
             }
 
             override fun visitDelegatingConstructorCall(expression: IrDelegatingConstructorCall) {
-                constructor(expression.symbol.owner)
+                constructor(expression, expression.symbol.owner)
                 super.visitDelegatingConstructorCall(expression)
             }
         }

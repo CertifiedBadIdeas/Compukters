@@ -60,6 +60,26 @@ data class PlatformDeclaration(
     val trustedExternal: Boolean,
     val defaultArguments: List<PlatformDefaultArgument?> = emptyList(),
 ) {
+    init {
+        defaultArguments.forEachIndexed { index, argument ->
+            when (argument) {
+                is PlatformDefaultArgument.Parameter -> {
+                    require(argument.index in 0 until index)
+                }
+
+                is PlatformDefaultArgument.Computed -> {
+                    require(argument.exportName.isNotBlank())
+                    require(argument.inputs.all { it in 0 until index })
+                    require(argument.inputs.zipWithNext().all { (a, b) -> a < b })
+                }
+
+                else -> {
+                    Unit
+                }
+            }
+        }
+    }
+
     val identity: PlatformDeclarationIdentity get() = PlatformDeclarationIdentity(symbol, signature)
 }
 
@@ -72,6 +92,18 @@ sealed interface PlatformDefaultArgument {
     data object NullValue : PlatformDefaultArgument
 
     data object ReceiverArraySize : PlatformDefaultArgument
+
+    /** Resolved by the library IR pass, or by the consumer for source-specialized declarations. */
+    data object SourceExpression : PlatformDefaultArgument
+
+    data class Parameter(
+        val index: Int,
+    ) : PlatformDefaultArgument
+
+    data class Computed(
+        val exportName: String,
+        val inputs: List<Int>,
+    ) : PlatformDefaultArgument
 
     sealed interface Literal : PlatformDefaultArgument {
         val value: Any

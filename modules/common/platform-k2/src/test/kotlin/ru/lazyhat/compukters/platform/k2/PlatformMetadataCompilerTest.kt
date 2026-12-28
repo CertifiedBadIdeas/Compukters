@@ -198,7 +198,7 @@ class PlatformMetadataCompilerTest {
     }
 
     @Test
-    fun `unsupported platform default expressions remain rejected`() {
+    fun `external declarations reject executable default expressions`() {
         val failure =
             assertFailsWith<IllegalArgumentException> {
                 PlatformMetadataCompiler().compile(
@@ -211,7 +211,7 @@ class PlatformMetadataCompilerTest {
                                 package sample
 
                                 fun configuredDefault(): Int = 100
-                                fun configure(value: Int = configuredDefault()) = value
+                                external fun configure(value: Int = configuredDefault()): Int
                                 """.trimIndent().encodeToByteArray(),
                             ),
                         ),
@@ -219,7 +219,7 @@ class PlatformMetadataCompilerTest {
                 )
             }
 
-        assertTrue(failure.message.orEmpty().contains("unsupported platform default configuredDefault()"))
+        assertTrue(failure.message.orEmpty().contains("external defaults require a constant"))
     }
 
     @Test

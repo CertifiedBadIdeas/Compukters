@@ -91,6 +91,8 @@ class PlatformLibraryCompiler {
         capabilityShapes: Map<PlatformCapabilityId, PlatformCapabilityShape> = emptyMap(),
         dependencies: List<PlatformModule> = emptyList(),
         deferredDeclarations: Set<PlatformDeclarationIdentity> = emptySet(),
+        defaultHelpers: List<IrSimpleFunction> = emptyList(),
+        hasParameterDefaults: Boolean = false,
     ): ImmutableBytes? {
         val filesByPath = ir.files.associateBy { file -> matchPlatformSourcePath(file.fileEntry.name, sourceModules.keys) }
         val currentFiles = currentSourcePaths.mapNotNull(filesByPath::get).toSet()
@@ -109,7 +111,11 @@ class PlatformLibraryCompiler {
                 }.forEach { it.accept(collected, null) }
         }
         val valueClasses = collected.classes.filter { it.isValue }
-        if (declarations.none { it.kind == PlatformLibraryDeclarationKind.FUNCTION } && valueClasses.isEmpty()) return null
+        if (declarations.none { it.kind == PlatformLibraryDeclarationKind.FUNCTION } && valueClasses.isEmpty() &&
+            defaultHelpers.isEmpty() && !hasParameterDefaults
+        ) {
+            return null
+        }
         val dependencyIds = dependencies.mapTo(mutableSetOf(), PlatformModule::id)
         val dependencyFiles = filesByPath.filterKeys { sourceModules[it] in dependencyIds }.values.toSet()
         val dependencyDeclarations = LibraryDeclarationCollector(dependencyFiles).also { ir.accept(it, null) }
@@ -117,20 +123,21 @@ class PlatformLibraryCompiler {
         val ordinarySymbols =
             declarations.filter { it.kind == PlatformLibraryDeclarationKind.FUNCTION }.mapTo(mutableSetOf()) { it.symbol }
         val ordinaryFunctions =
-            collected.functions.filter { function ->
-                (
-                    function.fqNameWhenAvailable?.asString() in ordinarySymbols ||
-                        ((function.parent as? IrClass)?.isValue == true && function.origin == IrDeclarationOrigin.DEFINED)
-                ) &&
-                    function.typeParameters.isEmpty() && !function.isInline
-            }
+            defaultHelpers +
+                collected.functions.filter { function ->
+                    (
+                        function.fqNameWhenAvailable?.asString() in ordinarySymbols ||
+                            ((function.parent as? IrClass)?.isValue == true && function.origin == IrDeclarationOrigin.DEFINED)
+                    ) &&
+                        function.typeParameters.isEmpty() && !function.isInline
+                }
         // The entry sorts first in lowering. A managed member there would split its owner's method range.
         val entry =
             ordinaryFunctions
                 .filter { it.body != null && ((it.parent as? IrClass)?.isValue != false) }
                 .sortedWith(compareBy({ it.file.fileEntry.name }, IrSimpleFunction::startOffset, { it.name.asString() }))
                 .firstOrNull()
-                ?: if (valueClasses.isEmpty() && ordinaryFunctions.none { it.body != null }) {
+                ?: if (!hasParameterDefaults && valueClasses.isEmpty() && ordinaryFunctions.none { it.body != null }) {
                     return null
                 } else {
                     pluginContext.irFactory

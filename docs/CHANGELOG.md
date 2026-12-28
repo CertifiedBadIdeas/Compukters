@@ -37,8 +37,11 @@ headings so this page has one stable URL that can be shared outside the reposito
   A lookup accepts the first matching reply. A namesake without the
   requested service cannot win a lookup for `station/door`.
 
-- Guest platform functions and constructors can use `Boolean`, `Int`, `Long`,
-  `Float`, `Double` and plain `String` literals as defaults. Callers can omit the argument or override it by name.
+- Guest platform functions, methods and primary constructors can use earlier
+  parameters, receiver properties, function calls and string templates in default
+  arguments. Explicit arguments run first. Omitted values are computed once in
+  declaration order. Literal defaults and direct references to earlier parameters
+  of the same type need no extra call.
 - Store up to 18 drones in a stationary Drone Dock. Open it like a chest or
   move whole drones through hoppers. Each drone takes one slot. Hover over
   a stored drone to see its computer ID. Its VM hibernates while stored.

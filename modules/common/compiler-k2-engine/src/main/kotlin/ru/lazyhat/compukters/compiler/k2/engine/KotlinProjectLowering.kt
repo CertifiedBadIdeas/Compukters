@@ -1817,6 +1817,7 @@ internal object KotlinProjectLowering {
             }
         val platformLinks =
             discoverGuestPlatformLinks(
+                context = pluginContext,
                 functionRoots = userFunctions + constructorDeclarations + inlineInitializers + concreteExecutableRoots,
                 symbolRoots =
                     userFunctions + constructorDeclarations + concreteExecutableRoots +
@@ -6307,7 +6308,12 @@ private class FunctionCompiler(
     ): List<RegisterId> {
         val executable = classInitializations[instance]?.constructor ?: target
         val parameters = executable.parameters.withIndex().filter { it.value.kind == IrParameterKind.Regular }
-        val defaults = session.constructorDefaults(target)
+        val defaults =
+            if (target.parentAsClass.fqNameWhenAvailable?.asString() in session.sourcePlatformSymbols) {
+                emptyList()
+            } else {
+                session.constructorDefaults(target)
+            }
         val previousBindings = parameters.associate { it.value.symbol to values[it.value.symbol] }
         return try {
             val explicit =
@@ -6326,7 +6332,11 @@ private class FunctionCompiler(
                 if (arguments.getOrNull(index) == null) {
                     defaults.getOrNull(regularIndex)?.let { value ->
                         values[parameter.symbol] =
-                            compileCallArgument(ResolvedCallArgument.PlatformDefault(value), instance.substitute(parameter.type))
+                            compileCallArgument(
+                                ResolvedCallArgument.PlatformDefault(value),
+                                instance.substitute(parameter.type),
+                                parameters.take(regularIndex).map { values.getValue(it.value.symbol) },
+                            )
                         return@forEachIndexed
                     }
                     val default =
@@ -7885,6 +7895,13 @@ private class FunctionCompiler(
                     ResolvedCallArgument.Expression(IrVarargImpl(call.startOffset, call.endOffset, parameter.type, elementType))
                 }
                 ?: platformDefaults.getOrNull(loweredIndex)?.let(ResolvedCallArgument::PlatformDefault)
+                ?: session
+                    .inheritedDefaults(
+                        target,
+                    )?.second
+                    ?.defaultArguments
+                    ?.getOrNull(loweredIndex)
+                    ?.let(ResolvedCallArgument::PlatformDefault)
                 ?: defaultOwner(target, index)
                     ?.parameters
                     ?.get(index)
@@ -7915,6 +7932,29 @@ private class FunctionCompiler(
                         val receiver =
                             requireNotNull(evaluatedArguments.firstOrNull()) { "array receiver default requires an evaluated receiver" }
                         allocate(ValueType.I32).also { emit(Instruction.ArrayLength(it, receiver)) }
+                    }
+
+                    is PlatformDefaultArgument.Parameter -> {
+                        evaluatedArguments[value.index]
+                    }
+
+                    is PlatformDefaultArgument.Computed -> {
+                        val helper =
+                            platformImports.defaultHelpers[value.exportName]
+                                ?: throw UnsupportedKotlinIr(function, "missing platform default helper ${value.exportName}")
+                        allocate(valueType(expectedType, function)).also { result ->
+                            emit(
+                                Instruction.Call(
+                                    Destination.Register(result),
+                                    FunctionRef.Imported(helper.importId),
+                                    value.inputs.map(evaluatedArguments::get),
+                                ),
+                            )
+                        }
+                    }
+
+                    PlatformDefaultArgument.SourceExpression -> {
+                        throw UnsupportedKotlinIr(function, "platform default requires a source declaration")
                     }
 
                     is PlatformDefaultArgument.Literal -> {

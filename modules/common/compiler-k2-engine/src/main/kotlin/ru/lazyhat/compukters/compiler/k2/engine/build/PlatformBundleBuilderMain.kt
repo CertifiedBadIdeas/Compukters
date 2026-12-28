@@ -26,10 +26,12 @@ import ru.lazyhat.compukters.compiler.k2.engine.intrinsic.CanonicalTrustedIntrin
 import ru.lazyhat.compukters.compiler.k2.engine.intrinsic.PlatformCapabilityId
 import ru.lazyhat.compukters.compiler.k2.engine.intrinsic.TrustedIntrinsicContract
 import ru.lazyhat.compukters.compiler.k2.engine.intrinsic.TrustedIntrinsicRegistry
+import ru.lazyhat.compukters.compiler.k2.engine.library.PlatformDefaultHelpers
 import ru.lazyhat.compukters.compiler.k2.engine.library.PlatformLibraryCompiler
 import ru.lazyhat.compukters.compiler.k2.engine.library.PlatformSpecializationPlan
 import ru.lazyhat.compukters.platform.bundle.PlatformBundle
 import ru.lazyhat.compukters.platform.bundle.PlatformBundleCodec
+import ru.lazyhat.compukters.platform.bundle.PlatformDefaultArgument
 import ru.lazyhat.compukters.platform.bundle.PlatformMetadataCodec
 import ru.lazyhat.compukters.platform.bundle.PlatformModule
 import ru.lazyhat.compukters.platform.bundle.PlatformModuleId
@@ -124,7 +126,14 @@ class PlatformBundleBuilder(
             }
             ordered.forEach { descriptorModule ->
                 val sources = sourceByModule.getValue(descriptorModule.id)
-                val metadata = metadataByModule.getValue(descriptorModule.id)
+                val parsed = metadataByModule.getValue(descriptorModule.id)
+                val helpers = ir?.let { PlatformDefaultHelpers(it.pluginContext) }
+                val metadata =
+                    if (helpers == null || descriptorModule.id == builtinsId) {
+                        parsed
+                    } else {
+                        helpers.resolve(parsed, ir.irModuleFragment, sourceModules.keys)
+                    }
                 val libraryFragment =
                     if (metadata.libraryDeclarations.isEmpty()) {
                         null
@@ -145,6 +154,11 @@ class PlatformBundleBuilder(
                             capabilityShapes,
                             catalog.transitiveDependencies(descriptorModule.id).map(modules::getValue),
                             deferredDeclarations = metadata.sourceDeclarations.toSet(),
+                            defaultHelpers = helpers?.functions.orEmpty(),
+                            hasParameterDefaults =
+                                metadata.declarations.any { declaration ->
+                                    declaration.defaultArguments.any { it is PlatformDefaultArgument.Parameter }
+                                },
                         )
                     }
                 modules[descriptorModule.id] =

@@ -45,6 +45,8 @@ import ru.lazyhat.compukters.compiler.worker.protocol.WorkerIdentity
 import ru.lazyhat.compukters.compiler.worker.protocol.WorkerLimits
 import ru.lazyhat.compukters.platform.bundle.PlatformBundle
 import ru.lazyhat.compukters.platform.bundle.PlatformBundleCodec
+import ru.lazyhat.compukters.platform.bundle.PlatformDefaultArgument
+import ru.lazyhat.compukters.platform.bundle.PlatformMetadataCodec
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardWatchEventKinds
@@ -131,6 +133,42 @@ class K2CompilerAdapterTest {
                     }
                 }
             }
+            root.resolve("libraries/defaults/Defaults.kt").apply {
+                parent.createDirectories()
+                writeText(
+                    """
+                    package sample
+                    object Options {
+                        fun limit(base: Int = 6, max: Int = base * 2): Int = max
+                    }
+                    private fun nextPort(port: Int): Int = port + 1
+                    class Endpoint(
+                        val host: String,
+                        val port: Int = 80,
+                        val address: String = "${'$'}host:${'$'}port",
+                    ) {
+                        fun describe(label: String = address, count: Int = nextPort(port)): String = "${'$'}label/${'$'}count"
+                    }
+                    class Trace {
+                        var order: Int = 0
+                        fun mark(x: Int): Int { order = order * 10 + x; return x }
+                    }
+                    fun calculate(trace: Trace, a: Int = trace.mark(1), b: Int = a + trace.mark(2),
+                                  c: Int = trace.mark(3), copy: Int = b): Int = a * 1000 + b * 100 + c * 10 + copy
+                    fun unused(x: Int = nextPort(41)): Int = x
+                    fun generated(x: Int = nextPort(8)): Int = x
+                    fun sameModule(): String = Endpoint("local").describe()
+                    fun Int.shift(by: Int = this + 2): Int = this + by
+                    private fun fail(trace: Trace): Int { trace.mark(2); throw IllegalArgumentException("default") }
+                    fun throwing(trace: Trace, a: Int = trace.mark(1), b: Int = fail(trace), c: Int = trace.mark(3)): Int = a + b + c
+                    class Pairing(val a: Int, val b: Int = a, val c: Int = b + 1) {
+                        fun total(): Int = a + b + c
+                    }
+                    open class Parent(val seed: Int) { open fun number(x: Int = seed + 2): Int = x }
+                    class Child : Parent(5) { override fun number(x: Int): Int = x + 1 }
+                    """.trimIndent(),
+                )
+            }
             root.resolve("libraries/generic/Identity.kt").apply {
                 parent.createDirectories()
                 writeText(
@@ -159,6 +197,9 @@ class K2CompilerAdapterTest {
 
                     class LibraryReader internal constructor(val size: Int)
                     fun flag(enabled: Boolean = false, invert: Boolean = true): Boolean = enabled != invert
+                    fun linkedDefault(): Int = generated()
+                    fun applyDefault(x: Int, block: (Int) -> Int = { it + x }): Int = block(3)
+                    fun <T> fallback(x: T, other: T = x): T = other
                     class Settings(
                         val label: String = "orbit\n★",
                         val delay: Long = 4_294_967_301L,
@@ -215,9 +256,15 @@ class K2CompilerAdapterTest {
                 sourceRoot.resolve("modules.toml").readText() + "\n" +
                     """
                     [[module]]
-                    id = "test:generic"
+                    id = "test:defaults"
                     version = "1.0.0"
                     dependencies = ["stdlib:core"]
+                    sources = ["libraries/defaults/**/*.kt"]
+
+                    [[module]]
+                    id = "test:generic"
+                    version = "1.0.0"
+                    dependencies = ["stdlib:core", "test:defaults"]
                     sources = ["libraries/generic/**/*.kt"]
 
                     [[module]]
@@ -238,6 +285,20 @@ class K2CompilerAdapterTest {
             val classLibrary = platform.modules.single { it.id.toString() == "test:generic-class" }
             val classOnlyLibrary = platform.modules.single { it.id.toString() == "test:generic-class-only" }
             assertNotNull(library.libraryFragment)
+            val defaultsLibrary = platform.modules.single { it.id.toString() == "test:defaults" }
+            assertNotNull(defaultsLibrary.libraryFragment)
+            assertTrue(defaultsLibrary.sourceDeclarations.isEmpty())
+            val decoded = PlatformMetadataCodec.decode(defaultsLibrary.metadata)
+            assertEquals(defaultsLibrary.declarations, decoded.declarations)
+            val defaults = decoded.declarations.single { it.symbol == "sample.calculate" }.defaultArguments
+            assertEquals(PlatformDefaultArgument.Parameter(2), defaults[4])
+            assertEquals(listOf(0, 1), (defaults[2] as PlatformDefaultArgument.Computed).inputs)
+            val unused =
+                decoded.declarations
+                    .single { it.symbol == "sample.unused" }
+                    .defaultArguments
+                    .single() as PlatformDefaultArgument.Computed
+            assertTrue(defaultsLibrary.completionDeclarations.none { "\$default\$" in it.symbol })
             assertNull(classLibrary.libraryFragment)
             assertNull(classOnlyLibrary.libraryFragment)
             assertTrue(library.sourceDeclarations.any { it.symbol == "sample.describe" })
@@ -280,6 +341,7 @@ class K2CompilerAdapterTest {
                 listOf(
                     platform.modules.single { it.id.toString() == "stdlib:core" },
                     platform.modules.single { it.id.toString() == "compukter:core" },
+                    defaultsLibrary,
                     library,
                     classLibrary,
                     classOnlyLibrary,
@@ -303,6 +365,7 @@ class K2CompilerAdapterTest {
                     "project/Main.kt",
                     """
                     import sample.Cell
+                    import sample.shift
                     import sample.LibraryMessage
                     import sample.message
                     import sample.Holder
@@ -319,7 +382,41 @@ class K2CompilerAdapterTest {
                         override fun hashCode(): Int = super.hashCode()
                         override fun equals(other: Any?): Boolean = super.equals(other)
                     }
+                    fun checkDefaults() {
+                        val endpoint = sample.Endpoint("earth")
+                        require(endpoint.describe() == "earth:80/81")
+                        require(sample.Endpoint("moon", port = 5).describe(count = 0) == "moon:5/0")
+                        val trace = sample.Trace()
+                        require(sample.calculate(trace, c = trace.mark(9), a = trace.mark(4)) == 4696)
+                        require(trace.order == 942)
+                        require(sample.calculate(trace) == 1333)
+                        require(trace.order == 942123)
+                        checkFailure(trace)
+                    }
+                    fun checkReceivers() {
+                        require(sample.unused(7) == 7)
+                        require(sample.generated() == 9)
+                        require(sample.linkedDefault() == 9)
+                        require(sample.Options.limit() == 12)
+                        require(sample.applyDefault(5) == 8)
+                        require(sample.sameModule() == "local:80/81")
+                        require(5.shift() == 12)
+                        require(sample.fallback(42) == 42)
+                        require(sample.Pairing(4).total() == 13)
+                        val child = sample.Child()
+                        require(child.number() == 8)
+                        val parent: sample.Parent = child
+                        require(parent.number() == 8)
+                    }
+                    fun checkFailure(trace: sample.Trace) {
+                        trace.order = 0
+                        try { sample.throwing(trace); error("missing default exception") }
+                        catch (failure: IllegalArgumentException) { require(failure.message == "default") }
+                        require(trace.order == 12)
+                    }
                     fun main() {
+                        checkDefaults()
+                        checkReceivers()
                         require(sample.flag() && !sample.flag(invert = false))
                         val settings = sample.Settings()
                         require(settings.label.length == 7 && settings.label.endsWith("★"))
@@ -401,6 +498,7 @@ class K2CompilerAdapterTest {
                     .map { it.toString() }
             assertTrue("sample.identity<Int>" in names, names.toString())
             assertTrue("sample.identity<String>" in names, names.toString())
+            assertTrue(unused.exportName !in names)
             assertTrue("sample.Cell<Int>" in names, names.toString())
             assertTrue("sample.Cell<String>" in names, names.toString())
             assertTrue("sample.Holder<Int>" in names, names.toString())

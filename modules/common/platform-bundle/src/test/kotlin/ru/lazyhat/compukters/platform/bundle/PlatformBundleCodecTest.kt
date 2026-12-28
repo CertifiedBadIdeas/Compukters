@@ -62,6 +62,25 @@ class PlatformBundleCodecTest {
     }
 
     @Test
+    fun `computed defaults round trip and require ordered earlier inputs`() {
+        val base = terminal()
+        val helper = PlatformDefaultArgument.Computed("sample.helper#fun(Int):Int", listOf(0))
+        val defaults = listOf(null, PlatformDefaultArgument.Parameter(0), helper)
+        val declaration = base.declarations.first().copy(defaultArguments = defaults)
+        val module = base.copy(declarations = listOf(declaration) + base.declarations.drop(1))
+        val decoded = PlatformBundleCodec.decodeModule(PlatformBundleCodec.encodeModule(module))
+        assertEquals(defaults, decoded.declarations.single { it.identity == declaration.identity }.defaultArguments)
+        for (invalid in listOf(listOf(2), listOf(-1), listOf(1, 0), listOf(0, 0))) {
+            assertFailsWith<IllegalArgumentException> {
+                declaration.copy(defaultArguments = listOf(null, null, helper.copy(inputs = invalid)))
+            }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            declaration.copy(defaultArguments = listOf(PlatformDefaultArgument.Parameter(0)))
+        }
+    }
+
+    @Test
     fun `literal default arguments round trip and affect module identity`() {
         val base = terminal()
         val defaults =

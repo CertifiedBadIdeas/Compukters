@@ -115,6 +115,22 @@ object PlatformMetadataCodec {
                                     sink.string(argument.value)
                                 }
 
+                                PlatformDefaultArgument.SourceExpression -> {
+                                    sink.writeByte(11)
+                                }
+
+                                is PlatformDefaultArgument.Parameter -> {
+                                    sink.writeByte(12)
+                                    sink.writeInt(argument.index)
+                                }
+
+                                is PlatformDefaultArgument.Computed -> {
+                                    sink.writeByte(13)
+                                    sink.string(argument.exportName)
+                                    sink.writeInt(argument.inputs.size)
+                                    argument.inputs.forEach { sink.writeInt(it) }
+                                }
+
                                 PlatformDefaultArgument.NullValue -> {
                                     sink.writeByte(4)
                                 }
@@ -165,6 +181,9 @@ object PlatformMetadataCodec {
                                     8 -> PlatformDefaultArgument.FloatValue(Float.fromBits(source.readInt()))
                                     9 -> PlatformDefaultArgument.DoubleValue(Double.fromBits(source.readLong()))
                                     10 -> PlatformDefaultArgument.StringValue(source.string())
+                                    11 -> PlatformDefaultArgument.SourceExpression
+                                    12 -> PlatformDefaultArgument.Parameter(source.readInt())
+                                    13 -> source.computedDefault()
                                     else -> throw IllegalArgumentException("invalid platform default argument tag: $tag")
                                 }
                             },
@@ -210,6 +229,8 @@ private fun DataOutputStream.bytes(value: ByteArray) {
     writeInt(value.size)
     write(value)
 }
+
+private fun DataInputStream.computedDefault() = PlatformDefaultArgument.Computed(string(), List(count("default inputs")) { readInt() })
 
 private fun DataInputStream.string(): String {
     val length = readInt()

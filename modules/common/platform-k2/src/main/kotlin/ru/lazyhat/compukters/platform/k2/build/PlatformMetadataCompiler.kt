@@ -120,6 +120,7 @@ enum class PlatformLibraryDeclarationKind {
  */
 @OptIn(CompilerConfiguration.Internals::class, org.jetbrains.kotlin.K1Deprecation::class)
 class PlatformMetadataCompiler {
+    /** Compare the source-level metadata before FIR serialization and default helper generation. */
     fun validateAgainstSources(
         metadata: DecodedPlatformMetadata,
         sources: List<PlatformSource>,
@@ -776,13 +777,13 @@ class PlatformMetadataCompiler {
                         PlatformDefaultArgument.ReceiverArraySize
                     } else if (literal != null) {
                         literal
-                    } else {
-                        require(reference.matches(QUALIFIED_IDENTIFIER)) {
-                            "unsupported platform default $reference: expected a literal, array size or qualified enum entry"
-                        }
+                    } else if (reference.matches(QUALIFIED_IDENTIFIER)) {
                         PlatformDefaultArgument.EnumEntry(
                             if (reference.startsWith("$packageName.")) reference else "$packageName.$reference",
                         )
+                    } else {
+                        require(!declaration.hasModifier(KtTokens.EXTERNAL_KEYWORD)) { "external defaults require a constant" }
+                        PlatformDefaultArgument.SourceExpression
                     }
                 }
             }
@@ -912,12 +913,13 @@ private fun parseDefaultLiteral(
     parameterType: String?,
 ): PlatformDefaultArgument.Literal? {
     if (expression is KtStringTemplateExpression) {
+        if (expression.entries.any { it !is KtLiteralStringTemplateEntry && it !is KtEscapeStringTemplateEntry }) return null
         val text =
             expression.entries.joinToString("") { entry ->
                 when (entry) {
                     is KtLiteralStringTemplateEntry -> entry.text
                     is KtEscapeStringTemplateEntry -> entry.unescapedValue
-                    else -> throw IllegalArgumentException("platform string defaults cannot contain interpolation")
+                    else -> error("unexpected string template entry")
                 }
             }
         return PlatformDefaultArgument.StringValue(text)

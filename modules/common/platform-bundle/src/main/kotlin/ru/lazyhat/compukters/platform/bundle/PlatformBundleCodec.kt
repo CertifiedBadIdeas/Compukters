@@ -314,7 +314,15 @@ object PlatformBundleCodec {
                     when (argument) {
                         null -> {}
 
-                        is PlatformDefaultArgument.Literal, PlatformDefaultArgument.NullValue -> {}
+                        is PlatformDefaultArgument.Literal,
+                        is PlatformDefaultArgument.Parameter,
+                        PlatformDefaultArgument.SourceExpression,
+                        PlatformDefaultArgument.NullValue,
+                        -> {}
+
+                        is PlatformDefaultArgument.Computed -> {
+                            strictUtf8(argument.exportName, "platform default helper")
+                        }
 
                         PlatformDefaultArgument.ReceiverArraySize -> {
                             validateReceiverDefaults(declaration)
@@ -523,6 +531,22 @@ object PlatformBundleCodec {
                             string(argument.value)
                         }
 
+                        PlatformDefaultArgument.SourceExpression -> {
+                            output.write(11)
+                        }
+
+                        is PlatformDefaultArgument.Parameter -> {
+                            output.write(12)
+                            u32(argument.index)
+                        }
+
+                        is PlatformDefaultArgument.Computed -> {
+                            output.write(13)
+                            string(argument.exportName)
+                            u32(argument.inputs.size)
+                            argument.inputs.forEach { u32(it) }
+                        }
+
                         PlatformDefaultArgument.NullValue -> {
                             output.write(4)
                         }
@@ -648,6 +672,12 @@ object PlatformBundleCodec {
 
         fun moduleId(): PlatformModuleId = PlatformModuleId(string("module namespace"), string("module name"))
 
+        private fun computedDefault() =
+            PlatformDefaultArgument.Computed(
+                string("default helper"),
+                List(count(MAX_DEFAULT_ARGUMENTS, "default inputs")) { u32() },
+            )
+
         fun module(): PlatformModule {
             val id = moduleId()
             val version = string("module version")
@@ -693,6 +723,9 @@ object PlatformBundleCodec {
                                     8 -> PlatformDefaultArgument.FloatValue(Float.fromBits(i32()))
                                     9 -> PlatformDefaultArgument.DoubleValue(Double.fromBits(i64()))
                                     10 -> PlatformDefaultArgument.StringValue(string("platform string default argument"))
+                                    11 -> PlatformDefaultArgument.SourceExpression
+                                    12 -> PlatformDefaultArgument.Parameter(u32())
+                                    13 -> computedDefault()
                                     else -> throw IllegalArgumentException("invalid platform default argument tag: $tag")
                                 }
                             },

@@ -82,15 +82,16 @@ class PlatformMetadataCompilerTest {
     }
 
     @Test
-    fun `platform string defaults reject interpolation`() {
-        val failure =
-            assertFailsWith<IllegalArgumentException> {
-                compiler.compile(
-                    module,
-                    listOf(source("Defaults.kt", "package sample\nfun label(x: Int, text: String = \"x=\$x\") = text")),
-                )
-            }
-        assertTrue(failure.message.orEmpty().contains("interpolation"))
+    fun `interpolation waits for resolved platform IR`() {
+        val result =
+            compiler.compile(
+                module,
+                listOf(source("Defaults.kt", "package sample\nfun label(x: Int, text: String = \"x=\$x\") = text")),
+            )
+        assertEquals(
+            listOf(null, PlatformDefaultArgument.SourceExpression),
+            result.declarations.single { it.symbol == "sample.label" }.defaultArguments,
+        )
     }
 
     @Test
