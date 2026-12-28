@@ -200,13 +200,52 @@ private fun inspect(nic: Int, routes: Boolean) {
     }
 }
 
+private fun stats(args: Array<String>) {
+    var nic = -1
+    var watch = false
+    for (i in 2 until args.size) {
+        if (watchFlag(args[i])) {
+            require(!watch)
+            watch = true
+        } else {
+            require(nic < 0)
+            nic = interfaceNumber(args[i])
+        }
+    }
+    if (nic < 0) nic = Network.defaultInterface()
+    val sockets = Sockets()
+    while (!Process.isStopping) {
+        val s = sockets.stats(nic)
+        println(device(nic) + " netd  tick " + Network.tick)
+        println("IPC calls " + s.calls + "  busy " + s.busy + "  peak batch " + s.peakBatch)
+        println("IPC blocked reads " + s.blockedReads)
+        println("Sockets " + s.sockets + "  queued " + s.queuedBytes + " B")
+        println("Lookup pending " + s.resolving + "  timeouts " + s.lookupTimeouts)
+        println("Cache hits " + s.cacheHits + "  misses " + s.cacheMisses)
+        println("Outbox " + s.outgoing + "  bytes " + s.outgoingBytes)
+        println("Submitted " + s.submitted + "  confirmed " + s.confirmed)
+        println("Retries " + s.retries + "  expired " + s.expired)
+        println("Duplicates " + s.duplicates)
+        println("Full inbox " + s.inboxFull + "  outbox " + s.outboxFull)
+        if (nic == 2) {
+            println("Channel " + Network.radioChannel + "  busy ticks " + Network.radioBusyTicks)
+            val signal = Network.radioSignal
+            println(if (signal == 0) "Last RX: none" else "Last RX: " + signal + "/100")
+        }
+        if (!watch) return
+        Tasks.sleepTicks(20)
+    }
+}
+
 private fun simple(args: Array<String>) {
     if (args[0] == "ping" || (args.size >= 2 && args[1] == "probe")) {
         ping(args)
         return
     }
     require(args.size >= 2)
-    if (args[1] == "radio") {
+    if (args[1] == "stats") {
+        stats(args)
+    } else if (args[1] == "radio") {
         radio(args)
     } else if (args[1] == "name") {
         require(args.size <= 3)
@@ -300,7 +339,7 @@ fun main(args: Array<String>) {
         command(args)
     } catch (failure: IllegalArgumentException) {
         println("invalid settings or arguments")
-        println("net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP")
+        println("net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP\nnet stats [-w|--watch] [IFACE]")
         println("ifconfig [eth0|eth1|wlan0] | route [eth0|eth1|wlan0]")
         println("ping [-w|--watch] [IFACE] HOST|IP")
         println("netd status|auto|dhcp|off eth0|eth1|wlan0")

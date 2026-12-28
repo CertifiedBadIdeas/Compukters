@@ -47,6 +47,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
 
     fun enqueue(message: Message, id: Int) {
         if (pending[tail] != null) {
+            protocols.counters.busy++
             protocols.problem(message.sender, id, "Network service busy")
             return
         }

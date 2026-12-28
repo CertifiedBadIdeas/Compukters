@@ -213,12 +213,15 @@ internal class ReliableMessages(
     private val net: IpStack,
     private val clients: List<Binding>,
     private val cache: LanCache,
+    private val counters: LinkCounters,
 ) {
     private val outgoing = ArrayList<Delivery>()
     private var receipts: ReceiptIndex? = null
     private val generation = Network.generation(net.nic)
     private val epoch = (generation xor (generation ushr 32)).toInt() xor (Process.pid * 65537)
     private var sequence = epoch
+    val pendingCount: Int get() = outgoing.size
+    val pendingBytes: Int get() = bytes
     private var bytes = 0
     private var nextTicket = 0
 
@@ -320,7 +323,10 @@ internal class ReliableMessages(
         if (full(size)) {
             // Dispatch can run before the end-of-turn sweep.
             reapAndSchedule(-1L)
-            if (full(size)) throw IOException("Message queue full")
+            if (full(size)) {
+                counters.outboxFull++
+                throw IOException("Message queue full")
+            }
         }
         val start = NetProtocol.longValue(b)
         // A cold lookup consumes the original delivery window.
@@ -334,6 +340,7 @@ internal class ReliableMessages(
         Wire.put32(body, 12, start.toInt())
         val packet = Ipv4.encode(net.address, ip, 253, 1, body)
         outgoing.add(Delivery(pid, request, peer, ip, target, sequence, start, end, now, packet, Lan.isRequest(kind)))
+        counters.submitted++
         bytes += packet.size
     }
 
@@ -387,6 +394,7 @@ internal class ReliableMessages(
                 remove(i)
             } else if (now < d.start || now >= d.expires) {
                 if (d.sent && !d.admitted) cache.feedback(d.peer, d.ip, d.token, d.submitted, now, false)
+                counters.expired++
                 d.answer(false)
                 remove(i)
             } else if (now < d.due) {
@@ -418,6 +426,7 @@ internal class ReliableMessages(
                     // A checkpoint may interrupt the write after emission. Mark
                     // the attempt first, but only a peer receipt or reply can
                     // complete it. Wired admission lets the next command proceed.
+                    if (d.sent) counters.retries++
                     d.sent = true
                     transmit(d.peer, d.packet, buffered = true)
                 }
@@ -433,7 +442,10 @@ internal class ReliableMessages(
         // acceptance, allowing another attempt within the same lifetime.
         // A pending request must always have room for a maximum-size response.
         val index = receipts
-        if (index != null && !index.hasRoom(Lan.isRequest(kind), now)) return false
+        if (index != null && !index.hasRoom(Lan.isRequest(kind), now)) {
+            counters.inboxFull++
+            return false
+        }
         for (c in clients) {
             if (c.service.isEmpty() || token(c.handle) != token) continue
             val data = ByteArray(p.payload.size - 16)
@@ -441,7 +453,10 @@ internal class ReliableMessages(
             val ticket = if (!Lan.isRequest(kind)) 0 else if (nextTicket == -1) 1 else nextTicket + 1
             val key = if (ticket != 0) ticket else Lan.token(Process.pid, c.handle)
             val payload = Lan.frame(kind, key, data)
-            if (!c.socket.enqueue(Datagram(p.source, Lan.PORT, payload, p.peer))) return false
+            if (!c.socket.enqueue(Datagram(p.source, Lan.PORT, payload, p.peer))) {
+                counters.inboxFull++
+                return false
+            }
             val receipt = Receipt(p.peer, p.source, token, id, stamp, ticket, Lan.lifetime(net.nic, ticket != 0))
             val table = index ?: ReceiptIndex()
             if (index == null) receipts = table
@@ -450,7 +465,7 @@ internal class ReliableMessages(
                 nextTicket = ticket
                 // A waiting service may start as soon as admission commits,
                 // even if the wired receipt queue is full.
-                if (net.nic != 2) c.deliverQueued()
+                if (net.nic != 2) c.deliverQueued(counters)
             }
             return true
         }
@@ -480,6 +495,7 @@ internal class ReliableMessages(
                     Wire.put64(data, 0, d.peer)
                     b.copyInto(data, 8, 16, b.size)
                     remove(i)
+                    counters.confirmed++
                     d.finish(NetProtocol.DELIVER, kind, data)
                 } else if (kind == Lan.ACCEPTED && d.sent) {
                     if (!d.admitted) cache.feedback(d.peer, d.ip, d.token, d.submitted, now, true)
@@ -489,6 +505,7 @@ internal class ReliableMessages(
                         d.probing = true
                     } else {
                         remove(i)
+                        counters.confirmed++
                         d.answer(true)
                     }
                 } else if (kind == Lan.RETRY && d.probing && !d.admitted && Wire.get64(b, 16) == generation) {
@@ -506,6 +523,7 @@ internal class ReliableMessages(
         val receipt = receipts?.find(p, token, id, stamp)
         if (receipt != null) {
             if (receipt.expired(now.toInt())) return
+            if (!probe) counters.duplicates++
             val cached = receipt.cachedReply()
             if (cached == null) respond(p, Lan.ACCEPTED, 16) else transmit(p.peer, cached, true)
             return

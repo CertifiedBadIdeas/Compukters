@@ -190,10 +190,10 @@ internal class ScanRequest(
 private class ScanWaiter(val request: ScanRequest, val deadline: Long)
 
 /** Per-link discovery, service announcements and confirmed delivery. */
-internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>) {
+internal class LanDirectory(private val net: IpStack, private val clients: List<Binding>, counters: LinkCounters) {
     private val control = net.bind(Lan.PORT)
-    val resolver = LanResolver(control, net)
-    val delivery = ReliableMessages(net, clients, resolver.cache)
+    val resolver = LanResolver(control, net, counters)
+    val delivery = ReliableMessages(net, clients, resolver.cache, counters)
     val deadline: Long get() {
         val due = delivery.nextDeadline(resolver.nextDeadline(scanDeadline))
         if (announceAt >= 0L && (due < 0L || announceAt < due)) return announceAt

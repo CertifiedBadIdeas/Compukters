@@ -12858,12 +12858,33 @@ class MinimalScriptLoweringTest {
                 } catch (failure: IOException) {
                     check(failure.message == "Message delivery unknown: No receipt")
                 }
+                val stats = compukter.network.Sockets().stats(nic)
+                check(stats.expired == 1L && stats.retries > 0L)
+                check(stats.confirmed == count.toLong() && stats.submitted == stats.confirmed + 1L)
+                check(stats.cacheHits > 0L && stats.cacheMisses > 0L)
+                check(stats.outgoing == 0 && stats.outgoingBytes == 0)
                 check(Messages.request("gate", "drain").text() == "done")
                 Messages.send("door", "close")
             } else {
                 val door = Messages.open("door")
                 val gate = Messages.open("gate")
                 val drain = gate.receive(900)!!
+                val stats = compukter.network.Sockets().stats(nic)
+                check(stats.inboxFull > 0L && stats.queuedBytes > 0 && stats.sockets == 2)
+                // Keep the receiver's IPC inbox full during a nonblocking
+                // RECEIVE on the first binding (door). The first command must
+                // remain at the head and the rest must still arrive in order.
+                for (i in 0 until 8) check(Ipc.send(Process.pid, byteArrayOf(i.toByte())))
+                val poll = ByteArray(25)
+                poll[0] = 78
+                poll[1] = 1
+                poll[2] = (3 or (nic shl 6)).toByte()
+                poll[10] = 1
+                check(Ipc.send(daemon, poll))
+                Tasks.sleepTicks(5)
+                for (i in 0 until 8) check(Ipc.receive(false)!!.payload()[0].toInt() == i)
+                val blocked = compukter.network.Sockets().stats(nic)
+                check(blocked.blockedReads == 1L && blocked.queuedBytes == stats.queuedBytes)
                 for (i in 0 until count) {
                     val data = door.receive(10)!!.bytes
                     check(data.size == size && data[0].toInt() == i)
@@ -14070,6 +14091,92 @@ class MinimalScriptLoweringTest {
                         ),
                     "netd-full" to fullInbox(false),
                     "netd-large" to fullInbox(true),
+                    "netd-contender" to
+                        """
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main(args: Array<String>) {
+                            val nic = args[0].toInt()
+                            val port = args[1].toInt()
+                            val api = Sockets()
+                            check(Ipc.sendText(Process.parentPid, "ready"))
+                            check(Ipc.receive()!!.text() == "go")
+                            // Processes deliberately start with the same IPC sequence.
+                            // The port and the subsequent close both require the right reply.
+                            for (i in 0 until 8) {
+                                val socket = api.bind(nic, port)
+                                check(socket.port == port)
+                                if (i == 0) {
+                                    check(Ipc.sendText(Process.parentPid, "bound"))
+                                    check(Ipc.receive()!!.text() == "run")
+                                }
+                                check(api.stats(nic).sockets > 0)
+                                check(api.info(nic).sockets > 0)
+                                socket.close()
+                            }
+                        }
+                        """.trimIndent(),
+                    "netd-stats" to
+                        networkClient(
+                            """
+                            val api = Sockets()
+                            val before = api.stats()
+                            check(before.sockets == 0 && before.calls == 0L)
+                            val children = ArrayList<Int>()
+                            for (i in 0 until 5) {
+                                val args = arrayOf(nic.toString(), (9000 + i).toString())
+                                val child = Process.spawn(Path("/bin/contender"), args)
+                                check(child > 0)
+                                children.add(child)
+                            }
+                            for (child in children) check(Ipc.receive()!!.text() == "ready")
+                            for (child in children) check(Ipc.sendText(child, "go"))
+                            for (child in children) check(Ipc.receive()!!.text() == "bound")
+                            check(api.stats(nic).sockets == children.size)
+                            for (child in children) check(Ipc.sendText(child, "run"))
+                            for (i in 0 until 16) check(api.info(nic).address == 0x0a000000 + id)
+                            for (child in children) {
+                                while (Process.status(child) == -1) Tasks.sleepTicks(1)
+                                check(Process.status(child) == 0)
+                            }
+                            val after = api.stats(nic)
+                            check(after.calls == 136L && after.sockets == 0)
+                            check(after.outgoing == 0 && after.queuedBytes == 0)
+                            check(after.peakBatch in 1..8 && after.busy == 0L)
+                            check(before.calls == 0L && api.stats(nic).calls == after.calls)
+                            val name = if (nic == 2) "wlan0" else "eth0"
+                            val cli = Process.spawn(Path("/bin/netd"), arrayOf("net", "stats", name))
+                            check(cli > 0)
+                            while (Process.status(cli) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(cli) == 0)
+                            val output = Process.log(cli)
+                            check(output.contains(name) && output.contains(after.calls.toString()))
+                            check(output.contains("Channel 7") == (nic == 2))
+                            // Saturate the VM mailbox with ignored wakeups. Refusals
+                            // here precede routing and must not increment link busy.
+                            val wake = byteArrayOf(0)
+                            var sent = 0
+                            while (sent < 64 && Ipc.send(daemon, wake)) sent++
+                            check(sent < 64)
+                            Tasks.sleepTicks(5)
+                            check(api.info(nic).sockets == 0)
+                            check(api.stats(nic).busy == 0L)
+                            // A diagnostics request has an empty payload. Reject
+                            // a trailing byte without poisoning the next call.
+                            val malformed = ByteArray(26)
+                            malformed[0] = 78
+                            malformed[1] = 1
+                            malformed[2] = (15 or (nic shl 6)).toByte()
+                            check(Ipc.send(daemon, malformed))
+                            // A child exit can wake receive() without a message.
+                            check(Network.awaitMessage(64, daemon) >= 0)
+                            val rejected = Ipc.receive(false)!!
+                            check(rejected.sender == daemon && rejected.payload()[2].toInt() == 6)
+                            check(api.stats(nic).calls == after.calls + 1L)
+                            """,
+                        ),
                     "netd-cache-client" to
                         """
                         import compukter.network.Messages
@@ -14519,6 +14626,7 @@ class MinimalScriptLoweringTest {
                             }
                             a.close()
                             check(api.info(0).sockets == 0 && api.info(1).sockets == 1)
+                            check(api.stats(0).sockets == 0 && api.stats(1).sockets == 1)
                             b.close()
                             stop(second)
                             FileSystem.writeText(Path("/etc/netd1.conf"), "off")

@@ -45,6 +45,8 @@ internal object NetProtocol {
     val DELIVER: Int get() = 12
     val REPLY: Int get() = 13
     val DISPATCH: Int get() = 14
+    val STATS: Int get() = 15
+    val STATS_SIZE: Int get() = 128
     val HEADER: Int get() = 25
     // ASCII target plus data, following the link generation.
     val NAMED_LIMIT: Int get() = 4092 - HEADER - 8
@@ -432,6 +434,14 @@ public class Sockets {
         val pid = Ipc.lookup(NetProtocol.name(nic))
         val b = request(nic, pid, NetProtocol.BIND, 0, port, 0, service)
         return Socket(this, nic, Wire.get16(b, 11), pid, Wire.get32(b, 7))
+    }
+
+    /** Local snapshot from the same IPC reader. Never probes the network. */
+    public fun stats(nic: Int = Network.defaultInterface()): NetworkStats {
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val b = request(nic, pid, NetProtocol.STATS, 0, 0, 0, ByteArray(0))
+        if (b.size != NetProtocol.HEADER + NetProtocol.STATS_SIZE) throw IOException("Invalid network statistics")
+        return NetworkStats(NetProtocol.payload(b))
     }
 
     public fun info(nic: Int): NetworkInfo {

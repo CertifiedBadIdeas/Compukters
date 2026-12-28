@@ -13,7 +13,14 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
-- Guest core 14.0.0 changes LAN addressing. Recompile programs and update
+- Guest core 14.1.0 adds `net stats [-w|--watch] [eth0|eth1|wlan0]` and
+  `Sockets.stats(nic)`. Inspect the default interface or select one explicitly.
+  Use `net stats -w wlan0` to sample every 20 ticks. Lookup and delivery
+  totals survive reconnections until netd restarts. IPC busy counts refusals
+  at the link queue. Blocked reads count failed handoffs to a local reader.
+  The datagram stays queued. Requests refused before reaching netd are
+  invisible here. Radio busy ticks count channel deferrals since tuning.
+- LAN addressing has changed. Recompile programs and update
   `netd` on all peers together. `Messages.resolve("station")` returns a
   `Peer` and caches its service directory. `discover()` returns peers too.
   Use `peer.info()` for a snapshot or `peer.info(refresh = true)` for a fresh

@@ -235,6 +235,16 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `net stats and concurrent local clients share netd without traffic and recover after mailbox pressure`(
+        @TempDir temp: Path,
+    ) {
+        for (radio in listOf(false, true)) {
+            val store = Files.createDirectory(temp.resolve("radio-$radio"))
+            runNetworkPair(store, false, List(2) { "stats" }, wireless = radio, expectedFrames = 0L, maxCopies = 0L)
+        }
+    }
+
+    @Test
     fun `peers reuse a directory and returned services pin the original binding on both links`(
         @TempDir temp: Path,
     ) {
@@ -472,6 +482,7 @@ class FrameTransportIntegrationTest {
                     "/bin/abandon" to root.resolve("netd-abandon.cpkt").readBytes(),
                     "/bin/cache-client" to root.resolve("netd-cache-client.cpkt").readBytes(),
                     "/bin/client" to root.resolve("netd-client.cpkt").readBytes(),
+                    "/bin/contender" to root.resolve("netd-contender.cpkt").readBytes(),
                     "/bin/netd" to daemon,
                     "/bin/turn" to root.resolve("netd-turn.cpkt").readBytes(),
                 ),

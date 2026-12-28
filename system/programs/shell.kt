@@ -182,7 +182,7 @@ private fun commandUsage(command: String): String =
     when (command) {
         "help" -> "help [command]"
         "ps" -> "ps"
-        "net" -> "net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP"
+        "net" -> "net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP\nnet stats [-w|--watch] [IFACE]"
         "ifconfig" -> "ifconfig [eth0|eth1|wlan0]"
         "route" -> "route [eth0|eth1|wlan0]"
         "ping" -> "ping [-w|--watch] [IFACE] HOST|IP (Ctrl+C stops watch)"

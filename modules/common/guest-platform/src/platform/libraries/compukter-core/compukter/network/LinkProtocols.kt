@@ -33,12 +33,12 @@ internal class Binding(val owner: Int, val handle: Int, val socket: UdpSocket, v
     var outbound: ByteArray? = null
     var probeAt = 0L
 
-    fun deliverQueued(): Boolean {
+    fun deliverQueued(counters: LinkCounters): Boolean {
         if (!waiting || outbound != null) return false
         val d = socket.peek() ?: return false
         val reply = NetProtocol.packet(NetProtocol.RECEIVE, request, handle, d.port, d.source, d.payload)
         NetProtocol.putLong(reply, d.peer)
-        if (Ipc.send(owner, reply)) socket.poll()
+        if (Ipc.send(owner, reply)) socket.poll() else counters.blockedReads++
         waiting = false
         return true
     }
@@ -46,6 +46,7 @@ internal class Binding(val owner: Int, val handle: Int, val socket: UdpSocket, v
 
 /** Per-interface UDP bindings, ICMP transactions and LAN discovery. */
 internal class LinkProtocols {
+    val counters = LinkCounters()
     private val clients = ArrayList<Binding>()
     private var directory: LanDirectory? = null
     private var suspended: ReliableMessages? = null
@@ -57,7 +58,7 @@ internal class LinkProtocols {
     }
 
     fun connect(net: IpStack) {
-        val fresh = LanDirectory(net, clients)
+        val fresh = LanDirectory(net, clients, counters)
         val old = suspended
         if (old != null) fresh.delivery.resume(old)
         suspended = null
@@ -88,6 +89,13 @@ internal class LinkProtocols {
         val handle = Wire.get32(b, 7)
         val port = Wire.get16(b, 11)
         val empty = ByteArray(0)
+        if (op == NetProtocol.STATS) {
+            if (b.size != NetProtocol.HEADER) throw IOException("Invalid stats request")
+            val data = counters.snapshot(clients.size, net.queuedBytes, directory!!)
+            Ipc.send(pid, NetProtocol.packet(op, id, 0, 0, 0, data))
+            return
+        }
+        counters.calls++
         if (op == NetProtocol.INFO) {
             val data = ByteArray(8)
             Wire.put32(data, 0, net.gateway)
@@ -191,6 +199,7 @@ internal class LinkProtocols {
     }
 
     fun dispatch(net: IpStack?, batch: ArrayList<ByteArray>) {
+        if (batch.size > counters.peakBatch) counters.peakBatch = batch.size
         for (index in 0 until batch.size) {
             val message = Message(batch[index])
             val b = message.payload()
@@ -223,7 +232,7 @@ internal class LinkProtocols {
             if (!net.trySend(c.destination, 17, out, probe, 64)) return
             Ipc.send(c.owner, NetProtocol.packet(NetProtocol.SEND, c.request, c.handle, 0, 0, ByteArray(0)))
         } else {
-            if (c.deliverQueued()) return
+            if (c.deliverQueued(counters)) return
             if (Network.tick >= c.deadline) {
                 Ipc.send(c.owner, NetProtocol.packet(NetProtocol.TIMEOUT, c.request, c.handle, 0, 0, ByteArray(0)))
             } else return

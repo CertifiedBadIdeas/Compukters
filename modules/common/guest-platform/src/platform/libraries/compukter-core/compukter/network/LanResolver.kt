@@ -76,7 +76,8 @@ private class Contact(
 }
 
 /** Resolve a name on the first usable reply. Only unanswered lookups need another probe. */
-internal class LanResolver(private val control: UdpSocket, private val net: IpStack) {
+internal class LanResolver(private val control: UdpSocket, private val net: IpStack, private val counters: LinkCounters) {
+    val resolving: Int get() = pending.size + contacts.size
     val cache = LanCache()
     private val catalogs = LanCache()
 
@@ -173,12 +174,19 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
 
     fun resolve(request: ScanRequest, key: String, now: Long, refresh: Boolean) {
         val entries = if (key.endsWith("/")) catalogs else cache
-        if (key.startsWith("@")) {
-            if (refresh || !entries.answer(key, request, now)) contact(request, key, now, now + 32L, 4, false)
+        val direct = key.startsWith("@")
+        if (!direct && !Lan.validKey(key)) throw IOException("Invalid LAN target")
+        if (!direct || !refresh) {
+            if (entries.answer(key, request, now)) {
+                counters.cacheHits++
+                return
+            }
+            counters.cacheMisses++
+        }
+        if (direct) {
+            contact(request, key, now, now + 32L, 4, false)
             return
         }
-        if (!Lan.validKey(key)) throw IOException("Invalid LAN target")
-        if (entries.answer(key, request, now)) return
         var count = contacts.size
         var shared: Lookup? = null
         for (query in pending) {
@@ -302,6 +310,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         while (i < contacts.size) {
             val c = contacts[i]
             if (now >= c.end) {
+                counters.lookupTimeouts++
                 contacts.removeAt(i)
                 if (c.waiting) {
                     if (c.sent) cache.contactMissed(c.key, c.start, now)
@@ -367,6 +376,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                     query.end = now + 16L
                 } else {
                     pending.removeAt(i)
+                    counters.lookupTimeouts += query.callers.size.toLong()
                     if (overdue && (!query.second || query.sendAt >= 0L)) query.fail("LAN changed, retry resolution")
                     else if (!query.hostFound && query.key.indexOf('/') >= 0) query.fail("Computer not found")
                     else query.fail("Service not found")
