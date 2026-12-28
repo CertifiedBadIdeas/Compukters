@@ -65,7 +65,10 @@ private fun dispatchWords(words: Array<String>) {
         "service" -> service(words)
 
         "remote", "net", "ping", "ifconfig", "route" -> {
-            Process.run(Path("/bin/netd"), words)
+            val result = Process.run(Path("/bin/netd"), words)
+            if (result is ProcessResult.Failed) {
+                Stderr.write(shellProcessDiagnostic(result, "/bin/netd") + "\n")
+            }
         }
 
         "echo" -> {
