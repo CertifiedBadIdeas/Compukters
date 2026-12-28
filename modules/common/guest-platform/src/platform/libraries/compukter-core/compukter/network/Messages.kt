@@ -191,14 +191,22 @@ public class MessageChannel internal constructor(private val socket: Socket, pub
         sendFrom(service, peer.target(service), Lan.CHANNEL_BYTES, bytes)
     }
 
-    private fun sendFrom(target: String, peer: MessageTarget?, kind: Int, data: ByteArray) {
+    /** Advertise this channel to the exact binding, even for the first message. */
+    public fun send(target: RemoteService, text: String) {
+        sendFrom(target.name, null, Lan.CHANNEL_TEXT, encodeUtf8(text, "message"), target)
+    }
+    public fun send(target: RemoteService, bytes: ByteArray) {
+        sendFrom(target.name, null, Lan.CHANNEL_BYTES, bytes, target)
+    }
+
+    private fun sendFrom(target: String, peer: MessageTarget?, kind: Int, data: ByteArray, bound: RemoteService? = null) {
         require(data.size <= 4045 - name.length)
         val body = ByteArray(5 + name.length + data.size)
         Wire.put32(body, 0, socket.serviceHandle())
         body[4] = name.length.toByte()
         Lan.writeName(body, 5, name)
         data.copyInto(body, 5 + name.length)
-        client.execute(LanCommand(target, kind, body, peer))
+        client.execute(LanCommand(target, kind, body, peer, bound))
     }
 
     public fun receive(ticks: Int): LanMessage? {

@@ -25,6 +25,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   `awaitContact` behavior across service restarts. Simple calls such as
   `Messages.send("station/door", "open")` still work.
 - Send from an open channel with `jobs.send("station/yard", "JOIN")`.
+  Use `jobs.send(yard, "JOIN")` with a pinned `RemoteService` to avoid
+  a new lookup even on retry. A stale binding fails without redirecting.
   The recipient gets the computer in `message.sender` and the return
   service in `message.sourceService`. Channel sends reserve five bytes
   plus the channel name from the 4,050-byte limit. Use `service.command(...)`

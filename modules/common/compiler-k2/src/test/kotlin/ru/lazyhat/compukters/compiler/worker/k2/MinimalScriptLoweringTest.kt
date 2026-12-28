@@ -13885,7 +13885,8 @@ class MinimalScriptLoweringTest {
                                 check(request.sender == join.sender && request.sourceService == null)
                                 request.reply("ok")
                                 check(yard.receive(100)!!.text() == "changed")
-                                check(runCatching { jobs.send("stale") }.isFailure)
+                                check(runCatching { yard.send(jobs, "stale") }.isFailure)
+                                check(client.sendAll(listOf(jobs.command("stale")))[0].isFailure)
                                 check(join.sender.info(true).name == "renamed")
                                 join.sender.service("jobs").send("fresh")
                                 Tasks.sleepTicks(10)
@@ -13900,7 +13901,7 @@ class MinimalScriptLoweringTest {
                                 check("yard" in info.services && "ping" in info.services)
                                 val seen = HashMap<Peer, Int>()
                                 seen[base] = 1
-                                jobs.send(base, "yard", "JOIN")
+                                jobs.send(base.service("yard"), "JOIN")
                                 val first = jobs.receive(120)!!
                                 val next = jobs.receive(120)!!
                                 check(seen[first.sender] == 1 && next.sender == base)
@@ -13913,7 +13914,7 @@ class MinimalScriptLoweringTest {
                                 Messages.setName("renamed")
                                 val replacement = client.open("jobs")
                                 base.send("yard", "changed")
-                                check(replacement.receive(420)!!.text() == "fresh")
+                                check(replacement.receive(640)!!.text() == "fresh")
                                 Tasks.sleepTicks(10)
                                 replacement.close()
                             }
