@@ -62,10 +62,12 @@ class PlatformBundleCodecTest {
     }
 
     @Test
-    fun `int default arguments round trip signed boundaries and affect module identity`() {
+    fun `boolean and int default arguments round trip and affect module identity`() {
         val base = terminal()
         val defaults =
             listOf(
+                PlatformDefaultArgument.BooleanValue(false),
+                PlatformDefaultArgument.BooleanValue(true),
                 PlatformDefaultArgument.IntValue(Int.MIN_VALUE),
                 PlatformDefaultArgument.IntValue(100),
                 PlatformDefaultArgument.IntValue(Int.MAX_VALUE),

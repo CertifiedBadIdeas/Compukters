@@ -158,6 +158,10 @@ class K2CompilerAdapterTest {
                     }
 
                     class LibraryReader internal constructor(val size: Int)
+                    fun flag(enabled: Boolean = false, invert: Boolean = true): Boolean = enabled != invert
+                    class Probe(val enabled: Boolean = true) {
+                        fun info(refresh: Boolean = false): Boolean = enabled && refresh
+                    }
                     private class LibraryCounter { fun read(reader: LibraryReader): Int = reader.size }
                     private interface Measured { fun size(): Int }
                     private class MeasuredValue<T>(val value: T, count: Int): Measured {
@@ -307,6 +311,10 @@ class K2CompilerAdapterTest {
                         override fun equals(other: Any?): Boolean = super.equals(other)
                     }
                     fun main() {
+                        require(sample.flag() && !sample.flag(invert = false))
+                        val probe = sample.Probe()
+                        require(probe.enabled && !probe.info() && probe.info(refresh = true))
+                        require(!sample.Probe(enabled = false).info(true))
                         val derived = InheritedCell(7)
                         require(derived.keep(11L) == 11L && derived.value == 7)
                         derived.replace(9)

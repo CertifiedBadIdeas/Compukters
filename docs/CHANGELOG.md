@@ -37,6 +37,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   A lookup accepts the first matching reply. A namesake without the
   requested service cannot win a lookup for `station/door`.
 
+- Guest platform functions and constructors can declare Boolean parameters with
+  `true` or `false` defaults. Callers can omit the argument or override it by name.
 - Store up to 18 drones in a stationary Drone Dock. Open it like a chest or
   move whole drones through hoppers. Each drone takes one slot. Hover over
   a stored drone to see its computer ID. Its VM hibernates while stored.

@@ -769,11 +769,13 @@ class PlatformMetadataCompiler {
                         } == true
                     ) {
                         PlatformDefaultArgument.ReceiverArraySize
+                    } else if (reference == "true" || reference == "false") {
+                        PlatformDefaultArgument.BooleanValue(reference == "true")
                     } else if (intValue != null) {
                         PlatformDefaultArgument.IntValue(intValue)
                     } else {
                         require(reference.matches(QUALIFIED_IDENTIFIER)) {
-                            "platform default argument must be a qualified enum entry or Int literal: $reference"
+                            "unsupported platform default $reference: expected null, size, a qualified enum entry, Boolean or Int"
                         }
                         PlatformDefaultArgument.EnumEntry(
                             if (reference.startsWith("$packageName.")) reference else "$packageName.$reference",

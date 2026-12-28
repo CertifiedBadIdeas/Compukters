@@ -219,7 +219,7 @@ class PlatformMetadataCompilerTest {
                 )
             }
 
-        assertTrue(failure.message.orEmpty().contains("qualified enum entry or Int literal"))
+        assertTrue(failure.message.orEmpty().contains("unsupported platform default configuredDefault()"))
     }
 
     @Test

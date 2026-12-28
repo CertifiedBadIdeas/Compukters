@@ -91,6 +91,10 @@ object PlatformMetadataCodec {
                                     sink.writeInt(argument.value)
                                 }
 
+                                is PlatformDefaultArgument.BooleanValue -> {
+                                    sink.writeByte(if (argument.value) 6 else 5)
+                                }
+
                                 PlatformDefaultArgument.NullValue -> {
                                     sink.writeByte(4)
                                 }
@@ -135,6 +139,8 @@ object PlatformMetadataCodec {
                                     2 -> PlatformDefaultArgument.IntValue(source.readInt())
                                     3 -> PlatformDefaultArgument.ReceiverArraySize
                                     4 -> PlatformDefaultArgument.NullValue
+                                    5 -> PlatformDefaultArgument.BooleanValue(false)
+                                    6 -> PlatformDefaultArgument.BooleanValue(true)
                                     else -> throw IllegalArgumentException("invalid platform default argument tag: $tag")
                                 }
                             },

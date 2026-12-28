@@ -47,6 +47,34 @@ class PlatformMetadataCompilerTest {
     private val module = PlatformModuleId("test", "library")
 
     @Test
+    fun `boolean defaults preserve constructor and method parameter positions`() {
+        val result =
+            compiler.compile(
+                module,
+                listOf(
+                    source(
+                        "Probe.kt",
+                        """
+                        package sample
+                        class Probe(val enabled: Boolean = true) {
+                            fun info(refresh: Boolean = false): Boolean = enabled && refresh
+                        }
+                        """.trimIndent(),
+                    ),
+                ),
+            )
+        val declarations = PlatformMetadataCodec.decode(result.metadata).declarations
+        assertEquals(
+            listOf(PlatformDefaultArgument.BooleanValue(true)),
+            declarations.single { it.symbol == "sample.Probe.<init>" }.defaultArguments,
+        )
+        assertEquals(
+            listOf(null, PlatformDefaultArgument.BooleanValue(false)),
+            declarations.single { it.symbol == "sample.Probe.info" }.defaultArguments,
+        )
+    }
+
+    @Test
     fun `implicit constructors retain binary identity without changing source visibility`() {
         val result =
             compiler.compile(
