@@ -289,8 +289,9 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     public fun send(target: MessageTarget, bytes: ByteArray) { deliver(target.service, Lan.BYTES, bytes, target) }
 
     /**
-     * Keep up to eight commands in flight. Radio adjusts batches of two
-     * to eight commands to the sender's speed and confirmation times.
+     * Keep up to eight commands in flight, adapting to confirmation times.
+     * Wired links refill available slots immediately. Radio waits for each
+     * batch to finish before sending the next one.
      * Results are in input order. Delivery order is unspecified. Each success
      * confirms admission to the remote queue, before application processing.
      * An unknown delivery may already have run. Repeated entries are distinct commands.

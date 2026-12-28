@@ -262,16 +262,42 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `wired discovery traffic cannot starve a receive submitted during a burst`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(
+            temp,
+            false,
+            listOf("discovery-timer", "discovery-queries"),
+            // Let the daemon start at full speed before limiting the receiver.
+            firstBudget = { tick -> if (tick >= 85L) 500 else 131072 },
+        )
+    }
+
+    @Test
     fun `radio discovery traffic cannot starve a receive timer on a slow host`(
         @TempDir temp: Path,
     ) {
         runNetworkPair(
             temp,
             false,
-            listOf("radio-timer", "radio-queries"),
+            listOf("discovery-timer", "discovery-queries"),
             wireless = true,
             // Let the daemon start at full speed before limiting the receiver.
             firstBudget = { tick -> if (tick >= 85L) 500 else 131072 },
+        )
+    }
+
+    @Test
+    fun `a slow wired sender confirms a cold batch in input order without replaying commands`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(
+            temp,
+            false,
+            List(9) { "slow-sender" },
+            tickLimit = 1200L,
+            firstBudget = { tick -> if (tick >= 85L) 1000 else 131072 },
         )
     }
 
@@ -282,7 +308,7 @@ class FrameTransportIntegrationTest {
         runNetworkPair(
             temp,
             false,
-            List(9) { "radio-slow-sender" },
+            List(9) { "slow-sender" },
             wireless = true,
             tickLimit = 1200L,
             firstBudget = { tick -> if (tick >= 85L) 600 else 131072 },

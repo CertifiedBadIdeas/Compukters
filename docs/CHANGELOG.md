@@ -13,6 +13,12 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Guest core 13.11.28 adapts the wired `Messages.sendAll` window to the
+  sender's speed and confirmation times. Slow computers start with two
+  commands in flight and can grow to eight within the existing 128-tick
+  delivery deadline. Wired receives now count time spent waiting for
+  `netd`, which checks local requests more often under sustained traffic.
+  Recompile clients and update `netd` together.
 - Guest core 13.11.27 adapts radio `Messages.sendAll` batches from two
   to eight commands as confirmations arrive. Slow senders spend less of
   each command's lifetime waiting behind other lookups. Recompile sending

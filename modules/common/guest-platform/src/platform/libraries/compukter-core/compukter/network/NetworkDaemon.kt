@@ -92,6 +92,10 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
         // A local reply or receive can wake the worker while its port
         // is unwatched. Poll wired input in that turn too, keeping the
         // same limits of eight local calls and eight frames.
+        // With one link the same task also routes local IPC. Give it another
+        // turn halfway through the 64-tick grace period, even under a
+        // continuous stream of frames. Leave unread frames on the NIC.
+        val started = Network.tick
         var remaining = pending.size - work.size
         val local = work.size > 0
         if (read && !local) net.pump(0) else net.checkLink()
@@ -108,7 +112,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
                     protocols.progressLink(net, work)
                     work.clear()
                 }
-                if (i > 0 && pending[head] != null) break
+                if (i > 0 && (pending[head] != null || Network.tick - started >= 32L)) break
                 if (!net.pump(0, false)) break
                 protocols.progressLink(net, work)
             }

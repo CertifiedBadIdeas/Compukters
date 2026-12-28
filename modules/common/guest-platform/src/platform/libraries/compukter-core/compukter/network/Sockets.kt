@@ -204,16 +204,13 @@ public class Sockets {
         return key
     }
 
-    // A cold radio lookup shares its deadline with the command. Probe with
+    // A cold lookup shares its deadline with the command. Probe with
     // two calls and grow only if the measured rate could drain a full window
     // with a quarter of the delivery lifetime left for jitter and retries.
-    private fun radioWidth(width: Int, elapsed: Long, results: ArrayList<Result<Unit>>): Int {
-        val budget = Lan.lifetime(2, false) * 3 / 4
+    private fun nextWidth(nic: Int, width: Int, elapsed: Long, failed: Boolean): Int {
+        val budget = Lan.lifetime(nic, false) * 3 / 4
         val reduced = if (width > 2) width / 2 else 2
-        if (elapsed < 0L || elapsed >= budget) return reduced
-        for (i in results.size - width until results.size) {
-            if (results[i].isFailure) return reduced
-        }
+        if (failed || elapsed < 0L || elapsed >= budget) return reduced
         if (width < Lan.RESOLVE_LIMIT && elapsed * Lan.RESOLVE_LIMIT <= budget * width) return width * 2
         return width
     }
@@ -231,23 +228,32 @@ public class Sockets {
             val pid = Ipc.lookup(endpoint)
             if (pid == 0) throw IOException("Network service unavailable")
             var generation = 0L
-            val adaptive = nic == 2 && commands.size > 2
+            val adaptive = commands.size > 2
             var width = if (adaptive) 2 else Lan.RESOLVE_LIMIT
-            var end = if (adaptive) width else commands.size
+            var sampleEnd = if (adaptive) width else commands.size
             var started = if (adaptive) Network.tick else 0L
+            var failed = false
             while (true) {
-                if (active.size == 0 && results.size == end && end < commands.size) {
+                // Count completions, including out-of-order replies. On cable a
+                // blocked service must not prevent another from making progress.
+                val completed = results.size - active.size
+                if (completed >= sampleEnd && sampleEnd < commands.size) {
                     val now = Network.tick
-                    width = radioWidth(width, now - started, results)
+                    width = nextWidth(nic, width, now - started, failed)
                     started = now
-                    end = if (commands.size - end > width) end + width else commands.size
+                    failed = false
+                    sampleEnd = if (commands.size - completed > width) completed + width else commands.size
                 }
-                if (results.size < end) generation = Network.generation(nic)
-                while (active.size < Lan.RESOLVE_LIMIT && results.size < end) {
+                // Radios share airtime with receipts. Drain each batch there,
+                // but refill free wired slots as soon as a reply arrives.
+                var end = if (nic == 2) sampleEnd else commands.size
+                if (results.size < end && active.size < width) generation = Network.generation(nic)
+                while (active.size < width && results.size < end) {
                     val index = results.size
                     val command = commands[index]
                     val key = command.target
                     if (command.data.size > 4050 || !Lan.validKey(key) || !Lan.valid(key.substringAfter('/'))) {
+                        failed = true
                         results.add(Result.failure<Unit>(IOException("Invalid LAN command")))
                         continue
                     }
@@ -263,11 +269,15 @@ public class Sockets {
                         // result, including a daemon exit while the slot is live.
                         results.add(Result.success(Unit))
                         active.add(call)
-                        if (first && Network.tick == started) {
+                        // Cable can overlap the next submission with a receipt.
+                        val fast = if (first) Network.tick - started else -1L
+                        if (fast == 0L || (nic != 2 && fast == 1L)) {
                             width = Lan.RESOLVE_LIMIT
-                            end = if (width < commands.size) width else commands.size
+                            sampleEnd = if (width < commands.size) width else commands.size
+                            if (nic == 2) end = sampleEnd
                         }
                     } else {
+                        failed = true
                         results.add(Result.failure<Unit>(IOException("Network service busy")))
                         // Give queued replies a turn before spending another four
                         // ticks retrying a full daemon mailbox.
@@ -284,7 +294,7 @@ public class Sockets {
                 if (elapsed < 0L) throw IOException("Network clock changed")
                 val timeout = Lan.lifetime(nic, Lan.isRequest(oldest.command.kind)) + 16
                 var remaining = 0
-                if (elapsed >= timeout || active.size == Lan.RESOLVE_LIMIT || results.size == end) {
+                if (elapsed >= timeout || active.size >= width || results.size == end) {
                     try {
                         // A result already in the mailbox wins even when this
                         // process did not get a turn until after its deadline.
@@ -297,6 +307,7 @@ public class Sockets {
                 }
                 if (remaining == -2) throw IOException("Network service stopped")
                 if (remaining < 0) {
+                    failed = true
                     results[oldest.index] = oldest.failure(IOException("Network service timeout"))
                     active.removeAt(0)
                     continue
@@ -323,6 +334,7 @@ public class Sockets {
                     }
                     reply = checkedReply(b, NetProtocol.DELIVER)
                 } catch (failure: IOException) {
+                    failed = true
                     results[call.index] = call.failure(failure)
                 }
                 active.removeAt(slot)
@@ -379,9 +391,9 @@ public class Sockets {
                 NetProtocol.putLong(request, Network.tick + ip)
                 remaining = ip + 16
             }
-            // A receive can spend several link ticks behind a busy radio worker.
+            // A receive can spend several link ticks behind a busy link worker.
             // Count those ticks once, within the caller's original wait.
-            if (nic == 2 && op == NetProtocol.RECEIVE && port > 0) NetProtocol.putLong(request, Network.tick + port)
+            if (op == NetProtocol.RECEIVE && port > 0) NetProtocol.putLong(request, Network.tick + port)
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
             if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")

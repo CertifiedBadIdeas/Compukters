@@ -178,7 +178,7 @@ internal class LinkProtocols {
                     // supplied deadline extend the requested interval.
                     c.deadline = if (port == 0 || c.socket.peek() != null) 0L else {
                         val limit = Network.tick + port
-                        val until = if (net.nic == 2) NetProtocol.longValue(b) else 0L
+                        val until = NetProtocol.longValue(b)
                         if (until > 0L && until < limit) until else limit
                     }
                 } else throw IOException("Invalid operation")

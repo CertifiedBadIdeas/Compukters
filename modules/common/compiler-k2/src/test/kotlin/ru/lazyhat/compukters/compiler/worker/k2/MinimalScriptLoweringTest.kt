@@ -12789,7 +12789,7 @@ class MinimalScriptLoweringTest {
         }
         """.trimIndent()
 
-    private fun radioClient(body: String): String =
+    private fun networkClient(body: String): String =
         """
         import compukter.concurrent.Tasks
         import compukter.filesystem.FileSystem
@@ -12799,10 +12799,11 @@ class MinimalScriptLoweringTest {
         import compukter.process.Process
 
         fun main() {
-            Network.tuneRadio(7)
-            val id = Network.mac(2).toInt()
+            val nic = if (Network.generation(0) == 0L) 2 else 0
+            if (nic == 2) Network.tuneRadio(7)
+            val id = Network.mac(nic).toInt()
             FileSystem.createDirectories(Path("/etc"))
-            FileSystem.writeText(Path("/etc/netd2.conf"), "static 10.0.0." + id + "/24")
+            FileSystem.writeText(Path("/etc/netd" + nic + ".conf"), "static 10.0.0." + id + "/24")
             Messages.setName("node-" + id)
             val daemon = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
             check(daemon > 0)
@@ -13778,7 +13779,7 @@ class MinimalScriptLoweringTest {
                         }
                         """.trimIndent(),
                     "netd-contact" to
-                        radioClient(
+                        networkClient(
                             """
                             if (id == 1) {
                                 while (Network.tick < 90L) Tasks.sleepTicks(1)
@@ -13824,7 +13825,7 @@ class MinimalScriptLoweringTest {
                             """,
                         ),
                     "netd-radio-scan" to
-                        radioClient(
+                        networkClient(
                             """
                             if (id == 1) {
                                 while (Network.tick < 80L) Tasks.sleepTicks(1)
@@ -13854,7 +13855,7 @@ class MinimalScriptLoweringTest {
                             """,
                         ),
                     "netd-radio-first" to
-                        radioClient(
+                        networkClient(
                             """
                             if (id == 1) {
                                 val echo = Messages.open("echo")
@@ -13877,7 +13878,7 @@ class MinimalScriptLoweringTest {
                             """,
                         ),
                     "netd-radio-lookup" to
-                        radioClient(
+                        networkClient(
                             """
                             if (id == 1) {
                                 val yard = Messages.open("yard")
@@ -13893,7 +13894,7 @@ class MinimalScriptLoweringTest {
                             """,
                         ),
                     "netd-radio-recovery" to
-                        radioClient(
+                        networkClient(
                             """
                             if (id == 1) {
                                 Tasks.sleepTicks(90)
@@ -13915,11 +13916,12 @@ class MinimalScriptLoweringTest {
                             }
                             """,
                         ),
-                    "netd-radio-timer" to
-                        radioClient(
+                    "netd-discovery-timer" to
+                        networkClient(
                             """
-                            val idle = MessageClient(Sockets(), 2).open("idle")
-                            while (Network.tick < 90L) Tasks.sleepTicks(1)
+                            val idle = MessageClient(Sockets(), nic).open("idle")
+                            val startAt = if (nic == 2) 90L else 110L
+                            while (Network.tick < startAt) Tasks.sleepTicks(1)
                             val start = Network.tick
                             check(idle.receive(80) == null)
                             check(Network.tick - start >= 80L)
@@ -13927,15 +13929,16 @@ class MinimalScriptLoweringTest {
                             idle.close()
                             """,
                         ),
-                    "netd-radio-queries" to
+                    "netd-discovery-queries" to
                         """
                         import compukter.concurrent.Tasks
                         import compukter.network.IpStack
                         import compukter.network.Network
 
                         fun main() {
-                            Network.tuneRadio(7)
-                            val link = IpStack(2)
+                            val nic = if (Network.generation(0) == 0L) 2 else 0
+                            if (nic == 2) Network.tuneRadio(7)
+                            val link = IpStack(nic)
                             link.configure(0x0a000002, 24, 0, 0)
                             val directory = link.bind(5353)
                             while (Network.tick < 100L) Tasks.sleepTicks(1)
@@ -13947,8 +13950,8 @@ class MinimalScriptLoweringTest {
                             directory.close()
                         }
                         """.trimIndent(),
-                    "netd-radio-slow-sender" to
-                        radioClient(
+                    "netd-slow-sender" to
+                        networkClient(
                             """
                             if (id == 1) {
                                 while (Network.tick < 90L) Tasks.sleepTicks(1)
@@ -13972,7 +13975,7 @@ class MinimalScriptLoweringTest {
                             """,
                         ),
                     "netd-radio-window" to
-                        radioClient(
+                        networkClient(
                             """
                             if (id == 1) {
                                 Tasks.sleepTicks(90)
