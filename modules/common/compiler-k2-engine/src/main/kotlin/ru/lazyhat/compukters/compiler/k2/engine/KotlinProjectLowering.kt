@@ -2129,8 +2129,9 @@ internal object KotlinProjectLowering {
             }
         val enumEntries = userClasses.flatMap { it.declarations.filterIsInstance<IrEnumEntry>() }
         val enumNames = enumEntries.map { it.name.asString() }
+        val defaultStrings = linkedSymbols.defaultLiterals.filterIsInstance<String>()
         val literals =
-            (literalCollector.strings + guestTypes.valueClassBoxes.values.flatMap { it.stringParts } + enumNames)
+            (literalCollector.strings + guestTypes.valueClassBoxes.values.flatMap { it.stringParts } + enumNames + defaultStrings)
                 .distinct()
                 .map {
                     Utf16Literal.fromString(it)
@@ -2154,7 +2155,7 @@ internal object KotlinProjectLowering {
                     } +
                     inlineValueClasses.constantValues() +
                     platformScalars.constantValues() +
-                    linkedSymbols.defaultIntValues
+                    linkedSymbols.defaultLiterals
             ).map { value -> value.toArtifactConstant(literalIds) } +
                 listOf(-1, 0, 1, 31).map(Constant::I32) +
                 GuestPrimitive.entries.mapNotNull { it.narrowBits }.distinct().flatMap { bits ->
@@ -6306,19 +6307,7 @@ private class FunctionCompiler(
     ): List<RegisterId> {
         val executable = classInitializations[instance]?.constructor ?: target
         val parameters = executable.parameters.withIndex().filter { it.value.kind == IrParameterKind.Regular }
-        val defaults =
-            session.platformDefaults[
-                PlatformDeclarationIdentity(
-                    "${target.parentAsClass.fqNameWhenAvailable}.<init>",
-                    target.platformConstructorSignature(),
-                ),
-            ]
-                ?: session.platformFunctions
-                    .singleOrNull {
-                        it.symbol == "${target.parentAsClass.fqNameWhenAvailable}.<init>" &&
-                            it.signature == target.platformConstructorSignature()
-                    }?.defaultArguments
-                    .orEmpty()
+        val defaults = session.constructorDefaults(target)
         val previousBindings = parameters.associate { it.value.symbol to values[it.value.symbol] }
         return try {
             val explicit =
@@ -7928,22 +7917,8 @@ private class FunctionCompiler(
                         allocate(ValueType.I32).also { emit(Instruction.ArrayLength(it, receiver)) }
                     }
 
-                    is PlatformDefaultArgument.BooleanValue -> {
-                        if (valueType(expectedType, function) != ValueType.Bool) {
-                            throw UnsupportedKotlinIr(function, "Boolean default requires a Boolean parameter")
-                        }
-                        allocate(ValueType.Bool).also { destination ->
-                            emit(Instruction.Const(destination, requireNotNull(constantIds[Constant.Bool(value.value)])))
-                        }
-                    }
-
-                    is PlatformDefaultArgument.IntValue -> {
-                        val constantId =
-                            constantIds[Constant.I32(value.value)]
-                                ?: throw IllegalArgumentException("platform Int default is absent from canonical pool: ${value.value}")
-                        allocate(ValueType.I32).also { destination ->
-                            emit(Instruction.Const(destination, constantId))
-                        }
+                    is PlatformDefaultArgument.Literal -> {
+                        compilePlatformLiteral(value, expectedType)
                     }
 
                     PlatformDefaultArgument.NullValue -> {
@@ -7968,6 +7943,28 @@ private class FunctionCompiler(
                 }
             }
         }
+
+    private fun compilePlatformLiteral(
+        literal: PlatformDefaultArgument.Literal,
+        expectedType: IrType,
+    ): RegisterId {
+        val primitive =
+            when (literal) {
+                is PlatformDefaultArgument.StringValue -> return loadStringLiteral(literal.value)
+                is PlatformDefaultArgument.BooleanValue -> GuestPrimitive.BOOLEAN
+                is PlatformDefaultArgument.IntValue -> GuestPrimitive.INT
+                is PlatformDefaultArgument.LongValue -> GuestPrimitive.LONG
+                is PlatformDefaultArgument.FloatValue -> GuestPrimitive.FLOAT
+                is PlatformDefaultArgument.DoubleValue -> GuestPrimitive.DOUBLE
+            }
+        val constant = literal.value.toArtifactConstant(literalIds)
+        val id = constantIds[constant] ?: throw UnsupportedKotlinIr(function, "platform default is absent from canonical pool")
+        val source = allocate(primitive.scalar).also { emit(Instruction.Const(it, id)) }
+        val target = valueType(expectedType, function)
+        if (target is ValueType.Ref) return boxScalar(source, target, primitive)
+        if (target != primitive.scalar) throw UnsupportedKotlinIr(function, "platform default does not match parameter type")
+        return source
+    }
 
     private fun listStorage(expression: IrExpression?): GuestFieldLayout? {
         val getter = expression as? IrCall ?: return null

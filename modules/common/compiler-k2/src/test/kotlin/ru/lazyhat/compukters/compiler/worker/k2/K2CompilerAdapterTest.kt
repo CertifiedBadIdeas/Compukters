@@ -159,6 +159,15 @@ class K2CompilerAdapterTest {
 
                     class LibraryReader internal constructor(val size: Int)
                     fun flag(enabled: Boolean = false, invert: Boolean = true): Boolean = enabled != invert
+                    class Settings(
+                        val label: String = "orbit\n★",
+                        val delay: Long = 4_294_967_301L,
+                        val gain: Float = -2.25f,
+                        val scale: Double = 2.5e-1,
+                    ) {
+                        fun matches(name: String = "ready", timeout: Long = 37): Boolean = name == "ready" && timeout == 37L
+                    }
+                    fun ratio(gain: Float = 3.75f, scale: Double = 1.5): Double = gain.toDouble() * scale
                     class Probe(val enabled: Boolean = true) {
                         fun info(refresh: Boolean = false): Boolean = enabled && refresh
                     }
@@ -312,6 +321,13 @@ class K2CompilerAdapterTest {
                     }
                     fun main() {
                         require(sample.flag() && !sample.flag(invert = false))
+                        val settings = sample.Settings()
+                        require(settings.label.length == 7 && settings.label.endsWith("★"))
+                        require(settings.delay - 5L == 4294967296L)
+                        require(settings.gain * 2f == -4.5f && settings.scale * 4.0 == 1.0)
+                        require(settings.matches() && !settings.matches(timeout = 0L))
+                        require(sample.Settings(label = "manual").label == "manual")
+                        require(sample.ratio() == 5.625 && sample.ratio(scale = 2.0) == 7.5)
                         val probe = sample.Probe()
                         require(probe.enabled && !probe.info() && probe.info(refresh = true))
                         require(!sample.Probe(enabled = false).info(true))

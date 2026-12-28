@@ -248,7 +248,7 @@ internal data class LinkedPlatformSymbols(
     val enumEntries: Map<IrEnumEntrySymbol, ExternalFieldTarget>,
     val singletons: Map<IrClassSymbol, ExternalFieldTarget>,
     val defaultEnumEntries: Map<String, ExternalFieldTarget>,
-    val defaultIntValues: Set<Int>,
+    val defaultLiterals: Set<Any>,
 )
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -266,6 +266,10 @@ private fun linkedPlatformSymbols(
     val classSymbols = linkedMapOf<String, IrClassSymbol>()
     val neededDefaultArguments = mutableListOf<PlatformDefaultArgument>()
     val importedFunctions = linkedPlatformFunctions(elements, session).keys
+    importedFunctions.forEach { symbol ->
+        val constructor = symbol.owner as? IrConstructor ?: return@forEach
+        session.constructorDefaults(constructor).filterNotNullTo(neededDefaultArguments)
+    }
 
     fun considerTypeSymbol(symbol: IrClassSymbol) {
         val fqName = symbol.owner.fqNameWhenAvailable?.asString() ?: return
@@ -405,11 +409,11 @@ private fun linkedPlatformSymbols(
             require(field.static) { "platform enum default entry is not static: ${argument.symbol}" }
             defaultEnumEntries[argument.symbol] = field
         }
-    val defaultIntValues =
+    val defaultLiterals =
         neededDefaultArguments
-            .filterIsInstance<PlatformDefaultArgument.IntValue>()
-            .mapTo(linkedSetOf(), PlatformDefaultArgument.IntValue::value)
-    return LinkedPlatformSymbols(types, fieldsByGetter, enumEntries, singletons, defaultEnumEntries, defaultIntValues)
+            .filterIsInstance<PlatformDefaultArgument.Literal>()
+            .mapTo(linkedSetOf(), PlatformDefaultArgument.Literal::value)
+    return LinkedPlatformSymbols(types, fieldsByGetter, enumEntries, singletons, defaultEnumEntries, defaultLiterals)
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -459,6 +463,13 @@ private fun linkedPlatformFunctions(
         }
     elements.forEach { it.accept(visitor, null) }
     return result
+}
+
+internal fun CompilationSession.constructorDefaults(target: IrConstructor): List<PlatformDefaultArgument?> {
+    val symbol = "${target.parentAsClass.fqNameWhenAvailable}.<init>"
+    val signature = target.platformConstructorSignature()
+    return platformDefaults[PlatformDeclarationIdentity(symbol, signature)]
+        ?: platformFunctions.singleOrNull { it.symbol == symbol && it.signature == signature }?.defaultArguments.orEmpty()
 }
 
 internal fun IrConstructor.platformConstructorSignature(): String =
