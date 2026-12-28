@@ -221,9 +221,10 @@ private fun simple(args: Array<String>) {
         val nic = if (args.size == 3) interfaceNumber(args[2]) else Network.defaultInterface()
         val hosts = MessageClient(Sockets(), nic).discover()
         println(device(nic) + " peers: " + hosts.size + " (self excluded)")
-        for (host in hosts) {
+        for (peer in hosts) {
+            val host = peer.info()
             println(host.name + " " + format(host.address))
-            for (service in host.services) println("  " + host.name + "/" + service.name)
+            for (service in host.services) println("  " + host.name + "/" + service)
         }
     } else throw IllegalArgumentException("Invalid command")
 }

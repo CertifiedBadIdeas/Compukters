@@ -35,6 +35,91 @@ public class LanHost internal constructor(
     public val services: List<LanService>,
 )
 
+/** Snapshot of one computer's public directory. Reading it never sends a packet. */
+public class PeerInfo internal constructor(
+    public val name: String,
+    public val address: Int,
+    public val services: Set<String>,
+)
+
+/** Link-local identity. MAC addresses select a peer but do not authenticate it. */
+public class Peer internal constructor(
+    private val sockets: Sockets,
+    public val nic: Int,
+    public val mac: Long,
+) {
+    public override fun equals(other: Any?): Boolean = other is Peer && nic == other.nic && mac == other.mac
+    public override fun hashCode(): Int = (mac xor (mac ushr 32)).toInt() * 31 + nic
+
+    internal fun client(): MessageClient = MessageClient(sockets, nic)
+
+    private fun lookup(service: String, refresh: Boolean): LanHost {
+        val key = Lan.directKey(mac, service)
+        val pid = Ipc.lookup(NetProtocol.name(nic))
+        val response = sockets.request(nic, pid, NetProtocol.RESOLVE, if (refresh) 2 else 0, 0, 0, encodeUtf8(key, "LAN"))
+        if (NetProtocol.longValue(response) != mac) throw IOException("Invalid LAN peer")
+        return lanRecord(response)
+    }
+
+    /** Use the cached snapshot or query only this MAC. Set refresh to bypass the cache. */
+    public fun info(): PeerInfo = info(false)
+
+    public fun info(refresh: Boolean): PeerInfo {
+        val host = lookup("", refresh)
+        val names = HashSet<String>()
+        for (entry in host.services) names.add(entry.name)
+        return PeerInfo(host.name, host.address, names)
+    }
+
+    /** Pin the current binding. Reopen explicitly after a service restart. */
+    public fun service(name: String): RemoteService {
+        require(Lan.valid(name))
+        val host = lookup(name, false)
+        for (entry in host.services) {
+            if (entry.name == name) return RemoteService(this, name, host.address, entry.bindingId())
+        }
+        throw IOException("Service not found")
+    }
+
+    internal fun target(name: String): MessageTarget {
+        require(Lan.valid(name))
+        return MessageTarget(name, mac, nic)
+    }
+
+    public fun send(service: String, text: String) { client().send(target(service), text) }
+    public fun send(service: String, bytes: ByteArray) { client().send(target(service), bytes) }
+    public fun request(service: String, text: String): LanMessage = client().request(target(service), text)
+    public fun request(service: String, bytes: ByteArray): LanMessage = client().request(target(service), bytes)
+}
+
+/** A single binding at its advertised address. A stale command never follows a replacement. */
+public class RemoteService internal constructor(
+    public val peer: Peer,
+    public val name: String,
+    internal val address: Int,
+    internal val binding: Int,
+) {
+    public fun command(text: String): LanCommand = LanCommand(name, Lan.TEXT, encodeUtf8(text, "message"), bound = this)
+    public fun command(bytes: ByteArray): LanCommand = LanCommand(name, Lan.BYTES, bytes.copyOf(bytes.size), bound = this)
+    public fun send(text: String) { peer.client().execute(command(text)) }
+    public fun send(bytes: ByteArray) { peer.client().execute(command(bytes)) }
+    public fun request(text: String): LanMessage = request(encodeUtf8(text, "request"), Lan.REQUEST_TEXT)
+    public fun request(bytes: ByteArray): LanMessage = request(bytes, Lan.REQUEST_BYTES)
+    private fun request(data: ByteArray, kind: Int): LanMessage =
+        peer.client().ask(LanCommand(name, kind, data, bound = this))
+
+    /** Transfer this exact binding to another local process over trusted IPC. */
+    public fun encode(): ByteArray {
+        val data = ByteArray(17 + name.length)
+        data[0] = peer.nic.toByte()
+        Wire.put64(data, 1, peer.mac)
+        Wire.put32(data, 9, address)
+        Wire.put32(data, 13, binding)
+        Lan.writeName(data, 17, name)
+        return data
+    }
+}
+
 /**
  * A service on one remembered LAN interface. Reusable across changes of IP,
  * hostname and service binding. A MAC address does not authenticate a peer.
@@ -53,6 +138,7 @@ public class LanCommand internal constructor(
     internal val kind: Int,
     internal val data: ByteArray,
     internal val remembered: MessageTarget? = null,
+    internal val bound: RemoteService? = null,
 ) {
     internal val key: String get() = remembered?.key ?: target
 
@@ -66,6 +152,8 @@ public class LanCommand internal constructor(
 }
 
 public class LanMessage internal constructor(
+    public val sender: Peer,
+    public val sourceService: RemoteService?,
     public val source: Int,
     public val bytes: ByteArray,
     public val isText: Boolean,
@@ -90,7 +178,29 @@ public class LanMessage internal constructor(
     }
 }
 
-public class MessageChannel internal constructor(private val socket: Socket) {
+public class MessageChannel internal constructor(private val socket: Socket, public val name: String) {
+    private val client = MessageClient(socket.client, socket.nic)
+
+    /** Advertise this open channel for independent return commands. Metadata uses 5 + name.length bytes. */
+    public fun send(target: String, text: String) { sendFrom(target, null, Lan.CHANNEL_TEXT, encodeUtf8(text, "message")) }
+    public fun send(target: String, bytes: ByteArray) { sendFrom(target, null, Lan.CHANNEL_BYTES, bytes) }
+    public fun send(peer: Peer, service: String, text: String) {
+        sendFrom(service, peer.target(service), Lan.CHANNEL_TEXT, encodeUtf8(text, "message"))
+    }
+    public fun send(peer: Peer, service: String, bytes: ByteArray) {
+        sendFrom(service, peer.target(service), Lan.CHANNEL_BYTES, bytes)
+    }
+
+    private fun sendFrom(target: String, peer: MessageTarget?, kind: Int, data: ByteArray) {
+        require(data.size <= 4045 - name.length)
+        val body = ByteArray(5 + name.length + data.size)
+        Wire.put32(body, 0, socket.serviceHandle())
+        body[4] = name.length.toByte()
+        Lan.writeName(body, 5, name)
+        data.copyInto(body, 5 + name.length)
+        client.execute(LanCommand(target, kind, body, peer))
+    }
+
     public fun receive(ticks: Int): LanMessage? {
         require(ticks in 0..65535)
         val until = Network.tick + ticks
@@ -98,11 +208,19 @@ public class MessageChannel internal constructor(private val socket: Socket) {
         while (true) {
             val d = socket.receive(left) ?: return null
             val kind = Lan.kind(d.payload)
-            if ((kind == Lan.TEXT || kind == Lan.BYTES) && Wire.get32(d.payload, 4) == socket.bindingId()) {
-                return LanMessage(d.source, Lan.body(d.payload), kind == Lan.TEXT, null, 0)
-            }
+            val sender = Peer(socket.client, socket.nic, d.peer)
             if (Lan.isRequest(kind)) {
-                return LanMessage(d.source, Lan.body(d.payload), kind == Lan.REQUEST_TEXT, socket, Wire.get32(d.payload, 4))
+                return LanMessage(sender, null, d.source, Lan.body(d.payload), kind == Lan.REQUEST_TEXT, socket, Wire.get32(d.payload, 4))
+            }
+            if (kind == Lan.TEXT || kind == Lan.BYTES || Lan.fromChannel(kind)) {
+                if (Wire.get32(d.payload, 4) == socket.bindingId()) {
+                    if (!Lan.fromChannel(kind)) return LanMessage(sender, null, d.source, Lan.body(d.payload), kind == Lan.TEXT, null, 0)
+                    val service = Lan.readName(d.payload, 13, d.payload[12].toInt()) ?: throw IOException("Invalid return service")
+                    val remote = RemoteService(sender, service, d.source, Wire.get32(d.payload, 8))
+                    val bytes = ByteArray(d.payload.size - 13 - service.length)
+                    d.payload.copyInto(bytes, 0, 13 + service.length, d.payload.size)
+                    return LanMessage(sender, remote, d.source, bytes, kind == Lan.CHANNEL_TEXT, null, 0)
+                }
             }
             left = (until - Network.tick).toInt()
             if (left <= 0) return null
@@ -120,9 +238,8 @@ public class MessageChannel internal constructor(private val socket: Socket) {
 }
 
 private fun lanRecord(response: ByteArray): LanHost {
-    val row = decodeUtf8(NetProtocol.payload(response), "LAN")
-    val ip = row.substringBefore(' ').toIntOrNull() ?: throw IOException("Invalid LAN address")
-    return Lan.parse(ip, row.substringAfter(' ')) ?: throw IOException("Invalid LAN record")
+    val ip = Wire.get32(response, 13)
+    return Lan.parse(ip, NetProtocol.payload(response)) ?: throw IOException("Invalid LAN record")
 }
 
 // A slot retains the command's original clock and link through both phases of
@@ -135,6 +252,12 @@ internal class LanCall(val index: Int, val command: LanCommand, val start: Long,
     private var address = 0
 
     fun initial(hint: String): ByteArray {
+        val direct = command.bound
+        if (direct != null) {
+            binding = direct.binding
+            address = direct.address
+            return packet(direct.peer.mac)
+        }
         val key = command.key
         if (key.length + command.data.size > NetProtocol.NAMED_LIMIT) {
             resolving = true
@@ -158,12 +281,17 @@ internal class LanCall(val index: Int, val command: LanCommand, val start: Long,
         if (target != null) {
             if (NetProtocol.longValue(response) != target.peer) throw IOException("Invalid LAN peer")
         } else if (key.indexOf('/') >= 0 && key.substringBefore('/') != host.name) throw IOException("Invalid LAN host")
-        if (host.services.size != 1 || host.services[0].name != key.substringAfter('/')) throw IOException("Invalid LAN service")
-        binding = host.services[0].bindingId()
+        val service = key.substringAfter('/')
+        for (entry in host.services) if (entry.name == service) binding = entry.bindingId()
+        if (binding == 0) throw IOException("Invalid LAN service")
         address = host.address
         resolving = false
+        return packet(NetProtocol.longValue(response))
+    }
+
+    private fun packet(peer: Long): ByteArray {
         val payload = ByteArray(16 + command.data.size)
-        Wire.put64(payload, 0, NetProtocol.longValue(response))
+        Wire.put64(payload, 0, peer)
         Wire.put64(payload, 8, generation)
         command.data.copyInto(payload, 16)
         return NetProtocol.packet(NetProtocol.DELIVER, id, binding, command.kind, address, payload)
@@ -194,32 +322,49 @@ internal class LanCall(val index: Int, val command: LanCommand, val start: Long,
 public class MessageClient(private val sockets: Sockets, private val nic: Int) {
     public fun open(service: String): MessageChannel {
         require(Lan.valid(service))
-        return MessageChannel(sockets.bindService(nic, 0, encodeUtf8(service, "service")))
+        return MessageChannel(sockets.bindService(nic, 0, encodeUtf8(service, "service")), service)
     }
 
     /**
      * Collect distinct peers for up to [timeout] link ticks (1..65535). Names may repeat.
      * A snapshot collected for at least this long can be reused for 60 ticks.
      */
-    public fun discover(timeout: Int = 20): List<LanHost> {
+    public fun discover(timeout: Int = 20): List<Peer> {
         require(timeout in 1..65535)
         val pid = Ipc.lookup(NetProtocol.name(nic))
         val response = sockets.request(nic, pid, NetProtocol.DISCOVER, 0, timeout, 0, ByteArray(0))
-        val hosts = ArrayList<LanHost>()
-        for (row in decodeUtf8(NetProtocol.payload(response), "LAN").split('\n')) {
-            if (row.isEmpty()) continue
-            val address = row.substringBefore(' ').toInt()
-            val host = Lan.parse(address, row.substringAfter(' ')) ?: throw IOException("Invalid LAN directory")
-            hosts.add(host)
+        val hosts = ArrayList<Peer>()
+        var pos = NetProtocol.HEADER
+        while (pos < response.size) {
+            if (pos + 8 > response.size) throw IOException("Invalid LAN directory")
+            hosts.add(Peer(sockets, nic, Wire.get64(response, pos)))
+            pos += 8
         }
         return hosts
+    }
+
+    /** Resolve a hostname and cache its complete directory on this link. */
+    public fun resolve(name: String): Peer {
+        require(Lan.valid(name))
+        val response = resolve(Ipc.lookup(NetProtocol.name(nic)), name + "/")
+        if (lanRecord(response).name != name) throw IOException("Invalid LAN host")
+        return Peer(sockets, nic, NetProtocol.longValue(response))
+    }
+
+    /** Restore a binding received from a trusted local process on this interface. */
+    public fun decodeService(data: ByteArray): RemoteService {
+        require(data.size in 18..49 && data[0].toInt() == nic)
+        val name = Lan.readName(data, 17, data.size - 17) ?: throw IOException("Invalid LAN service")
+        val token = Wire.get32(data, 13)
+        require(token > 0)
+        return RemoteService(Peer(sockets, nic, Wire.get64(data, 1)), name, Wire.get32(data, 9), token)
     }
 
     private fun resolve(pid: Int, key: String): ByteArray =
         sockets.request(nic, pid, NetProtocol.RESOLVE, 0, 0, 0, encodeUtf8(key, "LAN"))
 
     /** Use a cached match or the first reply offering this service. The target retains its MAC on this interface. */
-    public fun resolve(target: String): MessageTarget {
+    public fun resolveService(target: String): MessageTarget {
         require(Lan.validKey(target) && !target.endsWith("/"))
         val pid = Ipc.lookup(NetProtocol.name(nic))
         val response = sockets.request(nic, pid, NetProtocol.RESOLVE, 1, 0, 0, encodeUtf8(target, "LAN"))
@@ -316,19 +461,33 @@ public class MessageClient(private val sockets: Sockets, private val nic: Int) {
         ask(target.service, Lan.REQUEST_BYTES, bytes, target)
 
     private fun ask(target: String, kind: Int, data: ByteArray, peer: MessageTarget? = null): LanMessage {
-        val response = deliver(target, kind, data, peer)
+        return ask(LanCommand(target, kind, data, peer))
+    }
+
+    internal fun ask(command: LanCommand): LanMessage {
+        val response = execute(command)
         val reply = Wire.get16(response, 11)
         if (!Lan.isReply(reply)) throw IOException("Missing application reply")
-        return LanMessage(Wire.get32(response, 13), NetProtocol.payload(response), reply == Lan.REPLY_TEXT, null, 0)
+        if (response.size < NetProtocol.HEADER + 8) throw IOException("Missing reply address")
+        val sender = Peer(sockets, nic, Wire.get64(response, NetProtocol.HEADER))
+        val data = ByteArray(response.size - NetProtocol.HEADER - 8)
+        response.copyInto(data, 0, NetProtocol.HEADER + 8, response.size)
+        return LanMessage(sender, null, Wire.get32(response, 13), data, reply == Lan.REPLY_TEXT, null, 0)
     }
 
     private fun deliver(target: String, kind: Int, data: ByteArray, peer: MessageTarget? = null): ByteArray {
+        return execute(LanCommand(target, kind, data, peer))
+    }
+
+    internal fun execute(command: LanCommand): ByteArray {
+        val peer = command.remembered
+        val target = command.target
         require(peer == null || peer.nic == nic)
         val name = target.substringAfter('/')
-        require(data.size <= 4050 && Lan.valid(name))
+        require(command.data.size <= 4050 && Lan.valid(name))
         require(Lan.validKey(target))
         val results = ArrayList<Result<Unit>>()
-        val reply = sockets.exchangeWindow(nic, listOf(LanCommand(target, kind, data, peer)), results)
+        val reply = sockets.exchangeWindow(nic, listOf(command), results)
         results[0].getOrThrow()
         return reply ?: throw IOException("Missing network reply")
     }
@@ -364,7 +523,8 @@ public object Messages {
     /** Return the handler's reply. A timeout does not cancel the original request. */
     public fun request(target: String, text: String): LanMessage = client().request(target, text)
     public fun request(target: String, bytes: ByteArray): LanMessage = client().request(target, bytes)
-    public fun resolve(target: String): MessageTarget = client().resolve(target)
+    public fun resolve(name: String): Peer = client().resolve(name)
+    public fun resolveService(target: String): MessageTarget = client().resolveService(target)
     public fun awaitContact(target: MessageTarget, timeout: Int, interval: Int = 4): Boolean =
         client(target).awaitContact(target, timeout, interval)
     public fun send(target: MessageTarget, text: String) { client(target).send(target, text) }
@@ -373,7 +533,7 @@ public object Messages {
     public fun request(target: MessageTarget, bytes: ByteArray): LanMessage = client(target).request(target, bytes)
     public fun resolveHost(name: String): Int = client().resolveHost(name)
     /** Collect distinct peers in one scan. Multiple computers can share a name. */
-    public fun discover(timeout: Int = 20): List<LanHost> = client().discover(timeout)
+    public fun discover(timeout: Int = 20): List<Peer> = client().discover(timeout)
     public fun ping(name: String): Long = client().ping(name)
     public fun ping(address: Int): Long = client().ping(address)
 

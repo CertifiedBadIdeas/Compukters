@@ -235,6 +235,16 @@ class FrameTransportIntegrationTest {
     }
 
     @Test
+    fun `peers reuse a directory and returned services pin the original binding on both links`(
+        @TempDir temp: Path,
+    ) {
+        for (radio in listOf(false, true)) {
+            val store = Files.createDirectory(temp.resolve("radio-$radio"))
+            runNetworkPair(store, false, List(2) { "peers" }, wireless = radio)
+        }
+    }
+
+    @Test
     fun `a cold radio request completes on the first service reply and the next reuses it`(
         @TempDir temp: Path,
     ) {

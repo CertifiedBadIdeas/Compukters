@@ -116,13 +116,18 @@ public class NetworkInfo internal constructor(
 
 /** A socket is valid only for the process and daemon instance which opened it. */
 public class Socket internal constructor(
-    private val client: Sockets,
+    internal val client: Sockets,
     public val nic: Int,
     public val port: Int,
     private val owner: Int,
     private val handle: Int,
 ) {
     private var closed = false
+
+    internal fun serviceHandle(): Int {
+        if (closed || Ipc.lookup(NetProtocol.name(nic)) != owner) throw IOException("Channel closed")
+        return handle
+    }
 
     internal fun bindingId(): Int = Lan.token(owner, handle)
 
@@ -199,6 +204,7 @@ public class Sockets {
     private fun lookahead(commands: List<LanCommand>, index: Int): String {
         if (index >= commands.size) return ""
         val next = commands[index]
+        if (next.bound != null) return ""
         val key = next.target
         if (next.data.size > 4050 || key.indexOf('/') < 0 || !Lan.validKey(key) || key.endsWith("/")) return ""
         return key
@@ -252,7 +258,7 @@ public class Sockets {
                     val index = results.size
                     val command = commands[index]
                     val key = command.target
-                    if (command.data.size > 4050 || !Lan.validKey(key) || !Lan.valid(key.substringAfter('/'))) {
+                    if ((command.bound != null && command.bound.peer.nic != nic) || command.data.size > 4050 || !Lan.validKey(key) || !Lan.valid(key.substringAfter('/'))) {
                         failed = true
                         results.add(Result.failure<Unit>(IOException("Invalid LAN command")))
                         continue

@@ -263,7 +263,7 @@ internal class ReliableMessages(
 
     private fun validate(b: ByteArray, generationOffset: Int) {
         val kind = Wire.get16(b, 11)
-        if (kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) throw IOException("Invalid message")
+        if (kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind) && !Lan.fromChannel(kind)) throw IOException("Invalid message")
         if (Wire.get64(b, generationOffset) != generation) throw IOException("Link changed")
     }
 
@@ -284,7 +284,7 @@ internal class ReliableMessages(
         if (!Lan.valid(key.substringAfter('/'))) throw IOException("Invalid LAN target")
         // The queued frame needs only the total prefix size. Never forward a hint as data.
         if (extra > 0) Wire.put32(b, 7, length + extra)
-        resolver.resolve(ScanRequest(pid, request, this, b), key, now)
+        resolver.resolve(ScanRequest(pid, request, this, b), key, now, false)
         if (extra > 0) {
             val hint = CharArray(extra)
             for (i in 0 until extra) hint[i] = b[offset + length + i].toInt().toChar()
@@ -304,6 +304,18 @@ internal class ReliableMessages(
 
     private fun enqueue(pid: Int, request: Int, b: ByteArray, peer: Long, ip: Int, target: Int, offset: Int) {
         if (target <= 0 || !net.onLink(ip) || ip == net.address || ip == 0 || ip == -1) throw IOException("Invalid message")
+        val kind = Wire.get16(b, 11)
+        if (Lan.fromChannel(kind)) {
+            if (b.size < offset + 6) throw IOException("Missing return service")
+            val handle = Wire.get32(b, offset)
+            val name = Lan.readName(b, offset + 5, b[offset + 4].toInt()) ?: throw IOException("Invalid return service")
+            var owned = false
+            for (c in clients) {
+                if (c.handle == handle && c.owner == pid && c.service == name) owned = true
+            }
+            if (!owned) throw IOException("Unknown return service")
+            Wire.put32(b, offset, token(handle))
+        }
         val size = 16 + b.size - offset
         if (full(size)) {
             // Dispatch can run before the end-of-turn sweep.
@@ -311,7 +323,6 @@ internal class ReliableMessages(
             if (full(size)) throw IOException("Message queue full")
         }
         val start = NetProtocol.longValue(b)
-        val kind = Wire.get16(b, 11)
         // A cold lookup consumes the original delivery window.
         val now = Network.tick
         val end = deadline(start, now, kind)
@@ -465,8 +476,9 @@ internal class ReliableMessages(
                     d.sequence != id || d.start.toInt() != stamp || now >= d.expires) continue
                 if (Lan.isReply(kind) && d.wantsReply && d.sent) {
                     cache.feedback(d.peer, d.ip, d.token, d.submitted, now, true)
-                    val data = ByteArray(b.size - 16)
-                    b.copyInto(data, 0, 16, b.size)
+                    val data = ByteArray(b.size - 8)
+                    Wire.put64(data, 0, d.peer)
+                    b.copyInto(data, 8, 16, b.size)
                     remove(i)
                     d.finish(NetProtocol.DELIVER, kind, data)
                 } else if (kind == Lan.ACCEPTED && d.sent) {
@@ -488,7 +500,9 @@ internal class ReliableMessages(
             return
         }
         val probe = kind == Lan.RESUME && b.size == 24
-        if (!probe && kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) return
+        if (Lan.fromChannel(kind)) {
+            if (b.size < 22 || Wire.get32(b, 16) <= 0 || Lan.readName(b, 21, b[20].toInt()) == null) return
+        } else if (!probe && kind != Lan.TEXT && kind != Lan.BYTES && !Lan.isRequest(kind)) return
         val receipt = receipts?.find(p, token, id, stamp)
         if (receipt != null) {
             if (receipt.expired(now.toInt())) return

@@ -18,7 +18,6 @@
 
 package compukter.network
 
-import compukter.filesystem.decodeUtf8
 import compukter.filesystem.encodeUtf8
 import compukter.io.IOException
 
@@ -79,6 +78,19 @@ private class Contact(
 /** Resolve a name on the first usable reply. Only unanswered lookups need another probe. */
 internal class LanResolver(private val control: UdpSocket, private val net: IpStack) {
     val cache = LanCache()
+    private val catalogs = LanCache()
+
+    // Snapshot lifetime is independent of receipts for individual services.
+    fun catalog(peer: Long, host: LanHost, record: ByteArray) {
+        val now = Network.tick
+        catalogs.invalidate(peer)
+        cache.invalidate(peer)
+        catalogs.remember(Lan.directKey(peer, ""), record, peer, host.address, 0, now)
+        for (service in host.services) {
+            cache.remember(Lan.directKey(peer, service.name), record, peer, host.address, service.bindingId(), now)
+        }
+    }
+
     private val pending = ArrayList<Lookup>()
     private val contacts = ArrayList<Contact>()
     private var sequence = 0
@@ -145,7 +157,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         if (!key.startsWith("@")) throw IOException("Invalid LAN peer")
         val peer = key.substringBefore('/').substring(1).toLongOrNull() ?: throw IOException("Invalid LAN peer")
         val service = key.substringAfter('/')
-        if (!Lan.valid(service) || key != Lan.directKey(peer, service) || interval !in 2..65535 || end > now + 65535L) {
+        if ((service.isNotEmpty() && !Lan.valid(service)) || key != Lan.directKey(peer, service) || interval !in 2..65535 || end > now + 65535L) {
             throw IOException("Invalid LAN contact")
         }
         if (now >= end) {
@@ -159,13 +171,14 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         contacts.add(Contact(request, key, peer, sequence, end, interval, waiting, now))
     }
 
-    fun resolve(request: ScanRequest, key: String, now: Long) {
+    fun resolve(request: ScanRequest, key: String, now: Long, refresh: Boolean) {
+        val entries = if (key.endsWith("/")) catalogs else cache
         if (key.startsWith("@")) {
-            if (!cache.answer(key, request, now)) contact(request, key, now, now + 32L, 4, false)
+            if (refresh || !entries.answer(key, request, now)) contact(request, key, now, now + 32L, 4, false)
             return
         }
         if (!Lan.validKey(key)) throw IOException("Invalid LAN target")
-        if (cache.answer(key, request, now)) return
+        if (entries.answer(key, request, now)) return
         var count = contacts.size
         var shared: Lookup? = null
         for (query in pending) {
@@ -207,6 +220,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     }
 
     fun changed(peer: Long) {
+        catalogs.invalidate(peer)
         cache.invalidate(peer)
         if (net.nic == 2) {
             val until = Network.tick + 16L
@@ -221,53 +235,61 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     }
 
     fun accept(d: Datagram, transaction: Int, group: Boolean) {
-        if (pending.size == 0 && contacts.size == 0) return
         val b = d.payload
-        if (b.size !in 9..156) return
-        for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
-        val body = decodeUtf8(Lan.body(b), "LAN")
-        if (group && body.indexOf(' ') !in 1..65) return
-        val key = if (group) body.substringBefore(' ') else ""
-        val text = if (group) body.substringAfter(' ') else body
-        if (text.length !in 1..82) return
+        if (b.size !in 10..731) return
         if (!group) {
             for (i in 0 until contacts.size) {
                 val c = contacts[i]
                 if (c.transaction != transaction) continue
-                if (!c.sent || d.peer != c.peer || Network.tick >= c.end || !net.onLink(d.source) ||
-                    d.source == 0 || d.source == -1 || d.source == net.address) return
-                val host = Lan.parse(d.source, text) ?: return
-                if (host.services.size != 1 || host.services[0].name != c.service) return
-                val token = host.services[0].bindingId()
-                val record = encodeUtf8(d.source.toString() + " " + text, "LAN")
+                if (!c.sent || d.peer != c.peer || Network.tick >= c.end) return
+                val data = Lan.body(b)
+                val host = Lan.parse(d.source, data) ?: return
+                var token = 0
+                if (c.service.isEmpty()) {
+                    catalog(c.peer, host, data)
+                } else {
+                    if (host.services.size != 1 || host.services[0].name != c.service) return
+                    token = host.services[0].bindingId()
+                    cache.remember(c.key, data, c.peer, d.source, token, Network.tick)
+                }
                 contacts.removeAt(i)
-                cache.remember(c.key, record, c.peer, d.source, token, Network.tick)
-                c.request.resolved(record, c.peer, d.source, token)
+                c.request.resolved(data, c.peer, d.source, token)
                 return
             }
         }
         for (i in 0 until pending.size) {
             val query = pending[i]
+            var offset = 8
             if (group) {
-                if (key != query.key || !query.heard(transaction)) continue
+                // A group timestamp can match several keys. Compare before decoding.
+                if (!query.heard(transaction) || b[8].toInt() != query.key.length) continue
+                offset += 1 + query.key.length
+                if (b.size <= offset) return
+                var same = true
+                for (j in 0 until query.key.length) if (b[9 + j].toInt() != query.key[j].code) same = false
+                if (!same) continue
             } else if (query.transaction != transaction || !query.sent) continue
-            val host = Lan.parse(d.source, text) ?: return
+            val data = ByteArray(b.size - offset)
+            b.copyInto(data, 0, offset, b.size)
+            val host = Lan.parse(d.source, data) ?: return
             val service = query.key.substringAfter('/')
             val qualified = query.key != service
             if (qualified && host.name != query.key.substringBefore('/')) return
-            if (host.services.size > 1 || (host.services.size == 0 && !qualified)) return
-            if (host.services.size == 1 && host.services[0].name != service) return
-            // A namesake without the service can diagnose a miss, but must
-            // never mask a later match, including one from another peer.
-            if (host.services.size == 0 && service.isNotEmpty()) {
-                query.hostFound = true
-                return
+            var token = 0
+            if (service.isEmpty()) {
+                catalog(d.peer, host, data)
+                catalogs.remember(query.key, data, d.peer, d.source, 0, Network.tick)
+            } else {
+                if (host.services.size == 0) {
+                    if (qualified) query.hostFound = true
+                    return
+                }
+                if (host.services.size != 1 || host.services[0].name != service) return
+                token = host.services[0].bindingId()
+                cache.remember(query.key, data, d.peer, d.source, token, Network.tick)
             }
             pending.removeAt(i)
-            val bytes = encodeUtf8(d.source.toString() + " " + text, "LAN")
-            val token = if (host.services.size == 0) 0 else host.services[0].bindingId()
-            cache.remember(query.key, bytes, d.peer, d.source, token, Network.tick)
-            for (caller in query.callers) caller.resolved(bytes, d.peer, d.source, token)
+            for (caller in query.callers) caller.resolved(data, d.peer, d.source, token)
             return
         }
     }
@@ -295,7 +317,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
             contacts.remove(c)
             return
         }
-        val payload = Lan.frame(Lan.FIND, c.transaction, encodeUtf8(c.service, "LAN"))
+        val payload = Lan.frame(if (c.service.isEmpty()) Lan.CATALOG else Lan.FIND, c.transaction, encodeUtf8(c.service, "LAN"))
         val packet = control.encode(Lan.PORT, payload)
         c.next = now + c.interval
         try {
@@ -426,6 +448,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         contacts.clear()
         for (query in pending) query.fail("Link changed")
         pending.clear()
+        catalogs.clear()
         cache.clear()
     }
 }

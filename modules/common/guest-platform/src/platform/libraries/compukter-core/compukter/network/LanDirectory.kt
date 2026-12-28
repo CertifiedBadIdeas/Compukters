@@ -18,7 +18,6 @@
 
 package compukter.network
 
-import compukter.filesystem.decodeUtf8
 import compukter.filesystem.encodeUtf8
 import compukter.io.IOException
 import compukter.process.Ipc
@@ -48,6 +47,11 @@ internal object Lan {
     val GROUP_FOUND: Int get() = 20
     val FIND_MANY: Int get() = 21
     val FIND_MANY_LIMIT: Int get() = 8
+    val CATALOG: Int get() = 22
+    val CHANNEL_TEXT: Int get() = 23
+    val CHANNEL_BYTES: Int get() = 24
+    fun fromChannel(kind: Int): Boolean = kind == CHANNEL_TEXT || kind == CHANNEL_BYTES
+
     val LIFETIME: Int get() = 128
     // A radio command can outlive a burst of discovery and return traffic.
     // The sender, admission check and duplicate receipts share one deadline.
@@ -110,20 +114,41 @@ internal object Lan {
         return true
     }
 
-    // One record per host: hostname followed by at most 16 name:port:handle triples.
-    fun parse(address: Int, record: String): LanHost? {
-        val fields = record.split(' ')
-        if (fields.size !in 1..17 || !valid(fields[0])) return null
-        val services = ArrayList<LanService>()
-        for (i in 1 until fields.size) {
-            val entry = fields[i].split(':')
-            if (entry.size != 3 || !valid(entry[0])) return null
-            val port = entry[1].toIntOrNull() ?: return null
-            val token = entry[2].toIntOrNull() ?: return null
-            if (port !in 1..65535 || port == PORT || token <= 0) return null
-            services.add(LanService(entry[0], port, token))
+    // Names are ASCII. Lengths count bytes and ports and tokens use network byte order.
+    fun readName(b: ByteArray, offset: Int, length: Int): String? {
+        if (length !in 1..32 || offset + length > b.size) return null
+        val chars = CharArray(length)
+        for (i in 0 until length) {
+            val c = b[offset + i].toInt().toChar()
+            if (!nameChar(c)) return null
+            chars[i] = c
         }
-        return LanHost(fields[0], address, services)
+        return String(chars, 0, length)
+    }
+
+    fun writeName(b: ByteArray, offset: Int, name: String) {
+        for (i in 0 until name.length) b[offset + i] = name[i].code.toByte()
+    }
+
+    // One hostname followed by up to 16 length-prefixed service, port, binding triples.
+    fun parse(address: Int, b: ByteArray): LanHost? {
+        if (b.size !in 2..657) return null
+        val host = readName(b, 1, b[0].toInt()) ?: return null
+        var pos = 1 + host.length
+        val services = ArrayList<LanService>()
+        while (pos < b.size) {
+            if (services.size == 16) return null
+            val name = readName(b, pos + 1, b[pos].toInt()) ?: return null
+            pos += 1 + name.length
+            if (pos + 6 > b.size) return null
+            val port = Wire.get16(b, pos)
+            val token = Wire.get32(b, pos + 2)
+            if (port == 0 || port == PORT || token <= 0) return null
+            for (prior in services) if (prior.name == name) return null
+            services.add(LanService(name, port, token))
+            pos += 6
+        }
+        return LanHost(host, address, services)
     }
 }
 
@@ -150,7 +175,7 @@ internal class ScanRequest(
         if (pin != null && service != null && token > 0) {
             pin.remember(Lan.directKey(peer, service), data, peer, ip, token, Network.tick)
         }
-        val frame = NetProtocol.packet(NetProtocol.RESOLVE, id, 0, 0, 0, data)
+        val frame = NetProtocol.packet(NetProtocol.RESOLVE, id, 0, 0, ip, data)
         NetProtocol.putLong(frame, peer)
         Ipc.send(pid, frame)
     }
@@ -176,7 +201,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
     }
     private val waiting = ArrayList<ScanWaiter>()
     private val peers = ArrayList<Long>()
-    private var records = ""
+    private var records = ByteArray(0)
     private var overflow = false
     private var expires = 0L
     private var transaction = 0
@@ -234,8 +259,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             return
         }
         val op = if (overflow) NetProtocol.ERROR else NetProtocol.DISCOVER
-        val text = if (overflow) "Too many LAN services" else records
-        request.answer(op, encodeUtf8(text, "LAN"))
+        request.answer(op, if (overflow) encodeUtf8("Too many LAN services", "LAN") else records)
     }
 
     fun discover(pid: Int, id: Int, timeout: Int) {
@@ -253,7 +277,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             scanWindow = 0
             expires = 0L
             stale = false
-            records = ""
+            records = ByteArray(0)
             overflow = false
             peers.clear()
         }
@@ -269,46 +293,78 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         waiting.add(ScanWaiter(request, until))
     }
 
-    private fun reply(d: Datagram, kind: Int, id: Int, text: String) {
+    private fun reply(d: Datagram, kind: Int, id: Int, body: ByteArray) {
         // Never let our delayed change invalidate the record we just supplied.
         if (announceAt > 0L && (kind == Lan.FOUND || kind == Lan.RESPONSE)) announce(true)
         // Reply directly on the incoming link. Blocking on ARP would stall unrelated sockets.
-        val packet = control.encode(d.port, Lan.frame(kind, id, encodeUtf8(text, "LAN")))
+        val packet = control.encode(d.port, Lan.frame(kind, id, body))
         Network.unicast(net.nic, d.peer, Ipv4.encode(net.address, d.source, 17, 1, packet))
     }
 
     private fun find(d: Datagram, id: Int, group: Boolean) {
         val b = d.payload
         if (b.size !in 9..73) return
-        for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
-        val key = decodeUtf8(Lan.body(b), "LAN")
-        if (!Lan.validKey(key)) return
         if (group && Network.tick.toInt() - id !in 0..31) return
-        resolver.observe(key, id, group)
-        if (group && groupKey == key && groupTick == id) return
-        respond(d, id, key, group)
-    }
-
-    private fun respond(d: Datagram, id: Int, key: String, group: Boolean) {
-        val service = key.substringAfter('/')
-        val qualified = service != key
-        var entry = ""
-        for (c in clients) {
-            if (c.service.isNotEmpty() && c.service == service) {
-                entry = " " + service + ":" + c.socket.port + ":" + delivery.token(c.handle)
-                break
+        // Observers may coalesce a pending lookup even when another host is addressed.
+        val listening = resolver.listening()
+        var slash = -1
+        for (i in 8 until b.size) {
+            if (b[i].toInt() == 47) {
+                if (slash >= 0) return
+                slash = i
             }
         }
-        if (!qualified && entry.isEmpty()) return
+        if (slash >= 0 && !listening) {
+            val local = localName()
+            if (local.length != slash - 8) return
+            for (i in 0 until local.length) if (local[i].code != b[8 + i].toInt()) return
+        }
+        val host = if (slash < 0) "" else Lan.readName(b, 8, slash - 8) ?: return
+        val pos = if (slash < 0) 8 else slash + 1
+        val service = if (pos == b.size) "" else Lan.readName(b, pos, b.size - pos) ?: return
+        val key = if (slash < 0) service else host + "/" + service
+        if (listening) resolver.observe(key, id, group)
+        if (group && groupKey == key && groupTick == id) return
+        if (slash >= 0 && host != localName()) return
+        respond(d, id, service, slash >= 0, if (group) key else "")
+    }
+
+    private fun record(service: String): ByteArray {
         val name = localName()
-        // A bare hostname distinguishes a missing service from an unknown host.
-        if (qualified && key.substringBefore('/') != name) return
-        if (group) {
-            val text = key + " " + name + entry
-            control.send(-1, Lan.PORT, Lan.frame(Lan.GROUP_FOUND, id, encodeUtf8(text, "LAN")))
-            groupKey = key
+        var size = 1 + name.length
+        for (c in clients) {
+            if (c.service.isNotEmpty() && (service.isEmpty() || service == c.service)) size += 7 + c.service.length
+        }
+        val b = ByteArray(size)
+        b[0] = name.length.toByte()
+        Lan.writeName(b, 1, name)
+        var pos = 1 + name.length
+        for (c in clients) {
+            if (c.service.isEmpty() || (service.isNotEmpty() && service != c.service)) continue
+            b[pos] = c.service.length.toByte()
+            Lan.writeName(b, pos + 1, c.service)
+            pos += 1 + c.service.length
+            Wire.put16(b, pos, c.socket.port)
+            Wire.put32(b, pos + 2, delivery.token(c.handle))
+            pos += 6
+        }
+        return b
+    }
+
+    private fun respond(d: Datagram, id: Int, service: String, qualified: Boolean, group: String) {
+        val data = record(service)
+        if (!qualified && data.size == 1 + data[0].toInt()) return
+        if (group.isEmpty()) {
+            reply(d, Lan.FOUND, id, data)
+        } else {
+            val body = ByteArray(1 + group.length + data.size)
+            body[0] = group.length.toByte()
+            Lan.writeName(body, 1, group)
+            data.copyInto(body, 1 + group.length)
+            control.send(-1, Lan.PORT, Lan.frame(Lan.GROUP_FOUND, id, body))
+            groupKey = group
             groupTick = id
-        } else reply(d, Lan.FOUND, id, name + entry)
+        }
     }
 
     // Validate the entire packet before observing queries or replying. A
@@ -352,7 +408,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
                 pos += 5 + n
             }
         }
-        if (match >= 0) respond(d, Wire.get32(b, match), local + "/" + serviceName, false)
+        if (match >= 0) respond(d, Wire.get32(b, match), serviceName, true, "")
     }
 
     private fun accept(d: Datagram) {
@@ -383,26 +439,25 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         } else if (kind == Lan.FOUND && d.port == Lan.PORT) {
             resolver.accept(d, id, false)
         } else if (kind == Lan.PING && b.size == 8) {
-            reply(d, Lan.PONG, id, "")
+            reply(d, Lan.PONG, id, ByteArray(0))
         } else if (kind == Lan.QUERY && d.port == Lan.PORT && b.size == 8) {
-            var text = localName()
-            for (c in clients) {
-                if (c.service.isNotEmpty()) text += " " + c.service + ":" + c.socket.port + ":" + delivery.token(c.handle)
-            }
-            reply(d, Lan.RESPONSE, id, text)
+            reply(d, Lan.RESPONSE, id, record(""))
+        } else if (kind == Lan.CATALOG && d.port == Lan.PORT && b.size == 8) {
+            reply(d, Lan.FOUND, id, record(""))
         } else if (kind == Lan.RESPONSE && d.port == Lan.PORT && id == transaction && waiting.size > 0) {
-            if (overflow || b.size !in 9..840) return
+            if (overflow || b.size !in 10..665) return
             for (peer in peers) if (peer == d.peer) return
-            for (i in 8 until b.size) if (b[i].toInt() !in 32..126) return
-            val text = decodeUtf8(Lan.body(b), "LAN")
-            if (Lan.parse(d.source, text) == null) return
-            val row = d.source.toString() + " " + text + "\n"
-            if (peers.size >= 32 || records.length + row.length > 4058) {
+            val data = Lan.body(b)
+            val host = Lan.parse(d.source, data) ?: return
+            val pos = records.size
+            if (peers.size >= 32 || pos + 8 > 4058) {
                 overflow = true
                 return
             }
+            resolver.catalog(d.peer, host, data)
             peers.add(d.peer)
-            records += row
+            records = records.copyOf(pos + 8)
+            Wire.put64(records, pos, d.peer)
         }
     }
 

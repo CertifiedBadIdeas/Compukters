@@ -12780,7 +12780,7 @@ class MinimalScriptLoweringTest {
                 if (!mixed || id % 2 == 0) {
                     check(Messages.resolveHost("station") == 0x0a000000 + station)
                 } else {
-                    check(Messages.resolve("twin/jobs").service == "jobs")
+                    check(Messages.resolveService("twin/jobs").service == "jobs")
                 }
             }
             check(Process.terminate(daemon))
@@ -12932,10 +12932,18 @@ class MinimalScriptLoweringTest {
                         if (late == 0) lastId = data[7].toInt()
                         check(data[7].toInt() == lastId)
                         late++
-                        val answer = if (late <= 2) "late" else "late jobs:9000:1"
-                        val found = data.copyOf(8 + answer.length)
+                        val found = ByteArray(if (late <= 2) 13 else 24)
+                        data.copyInto(found, 0, 0, 8)
                         found[3] = 11
-                        for (i in 0 until answer.length) found[8 + i] = answer[i].code.toByte()
+                        found[8] = 4
+                        data.copyInto(found, 9, 8, 12)
+                        if (late > 2) {
+                            found[13] = 4
+                            data.copyInto(found, 14, 13, 17)
+                            found[18] = 35
+                            found[19] = 40
+                            found[23] = 1
+                        }
                         control.send(-1, 5353, found)
                         if (late == 2) {
                             val changed = data.copyOf(8)
@@ -12946,6 +12954,8 @@ class MinimalScriptLoweringTest {
                     }
                     if (op == 11) {
                         check(data[7].toInt() == 73 && !verified)
+                        check(data.size == 26 && data[8].toInt() == 6 && data[15].toInt() == 4)
+                        check(data[9].toInt() == 110 && data[16].toInt() == 106)
                         verified = true
                         continue
                     }
@@ -12978,11 +12988,12 @@ class MinimalScriptLoweringTest {
                     if (duplicate == 0) check(missing < 2)
                     duplicate++
                     if (duplicate == 1) {
-                        val found = ByteArray(17)
+                        val found = ByteArray(18)
                         data.copyInto(found, 0, 0, 3)
                         found[3] = 11
                         data.copyInto(found, 4, transaction, transaction + 4)
-                        data.copyInto(found, 8, name, name + 9)
+                        found[8] = 9
+                        data.copyInto(found, 9, name, name + 9)
                         control.send(-1, 5353, found)
                     }
                 }
@@ -13080,7 +13091,9 @@ class MinimalScriptLoweringTest {
                         check(Network.awaitMessage(96, daemon) >= 0)
                         val answer = Ipc.receive(false)!!
                         check(answer.sender == daemon && answer.payload()[2].toInt() == 11)
-                        check(answer.text().endsWith("late jobs:9000:1"))
+                        val record = answer.payload()
+                        check(record.size == 41 && record[25].toInt() == 4 && record[30].toInt() == 4)
+                        check(record[35].toInt() == 35 && record[36].toInt() == 40 && record[40].toInt() == 1)
                     }
                 } else {
                     val commands = ArrayList<LanCommand>()
@@ -13783,7 +13796,7 @@ class MinimalScriptLoweringTest {
                             """
                             if (id == 1) {
                                 while (Network.tick < 90L) Tasks.sleepTicks(1)
-                                val base = Messages.resolve("node-2/landing-yard")
+                                val base = Messages.resolveService("node-2/landing-yard")
                                 check(Messages.request(base, "warm").text() == "warm")
                                 while (Network.tick < 190L) Tasks.sleepTicks(1)
                                 // Even a confirmed cached binding cannot prove current contact.
@@ -13843,14 +13856,66 @@ class MinimalScriptLoweringTest {
                                 val start = Network.tick
                                 val peers = client.discover(24)
                                 check(Network.tick - start in 24L..31L)
-                                check(peers.size == 2 && peers[0].address != peers[1].address)
-                                for (peer in peers) check(peer.name == "twin")
+                                check(peers.size == 2 && peers[0] != peers[1])
+                                for (peer in peers) check(peer.info().name == "twin")
                                 val cached = Network.tick
                                 check(client.discover().size == 2)
                                 check(Network.tick - cached < 20L)
                             } else {
                                 Messages.setName("twin")
                                 Tasks.sleepTicks(160)
+                            }
+                            """,
+                        ),
+                    "netd-peers" to
+                        networkClient(
+                            """
+                            val client = MessageClient(Sockets(), nic)
+                            if (id == 1) {
+                                val yard = client.open("yard")
+                                val ping = client.open("ping")
+                                val join = yard.receive(200)!!
+                                check(join.text() == "JOIN")
+                                val jobs = join.sourceService!!
+                                check(jobs.peer == join.sender && jobs.name == "jobs")
+                                val restored = client.decodeService(jobs.encode())
+                                val batch = listOf(jobs.command("CUT"), restored.command(byteArrayOf(42)))
+                                for (result in client.sendAll(batch)) result.getOrThrow()
+                                val request = ping.receive(120)!!
+                                check(request.sender == join.sender && request.sourceService == null)
+                                request.reply("ok")
+                                check(yard.receive(100)!!.text() == "changed")
+                                check(runCatching { jobs.send("stale") }.isFailure)
+                                check(join.sender.info(true).name == "renamed")
+                                join.sender.service("jobs").send("fresh")
+                                Tasks.sleepTicks(10)
+                                ping.close()
+                                yard.close()
+                            } else {
+                                val jobs = client.open("jobs")
+                                while (Network.tick < 80L) Tasks.sleepTicks(1)
+                                val base = client.resolve("node-1")
+                                val info = base.info()
+                                check(info.address == 0x0a000001 && info.name == "node-1")
+                                check("yard" in info.services && "ping" in info.services)
+                                val seen = HashMap<Peer, Int>()
+                                seen[base] = 1
+                                jobs.send(base, "yard", "JOIN")
+                                val first = jobs.receive(120)!!
+                                val next = jobs.receive(120)!!
+                                check(seen[first.sender] == 1 && next.sender == base)
+                                check(first.sourceService == null && next.sourceService == null)
+                                check((if (first.isText) first else next).text() == "CUT")
+                                check((if (first.isText) next else first).bytes[0].toInt() == 42)
+                                val reply = base.service("ping").request("hello")
+                                check(reply.sender == base && reply.text() == "ok")
+                                jobs.close()
+                                Messages.setName("renamed")
+                                val replacement = client.open("jobs")
+                                base.send("yard", "changed")
+                                check(replacement.receive(420)!!.text() == "fresh")
+                                Tasks.sleepTicks(10)
+                                replacement.close()
                             }
                             """,
                         ),

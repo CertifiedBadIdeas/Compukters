@@ -13,26 +13,27 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
-- Guest core 13.11.28 adapts the wired `Messages.sendAll` window to the
-  sender's speed and confirmation times. Slow computers start with two
-  commands in flight and can grow to eight within the existing 128-tick
-  delivery deadline. Wired receives now count time spent waiting for
-  `netd`, which checks local requests more often under sustained traffic.
-  Recompile clients and update `netd` together.
-- Guest core 13.11.27 adapts radio `Messages.sendAll` batches from two
-  to eight commands as confirmations arrive. Slow senders spend less of
-  each command's lifetime waiting behind other lookups. Recompile sending
-  programs to pick up the change.
-- Guest core 13.11.26 counts radio receive time from the caller's request.
-  On slow computers, `netd` checks waiting sockets between shorter bursts
-  of incoming frames so discovery traffic is less likely to stall a receive.
-  Recompile clients and update `netd` together.
-- Guest core 13.11.25 selects the first matching LAN reply on a cache miss.
-  A computer without the requested service cannot win a lookup for `station/door`.
-  Names can repeat. Use `Messages.resolve` once and keep the resulting `MessageTarget`
-  to continue addressing the same peer. An unconfirmed command stays with its original peer.
-  `Messages.discover(timeout = 20)` and `MessageClient.discover` collect distinct computers
-  in one scan. Choose a window of 1–65,535 link ticks. Rebuild clients and update `netd`.
+- Guest core 14.0.0 changes LAN addressing. Recompile programs and update
+  `netd` on all peers together. `Messages.resolve("station")` returns a
+  `Peer` and caches its service directory. `discover()` returns peers too.
+  Use `peer.info()` for a snapshot or `peer.info(refresh = true)` for a fresh
+  one. Peers compare by interface and MAC. Names can repeat and a MAC
+  address does not prove identity.
+- Use `peer.send("door", "open")` to address the current service, or
+  `peer.service("door")` to keep one instance until it closes. Use
+  `resolveService("station/door")` for the previous `MessageTarget` and
+  `awaitContact` behavior across service restarts. Simple calls such as
+  `Messages.send("station/door", "open")` still work.
+- Send from an open channel with `jobs.send("station/yard", "JOIN")`.
+  The recipient gets the computer in `message.sender` and the return
+  service in `message.sourceService`. Channel sends reserve five bytes
+  plus the channel name from the 4,050-byte limit. Use `service.command(...)`
+  in `sendAll` to send batches directly to registered services.
+- Wired and radio `Messages.sendAll` adapt the window from two to eight
+  commands as confirmations arrive. Receives include time spent waiting
+  for the daemon, which checks callers while draining busy links.
+  A lookup accepts the first matching reply. A namesake without the
+  requested service cannot win a lookup for `station/door`.
 
 - Store up to 18 drones in a stationary Drone Dock. Open it like a chest or
   move whole drones through hoppers. Each drone takes one slot. Hover over
@@ -52,11 +53,6 @@ headings so this page has one stable URL that can be shared outside the reposito
   first occupied slot. Fly a drone to the block above the dock before calling
   `recover(id)` or `recover()`. Recovery takes the first free slot. Keep the
   shared exit clear for takeoff and retry `BUSY` after the checkpoint finishes.
-
-- Guest core 13.11.22 adds `Messages.resolve` and `MessageClient.resolve` to remember
-  a service on a particular network interface. Pass the resulting `MessageTarget`
-  to `send` or `request` across changes of IP or service binding. Use
-  `awaitContact(target, timeout, interval)` for a fresh reachability check.
 
 - Fixed radio communication between Sable constructions and with computers on
   the ground. Antennas follow the position and rotation of their construction.

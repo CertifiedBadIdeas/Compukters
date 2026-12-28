@@ -120,7 +120,7 @@ internal class LinkProtocols {
                 resolver.contact(ScanRequest(pid, id), key, Network.tick, NetProtocol.longValue(b), port, true)
             } else {
                 val pin = if (handle == 1) resolver.cache else null
-                resolver.resolve(ScanRequest(pid, id, pin = pin, service = key.substringAfter('/')), key, Network.tick)
+                resolver.resolve(ScanRequest(pid, id, pin = pin, service = key.substringAfter('/')), key, Network.tick, handle == 2)
             }
             return
         }
