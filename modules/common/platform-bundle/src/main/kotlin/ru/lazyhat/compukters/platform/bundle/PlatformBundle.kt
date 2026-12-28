@@ -73,13 +73,39 @@ sealed interface PlatformDefaultArgument {
 
     data object ReceiverArraySize : PlatformDefaultArgument
 
+    sealed interface Literal : PlatformDefaultArgument {
+        val value: Any
+    }
+
     data class BooleanValue(
-        val value: Boolean,
-    ) : PlatformDefaultArgument
+        override val value: Boolean,
+    ) : Literal
 
     data class IntValue(
-        val value: Int,
-    ) : PlatformDefaultArgument
+        override val value: Int,
+    ) : Literal
+
+    data class LongValue(
+        override val value: Long,
+    ) : Literal
+
+    data class FloatValue(
+        override val value: Float,
+    ) : Literal
+
+    data class DoubleValue(
+        override val value: Double,
+    ) : Literal
+
+    data class StringValue(
+        override val value: String,
+    ) : Literal {
+        init {
+            require(value.encodeToByteArray(throwOnInvalidSequence = true).size <= 1_048_576) {
+                "platform string default exceeds text byte limit"
+            }
+        }
+    }
 
     data class EnumEntry(
         val symbol: String,

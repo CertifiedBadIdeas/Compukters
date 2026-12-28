@@ -34,8 +34,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   `Messages.discover(timeout = 20)` and `MessageClient.discover` collect distinct computers
   in one scan. Choose a window of 1–65,535 link ticks. Rebuild clients and update `netd`.
 
-- Guest platform functions and constructors can declare Boolean parameters with
-  `true` or `false` defaults. Callers can omit the argument or override it by name.
+- Guest platform functions and constructors can use `Boolean`, `Int`, `Long`,
+  `Float`, `Double` and plain `String` literals as defaults. Callers can omit the argument or override it by name.
 - Store up to 18 drones in a stationary Drone Dock. Open it like a chest or
   move whole drones through hoppers. Each drone takes one slot. Hover over
   a stored drone to see its computer ID. Its VM hibernates while stored.

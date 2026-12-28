@@ -62,10 +62,18 @@ class PlatformBundleCodecTest {
     }
 
     @Test
-    fun `boolean and int default arguments round trip and affect module identity`() {
+    fun `literal default arguments round trip and affect module identity`() {
         val base = terminal()
         val defaults =
             listOf(
+                PlatformDefaultArgument.LongValue(Long.MIN_VALUE),
+                PlatformDefaultArgument.LongValue(Long.MAX_VALUE),
+                PlatformDefaultArgument.FloatValue(-0.0f),
+                PlatformDefaultArgument.FloatValue(Float.MIN_VALUE),
+                PlatformDefaultArgument.DoubleValue(-1.25e-130),
+                PlatformDefaultArgument.DoubleValue(Double.MAX_VALUE),
+                PlatformDefaultArgument.StringValue(""),
+                PlatformDefaultArgument.StringValue("Привет 🚀\n"),
                 PlatformDefaultArgument.BooleanValue(false),
                 PlatformDefaultArgument.BooleanValue(true),
                 PlatformDefaultArgument.IntValue(Int.MIN_VALUE),
@@ -109,6 +117,21 @@ class PlatformBundleCodecTest {
         val truncated = encoded.copyOf(defaultOffset + encodedDefault.size - 1)
         val truncatedFailure = assertFailsWith<IllegalArgumentException> { PlatformBundleCodec.decode(truncated) }
         assertTrue(truncatedFailure.message.orEmpty().contains("truncated platform bundle"))
+    }
+
+    @Test
+    fun `literal defaults reject truncated doubles and malformed UTF8`() {
+        val base = terminal()
+        val defaults = listOf(PlatformDefaultArgument.DoubleValue(1.25), PlatformDefaultArgument.StringValue("abc"))
+        val declaration = base.declarations.first().copy(defaultArguments = defaults)
+        val changed = base.copy(declarations = listOf(declaration) + base.declarations.drop(1))
+        val encoded = PlatformBundleCodec.encodeModule(changed)
+        val offset = encoded.indexOfSequence(byteArrayOf(9, 0, 0, 0, 0, 0, 0, 0xf4.toByte(), 0x3f, 10, 3, 0, 0, 0, 97, 98, 99))
+        assertTrue(offset >= 0)
+        assertFailsWith<IllegalArgumentException> { PlatformBundleCodec.decodeModule(encoded.copyOf(offset + 8)) }
+        val invalid = encoded.copyOf().also { it[offset + 14] = 0xff.toByte() }
+        val failure = assertFailsWith<IllegalArgumentException> { PlatformBundleCodec.decodeModule(invalid) }
+        assertTrue(failure.message.orEmpty().contains("UTF-8"))
     }
 
     @Test

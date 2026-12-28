@@ -47,6 +47,53 @@ class PlatformMetadataCompilerTest {
     private val module = PlatformModuleId("test", "library")
 
     @Test
+    fun `literal defaults preserve escapes numeric widths and signs`() {
+        val result =
+            compiler.compile(
+                module,
+                listOf(
+                    source(
+                        "Defaults.kt",
+                        """
+                        package sample
+                        fun options(
+                            name: String = "Привет\n\u2605",
+                            timeout: Long = 42,
+                            offset: Long = -0x1_0000_0001L,
+                            ratio: Float = -0.0F,
+                            scale: Double = 1.25e-12,
+                        ) = name
+                        """.trimIndent(),
+                    ),
+                ),
+            )
+        val declarations = PlatformMetadataCodec.decode(result.metadata).declarations
+        val defaults = declarations.single { it.symbol == "sample.options" }.defaultArguments
+        assertEquals(
+            listOf(
+                PlatformDefaultArgument.StringValue("Привет\n★"),
+                PlatformDefaultArgument.LongValue(42L),
+                PlatformDefaultArgument.LongValue(-0x1_0000_0001L),
+                PlatformDefaultArgument.FloatValue(-0.0f),
+                PlatformDefaultArgument.DoubleValue(1.25e-12),
+            ),
+            defaults,
+        )
+    }
+
+    @Test
+    fun `platform string defaults reject interpolation`() {
+        val failure =
+            assertFailsWith<IllegalArgumentException> {
+                compiler.compile(
+                    module,
+                    listOf(source("Defaults.kt", "package sample\nfun label(x: Int, text: String = \"x=\$x\") = text")),
+                )
+            }
+        assertTrue(failure.message.orEmpty().contains("interpolation"))
+    }
+
+    @Test
     fun `boolean defaults preserve constructor and method parameter positions`() {
         val result =
             compiler.compile(

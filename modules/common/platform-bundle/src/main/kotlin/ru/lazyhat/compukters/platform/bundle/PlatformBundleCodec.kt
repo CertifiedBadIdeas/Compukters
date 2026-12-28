@@ -314,10 +314,7 @@ object PlatformBundleCodec {
                     when (argument) {
                         null -> {}
 
-                        is PlatformDefaultArgument.BooleanValue,
-                        is PlatformDefaultArgument.IntValue,
-                        PlatformDefaultArgument.NullValue,
-                        -> {}
+                        is PlatformDefaultArgument.Literal, PlatformDefaultArgument.NullValue -> {}
 
                         PlatformDefaultArgument.ReceiverArraySize -> {
                             validateReceiverDefaults(declaration)
@@ -506,6 +503,26 @@ object PlatformBundleCodec {
                             output.write(if (argument.value) 6 else 5)
                         }
 
+                        is PlatformDefaultArgument.LongValue -> {
+                            output.write(7)
+                            i64(argument.value)
+                        }
+
+                        is PlatformDefaultArgument.FloatValue -> {
+                            output.write(8)
+                            i32(argument.value.toRawBits())
+                        }
+
+                        is PlatformDefaultArgument.DoubleValue -> {
+                            output.write(9)
+                            i64(argument.value.toRawBits())
+                        }
+
+                        is PlatformDefaultArgument.StringValue -> {
+                            output.write(10)
+                            string(argument.value)
+                        }
+
                         PlatformDefaultArgument.NullValue -> {
                             output.write(4)
                         }
@@ -572,6 +589,11 @@ object PlatformBundleCodec {
             }
         }
 
+        private fun i64(value: Long) {
+            i32(value.toInt())
+            i32((value ushr 32).toInt())
+        }
+
         private fun i32(value: Int) {
             repeat(4) { shift -> output.write(value ushr (shift * 8)) }
         }
@@ -599,6 +621,8 @@ object PlatformBundleCodec {
             require(unsigned <= Int.MAX_VALUE.toUInt()) { "platform wire integer exceeds supported range" }
             return unsigned.toInt()
         }
+
+        fun i64(): Long = (i32().toLong() and 0xffffffffL) or (i32().toLong() shl 32)
 
         fun i32(): Int {
             val value = raw(4)
@@ -665,6 +689,10 @@ object PlatformBundleCodec {
                                     4 -> PlatformDefaultArgument.NullValue
                                     5 -> PlatformDefaultArgument.BooleanValue(false)
                                     6 -> PlatformDefaultArgument.BooleanValue(true)
+                                    7 -> PlatformDefaultArgument.LongValue(i64())
+                                    8 -> PlatformDefaultArgument.FloatValue(Float.fromBits(i32()))
+                                    9 -> PlatformDefaultArgument.DoubleValue(Double.fromBits(i64()))
+                                    10 -> PlatformDefaultArgument.StringValue(string("platform string default argument"))
                                     else -> throw IllegalArgumentException("invalid platform default argument tag: $tag")
                                 }
                             },

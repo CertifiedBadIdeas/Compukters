@@ -37,12 +37,17 @@ import org.jetbrains.kotlin.psi.KtConstructor
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDeclarationContainer
 import org.jetbrains.kotlin.psi.KtEnumEntry
+import org.jetbrains.kotlin.psi.KtEscapeStringTemplateEntry
+import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtParameter
+import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiFactory
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtTypeAlias
 import org.jetbrains.kotlin.psi.KtUserType
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
@@ -741,7 +746,7 @@ class PlatformMetadataCompiler {
             parameters.map { parameter ->
                 parameter.defaultValue?.let { expression ->
                     val reference = expression.text
-                    val intValue = parseDefaultIntLiteral(reference)
+                    val literal = parseDefaultLiteral(expression, parameter.typeReference?.text)
                     if (reference == "null") {
                         require(
                             parameter.typeReference
@@ -769,13 +774,11 @@ class PlatformMetadataCompiler {
                         } == true
                     ) {
                         PlatformDefaultArgument.ReceiverArraySize
-                    } else if (reference == "true" || reference == "false") {
-                        PlatformDefaultArgument.BooleanValue(reference == "true")
-                    } else if (intValue != null) {
-                        PlatformDefaultArgument.IntValue(intValue)
+                    } else if (literal != null) {
+                        literal
                     } else {
                         require(reference.matches(QUALIFIED_IDENTIFIER)) {
-                            "unsupported platform default $reference: expected null, size, a qualified enum entry, Boolean or Int"
+                            "unsupported platform default $reference: expected a literal, array size or qualified enum entry"
                         }
                         PlatformDefaultArgument.EnumEntry(
                             if (reference.startsWith("$packageName.")) reference else "$packageName.$reference",
@@ -904,24 +907,65 @@ class PlatformMetadataCompiler {
 
 private fun String.canonicalType(): String = replace(Regex("\\b(out|in)\\s+"), "").replace(Regex("\\s+"), "")
 
-private fun parseDefaultIntLiteral(source: String): Int? {
-    if (!source.matches(INT_LITERAL)) return null
-    val compact = source.replace("_", "")
-    val negative = compact.startsWith('-')
-    val unsigned = compact.removePrefix("-").removePrefix("+")
-    val (digits, radix) =
-        when {
-            unsigned.startsWith("0x", ignoreCase = true) -> unsigned.drop(2) to 16
-            unsigned.startsWith("0b", ignoreCase = true) -> unsigned.drop(2) to 2
-            else -> unsigned to 10
+private fun parseDefaultLiteral(
+    expression: KtExpression,
+    parameterType: String?,
+): PlatformDefaultArgument.Literal? {
+    if (expression is KtStringTemplateExpression) {
+        val text =
+            expression.entries.joinToString("") { entry ->
+                when (entry) {
+                    is KtLiteralStringTemplateEntry -> entry.text
+                    is KtEscapeStringTemplateEntry -> entry.unescapedValue
+                    else -> throw IllegalArgumentException("platform string defaults cannot contain interpolation")
+                }
+            }
+        return PlatformDefaultArgument.StringValue(text)
+    }
+    val prefix = expression as? KtPrefixExpression
+    val token = (prefix?.baseExpression ?: expression) as? KtConstantExpression ?: return null
+    if (prefix == null && token.text in listOf("true", "false")) {
+        return PlatformDefaultArgument.BooleanValue(token.text == "true")
+    }
+    val sign =
+        when (prefix?.operationToken) {
+            KtTokens.MINUS -> "-"
+            KtTokens.PLUS, null -> ""
+            else -> return null
         }
-    if (digits.isEmpty()) return null
-    val magnitude = digits.toLongOrNull(radix) ?: return null
-    val value = if (negative) -magnitude else magnitude
-    return value.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }?.toInt()
-}
+    val text = token.text.replace("_", "")
+    return when (token.node.firstChildNode?.elementType) {
+        KtTokens.FLOAT_LITERAL -> {
+            if (text.endsWith('f', ignoreCase = true)) {
+                PlatformDefaultArgument.FloatValue((sign + text.dropLast(1)).toFloat())
+            } else {
+                PlatformDefaultArgument.DoubleValue((sign + text).toDouble())
+            }
+        }
 
-private val INT_LITERAL = Regex("[+-]?(?:[0-9](?:_?[0-9])*|0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[bB][01](?:_?[01])*)")
+        KtTokens.INTEGER_LITERAL -> {
+            val unsigned = text.removeSuffix("L")
+            val (digits, radix) =
+                when {
+                    unsigned.startsWith("0x", ignoreCase = true) -> unsigned.drop(2) to 16
+                    unsigned.startsWith("0b", ignoreCase = true) -> unsigned.drop(2) to 2
+                    else -> unsigned to 10
+                }
+            val value = (sign + digits).toLongOrNull(radix) ?: return null
+            if (text.endsWith('L') || parameterType?.removeSuffix("?") in setOf("Long", "kotlin.Long") ||
+                value !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
+            ) {
+                PlatformDefaultArgument.LongValue(value)
+            } else {
+                PlatformDefaultArgument.IntValue(value.toInt())
+            }
+        }
+
+        else -> {
+            null
+        }
+    }
+}
 
 private fun KtDeclaration.declarationStartOffset(): Int =
     modifierList?.textRange?.startOffset

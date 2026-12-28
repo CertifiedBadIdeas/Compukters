@@ -95,6 +95,26 @@ object PlatformMetadataCodec {
                                     sink.writeByte(if (argument.value) 6 else 5)
                                 }
 
+                                is PlatformDefaultArgument.LongValue -> {
+                                    sink.writeByte(7)
+                                    sink.writeLong(argument.value)
+                                }
+
+                                is PlatformDefaultArgument.FloatValue -> {
+                                    sink.writeByte(8)
+                                    sink.writeInt(argument.value.toRawBits())
+                                }
+
+                                is PlatformDefaultArgument.DoubleValue -> {
+                                    sink.writeByte(9)
+                                    sink.writeLong(argument.value.toRawBits())
+                                }
+
+                                is PlatformDefaultArgument.StringValue -> {
+                                    sink.writeByte(10)
+                                    sink.string(argument.value)
+                                }
+
                                 PlatformDefaultArgument.NullValue -> {
                                     sink.writeByte(4)
                                 }
@@ -141,6 +161,10 @@ object PlatformMetadataCodec {
                                     4 -> PlatformDefaultArgument.NullValue
                                     5 -> PlatformDefaultArgument.BooleanValue(false)
                                     6 -> PlatformDefaultArgument.BooleanValue(true)
+                                    7 -> PlatformDefaultArgument.LongValue(source.readLong())
+                                    8 -> PlatformDefaultArgument.FloatValue(Float.fromBits(source.readInt()))
+                                    9 -> PlatformDefaultArgument.DoubleValue(Double.fromBits(source.readLong()))
+                                    10 -> PlatformDefaultArgument.StringValue(source.string())
                                     else -> throw IllegalArgumentException("invalid platform default argument tag: $tag")
                                 }
                             },
