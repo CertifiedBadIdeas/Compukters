@@ -62,9 +62,7 @@ public class Peer internal constructor(
     }
 
     /** Use the cached snapshot or query only this MAC. Set refresh to bypass the cache. */
-    public fun info(): PeerInfo = info(false)
-
-    public fun info(refresh: Boolean): PeerInfo {
+    public fun info(refresh: Boolean = false): PeerInfo {
         val host = lookup("", refresh)
         val names = HashSet<String>()
         for (entry in host.services) names.add(entry.name)

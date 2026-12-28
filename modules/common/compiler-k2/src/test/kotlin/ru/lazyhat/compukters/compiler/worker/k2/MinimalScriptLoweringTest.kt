@@ -13887,7 +13887,7 @@ class MinimalScriptLoweringTest {
                                 check(yard.receive(100)!!.text() == "changed")
                                 check(runCatching { yard.send(jobs, "stale") }.isFailure)
                                 check(client.sendAll(listOf(jobs.command("stale")))[0].isFailure)
-                                check(join.sender.info(true).name == "renamed")
+                                check(join.sender.info(refresh = true).name == "renamed")
                                 join.sender.service("jobs").send("fresh")
                                 Tasks.sleepTicks(10)
                                 ping.close()
