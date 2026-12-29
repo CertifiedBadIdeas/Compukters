@@ -38,6 +38,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.VmAdvanceResult
 import ru.lazyhat.compukters.lang.runtime.vm.VmBridgeException
 import ru.lazyhat.compukters.lang.runtime.vm.VmDeploymentCandidate
 import ru.lazyhat.compukters.lang.runtime.vm.VmExecutableRevision
+import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmResourceSnapshot
@@ -178,10 +179,13 @@ internal class ProgramFileSystemLaunchContext(
     fun open(
         artifact: ByteArray,
         capabilitySchemas: List<HostCapabilitySchema>,
-    ): VmSession = VmSession.openInStore(artifact, store, computerId, systemImage.copyBytes(), capabilitySchemas)
+        ram: VmGuestRam,
+    ): VmSession = VmSession.openInStore(artifact, store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
 
-    fun restoreBoot(capabilitySchemas: List<HostCapabilitySchema>) =
-        VmSession.restoreInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas)
+    fun restoreBoot(
+        capabilitySchemas: List<HostCapabilitySchema>,
+        ram: VmGuestRam,
+    ) = VmSession.restoreInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
 
     fun checkpoint(
         session: VmSession,
@@ -192,27 +196,33 @@ internal class ProgramFileSystemLaunchContext(
 
     fun installSystem() = store.installSystem(computerId, systemImage.copyBytes())
 
-    fun boot(capabilitySchemas: List<HostCapabilitySchema>): VmSession =
-        VmSession.bootInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas)
+    fun boot(
+        capabilitySchemas: List<HostCapabilitySchema>,
+        ram: VmGuestRam,
+    ): VmSession = VmSession.bootInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
 }
 
 internal class NativeProgramVmSessionFactory(
     private val filesystem: ProgramFileSystemLaunchContext? = null,
     capabilitySchemas: List<HostCapabilitySchema> = emptyList(),
+    private val ram: VmGuestRam = VmGuestRam.DEFAULT,
 ) : ProgramVmSessionFactory {
     private val capabilitySchemas = capabilitySchemas.toList()
 
     override fun open(artifact: ByteArray): ProgramVmSession =
-        NativeProgramVmSession(filesystem?.open(artifact, capabilitySchemas) ?: VmSession.open(artifact, capabilitySchemas), filesystem)
+        NativeProgramVmSession(
+            filesystem?.open(artifact, capabilitySchemas, ram) ?: VmSession.open(artifact, capabilitySchemas, ram),
+            filesystem,
+        )
 
     override fun boot(): ProgramVmSession {
         val context = filesystem ?: throw VmBridgeException("system boot requires a persistent filesystem")
-        return NativeProgramVmSession(context.boot(capabilitySchemas), context)
+        return NativeProgramVmSession(context.boot(capabilitySchemas, ram), context)
     }
 
     override fun restoreBoot(): ProgramVmRestoration? {
         val context = filesystem ?: return null
-        val restored = context.restoreBoot(capabilitySchemas) ?: return null
+        val restored = context.restoreBoot(capabilitySchemas, ram) ?: return null
         return ProgramVmRestoration(NativeProgramVmSession(restored.session, context), restored.hostStateBytes())
     }
 

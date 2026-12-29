@@ -48,6 +48,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointException
 import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointFailure
 import ru.lazyhat.compukters.lang.runtime.vm.VmCompilationRequest
 import ru.lazyhat.compukters.lang.runtime.vm.VmExecutableRevision
+import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequest
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
@@ -69,7 +70,10 @@ class ProgramRuntimeHost internal constructor(
     initialRedstoneOutput: Int = 0,
     private val addonLifecyclePort: ProgramAddonLifecyclePort = ProgramAddonLifecyclePort { true },
 ) : AutoCloseable {
-    constructor(tickBudget: ProgramTickBudget = ProgramTickBudget()) : this(NativeProgramVmSessionFactory(), tickBudget)
+    constructor(
+        tickBudget: ProgramTickBudget = ProgramTickBudget(),
+        ram: VmGuestRam = VmGuestRam.DEFAULT,
+    ) : this(NativeProgramVmSessionFactory(ram = ram), tickBudget)
 
     constructor(
         store: WorldFileSystemStore,
@@ -83,10 +87,12 @@ class ProgramRuntimeHost internal constructor(
         addonRequestPort: ProgramAddonRequestPort = UNAVAILABLE_ADDON_PORT,
         initialRedstoneOutput: Int = 0,
         addonLifecyclePort: ProgramAddonLifecyclePort = ProgramAddonLifecyclePort { true },
+        ram: VmGuestRam = VmGuestRam.DEFAULT,
     ) : this(
         NativeProgramVmSessionFactory(
             ProgramFileSystemLaunchContext(store, computerId, systemImage),
             addonCapabilitySchemas,
+            ram,
         ),
         tickBudget,
         computerId,

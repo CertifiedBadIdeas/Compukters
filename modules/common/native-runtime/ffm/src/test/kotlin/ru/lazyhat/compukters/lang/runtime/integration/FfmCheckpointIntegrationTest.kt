@@ -26,6 +26,7 @@ import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.FfmBridge
 import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointException
 import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointFailure
+import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmSession
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -40,6 +41,50 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FfmCheckpointIntegrationTest {
+    @Test
+    fun `installed RAM belongs to each boot and mismatches leave snapshots restorable`() {
+        val root = Files.createTempDirectory("compukters-ram-").toRealPath()
+        try {
+            FfmBridge.open(Path.of(requiredProperty("compukter.ffi.library"))).use { bridge ->
+                val rom = bootRom(Files.readAllBytes(Path.of(requiredProperty("compukters.shell.artifact"))))
+                val first = ComputerId.fromLongs(81, 1)
+                val second = ComputerId.fromLongs(81, 2)
+                val larger = VmGuestRam(512 * 1024)
+                WorldFileSystemStore.open(root, bridge).use { store ->
+                    VmSession.bootInStore(store, first, rom).use { small ->
+                        VmSession.bootInStore(store, second, rom, ram = larger).use { large ->
+                            assertEquals(256L * 1024, small.resourceSnapshot().heapCapacityBytes)
+                            assertEquals(larger.bytes.toLong(), large.resourceSnapshot().heapCapacityBytes)
+                            small.checkpoint(store, first, byteArrayOf(1))
+                            large.checkpoint(store, second, byteArrayOf(2))
+                        }
+                    }
+                }
+                WorldFileSystemStore.open(root, bridge).use { store ->
+                    fun restore(
+                        id: ComputerId,
+                        ram: VmGuestRam,
+                    ) = requireNotNull(VmSession.restoreInStore(store, id, rom, ram = ram))
+
+                    assertEquals(
+                        VmCheckpointFailure.INCOMPATIBLE,
+                        assertFailsWith<VmCheckpointException> { restore(first, larger) }.failure,
+                    )
+                    assertEquals(
+                        VmCheckpointFailure.INCOMPATIBLE,
+                        assertFailsWith<VmCheckpointException> { restore(second, VmGuestRam.DEFAULT) }.failure,
+                    )
+                    val small = restore(first, VmGuestRam.DEFAULT)
+                    small.session.use { assertContentEquals(byteArrayOf(1), small.hostStateBytes()) }
+                    val large = restore(second, larger)
+                    large.session.use { assertContentEquals(byteArrayOf(2), large.hostStateBytes()) }
+                }
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun `snapshot restores exact retired work and host bytes after store reopen`() {
         val root = Files.createTempDirectory("compukters-checkpoint-").toRealPath()

@@ -6,6 +6,7 @@
 package ru.lazyhat.compukters.core.device.runtime.actor.integration
 
 import ru.lazyhat.compukters.core.device.computer.ActorProgramComputer
+import ru.lazyhat.compukters.core.device.runtime.actor.ComputerBootProfile
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuProfile
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuUsage
@@ -20,11 +21,13 @@ import ru.lazyhat.compukters.core.device.runtime.actor.VmActorSchedulerConfig
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityCalibration
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernor
 import ru.lazyhat.compukters.core.device.runtime.actor.VmCapacityGovernorConfig
+import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramStartResult
 import ru.lazyhat.compukters.core.device.runtime.program.RedstoneCommitResult
 import ru.lazyhat.compukters.core.device.runtime.program.integration.installFfmRuntime
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
+import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
@@ -140,22 +143,33 @@ class NativeProgramRuntimeServiceIntegrationTest {
         val endpoints = (1L..5L).map(::endpoint)
         val ratings = listOf(768, 1024, 1536, 3072, 20480)
         val readings = endpoints.associateWith { mutableListOf<CpuUsage>() }
+        var lookups = 0
         val service =
-            NativeProgramRuntimeService(config(), perComputerEntitlement = 1, cpuFor = { endpoint ->
+            NativeProgramRuntimeService(config(), perComputerEntitlement = 1, hardwareFor = { endpoint ->
+                lookups++
                 val index = endpoints.indexOf(endpoint)
-                CpuProfile(ratings[index], if (index == 4) CpuLevel.FULL else CpuLevel.HALF) {
-                    readings.getValue(endpoint).add(it)
-                    CpuLevel.FULL
-                }
+                val cpu =
+                    CpuProfile(ratings[index], if (index == 4) CpuLevel.FULL else CpuLevel.HALF) {
+                        readings.getValue(endpoint).add(it)
+                        CpuLevel.FULL
+                    }
+                ComputerBootProfile(VmGuestRam((256 shl index) * 1024), cpu)
             })
         service.use {
             endpoints.forEach { start(service, it, "redstone") }
+            endpoints.forEachIndexed { index, endpoint ->
+                val reply = await(service, service.request(endpoint, ProgramRuntimeActorCommand::ResourceSnapshot))
+                val value = assertIs<ProgramRuntimeActorValue.ResourceSnapshotValue>(reply.value)
+                val snapshot = assertIs<ProgramResourceSnapshot.Available>(value.snapshot)
+                assertEquals((256L shl index) * 1024, snapshot.heapCapacityBytes)
+            }
             for (tick in 1L..21L) {
                 service.beginCapacityFrame(tick)
                 val pending = endpoints.map { service.frame(it, tick) }
                 service.flushCapacityFrame()
                 pending.forEach { await(service, it) }
             }
+            assertEquals(endpoints.size, lookups)
             endpoints.forEachIndexed { index, endpoint ->
                 val samples = readings.getValue(endpoint)
                 assertEquals(2, samples.size)

@@ -68,19 +68,20 @@ internal enum class FfmAbiFunction(
     ),
     STORE_CLOSE("compukter_store_close", status(ValueLayout.JAVA_LONG)),
     CREATE(
-        "compukter_create",
+        "compukter_create_with_ram",
         status(
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
+            ValueLayout.JAVA_INT,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
         ),
     ),
     CREATE_IN_STORE(
-        "compukter_create_in_store",
+        "compukter_create_in_store_with_ram",
         status(
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
@@ -90,13 +91,14 @@ internal enum class FfmAbiFunction(
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
+            ValueLayout.JAVA_INT,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
         ),
     ),
     CREATE_BOOT_IN_STORE(
-        "compukter_create_boot_in_store",
+        "compukter_create_boot_in_store_with_ram",
         status(
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
@@ -104,6 +106,7 @@ internal enum class FfmAbiFunction(
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
+            ValueLayout.JAVA_INT,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
@@ -114,7 +117,7 @@ internal enum class FfmAbiFunction(
         status(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG),
     ),
     CHECKPOINT_RESTORE(
-        "compukter_checkpoint_restore",
+        "compukter_checkpoint_restore_with_ram",
         status(
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
@@ -122,6 +125,7 @@ internal enum class FfmAbiFunction(
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
+            ValueLayout.JAVA_INT,
             ValueLayout.ADDRESS,
             ValueLayout.JAVA_LONG,
             ValueLayout.ADDRESS,

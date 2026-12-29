@@ -210,6 +210,7 @@ class WorldFileSystemStoreTest {
         override fun create(
             artifact: ByteArray,
             capabilitySchemas: ByteArray,
+            guestRamBytes: Int,
         ): ByteArray = error("unused")
 
         override fun advance(

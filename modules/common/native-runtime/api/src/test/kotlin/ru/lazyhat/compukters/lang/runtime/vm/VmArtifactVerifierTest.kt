@@ -45,6 +45,7 @@ class VmArtifactVerifierTest {
         override fun create(
             artifact: ByteArray,
             capabilitySchemas: ByteArray,
+            guestRamBytes: Int,
         ): ByteArray {
             created = true
             error("verification must not create a VM session")

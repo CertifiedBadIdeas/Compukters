@@ -27,6 +27,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
 import ru.lazyhat.compukters.lang.runtime.vm.FleetWaitReason
 import ru.lazyhat.compukters.lang.runtime.vm.RedstoneWire
 import ru.lazyhat.compukters.lang.runtime.vm.VmExecutableRevision
+import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequest
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import java.util.concurrent.CancellationException
@@ -152,6 +153,7 @@ internal class NativeFleetActorRuntimeService(
         initialRedstoneOutput: Int = 0,
         addonHost: ProgramAddonHost? = null,
         compilerRouter: CompilerCompletionRouter? = null,
+        ram: VmGuestRam = VmGuestRam.DEFAULT,
     ): ProgramRuntimeActorLease? {
         checkOwner()
         if (!canAttach(endpoint)) return null
@@ -163,6 +165,7 @@ internal class NativeFleetActorRuntimeService(
                 tickBudget = tickBudget,
                 initialRedstoneOutput = initialRedstoneOutput,
                 compilerRouter = compilerRouter,
+                ram = ram,
                 addonCapabilitySchemas = addonHost?.capabilitySchemas.orEmpty(),
             )
         return attach(endpoint, host)

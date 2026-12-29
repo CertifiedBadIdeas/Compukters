@@ -96,10 +96,11 @@ internal class JniBridge private constructor() : LowLevelVmBridge {
     override fun create(
         artifact: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray {
         val maximum = maximumCreateBytes()
         return fixedOutput("create", maximum) { output, written ->
-            JniNative.create(artifact, capabilitySchemas, output, written)
+            JniNative.createWithRam(artifact, capabilitySchemas, guestRamBytes, output, written)
         }
     }
 
@@ -109,11 +110,12 @@ internal class JniBridge private constructor() : LowLevelVmBridge {
         rom: ByteArray,
         artifact: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray {
         requireComputerId(id)
         val maximum = maximumCreateBytes()
         return fixedOutput("create in filesystem store", maximum) { output, written ->
-            JniNative.createInStore(storeHandle, id, rom, artifact, capabilitySchemas, output, written)
+            JniNative.createInStoreWithRam(storeHandle, id, rom, artifact, capabilitySchemas, guestRamBytes, output, written)
         }
     }
 
@@ -122,11 +124,12 @@ internal class JniBridge private constructor() : LowLevelVmBridge {
         id: ByteArray,
         rom: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray {
         requireComputerId(id)
         val maximum = maximumCreateBytes()
         return fixedOutput("boot in filesystem store", maximum) { output, written ->
-            JniNative.createBootInStore(storeHandle, id, rom, capabilitySchemas, output, written)
+            JniNative.createBootInStoreWithRam(storeHandle, id, rom, capabilitySchemas, guestRamBytes, output, written)
         }
     }
 
@@ -145,11 +148,12 @@ internal class JniBridge private constructor() : LowLevelVmBridge {
         id: ByteArray,
         rom: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray? {
         requireComputerId(id)
         val output = ByteArray(maximumCreateBytes())
         val written = LongArray(1)
-        val status = JniNative.checkpointRestore(storeHandle, id, rom, capabilitySchemas, output, written)
+        val status = JniNative.checkpointRestoreWithRam(storeHandle, id, rom, capabilitySchemas, guestRamBytes, output, written)
         if (status == 43) return null
         requireCheckpointSuccess("checkpoint restore", status)
         require(written[0] in 0..output.size.toLong()) { "invalid checkpoint creation length" }

@@ -29,6 +29,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetNetwork
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkTransport
 import ru.lazyhat.compukters.lang.runtime.vm.RadioPosition
+import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import java.nio.ByteBuffer
@@ -39,6 +40,16 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.TimeUnit
 
+/** Captured once on the owner thread. Replacing hardware requires a new registration. */
+class ComputerBootProfile(
+    val ram: VmGuestRam = VmGuestRam.DEFAULT,
+    val cpu: CpuProfile? = null,
+) {
+    companion object {
+        val DEFAULT = ComputerBootProfile()
+    }
+}
+
 /** Server-owner adapter. Rust alone schedules Guest work; the owner publishes one clock per tick. */
 class NativeProgramRuntimeService(
     private val config: VmActorSchedulerConfig = VmActorSchedulerConfig(),
@@ -47,7 +58,7 @@ class NativeProgramRuntimeService(
     private val capacityGovernor: VmCapacityGovernor = VmCapacityGovernor(),
     onResultsReady: () -> Unit = {},
     private val tickBudget: ProgramTickBudget = DEFAULT_FLEET_BUDGET,
-    private val cpuFor: ((VmActorEndpoint) -> CpuProfile?)? = null,
+    private val hardwareFor: ((VmActorEndpoint) -> ComputerBootProfile)? = null,
     private val nanoTime: () -> Long = System::nanoTime,
 ) : ProgramRuntimeService() {
     override val supportsCommandOnlyPump: Boolean get() = true
@@ -140,7 +151,7 @@ class NativeProgramRuntimeService(
 
     init {
         require(perComputerEntitlement > 0)
-        require(cpuFor == null || safeInstructionCapacity == null) { "CPU profiles require metered frames" }
+        require(hardwareFor == null || safeInstructionCapacity == null) { "CPU profiles require metered frames" }
         require(safeInstructionCapacity != null || capacityGovernor.fuelPerComputer >= tickBudget.guestBudgetPerAdvance)
         require(safeInstructionCapacity == null || safeInstructionCapacity >= 0)
         val fleetConfig =
@@ -148,10 +159,10 @@ class NativeProgramRuntimeService(
                 config.workerCount,
                 config.mailboxCapacity,
                 maximumCommandAttempts,
-                if (cpuFor == null) tickBudget.guestBudgetPerAdvance else minOf(512, tickBudget.guestBudgetPerAdvance),
+                if (hardwareFor == null) tickBudget.guestBudgetPerAdvance else minOf(512, tickBudget.guestBudgetPerAdvance),
                 tickBudget.maintenanceBudgetPerAdvance,
                 tickBudget.hostRequestsPerTick,
-                if (cpuFor == null) tickBudget.maximumAdvancesPerTick else minOf(128, tickBudget.maximumAdvancesPerTick),
+                if (hardwareFor == null) tickBudget.maximumAdvancesPerTick else minOf(128, tickBudget.maximumAdvancesPerTick),
                 NativeFleetCommandRequests.INSPECTION,
                 executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES,
             )
@@ -244,8 +255,8 @@ class NativeProgramRuntimeService(
             override fun recordCoalescedRedstoneInput() = runtime.recordCoalescedRedstoneInput()
         }
 
-    private fun bootCpu(endpoint: VmActorEndpoint): FleetCpu? {
-        val profile = cpuFor?.invoke(endpoint) ?: return null
+    private fun bootCpu(profile: CpuProfile?): FleetCpu? {
+        if (profile == null) return null
         if (profile.onSample != null && cpuSampler == null) cpuSampler = FleetCpuSampler(config.maximumActors)
         return FleetCpu(profile)
     }
@@ -257,8 +268,9 @@ class NativeProgramRuntimeService(
         checkOwner()
         require(tickBudget == this.tickBudget) { "native fleet requires uniform tick quotas" }
         check(!closed)
-        val cpu = bootCpu(endpoint)
-        val host = ProgramRuntimeHost(tickBudget)
+        val hardware = hardwareFor?.invoke(endpoint) ?: ComputerBootProfile.DEFAULT
+        val cpu = bootCpu(hardware.cpu)
+        val host = ProgramRuntimeHost(tickBudget, hardware.ram)
         val lease = runtime.attach(endpoint, host) ?: return null.also { host.close() }
         registered[endpoint] = Registration(lease, cpu)
         return lease
@@ -276,9 +288,19 @@ class NativeProgramRuntimeService(
         checkOwner()
         require(tickBudget == this.tickBudget) { "native fleet requires uniform tick quotas" }
         check(!closed)
-        val cpu = bootCpu(endpoint)
+        val hardware = hardwareFor?.invoke(endpoint) ?: ComputerBootProfile.DEFAULT
+        val cpu = bootCpu(hardware.cpu)
         val lease =
-            runtime.attachBootable(endpoint, store, systemImage, tickBudget, initialRedstoneOutput, addonHost, compilerRouter)
+            runtime.attachBootable(
+                endpoint,
+                store,
+                systemImage,
+                tickBudget,
+                initialRedstoneOutput,
+                addonHost,
+                compilerRouter,
+                hardware.ram,
+            )
                 ?: return null
         val cable = addonHost as? WiredNetworkHost
         val address =

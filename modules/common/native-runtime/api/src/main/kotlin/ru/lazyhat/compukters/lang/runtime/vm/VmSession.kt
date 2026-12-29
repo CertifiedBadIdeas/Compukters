@@ -397,7 +397,8 @@ class VmSession private constructor(
         fun open(
             artifact: ByteArray,
             capabilities: List<HostCapabilitySchema> = emptyList(),
-        ): VmSession = open(artifact, capabilities, VmRuntime.bridge())
+            ram: VmGuestRam = VmGuestRam.DEFAULT,
+        ): VmSession = open(artifact, capabilities, VmRuntime.bridge(), ram)
 
         fun openInStore(
             artifact: ByteArray,
@@ -405,9 +406,10 @@ class VmSession private constructor(
             id: ComputerId,
             romImage: ByteArray,
             capabilities: List<HostCapabilitySchema> = emptyList(),
+            ram: VmGuestRam = VmGuestRam.DEFAULT,
         ): VmSession {
             val schemas = HostCapabilitySchemaWire.encode(capabilities)
-            val (bridge, result) = store.createMachine(id, romImage.copyOf(), artifact.copyOf(), schemas)
+            val (bridge, result) = store.createMachine(id, romImage.copyOf(), artifact.copyOf(), schemas, ram)
             val handle = decodeNative { WireDecoder(result).createdHandle() }
             return admitted(handle, bridge)
         }
@@ -418,9 +420,10 @@ class VmSession private constructor(
             id: ComputerId,
             romImage: ByteArray,
             capabilities: List<HostCapabilitySchema> = emptyList(),
+            ram: VmGuestRam = VmGuestRam.DEFAULT,
         ): VmCheckpointRestoration? {
             val schemas = HostCapabilitySchemaWire.encode(capabilities)
-            val (bridge, result) = store.restoreCheckpointMachine(id, romImage.copyOf(), schemas)
+            val (bridge, result) = store.restoreCheckpointMachine(id, romImage.copyOf(), schemas, ram)
             if (result == null) return null
             val handle = decodeNative { WireDecoder(result).createdHandle() }
             val session = admitted(handle, bridge)
@@ -441,9 +444,10 @@ class VmSession private constructor(
             id: ComputerId,
             romImage: ByteArray,
             capabilities: List<HostCapabilitySchema> = emptyList(),
+            ram: VmGuestRam = VmGuestRam.DEFAULT,
         ): VmSession {
             val schemas = HostCapabilitySchemaWire.encode(capabilities)
-            val (bridge, result) = store.createBootMachine(id, romImage.copyOf(), schemas)
+            val (bridge, result) = store.createBootMachine(id, romImage.copyOf(), schemas, ram)
             val handle = decodeNative { WireDecoder(result).createdHandle() }
             return admitted(handle, bridge)
         }
@@ -457,9 +461,10 @@ class VmSession private constructor(
             artifact: ByteArray,
             capabilities: List<HostCapabilitySchema>,
             bridge: LowLevelVmBridge,
+            ram: VmGuestRam = VmGuestRam.DEFAULT,
         ): VmSession {
             val schemas = HostCapabilitySchemaWire.encode(capabilities)
-            val handle = decodeNative { WireDecoder(bridge.create(artifact.copyOf(), schemas)).createdHandle() }
+            val handle = decodeNative { WireDecoder(bridge.create(artifact.copyOf(), schemas, ram.bytes)).createdHandle() }
             return admitted(handle, bridge)
         }
 

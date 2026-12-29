@@ -20,6 +20,7 @@ package ru.lazyhat.compukters.lang.runtime.fs
 
 import ru.lazyhat.compukters.lang.runtime.vm.LowLevelVmBridge
 import ru.lazyhat.compukters.lang.runtime.vm.VmBridgeException
+import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -78,18 +79,20 @@ class WorldFileSystemStore private constructor(
         romImage: ByteArray,
         artifact: ByteArray,
         capabilitySchemas: ByteArray,
+        ram: VmGuestRam,
     ): Pair<LowLevelVmBridge, ByteArray> =
         operationLock.withLock {
-            bridge to bridge.createInStore(requireHandle(), id.toByteArray(), romImage, artifact, capabilitySchemas)
+            bridge to bridge.createInStore(requireHandle(), id.toByteArray(), romImage, artifact, capabilitySchemas, ram.bytes)
         }
 
     internal fun createBootMachine(
         id: ComputerId,
         romImage: ByteArray,
         capabilitySchemas: ByteArray,
+        ram: VmGuestRam,
     ): Pair<LowLevelVmBridge, ByteArray> =
         operationLock.withLock {
-            bridge to bridge.createBootInStore(requireHandle(), id.toByteArray(), romImage, capabilitySchemas)
+            bridge to bridge.createBootInStore(requireHandle(), id.toByteArray(), romImage, capabilitySchemas, ram.bytes)
         }
 
     internal fun saveCheckpoint(
@@ -106,9 +109,10 @@ class WorldFileSystemStore private constructor(
         id: ComputerId,
         romImage: ByteArray,
         capabilitySchemas: ByteArray,
+        ram: VmGuestRam,
     ): Pair<LowLevelVmBridge, ByteArray?> =
         operationLock.withLock {
-            bridge to bridge.checkpointRestore(requireHandle(), id.toByteArray(), romImage, capabilitySchemas)
+            bridge to bridge.checkpointRestore(requireHandle(), id.toByteArray(), romImage, capabilitySchemas, ram.bytes)
         }
 
     fun discardCheckpoint(id: ComputerId) =

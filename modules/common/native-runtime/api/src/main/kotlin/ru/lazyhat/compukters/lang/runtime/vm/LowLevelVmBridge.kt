@@ -69,6 +69,7 @@ interface LowLevelVmBridge {
     fun create(
         artifact: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int = VmGuestRam.DEFAULT.bytes,
     ): ByteArray
 
     fun createInStore(
@@ -77,6 +78,7 @@ interface LowLevelVmBridge {
         rom: ByteArray,
         artifact: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int = VmGuestRam.DEFAULT.bytes,
     ): ByteArray = error("persistent VM creation is unavailable")
 
     fun createBootInStore(
@@ -84,6 +86,7 @@ interface LowLevelVmBridge {
         id: ByteArray,
         rom: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int = VmGuestRam.DEFAULT.bytes,
     ): ByteArray = error("persistent VM boot is unavailable")
 
     fun checkpointSave(
@@ -98,6 +101,7 @@ interface LowLevelVmBridge {
         id: ByteArray,
         rom: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int = VmGuestRam.DEFAULT.bytes,
     ): ByteArray? = error("checkpoint restoration is unavailable")
 
     fun checkpointDiscard(

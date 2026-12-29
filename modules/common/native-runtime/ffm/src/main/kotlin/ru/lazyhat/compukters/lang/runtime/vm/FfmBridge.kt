@@ -238,6 +238,7 @@ internal class FfmBridge private constructor(
     override fun create(
         artifact: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray =
         Arena.ofConfined().use { callArena ->
             val maximum = maximumCreateBytes()
@@ -249,6 +250,7 @@ internal class FfmBridge private constructor(
                     artifact.size.toLong(),
                     callArena.nativeBytes(capabilitySchemas),
                     capabilitySchemas.size.toLong(),
+                    guestRamBytes,
                     output,
                     maximum.toLong(),
                     written,
@@ -263,6 +265,7 @@ internal class FfmBridge private constructor(
         rom: ByteArray,
         artifact: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray {
         requireComputerId(id)
         return Arena.ofConfined().use { callArena ->
@@ -279,6 +282,7 @@ internal class FfmBridge private constructor(
                     artifact.size.toLong(),
                     callArena.nativeBytes(capabilitySchemas),
                     capabilitySchemas.size.toLong(),
+                    guestRamBytes,
                     output,
                     maximum.toLong(),
                     written,
@@ -293,6 +297,7 @@ internal class FfmBridge private constructor(
         id: ByteArray,
         rom: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray {
         requireComputerId(id)
         return Arena.ofConfined().use { callArena ->
@@ -307,6 +312,7 @@ internal class FfmBridge private constructor(
                     rom.size.toLong(),
                     callArena.nativeBytes(capabilitySchemas),
                     capabilitySchemas.size.toLong(),
+                    guestRamBytes,
                     output,
                     maximum.toLong(),
                     written,
@@ -342,6 +348,7 @@ internal class FfmBridge private constructor(
         id: ByteArray,
         rom: ByteArray,
         capabilitySchemas: ByteArray,
+        guestRamBytes: Int,
     ): ByteArray? {
         requireComputerId(id)
         return Arena.ofConfined().use { callArena ->
@@ -356,6 +363,7 @@ internal class FfmBridge private constructor(
                     rom.size.toLong(),
                     callArena.nativeBytes(capabilitySchemas),
                     capabilitySchemas.size.toLong(),
+                    guestRamBytes,
                     output,
                     maximum.toLong(),
                     written,

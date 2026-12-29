@@ -65,7 +65,17 @@ class VmSessionTest {
     }
 
     @Test
-    fun `creation paths forward canonical host capability schemas`() {
+    fun `installed memory is aligned and bounded before entering the bridge`() {
+        assertEquals(256 * 1024, VmGuestRam.DEFAULT.bytes)
+        assertEquals(32, VmGuestRam(32).bytes)
+        assertEquals(8 * 1024 * 1024, VmGuestRam(VmGuestRam.MAX_BYTES).bytes)
+        for (invalid in listOf(-16, 0, 16, 65537, VmGuestRam.MAX_BYTES + 16, Int.MAX_VALUE)) {
+            assertFailsWith<IllegalArgumentException> { VmGuestRam(invalid) }
+        }
+    }
+
+    @Test
+    fun `creation paths forward installed memory and canonical host capability schemas`() {
         val schema =
             HostCapabilitySchema(
                 CapabilityIdentity("create", "kinetics", 1, 0),
@@ -75,10 +85,12 @@ class VmSessionTest {
         val store = WorldFileSystemStore.open(Path.of("/tmp/compukters-capability-store"), bridge)
         val id = ComputerId.fromLongs(1, 2)
 
-        VmSession.open(byteArrayOf(1), listOf(schema), bridge).close()
-        VmSession.openInStore(byteArrayOf(2), store, id, byteArrayOf(3), listOf(schema)).close()
+        val ram = VmGuestRam(512 * 1024)
+        VmSession.open(byteArrayOf(1), listOf(schema), bridge, ram).close()
+        VmSession.openInStore(byteArrayOf(2), store, id, byteArrayOf(3), listOf(schema), ram).close()
         VmSession.bootInStore(store, id, byteArrayOf(4), listOf(schema)).close()
 
+        assertEquals(listOf(ram.bytes, ram.bytes, VmGuestRam.DEFAULT.bytes), bridge.installedBytes)
         val expected = bridge.standaloneCapabilitySchemas
         assertEquals(expected, bridge.persistentCreate?.capabilitySchemas?.toList())
         assertEquals(expected, bridge.bootCreate?.capabilitySchemas?.toList())
@@ -844,13 +856,17 @@ class VmSessionTest {
 
         override fun storeClose(handle: Long) = Unit
 
+        val installedBytes = mutableListOf<Int>()
+
         override fun createInStore(
             storeHandle: Long,
             id: ByteArray,
             rom: ByteArray,
             artifact: ByteArray,
             capabilitySchemas: ByteArray,
+            guestRamBytes: Int,
         ): ByteArray {
+            installedBytes.add(guestRamBytes)
             persistentCreate = PersistentCreate(storeHandle, id.copyOf(), rom.copyOf(), artifact.copyOf(), capabilitySchemas.copyOf())
             return createResult
         }
@@ -860,7 +876,9 @@ class VmSessionTest {
             id: ByteArray,
             rom: ByteArray,
             capabilitySchemas: ByteArray,
+            guestRamBytes: Int,
         ): ByteArray {
+            installedBytes.add(guestRamBytes)
             bootCreate = BootCreate(storeHandle, id.copyOf(), rom.copyOf(), capabilitySchemas.copyOf())
             return createResult
         }
@@ -868,7 +886,9 @@ class VmSessionTest {
         override fun create(
             artifact: ByteArray,
             capabilitySchemas: ByteArray,
+            guestRamBytes: Int,
         ): ByteArray {
+            installedBytes.add(guestRamBytes)
             standaloneCapabilitySchemas = capabilitySchemas.toList()
             return createResult
         }

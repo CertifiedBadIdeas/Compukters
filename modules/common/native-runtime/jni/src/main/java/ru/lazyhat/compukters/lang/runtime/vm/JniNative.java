@@ -44,7 +44,7 @@ final class JniNative {
 
     static native int checkpointSave(long handle, long storeHandle, byte[] id, byte[] hostState);
 
-    static native int checkpointRestore(long storeHandle, byte[] id, byte[] rom, byte[] schemas, byte[] output, long[] written);
+    static native int checkpointRestoreWithRam(long storeHandle, byte[] id, byte[] rom, byte[] schemas, int guestRamBytes, byte[] output, long[] written);
 
     static native int checkpointDiscard(long storeHandle, byte[] id);
 
@@ -54,23 +54,25 @@ final class JniNative {
 
     static native int storeClose(long handle);
 
-    static native int create(
-            byte[] artifact, byte[] capabilitySchemas, byte[] output, long[] written);
+    static native int createWithRam(
+            byte[] artifact, byte[] capabilitySchemas, int guestRamBytes, byte[] output, long[] written);
 
-    static native int createInStore(
+    static native int createInStoreWithRam(
             long storeHandle,
             byte[] id,
             byte[] rom,
             byte[] artifact,
             byte[] capabilitySchemas,
+            int guestRamBytes,
             byte[] output,
             long[] written);
 
-    static native int createBootInStore(
+    static native int createBootInStoreWithRam(
             long storeHandle,
             byte[] id,
             byte[] rom,
             byte[] capabilitySchemas,
+            int guestRamBytes,
             byte[] output,
             long[] written);
 
