@@ -13,9 +13,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
-- Computers share 256 KiB of Guest RAM across their processes. Under pressure,
+- Computers share 256 KiB of Guest RAM across their processes by default.
+  Each process can use the computer’s remaining RAM for its heap. Under pressure,
   the VM collects unused objects from other processes before refusing a launch
-  or allocation. Saved execution now requires Runtime ABI 31 and checkpoint
+  or allocation. Out-of-memory diagnostics show the shared RAM balance and the
+  process heap separately. Saved execution now requires Runtime ABI 31 and checkpoint
   format 11. Earlier execution checkpoints cannot resume.
 
 - Guest core 14.2.0 and SDK 10.0 support shared peripheral references. Addons
