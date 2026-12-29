@@ -40,6 +40,7 @@ internal class FfmBridge private constructor(
     private val storeFlushHandle: MethodHandle,
     private val storeTombstoneHandle: MethodHandle,
     private val storeRecoverHandle: MethodHandle,
+    private val storeSelectRootHandle: MethodHandle,
     private val storeInstallSystemHandle: MethodHandle,
     private val storeCloseHandle: MethodHandle,
     private val verifyArtifactHandle: MethodHandle,
@@ -198,6 +199,21 @@ internal class FfmBridge private constructor(
         handle: Long,
         id: ByteArray,
     ) = storeIdOperation("filesystem recovery", storeRecoverHandle, handle, id)
+
+    override fun storeSelectRoot(
+        handle: Long,
+        id: ByteArray,
+        volume: ByteArray,
+    ) {
+        requireComputerId(id)
+        require(volume.size == 16) { "volume identity must contain exactly 16 bytes" }
+        Arena.ofConfined().use { callArena ->
+            requireSuccess(
+                "root volume selection",
+                storeSelectRootHandle.invokeExact(handle, callArena.nativeBytes(id), callArena.nativeBytes(volume)) as Int,
+            )
+        }
+    }
 
     override fun storeInstallSystem(
         handle: Long,
@@ -1116,6 +1132,7 @@ internal class FfmBridge private constructor(
                         downcall(FfmAbiFunction.STORE_TOMBSTONE),
                     storeRecoverHandle =
                         downcall(FfmAbiFunction.STORE_RECOVER),
+                    storeSelectRootHandle = downcall(FfmAbiFunction.STORE_SELECT_ROOT),
                     storeInstallSystemHandle = downcall(FfmAbiFunction.STORE_INSTALL_SYSTEM),
                     storeCloseHandle =
                         downcall(FfmAbiFunction.STORE_CLOSE),

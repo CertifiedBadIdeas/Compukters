@@ -62,6 +62,10 @@ internal enum class FfmAbiFunction(
     ),
     STORE_TOMBSTONE("compukter_store_tombstone", status(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)),
     STORE_RECOVER("compukter_store_recover", status(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)),
+    STORE_SELECT_ROOT(
+        "compukter_store_select_root",
+        status(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+    ),
     STORE_INSTALL_SYSTEM(
         "compukter_store_install_system",
         status(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG),

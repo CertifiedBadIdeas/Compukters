@@ -22,8 +22,10 @@ import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.FileSystemStoreHealth
 import ru.lazyhat.compukters.lang.runtime.fs.FileSystemStoreOpenException
 import ru.lazyhat.compukters.lang.runtime.fs.FileSystemStoreOpenFailure
+import ru.lazyhat.compukters.lang.runtime.fs.VolumeId
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.JniBridge
+import ru.lazyhat.compukters.lang.runtime.vm.VmBootException
 import ru.lazyhat.compukters.lang.runtime.vm.VmBridgeException
 import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointException
 import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointFailure
@@ -44,6 +46,45 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class JniCheckpointIntegrationTest {
+    @Test
+    fun `selected system volume moves without resuming the previous chassis`() {
+        val root = Files.createTempDirectory("compukters-volume-").toRealPath()
+        try {
+            val bridge = JniBridge.open(Path.of(requiredProperty("compukter.jni.library")))
+            val first = ComputerId.fromLongs(90, 1)
+            val second = ComputerId.fromLongs(90, 2)
+            val disk = VolumeId.fromLongs(17, 99)
+            val rom = bootRom(Files.readAllBytes(Path.of(requiredProperty("compukters.shell.artifact"))))
+            WorldFileSystemStore.open(root, bridge).use { store ->
+                store.selectRoot(first, disk)
+                assertFailsWith<VmBootException> { VmSession.bootInStore(store, first, rom) }
+                store.installSystem(first, rom)
+                VmSession.bootInStore(store, first, emptyRom()).use { session ->
+                    assertEquals(1, session.filesystemGeneration())
+                    assertFailsWith<VmStoreBusyException> { store.selectRoot(second, disk) }
+                    session.checkpoint(store, first, byteArrayOf(42))
+                }
+            }
+            WorldFileSystemStore.open(root, bridge).use { store ->
+                store.selectRoot(second, disk)
+                assertNull(VmSession.restoreInStore(store, second, rom))
+                VmSession.bootInStore(store, second, emptyRom()).use { session ->
+                    assertEquals(1, session.filesystemGeneration())
+                }
+                store.selectRoot(first, disk)
+                val error = assertFailsWith<VmCheckpointException> { VmSession.restoreInStore(store, first, rom) }
+                assertEquals(VmCheckpointFailure.INCOMPATIBLE, error.failure)
+            }
+            val old = Files.createDirectory(root.resolve("legacy"))
+            Files.createDirectory(old.resolve("computers"))
+            val error = assertFailsWith<FileSystemStoreOpenException> { WorldFileSystemStore.open(old, bridge) }
+            assertEquals(FileSystemStoreOpenFailure.UNSUPPORTED_FORMAT, error.failure)
+            assertTrue(Files.notExists(old.resolve("format")))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun `bounded native store pressure remains typed and leaves first installation retryable`() {
         val root = Files.createTempDirectory("compukters-jni-busy-").toRealPath()
@@ -178,21 +219,22 @@ class JniCheckpointIntegrationTest {
                     assertEquals(1L, result.retiredInstructions)
                     assertEquals(before.executedInstructions + 1, session.resourceSnapshot().executedInstructions)
                     session.checkpoint(store, id, host)
-                    val checkpoint =
-                        root
-                            .resolve(
-                                "computers",
-                            ).resolve(id.toByteArray().joinToString("") { "%02x".format(it) })
-                            .resolve("execution")
-                    val corrupted = Files.readAllBytes(checkpoint)
-                    corrupted[corrupted.lastIndex] = (corrupted.last().toInt() xor 1).toByte()
-                    Files.write(checkpoint, corrupted)
-                    assertEquals(
-                        VmCheckpointFailure.CORRUPT,
-                        assertFailsWith<VmCheckpointException> { VmSession.restoreInStore(store, id, rom) }.failure,
-                    )
-                    store.discardCheckpoint(id)
+                    assertFailsWith<VmStoreBusyException> { VmSession.restoreInStore(store, id, rom) }
                 }
+                val checkpoint =
+                    root
+                        .resolve(
+                            "computers",
+                        ).resolve(id.toByteArray().joinToString("") { "%02x".format(it) })
+                        .resolve("execution")
+                val corrupted = Files.readAllBytes(checkpoint)
+                corrupted[corrupted.lastIndex] = (corrupted.last().toInt() xor 1).toByte()
+                Files.write(checkpoint, corrupted)
+                assertEquals(
+                    VmCheckpointFailure.CORRUPT,
+                    assertFailsWith<VmCheckpointException> { VmSession.restoreInStore(store, id, rom) }.failure,
+                )
+                store.discardCheckpoint(id)
                 store.installSystem(id, rom)
                 VmSession.bootInStore(store, id, emptyRom()).use { session ->
                     assertEquals(2, session.filesystemGeneration())

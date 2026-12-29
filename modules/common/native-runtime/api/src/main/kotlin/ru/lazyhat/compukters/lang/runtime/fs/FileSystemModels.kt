@@ -35,6 +35,7 @@ enum class FileSystemStoreOpenFailure(
     ROOT_NOT_DIRECTORY(3),
     LOCKED(4),
     IO(5),
+    UNSUPPORTED_FORMAT(7),
 }
 
 class FileSystemStoreOpenException(

@@ -75,6 +75,16 @@ internal class JniBridge private constructor() : LowLevelVmBridge {
         id: ByteArray,
     ) = storeIdOperation("filesystem recovery", handle, id, JniNative::storeRecover)
 
+    override fun storeSelectRoot(
+        handle: Long,
+        id: ByteArray,
+        volume: ByteArray,
+    ) {
+        requireComputerId(id)
+        require(volume.size == 16) { "volume identity must contain exactly 16 bytes" }
+        requireSuccess("root volume selection", JniNative.storeSelectRoot(handle, id, volume))
+    }
+
     override fun storeInstallSystem(
         handle: Long,
         id: ByteArray,

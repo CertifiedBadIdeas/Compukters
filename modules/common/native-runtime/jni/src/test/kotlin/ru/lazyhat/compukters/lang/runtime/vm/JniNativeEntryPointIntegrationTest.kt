@@ -96,6 +96,7 @@ class JniNativeEntryPointIntegrationTest {
             JniNative.storeFlush(0, id, 0),
             JniNative.storeTombstone(0, id),
             JniNative.storeRecover(0, id),
+            JniNative.storeSelectRoot(0, id, id),
             JniNative.storeClose(0),
             JniNative.checkpointSave(0, 0, id, bytes),
             JniNative.checkpointRestoreWithRam(0, id, bytes, capabilitySchemas, 256 * 1024, output, written),

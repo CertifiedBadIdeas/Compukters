@@ -18,7 +18,10 @@ headings so this page has one stable URL that can be shared outside the reposito
   the VM collects unused objects from other processes before refusing a launch
   or allocation. Out-of-memory diagnostics show the shared RAM balance and the
   process heap separately. Saved execution now requires Runtime ABI 31 and checkpoint
-  format 11. Earlier execution checkpoints cannot resume.
+  format 12. Earlier execution checkpoints cannot resume.
+- **Incompatible world storage.** Computers now keep files on independent volumes.
+  The runtime rejects previous computer-based stores without modifying or migrating them.
+  Use a new world for this build. Keep existing worlds with their matching version.
 
 - Guest core 14.2.0 and SDK 10.0 support shared peripheral references. Addons
   can mark commands with `@Controlled` to reserve a mechanism on first use.

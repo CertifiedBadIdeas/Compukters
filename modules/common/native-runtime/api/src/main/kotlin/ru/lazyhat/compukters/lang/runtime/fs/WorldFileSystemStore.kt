@@ -41,6 +41,17 @@ class WorldFileSystemStore private constructor(
             decodeNative { StoreWireDecoder(bridge.storeHealth(requireHandle())).health() }
         }
 
+    /**
+     * Select hardware for this store lifetime before boot or recovery. A newly
+     * selected disk starts blank. Installation requires an explicit installSystem call.
+     */
+    fun selectRoot(
+        id: ComputerId,
+        volume: VolumeId,
+    ) = operationLock.withLock {
+        bridge.storeSelectRoot(requireHandle(), id.toByteArray(), volume.toByteArray())
+    }
+
     fun durableGeneration(id: ComputerId): Long =
         operationLock.withLock {
             decodeNative {
@@ -173,7 +184,7 @@ private class StoreWireDecoder(
         return when (val code = u8()) {
             0 -> i64().also { require(it != 0L) { "native filesystem store returned a zero handle" } }
 
-            in 1..5 -> throw FileSystemStoreOpenException(
+            in 1..5, 7 -> throw FileSystemStoreOpenException(
                 FileSystemStoreOpenFailure.entries.first { it.wireCode == code },
             )
 

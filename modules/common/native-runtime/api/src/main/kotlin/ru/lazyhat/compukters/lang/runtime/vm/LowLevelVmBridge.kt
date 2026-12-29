@@ -56,6 +56,12 @@ interface LowLevelVmBridge {
         id: ByteArray,
     ): Unit = error("filesystem recovery is unavailable")
 
+    fun storeSelectRoot(
+        handle: Long,
+        id: ByteArray,
+        volume: ByteArray,
+    ): Unit = error("root volume selection is unavailable")
+
     fun storeInstallSystem(
         handle: Long,
         id: ByteArray,
