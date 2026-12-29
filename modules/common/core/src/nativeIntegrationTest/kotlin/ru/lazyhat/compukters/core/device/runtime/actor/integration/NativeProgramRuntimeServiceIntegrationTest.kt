@@ -6,6 +6,9 @@
 package ru.lazyhat.compukters.core.device.runtime.actor.integration
 
 import ru.lazyhat.compukters.core.device.computer.ActorProgramComputer
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuProfile
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuUsage
 import ru.lazyhat.compukters.core.device.runtime.actor.NativeProgramRuntimeService
 import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeActorCommand
 import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeActorLease
@@ -128,6 +131,39 @@ class NativeProgramRuntimeServiceIntegrationTest {
             assertEquals(first.retiredInstructions + third.retiredInstructions, service.runtimeMetrics().retiredInstructionsTotal)
             lease.closeAsync().get(5, TimeUnit.SECONDS)
             assertEquals(0, service.runtimeMetrics().nativeActors)
+        }
+    }
+
+    @Test
+    fun `mixed CPU ratings share a native clock and sample before the next grant`() {
+        install()
+        val endpoints = (1L..5L).map(::endpoint)
+        val ratings = listOf(768, 1024, 1536, 3072, 20480)
+        val readings = endpoints.associateWith { mutableListOf<CpuUsage>() }
+        val service =
+            NativeProgramRuntimeService(config(), perComputerEntitlement = 1, cpuFor = { endpoint ->
+                val index = endpoints.indexOf(endpoint)
+                CpuProfile(ratings[index], if (index == 4) CpuLevel.FULL else CpuLevel.HALF) {
+                    readings.getValue(endpoint).add(it)
+                    CpuLevel.FULL
+                }
+            })
+        service.use {
+            endpoints.forEach { start(service, it, "redstone") }
+            for (tick in 1L..21L) {
+                service.beginCapacityFrame(tick)
+                val pending = endpoints.map { service.frame(it, tick) }
+                service.flushCapacityFrame()
+                pending.forEach { await(service, it) }
+            }
+            endpoints.forEachIndexed { index, endpoint ->
+                val samples = readings.getValue(endpoint)
+                assertEquals(2, samples.size)
+                assertEquals(listOf(10L, 10L), samples.map { it.ticks })
+                assertTrue(samples.first().charged > 0uL)
+                assertEquals(listOf(3840L, 5120L, 7680L, 15360L, 204800L)[index], samples.first().available)
+                assertEquals(ratings[index] * 10L, samples.last().available)
+            }
         }
     }
 

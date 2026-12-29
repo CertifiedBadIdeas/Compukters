@@ -14,7 +14,7 @@ final class JniFleet {
         byte[] namespace, byte[] name, byte[] overBudgetDetail,
         int major, int minor, int operation, long[] handle);
     static native int clockVersion();
-    static native int clockV1(long handle, java.nio.ByteBuffer packet, int length);
+    static native int clockV2(long handle, int operation, java.nio.ByteBuffer packet, int length);
 
     static native int networkV1(long handle, java.nio.ByteBuffer packet, int length);
     static native int commandBatchVersion();

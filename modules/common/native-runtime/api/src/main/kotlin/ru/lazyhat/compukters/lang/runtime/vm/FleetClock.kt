@@ -8,20 +8,71 @@ package ru.lazyhat.compukters.lang.runtime.vm
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Source-matched clock_v1 capability. The fleet borrows the packet only during exchange. */
-interface FleetClockTransport : FleetCommandTransport {
+/** Source-matched clock_v2 capability. The fleet borrows the packet only during exchange. */
+fun interface FleetClockTransport {
     fun exchangeClock(
-        packet: FleetClockPacket,
+        packet: FleetClockExchange,
         length: Int,
     ): Boolean
+}
+
+sealed class FleetClockExchange(
+    val operation: Int,
+    capacity: Int,
+) {
+    val storage: ByteBuffer = ByteBuffer.allocateDirect(capacity).order(ByteOrder.LITTLE_ENDIAN)
+}
+
+/** Reusable read buffer, independent of the clock's cached member records. */
+class FleetFuelSamples(
+    maximumActors: Int,
+) : FleetClockExchange(1, HEADER + maximumActors.coerceIn(1, FleetClockPacket.MAXIMUM_ACTORS) * RECORD) {
+    private var count = 0
+
+    fun begin() {
+        count = 0
+    }
+
+    fun add(machine: Long) {
+        val offset = HEADER + count * RECORD
+        require(machine >= 0 && offset + RECORD <= storage.capacity())
+        storage.putLong(offset, machine).putLong(offset + 8, 0)
+        count++
+    }
+
+    /** Busy leaves the request intact. Rebuild the rows after a successful read. */
+    fun read(transport: FleetClockTransport): Boolean {
+        require(count > 0)
+        storage.putInt(0, count).putInt(4, 0)
+        return transport.exchangeClock(this, HEADER + count * RECORD)
+    }
+
+    /** An absent or closing machine has handle -1. */
+    fun machine(index: Int): Long {
+        require(index in 0 until count)
+        return storage.getLong(HEADER + index * RECORD)
+    }
+
+    /** Unsigned cumulative fuel bits. Subtraction wraps across the counter boundary. */
+    fun total(index: Int): Long {
+        require(index in 0 until count)
+        return storage.getLong(HEADER + index * RECORD + 8)
+    }
+
+    private companion object {
+        const val HEADER = 8
+        const val RECORD = 16
+    }
 }
 
 /** One owner serializes membership updates, publication, and usage reads. */
 class FleetClockPacket(
     maximumActors: Int,
-) {
+) : FleetClockExchange(0, HEADER + maximumActors.coerceIn(1, MAXIMUM_ACTORS) * RECORD + FUEL_BYTES) {
     private val slots = maximumActors.coerceIn(1, MAXIMUM_ACTORS)
-    val storage: ByteBuffer = ByteBuffer.allocateDirect(HEADER + slots * RECORD + FUEL_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+    private var acceptedCeiling: Int? = null
+    private var maximumGrant = 0
+    private var minimumGrant = Int.MAX_VALUE
     private var acceptedSize = -1
     private var dirty = true
     private var size = 0
@@ -50,6 +101,8 @@ class FleetClockPacket(
 
     fun beginRoster() {
         size = 0
+        minimumGrant = Int.MAX_VALUE
+        maximumGrant = 0
     }
 
     fun member(
@@ -57,13 +110,17 @@ class FleetClockPacket(
         demand: Boolean,
         receipt: Boolean,
         gated: Boolean,
+        fuel: Int,
     ) {
-        require(machine >= 0 && size < slots)
+        require(machine >= 0 && size < slots && fuel >= 0)
+        minimumGrant = minOf(minimumGrant, fuel)
+        maximumGrant = maxOf(maximumGrant, fuel)
         val offset = HEADER + size++ * RECORD
-        val flags = (if (demand) 1L else 0L) + (if (receipt) 2L else 0L) + (if (gated) 4L else 0L)
-        if (storage.getLong(offset) != machine || storage.getLong(offset + 8) != flags) {
+        val flags = (if (demand) 1 else 0) + (if (receipt) 2 else 0) + (if (gated) 4 else 0)
+        val policy = (fuel.toLong() shl 32) or flags.toLong()
+        if (storage.getLong(offset) != machine || storage.getLong(offset + 8) != policy) {
             storage.putLong(offset, machine)
-            storage.putLong(offset + 8, flags)
+            storage.putLong(offset + 8, policy)
             dirty = true
         }
     }
@@ -78,7 +135,8 @@ class FleetClockPacket(
         fuel: Int? = null,
     ): Boolean {
         require(tick >= 0 && cap > 0 && capacity >= 0 && executionNanos >= 0 && authorizationRemainingNanos >= 0)
-        val replace = dirty || acceptedSize != size
+        require(if (fuel == null) maximumGrant == 0 else minimumGrant > 0 && maximumGrant <= fuel)
+        val replace = dirty || acceptedSize != size || acceptedCeiling != fuel
         storage
             .putLong(0, tick)
             .putLong(8, capacity)
@@ -103,6 +161,7 @@ class FleetClockPacket(
         }
         readCounters()
         acceptedSize = size
+        acceptedCeiling = fuel
         dirty = false
         return true
     }
@@ -126,7 +185,7 @@ class FleetClockPacket(
     }
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         const val MAXIMUM_ACTORS = 4096
         private const val FUEL_TAG = 0x4C455546 // FUEL in little-endian order
         private const val FUEL_BYTES = 8

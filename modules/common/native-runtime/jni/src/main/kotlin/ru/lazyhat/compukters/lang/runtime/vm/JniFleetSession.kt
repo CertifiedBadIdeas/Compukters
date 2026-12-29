@@ -71,13 +71,13 @@ class JniFleetSession private constructor(
 
     @Synchronized
     override fun exchangeClock(
-        packet: FleetClockPacket,
+        packet: FleetClockExchange,
         length: Int,
     ): Boolean {
         require(length in 24..packet.storage.capacity())
-        val status = JniFleet.clockV1(active(), packet.storage, length)
+        val status = JniFleet.clockV2(active(), packet.operation, packet.storage, length)
         if (status == 7) return false
-        success("fleet clock v1", status)
+        success("fleet clock v2", status)
         return true
     }
 
@@ -478,7 +478,7 @@ class JniFleetSession private constructor(
             bridge: JniBridge,
             config: FleetConfig,
         ): JniFleetSession {
-            check(JniFleet.clockVersion() == FleetClockPacket.VERSION) { "fleet clock v1 required" }
+            check(JniFleet.clockVersion() == FleetClockPacket.VERSION) { "fleet clock v2 required" }
             check(JniFleet.commandBatchVersion() == FleetCommandBatch.VERSION) {
                 "unsupported native fleet command batch version"
             }

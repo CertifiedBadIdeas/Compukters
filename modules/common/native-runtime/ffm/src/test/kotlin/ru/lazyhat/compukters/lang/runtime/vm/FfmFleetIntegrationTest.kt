@@ -66,7 +66,7 @@ class FfmFleetIntegrationTest {
             if (clock) {
                 val packet = FleetClockPacket(1)
                 packet.beginRoster()
-                packet.member(machine, demand = true, receipt = true, gated = true)
+                packet.member(machine, demand = true, receipt = true, gated = true, fuel = 384)
                 val transport = fleet as FleetClockTransport
                 assertTrue(packet.publish(transport, 1, 256, 1024, 1_000_000_000L, deadline - System.nanoTime(), fuel = 512))
                 packet.release(transport, machine, 1)
@@ -86,6 +86,28 @@ class FfmFleetIntegrationTest {
             event = nextEvent()
             while (event is FleetEvent.Quiescent) event = nextEvent()
             assertEquals(VmOutcome.Halted(null), (event as FleetEvent.Outcome).outcome)
+            if (clock) {
+                val samples = FleetFuelSamples(4096)
+                var charged = 0L
+                for (count in listOf(1, 137, 4096)) {
+                    samples.begin()
+                    repeat(count - 1) { samples.add(Long.MAX_VALUE - it) }
+                    samples.add(machine)
+                    while (!samples.read(fleet as FleetClockTransport)) {
+                        check(System.nanoTime() < deadline)
+                        Thread.yield()
+                    }
+                    val last = count - 1
+                    assertEquals(machine, samples.machine(last))
+                    if (count == 1) charged = samples.total(last)
+                    assertTrue(charged in 1L..384L)
+                    assertEquals(charged, samples.total(last))
+                    if (last > 0) {
+                        assertEquals(-1L, samples.machine(0))
+                        assertEquals(0L, samples.total(0))
+                    }
+                }
+            }
         } finally {
             fleet.stop(machine)
             while (nextEvent() !is FleetEvent.Stopped) { }

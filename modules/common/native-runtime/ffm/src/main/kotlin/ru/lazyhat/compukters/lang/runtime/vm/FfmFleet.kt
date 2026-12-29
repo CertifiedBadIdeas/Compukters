@@ -84,13 +84,13 @@ class FfmFleet private constructor(
 
     @Synchronized
     override fun exchangeClock(
-        packet: FleetClockPacket,
+        packet: FleetClockExchange,
         length: Int,
     ): Boolean {
         require(length in 24..packet.storage.capacity())
-        val status = calls.clock.invokeExact(active(), MemorySegment.ofBuffer(packet.storage.clear()), length.toLong()) as Int
+        val status = calls.clock.invokeExact(active(), packet.operation, MemorySegment.ofBuffer(packet.storage.clear()), length.toLong()) as Int
         if (status == 7) return false
-        success("fleet clock v1", status)
+        success("fleet clock v2", status)
         return true
     }
 
@@ -672,7 +672,7 @@ class FfmFleet private constructor(
                 val calls =
                     Calls(
                         call("commands_v1", l, p, l, p, l),
-                        call("clock_v1", l, p, l),
+                        call("clock_v2", l, i, p, l),
                         if (lookup.find("compukter_fleet_network_v1").isPresent) call("network_v1", l, p, l) else null,
                         call("attach", l, l, p),
                         call("attach_timers", l, l, l, p, l, p),

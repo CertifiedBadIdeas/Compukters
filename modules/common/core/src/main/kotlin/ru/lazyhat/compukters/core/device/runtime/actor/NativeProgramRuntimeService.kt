@@ -47,6 +47,7 @@ class NativeProgramRuntimeService(
     private val capacityGovernor: VmCapacityGovernor = VmCapacityGovernor(),
     onResultsReady: () -> Unit = {},
     private val tickBudget: ProgramTickBudget = DEFAULT_FLEET_BUDGET,
+    private val cpuFor: ((VmActorEndpoint) -> CpuProfile?)? = null,
     private val nanoTime: () -> Long = System::nanoTime,
 ) : ProgramRuntimeService() {
     override val supportsCommandOnlyPump: Boolean get() = true
@@ -109,6 +110,7 @@ class NativeProgramRuntimeService(
         }
     }
 
+    private var cpuSampler: FleetCpuSampler? = null
     private val clockPacket = FleetClockPacket(config.maximumActors)
     private val gates = ArrayDeque<Frame>()
     private var publication: MutableList<Frame>? = null
@@ -138,6 +140,7 @@ class NativeProgramRuntimeService(
 
     init {
         require(perComputerEntitlement > 0)
+        require(cpuFor == null || safeInstructionCapacity == null) { "CPU profiles require metered frames" }
         require(safeInstructionCapacity != null || capacityGovernor.fuelPerComputer >= tickBudget.guestBudgetPerAdvance)
         require(safeInstructionCapacity == null || safeInstructionCapacity >= 0)
         val fleetConfig =
@@ -145,17 +148,17 @@ class NativeProgramRuntimeService(
                 config.workerCount,
                 config.mailboxCapacity,
                 maximumCommandAttempts,
-                tickBudget.guestBudgetPerAdvance,
+                if (cpuFor == null) tickBudget.guestBudgetPerAdvance else minOf(512, tickBudget.guestBudgetPerAdvance),
                 tickBudget.maintenanceBudgetPerAdvance,
                 tickBudget.hostRequestsPerTick,
-                tickBudget.maximumAdvancesPerTick,
+                if (cpuFor == null) tickBudget.maximumAdvancesPerTick else minOf(128, tickBudget.maximumAdvancesPerTick),
                 NativeFleetCommandRequests.INSPECTION,
                 executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES,
             )
         fleet = VmRuntime.openFleet(fleetConfig)
         runtime =
             try {
-                require(fleet is FleetClockTransport) { "native fleet clock v1 is required" }
+                require(fleet is FleetClockTransport) { "native fleet clock v2 is required" }
                 NativeFleetActorRuntimeService(
                     fleet,
                     config.maximumActors,
@@ -241,6 +244,12 @@ class NativeProgramRuntimeService(
             override fun recordCoalescedRedstoneInput() = runtime.recordCoalescedRedstoneInput()
         }
 
+    private fun bootCpu(endpoint: VmActorEndpoint): FleetCpu? {
+        val profile = cpuFor?.invoke(endpoint) ?: return null
+        if (profile.onSample != null && cpuSampler == null) cpuSampler = FleetCpuSampler(config.maximumActors)
+        return FleetCpu(profile)
+    }
+
     override fun attachStandalone(
         endpoint: VmActorEndpoint,
         tickBudget: ProgramTickBudget,
@@ -248,9 +257,10 @@ class NativeProgramRuntimeService(
         checkOwner()
         require(tickBudget == this.tickBudget) { "native fleet requires uniform tick quotas" }
         check(!closed)
+        val cpu = bootCpu(endpoint)
         val host = ProgramRuntimeHost(tickBudget)
         val lease = runtime.attach(endpoint, host) ?: return null.also { host.close() }
-        registered[endpoint] = Registration(lease)
+        registered[endpoint] = Registration(lease, cpu)
         return lease
     }
 
@@ -266,6 +276,7 @@ class NativeProgramRuntimeService(
         checkOwner()
         require(tickBudget == this.tickBudget) { "native fleet requires uniform tick quotas" }
         check(!closed)
+        val cpu = bootCpu(endpoint)
         val lease =
             runtime.attachBootable(endpoint, store, systemImage, tickBudget, initialRedstoneOutput, addonHost, compilerRouter)
                 ?: return null
@@ -277,7 +288,7 @@ class NativeProgramRuntimeService(
                 val digest = MessageDigest.getInstance("SHA-256").digest(endpoint.computerId.toByteArray())
                 ByteBuffer.wrap(digest).long
             }
-        registered[endpoint] = Registration(lease, cable, address)
+        registered[endpoint] = Registration(lease, cpu, cable, address)
         return lease
     }
 
@@ -320,6 +331,14 @@ class NativeProgramRuntimeService(
                 }
             }
         }
+        val sampler = cpuSampler
+        if (sampler != null && sampler.begin(worldTick)) {
+            for ((endpoint, registration) in registered) {
+                val cpu = registration.cpu ?: continue
+                sampler.include(cpu, runtime.clockMachine(endpoint))
+            }
+            sampler.read(fleet as FleetClockTransport)
+        }
         latestTick = worldTick
         memberBuffer.clear()
         while (waiting.isNotEmpty()) {
@@ -337,7 +356,7 @@ class NativeProgramRuntimeService(
         deadline = nanoTime() + 50_000_000L
         frame.sort()
         publication = frame
-        publishFrame()
+        publishFrame(firstAttempt = true)
     }
 
     // Idle shells still own an interface. Sample all attached machines once per world tick,
@@ -494,8 +513,9 @@ class NativeProgramRuntimeService(
         }
     }
 
-    private fun publishFrame() {
+    private fun publishFrame(firstAttempt: Boolean) {
         val members = publication ?: return
+        val ceiling = if (safeInstructionCapacity == null) capacityGovernor.fuelPerComputer else null
         clockPacket.beginRoster()
         var demand = 0
         var previousRunnable: Frame? = null
@@ -508,7 +528,18 @@ class NativeProgramRuntimeService(
                 demand++
             }
             frame.gated = runtime.hasClockInputs(frame.machine)
-            clockPacket.member(frame.machine, runnable, frame.observer.requiresFrameReceipt, frame.gated)
+            // Freeze credit once, including idle ticks. Owner pumps can retry a busy publication.
+            if (firstAttempt) {
+                val limit = ceiling ?: 0
+                frame.fuel = registration.cpu?.grant(frame.machine, limit) ?: limit
+            }
+            clockPacket.member(
+                frame.machine,
+                runnable,
+                frame.observer.requiresFrameReceipt,
+                frame.gated,
+                frame.fuel,
+            )
         }
         // A whole multiple of the cap gives every demanding member exactly its own credit.
         val total = demand.toLong() * computerLimit
@@ -521,7 +552,7 @@ class NativeProgramRuntimeService(
                 capacity,
                 if (safeInstructionCapacity == null) capacityGovernor.hostTimeBudgetNanos else Long.MAX_VALUE,
                 (deadline - System.nanoTime()).coerceAtLeast(0),
-                fuel = if (safeInstructionCapacity == null) capacityGovernor.fuelPerComputer else null,
+                fuel = ceiling,
             )
         if (!accepted) return
         publication = null
@@ -612,6 +643,7 @@ class NativeProgramRuntimeService(
 
     private fun actorClosing(endpoint: VmActorEndpoint) {
         registered[endpoint]?.let { registration ->
+            registration.cpu?.detach()
             if (registration.cable != null) {
                 registration.wires.forEach { it?.indicator?.invoke(0) }
                 networkDirty = true
@@ -655,7 +687,7 @@ class NativeProgramRuntimeService(
         val started = nanoTime()
         if (deadlineNanos == Long.MAX_VALUE || nanoTime() < deadlineNanos) {
             releaseGates(maximumCommandAttempts)
-            publishFrame()
+            publishFrame(firstAttempt = false)
         }
         val events = runtime.pump(maximumEvents, maximumCommandAttempts, deadlineNanos)
         lastPumpEvents = events
@@ -755,6 +787,7 @@ class NativeProgramRuntimeService(
 
     private class Registration(
         val lease: ProgramRuntimeActorLease,
+        val cpu: FleetCpu?,
         val cable: WiredNetworkHost? = null,
         val address: Long = 0,
         var state: ProgramRuntimeState = ProgramRuntimeState.Idle,
@@ -787,6 +820,7 @@ class NativeProgramRuntimeService(
             return if (high == 0) java.lang.Long.compareUnsigned(left.lowBits, right.lowBits) else high
         }
 
+        var fuel = 0
         var hasEffects = false
         var tick = -1L
         var gated = false
