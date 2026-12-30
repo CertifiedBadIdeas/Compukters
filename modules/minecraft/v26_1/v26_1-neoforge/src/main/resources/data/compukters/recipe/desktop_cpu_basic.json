@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "CMC",
+    "RPR",
+    " M "
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "M": "compukters:ic",
+    "R": "minecraft:redstone",
+    "P": "compukters:pcb"
+  },
+  "result": {
+    "id": "compukters:desktop_cpu_basic",
+    "count": 1
+  }
+}

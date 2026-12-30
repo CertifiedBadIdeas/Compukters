@@ -21,6 +21,7 @@ package ru.lazyhat.compukters.impl.computer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
@@ -31,6 +32,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
 import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
+import ru.lazyhat.compukters.impl.assembly.AssemblyMenu
 import ru.lazyhat.compukters.impl.assembly.Chassis
 import ru.lazyhat.compukters.impl.assembly.GeneratorEntity
 import ru.lazyhat.compukters.impl.assembly.Part
@@ -53,7 +55,8 @@ internal object ChassisDoorGameTestScenario {
         level.setBlockAndUpdate(pos, Chassis.NETTOP.block.defaultBlockState())
         var computer = level.getBlockEntity(pos) as AssemblyEntity
         player.setPos(pos.center)
-        computer.chassis.setItem(computer.model.sockets.indexOf(Socket.STORAGE), ItemStack(Part.STORAGE_I.item))
+        val kit = craftUpgradeKit(helper)
+        computer.chassis.setItem(computer.model.sockets.indexOf(Socket.STORAGE), kit.storage)
         val terminal = AssemblyTerminal(helper) { computer }
         val sequence = terminal.sequence
 
@@ -112,6 +115,13 @@ internal object ChassisDoorGameTestScenario {
             }
         }
 
+        fun awaitDriveRelease() {
+            sequence.thenWaitUntil {
+                ComputerGameTestFixtures.paceWorkerWait(helper)
+                helper.assertTrue(NeoForgeWorldFileSystemStores.contextSource.available(level, computer.computerId()), "drive closing")
+            }
+        }
+
         layout(Direction.NORTH)
         press(Direction.NORTH)
         checkDoor(Direction.NORTH, false)
@@ -145,10 +155,7 @@ internal object ChassisDoorGameTestScenario {
         awaitDoor(Direction.WEST, false)
 
         // Reload the unpowered case and run the installed program without reinstalling or compiling.
-        sequence.thenWaitUntil {
-            ComputerGameTestFixtures.paceWorkerWait(helper)
-            helper.assertTrue(NeoForgeWorldFileSystemStores.contextSource.available(level, computer.computerId()), "drive closing")
-        }
+        awaitDriveRelease()
         sequence.thenExecute {
             val tag = computer.saveWithFullMetadata(level.registryAccess())
             level.removeBlockEntity(pos)
@@ -168,6 +175,40 @@ internal object ChassisDoorGameTestScenario {
             check(computer.togglePower(player) && !computer.powered)
             checkDoor(Direction.WEST, false)
         }
+        // Move the original boot drive straight to a freshly crafted Compact.
+        awaitDriveRelease()
+        sequence.thenExecute {
+            val original = computer.createMenu(1, player.inventory, player)
+            val removed = original.quickMoveStack(player, original.sockets.indexOf(Socket.STORAGE))
+            check(Part.STORAGE_I.matches(removed) && original.stack(Socket.STORAGE).isEmpty)
+            level.setBlockAndUpdate(pos, (kit.compact.item as BlockItem).block.defaultBlockState())
+            computer = level.getBlockEntity(pos) as AssemblyEntity
+            layout(Direction.NORTH)
+            val top = pos.above()
+            level.setBlockAndUpdate(top, Assembly.generator.defaultBlockState())
+            (level.getBlockEntity(top) as GeneratorEntity).fuel.setItem(0, ItemStack(Items.COAL, 64))
+            player.inventory.setItem(9, kit.cpu)
+            player.inventory.setItem(10, kit.heatsink)
+            player.inventory.setItem(11, kit.ram)
+            val menu = computer.createMenu(2, player.inventory, player)
+            for (part in listOf(Part.CPU_BASIC, Part.COOLER, Part.RAM_512, Part.STORAGE_I)) {
+                val slot = menu.slots.indices.single { it >= menu.sockets.size && part.matches(menu.slots[it].item) }
+                check(part.matches(menu.quickMoveStack(player, slot)) && !menu.slots[slot].hasItem()) { "Cannot install $part" }
+            }
+            check(Part.STORAGE_I.matches(menu.stack(Socket.STORAGE)))
+        }
+        sequence.thenWaitUntil {
+            val menu = computer.createMenu(2, player.inventory, player)
+            helper.assertTrue(menu.canToggle, "Compact waiting for power or drive: ${menu.notice}")
+            check(menu.clickMenuButton(player, AssemblyMenu.POWER))
+            val hardware = checkNotNull(computer.hardware)
+            check(hardware.nominalFuel == Part.CPU_BASIC.fuelPerTick && hardware.memoryKiB == listOf(512))
+        }
+        terminal.awaitText()
+        terminal.command("door", "Door ready", waitingForInput = false)
+        sequence.thenExecute { press(Direction.NORTH) }
+        awaitDoor(Direction.NORTH, true)
+        awaitDoor(Direction.NORTH, false)
         sequence.thenSucceed()
     }
 }

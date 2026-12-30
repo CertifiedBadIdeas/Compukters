@@ -36,6 +36,31 @@ to fall to zero, then clears the output. To stop the loop, wait for the door to 
 press Ctrl+C in the terminal. Stopping the program leaves the last output in place.
 Turning off the computer clears it. Run `door` again after powering back on.
 
+## Move the door controller to Compact
+
+Keep the button, door, generator and Storage I drive. Craft another Redstone
+Transmitter for the case.
+For a Compact with a Basic CPU and 512 KiB of RAM, craft three batches of
+printed circuit boards (PCBs) and three batches of integrated circuits (ICs).
+The ICs use three of the six boards. Pick up an IC to unlock the case and CPU
+recipes in the recipe book.
+
+Starting from raw materials, the upgrade including the second generator costs
+7 iron ingots, 21 copper ingots, 6 gold ingots, 13 redstone dust, 4 lapis lazuli,
+3 glass blocks and 8 cobblestone. You will have one IC left over.
+
+1. Craft a Compact case, Basic CPU, 512 KiB RAM and passive heat sink.
+   Prepare a second generator and fuel. Basic draws up to 8 FE/t. Each
+   generator supplies 4 FE/t with the default settings.
+2. Wait for the door to close. Shift + right-click the Nettop, select
+   **Power off** and shift-click the drive to remove it.
+3. Replace the Nettop with the Compact facing the same way. Place the second
+   generator on top. Fuel both generators.
+4. Install the CPU, the heat sink on top of it, the RAM and your original drive.
+   Select **Power on**. The drive already contains the OS.
+5. Run `door` at the prompt. When you see `Door ready`, press the button.
+   The door should open and close without recompiling the program.
+
 ## Next
 
 [Lesson 2. Open a door over radio](../remote-door/README.md).

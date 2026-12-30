@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "GAG",
+    "ADA",
+    "PAP"
+  ],
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "A": "compukters:advanced_ic",
+    "D": "minecraft:diamond",
+    "P": "compukters:pcb"
+  },
+  "result": {
+    "id": "compukters:desktop_cpu_extreme",
+    "count": 1
+  }
+}

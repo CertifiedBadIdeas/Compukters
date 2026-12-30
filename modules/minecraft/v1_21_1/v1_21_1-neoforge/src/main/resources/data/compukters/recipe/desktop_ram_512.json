@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "MLM",
+    " P "
+  ],
+  "key": {
+    "M": {
+      "item": "compukters:ic"
+    },
+    "L": {
+      "item": "minecraft:lapis_lazuli"
+    },
+    "P": {
+      "item": "compukters:pcb"
+    }
+  },
+  "result": {
+    "id": "compukters:desktop_ram_512",
+    "count": 1
+  }
+}

@@ -39,6 +39,7 @@ enum class CraftingComponent(
     TRANSMITTER("redstone_transmitter"),
     PCB("pcb"),
     IC("ic"),
+    ADVANCED_IC("advanced_ic"),
     ;
 
     lateinit var item: Item

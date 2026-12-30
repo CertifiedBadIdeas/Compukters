@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "MDM",
+    "GPG",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "item": "compukters:ic"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    },
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "P": {
+      "item": "compukters:pcb"
+    }
+  },
+  "result": {
+    "id": "compukters:desktop_cpu_advanced",
+    "count": 1
+  }
+}

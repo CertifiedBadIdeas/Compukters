@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "ICI",
+    "PMa",
+    "ICI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:copper_ingot",
+    "P": "compukters:pcb",
+    "M": "compukters:ic",
+    "a": "compukters:redstone_transmitter"
+  },
+  "result": {
+    "id": "compukters:compact",
+    "count": 1
+  }
+}

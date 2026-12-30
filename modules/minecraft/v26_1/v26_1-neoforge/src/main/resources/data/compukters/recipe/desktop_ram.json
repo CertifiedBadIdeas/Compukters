@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "CRC",
+    " P "
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone",
+    "P": "compukters:pcb"
+  },
+  "result": {
+    "id": "compukters:desktop_ram",
+    "count": 1
+  }
+}

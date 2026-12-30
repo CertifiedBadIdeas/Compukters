@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "MLM",
+    "GPG",
+    " M "
+  ],
+  "key": {
+    "M": "compukters:ic",
+    "L": "minecraft:lapis_lazuli",
+    "G": "minecraft:gold_ingot",
+    "P": "compukters:pcb"
+  },
+  "result": {
+    "id": "compukters:desktop_ram_1024",
+    "count": 1
+  }
+}

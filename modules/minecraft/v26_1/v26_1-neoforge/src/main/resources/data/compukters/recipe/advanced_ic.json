@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "QDQ",
+    "MRM"
+  ],
+  "key": {
+    "Q": "minecraft:quartz",
+    "D": "minecraft:diamond",
+    "M": "compukters:ic",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "compukters:advanced_ic",
+    "count": 1
+  }
+}

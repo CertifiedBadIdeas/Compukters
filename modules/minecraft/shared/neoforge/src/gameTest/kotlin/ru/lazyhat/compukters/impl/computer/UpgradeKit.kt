@@ -30,7 +30,15 @@ import ru.lazyhat.compukters.impl.assembly.Chassis
 import ru.lazyhat.compukters.impl.assembly.CraftingComponent
 import ru.lazyhat.compukters.impl.assembly.Part
 
-internal fun craftNettopKit(helper: GameTestHelper): ItemStack {
+internal class UpgradeKit(
+    val storage: ItemStack,
+    val compact: ItemStack,
+    val cpu: ItemStack,
+    val ram: ItemStack,
+    val heatsink: ItemStack,
+)
+
+internal fun craftUpgradeKit(helper: GameTestHelper): UpgradeKit {
     val player = helper.makeMockServerPlayerInLevel()
     val level = helper.level
 
@@ -76,5 +84,28 @@ internal fun craftNettopKit(helper: GameTestHelper): ItemStack {
     discover(memory)
     val chip = memory.item
     craft(Chassis.NETTOP.block.asItem(), iron, transmitter.item, iron, copper, cpu.item, copper, chip, board.item, chip)
-    return craft(Part.STORAGE_I.item, chip, iron, chip, null, copper, null, chip, iron, chip)
+    val drive = craft(Part.STORAGE_I.item, chip, iron, chip, null, copper, null, chip, iron, chip)
+
+    val boardItem = pcb.item
+    val circuit = ic.item
+    val lapis = Items.LAPIS_LAZULI
+    val diamond = Items.DIAMOND
+    craft(Part.RAM.item, copper, dust, copper, null, boardItem, null)
+    discover(ItemStack(copper))
+    val heatsink = craft(Part.COOLER.item, copper, copper, copper, iron, null, iron)
+    discover(ic)
+    val compact = craft(Chassis.COMPACT.block.asItem(), iron, copper, iron, boardItem, circuit, transmitter.item, iron, copper, iron)
+    craft(Part.CPU.item, null, copper, null, dust, circuit, dust, null, boardItem, null)
+    val basic = craft(Part.CPU_BASIC.item, copper, circuit, copper, dust, boardItem, dust, null, circuit, null)
+    craft(Part.CPU_ADVANCED.item, circuit, diamond, circuit, gold, boardItem, gold, null, circuit, null)
+    val ram = craft(Part.RAM_512.item, circuit, lapis, circuit, null, boardItem, null)
+    craft(Part.RAM_1024.item, circuit, lapis, circuit, gold, boardItem, gold, null, circuit, null)
+
+    val advanced = craft(CraftingComponent.ADVANCED_IC.item, Items.QUARTZ, diamond, Items.QUARTZ, circuit, dust, circuit)
+    discover(advanced)
+    val chipItem = advanced.item
+    craft(Part.CPU_PROFESSIONAL.item, gold, chipItem, gold, circuit, diamond, circuit, boardItem, chipItem, boardItem)
+    craft(Part.CPU_EXTREME.item, gold, chipItem, gold, chipItem, diamond, chipItem, boardItem, chipItem, boardItem)
+    craft(Part.RAM_2048.item, circuit, chipItem, circuit, gold, lapis, gold, circuit, boardItem, circuit)
+    return UpgradeKit(drive, compact, basic, ram, heatsink)
 }

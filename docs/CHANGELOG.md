@@ -30,6 +30,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Pick up redstone dust to unlock the generator and four redstone components.
   Craft memory chips to unlock Nettop and Storage I. Three batches make the
   six chips needed for the case and its 8 MiB drive.
+- Craft a Compact case, a passive heat sink, any of the five CPUs and four
+  RAM sizes. Pick up an IC to unlock Compact and the advanced IC recipe.
+  Professional and Extreme CPUs and 2 MiB RAM require advanced ICs.
+  Move your Nettop drive to Compact to keep the OS, source files and compiled
+  programs. The `examples/door` guide walks through the upgrade.
 - Use the six sides of a Nettop, Compact or Desktop as independent redstone
   inputs and outputs. Turning off the case or losing power clears its outputs.
   The `examples/door` project connects a button to an iron door.
