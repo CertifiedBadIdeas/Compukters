@@ -73,6 +73,7 @@ private class Supervisor {
     }
 
     private fun discover() {
+        if (FileSystem.statOrNull(Path("/etc/services")) == null) return
         for (path in FileSystem.list(Path("/etc/services"), 64)) {
             val file = path.name ?: ""
             val name = file.removeSuffix(".toml")
@@ -178,12 +179,16 @@ private class Supervisor {
         if (action == "add") {
             if (fields.size != 3 || !fields[2].startsWith("/") || fields[2].indexOf('"') >= 0) return "use service add NAME /path"
             if (FileSystem.statOrNull(definition(name)) != null) return "already installed"
+            FileSystem.createDirectories(Path("/etc/services"))
             FileSystem.writeText(definition(name), "exec = \"" + fields[2] + "\"\n")
         }
         if (FileSystem.statOrNull(definition(name)) == null && action != "stop" && action != "disable") return "unknown service"
         val s = find(name)
         val now = fields.size == 3 && fields[2] == "--now"
-        if (action == "enable") FileSystem.writeText(marker(name), "")
+        if (action == "enable") {
+            FileSystem.createDirectories(Path("/etc/autostart"))
+            FileSystem.writeText(marker(name), "")
+        }
         if (action == "disable") FileSystem.deleteIfExists(marker(name))
         if (action == "stop" || action == "restart" || (action == "disable" && now)) stop(s)
         if (action == "start" || action == "restart" || (action == "enable" && now)) {
@@ -228,25 +233,6 @@ private class Supervisor {
     fun run() {
         check(Ipc.bind("system.init"))
         try {
-            // Older installations can have Guest programs but no service directory yet.
-            var fresh = false
-            if (FileSystem.statOrNull(Path("/etc")) == null) {
-                val home = FileSystem.openDirectory(Path("/home"))
-                try {
-                    fresh = home.read() == null
-                } finally {
-                    home.close()
-                }
-            }
-            FileSystem.createDirectories(Path("/etc/services"))
-            FileSystem.createDirectories(Path("/etc/autostart"))
-            if (FileSystem.statOrNull(Path("/bin/netd")) != null) {
-                val file = definition("netd")
-                if (FileSystem.statOrNull(file) == null) {
-                    FileSystem.writeText(file, "exec = \"/bin/netd\"\nargs = [\"serve\"]\n")
-                }
-                if (fresh) FileSystem.writeText(marker("netd"), "")
-            }
             discover()
             for (i in 0 until services.size) {
                 val s = services[i]

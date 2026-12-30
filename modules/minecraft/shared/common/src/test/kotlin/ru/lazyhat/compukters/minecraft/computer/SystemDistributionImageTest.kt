@@ -61,7 +61,7 @@ class SystemDistributionImageTest {
         assertContentEquals("CPKTSYS\u0000".encodeToByteArray(), ByteArray(8).also(buffer::get))
         assertEquals(1, buffer.short.toInt())
         assertEquals(0, buffer.short.toInt())
-        assertEquals(7, buffer.int)
+        assertEquals(12, buffer.int)
         assertEntry(buffer, "/bin/cmatrix", byteArrayOf(15, 16))
         assertEntry(buffer, "/bin/edit", byteArrayOf(10, 11, 12))
         assertEntry(buffer, "/bin/kotlinc", byteArrayOf(5, 6, 7))
@@ -69,6 +69,11 @@ class SystemDistributionImageTest {
         assertEntry(buffer, "/bin/shell", byteArrayOf(1, 2, 3, 4))
         assertEntry(buffer, "/bin/vmbench", byteArrayOf(13, 14))
         assertEntry(buffer, "/boot/init", byteArrayOf(9, 8))
+        assertEntry(buffer, "/etc", byteArrayOf(), kind = 1, flags = 2)
+        assertEntry(buffer, "/etc/autostart", byteArrayOf(), kind = 1, flags = 2)
+        assertEntry(buffer, "/etc/autostart/netd", byteArrayOf(), flags = 2)
+        assertEntry(buffer, "/etc/services", byteArrayOf(), kind = 1, flags = 2)
+        assertEntry(buffer, "/etc/services/netd.toml", "exec = \"/bin/netd\"\nargs = [\"serve\"]\n".encodeToByteArray(), flags = 2)
         assertEquals(0, buffer.remaining())
     }
 
@@ -76,11 +81,13 @@ class SystemDistributionImageTest {
         buffer: ByteBuffer,
         expectedPath: String,
         expectedArtifact: ByteArray,
+        kind: Int = 2,
+        flags: Int = 1,
     ) {
         val path = ByteArray(buffer.int).also(buffer::get).decodeToString()
         assertEquals(expectedPath, path)
-        assertEquals(2, buffer.get().toInt())
-        assertEquals(1, buffer.get().toInt())
+        assertEquals(kind, buffer.get().toInt())
+        assertEquals(flags, buffer.get().toInt())
         assertEquals(0, buffer.short.toInt())
         assertEquals(expectedArtifact.size.toLong(), buffer.long)
         assertContentEquals(expectedArtifact, ByteArray(expectedArtifact.size).also(buffer::get))

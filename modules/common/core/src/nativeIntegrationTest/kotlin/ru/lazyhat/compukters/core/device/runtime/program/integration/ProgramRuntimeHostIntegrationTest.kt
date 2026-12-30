@@ -41,6 +41,7 @@ import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramStartResult
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramTickBudget
+import ru.lazyhat.compukters.core.device.runtime.program.SystemImageEncoder
 import ru.lazyhat.compukters.core.network.WiredNetworkHost
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
@@ -63,11 +64,8 @@ import ru.lazyhat.compukters.platform.bundle.PlatformBundleCodec
 import ru.lazyhat.compukters.worker.payload.PackagedToolingBundle
 import ru.lazyhat.compukters.worker.value.Sha256
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.MessageDigest
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.io.path.readBytes
@@ -654,6 +652,7 @@ class ProgramRuntimeHostIntegrationTest {
                 error(terminalText(requireNotNull(host.terminalFullState())))
             }
             command("service status netd", "netd running yes")
+            assertEquals(1L, host.filesystemGeneration())
             command("net radio on 256", "invalid settings")
             assertEquals(0, channel)
             command("net radio on", "wlan0 channel 1")
@@ -783,6 +782,7 @@ class ProgramRuntimeHostIntegrationTest {
                 Path.of(requiredProperty("compukters.kotlincRuntime.artifact")).readBytes(),
                 Path.of(requiredProperty("compukters.editRuntime.artifact")).readBytes(),
                 Path.of(requiredProperty("compukters.processTerminalChild.artifact")).readBytes(),
+                autostartNetd = fresh,
             )
         val installer = Path.of(requiredProperty("compukters.processCopyExecutable.artifact")).readBytes()
         val root = Files.createTempDirectory("compukters-editor-regression-").toRealPath()
@@ -1182,6 +1182,7 @@ class ProgramRuntimeHostIntegrationTest {
         kotlinc: ByteArray,
         edit: ByteArray,
         child: ByteArray,
+        autostartNetd: Boolean = false,
     ): ByteArray {
         val programs =
             listOf(
@@ -1195,8 +1196,8 @@ class ProgramRuntimeHostIntegrationTest {
                 "/bin/probe" to Path.of(requiredProperty("compukters.services.directory"), "probe.cpkt").readBytes(),
                 "/bin/kotlinc" to kotlinc,
                 "/bin/shell" to shell,
-            ).sortedBy { it.first }
-        return testSystemImage(programs)
+            )
+        return SystemImageEncoder.encode(programs, autostartNetd)
     }
 
     private fun requiredProperty(name: String): String = requireNotNull(System.getProperty(name)) { "missing test system property $name" }
@@ -1309,31 +1310,4 @@ class ProgramRuntimeHostIntegrationTest {
     }
 }
 
-internal fun testSystemImage(programs: List<Pair<String, ByteArray>>): ByteArray {
-    val size =
-        programs.fold(16) { total, (path, artifact) ->
-            Math.addExact(total, 16 + path.encodeToByteArray().size + artifact.size)
-        }
-    val payload =
-        ByteBuffer
-            .allocate(size)
-            .order(ByteOrder.LITTLE_ENDIAN)
-            .put("CPKTSYS\u0000".encodeToByteArray())
-            .putShort(1.toShort())
-            .putShort(0.toShort())
-            .putInt(programs.size)
-            .also { buffer ->
-                programs.forEach { (pathText, artifact) ->
-                    val path = pathText.encodeToByteArray()
-                    buffer
-                        .putInt(path.size)
-                        .put(path)
-                        .put(2.toByte())
-                        .put(1.toByte())
-                        .putShort(0.toShort())
-                        .putLong(artifact.size.toLong())
-                        .put(artifact)
-                }
-            }.array()
-    return payload + MessageDigest.getInstance("SHA-256").digest(payload)
-}
+internal fun testSystemImage(programs: List<Pair<String, ByteArray>>): ByteArray = SystemImageEncoder.encode(programs)

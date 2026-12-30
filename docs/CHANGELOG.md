@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- New installations include the network service configuration and start `netd` automatically.
+  Rebooting or running `/compukters system-update` preserves edited or deleted service
+  definitions and keeps disabled services disabled.
 - Computers share 256 KiB of Guest RAM across their processes by default.
   Each process can use the computer’s remaining RAM for its heap. Under pressure,
   the VM collects unused objects from other processes before refusing a launch
