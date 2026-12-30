@@ -1591,6 +1591,10 @@ class NativeFleetActorRuntimeServiceTest {
                             null
                         }
 
+                        "checkpointTarget" -> {
+                            null // This session models the individual capture path.
+                        }
+
                         "checkpoint" -> {
                             check(Thread.currentThread() !== owner)
                             if (machine == busyCaptureFor) {

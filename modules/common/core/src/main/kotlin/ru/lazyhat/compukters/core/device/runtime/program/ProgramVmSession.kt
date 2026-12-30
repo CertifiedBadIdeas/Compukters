@@ -44,7 +44,14 @@ import ru.lazyhat.compukters.lang.runtime.vm.VmOutcome
 import ru.lazyhat.compukters.lang.runtime.vm.VmResourceSnapshot
 import ru.lazyhat.compukters.lang.runtime.vm.VmSession
 
+internal class CheckpointTarget(
+    val store: WorldFileSystemStore,
+    val entry: WorldFileSystemStore.Checkpoint,
+)
+
 internal interface ProgramVmSession : AutoCloseable {
+    fun checkpointTarget(hostState: ByteArray): CheckpointTarget? = null
+
     fun advance(
         guestBudget: Int,
         maintenanceBudget: Int,
@@ -271,6 +278,9 @@ private class NativeProgramVmSession(
         transferred = null
         stopped = true
     }
+
+    override fun checkpointTarget(hostState: ByteArray): CheckpointTarget? =
+        filesystem?.let { CheckpointTarget(it.store, WorldFileSystemStore.Checkpoint(session, it.computerId, hostState)) }
 
     override fun checkpoint(hostState: ByteArray) = requireNotNull(filesystem).checkpoint(session, hostState)
 

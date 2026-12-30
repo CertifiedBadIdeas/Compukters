@@ -217,9 +217,16 @@ class ProgramRuntimeHost internal constructor(
         return checkpoint.encode()
     }
 
+    internal fun checkpointTarget(encoded: ByteArray): CheckpointTarget? = requireNotNull(session).checkpointTarget(encoded)
+
     internal fun capturePreparedHibernation(encoded: ByteArray) {
         check(fleetOwnership == null && preparedRestoration == null)
         requireNotNull(session).checkpoint(encoded)
+        finishPreparedHibernation()
+    }
+
+    /** Called only after durable publication of this session. */
+    internal fun finishPreparedHibernation() {
         releaseSession()
         state = ProgramRuntimeState.Closed
     }

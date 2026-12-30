@@ -6,10 +6,13 @@
 package ru.lazyhat.compukters.core.device.runtime.actor
 
 import ru.lazyhat.compukters.core.LOGGER
+import ru.lazyhat.compukters.core.device.runtime.program.CheckpointTarget
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
+import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.Fleet
 import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
+import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointException
 import ru.lazyhat.compukters.lang.runtime.vm.VmFleetBusyException
 import ru.lazyhat.compukters.lang.runtime.vm.VmStoreBusyException
 import java.util.ArrayDeque
@@ -114,9 +117,7 @@ internal class NativeFleetCloser(
     private fun progress(task: Close): Progress {
         if (!task.ready) return Progress.BLOCKED
         val checkpoint = task.checkpoint
-        if (checkpoint != null &&
-            (checkpoint.phase == CapturePhase.Recovered || checkpoint.phase == CapturePhase.Prepared)
-        ) {
+        if (checkpoint != null && checkpoint.phase is CapturePhase.Capturing) {
             return capture(task, checkpoint)
         }
         val event =
@@ -203,9 +204,17 @@ internal class NativeFleetCloser(
                 if (checkpoint.phase == CapturePhase.Recovered) {
                     val encoded = checkNotNull(task.host.prepareHibernation(checkpoint.tick, checkpoint.payload.bytes))
                     checkpoint.payload.replaceWithHostState(encoded)
-                    checkpoint.phase = CapturePhase.Prepared
+                    checkpoint.phase = CapturePhase.Prepared(task.host.checkpointTarget(encoded))
+                    // Give other recovered sessions one queue turn to prepare. Never wait for a batch.
+                    return Progress.MORE
                 }
-                task.host.capturePreparedHibernation(checkpoint.payload.bytes)
+                val target = (checkpoint.phase as? CapturePhase.Prepared)?.target
+                if (target != null) publishReadyGroup(checkpoint, target)
+                if (checkpoint.phase == CapturePhase.Published) {
+                    task.host.finishPreparedHibernation()
+                } else {
+                    task.host.capturePreparedHibernation(checkpoint.payload.bytes)
+                }
             }
         } catch (_: VmStoreBusyException) {
             return Progress.BLOCKED
@@ -223,6 +232,39 @@ internal class NativeFleetCloser(
         return Progress.DONE
     }
 
+    // Only this worker advances phases. Peers stay queued until their own turn
+    // releases the session, payload and future, even if a sibling fails to close.
+    private fun publishReadyGroup(
+        first: Checkpoint,
+        target: CheckpointTarget,
+    ) {
+        val members = mutableListOf(first)
+        val entries = mutableListOf(target.entry)
+        synchronized(monitor) {
+            for (peer in pending) {
+                val checkpoint = peer.checkpoint ?: continue
+                val other = (checkpoint.phase as? CapturePhase.Prepared)?.target ?: continue
+                if (other.store !== target.store) continue
+                members.add(checkpoint)
+                entries.add(other.entry)
+                if (members.size == WorldFileSystemStore.MAX_CHECKPOINT_GROUP) break
+            }
+        }
+        var count = entries.size
+        while (count > 1) {
+            try {
+                target.store.saveCheckpointGroup(entries.subList(0, count))
+                for (i in 0 until count) members[i].phase = CapturePhase.Published
+                return
+            } catch (_: VmCheckpointException) {
+                // Capture rejected before publication. Isolate an oversized or incompatible member.
+            } catch (_: VmStoreBusyException) {
+                // A busy peer must not hold up the whole queue.
+            }
+            count /= 2
+        }
+    }
+
     private sealed interface CapturePhase {
         data object Detaching : CapturePhase
 
@@ -230,9 +272,15 @@ internal class NativeFleetCloser(
             val event: FleetEvent.Detached,
         ) : CapturePhase
 
-        data object Recovered : CapturePhase
+        sealed interface Capturing : CapturePhase
 
-        data object Prepared : CapturePhase
+        data object Recovered : Capturing
+
+        class Prepared(
+            val target: CheckpointTarget?,
+        ) : Capturing
+
+        data object Published : Capturing
     }
 
     private class Checkpoint(
