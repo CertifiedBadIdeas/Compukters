@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "ICI",
+    "MPM",
+    " R "
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:copper_ingot",
+    "M": "compukters:ic",
+    "P": "compukters:pcb",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "compukters:desktop_storage_4",
+    "count": 1
+  }
+}

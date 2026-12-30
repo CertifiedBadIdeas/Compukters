@@ -37,6 +37,9 @@ internal class UpgradeKit(
     val cpu: ItemStack,
     val ram: ItemStack,
     val heatsink: ItemStack,
+    val desktop: ItemStack,
+    val airCooler: ItemStack,
+    val dataDrive: ItemStack,
 )
 
 internal fun craftUpgradeKit(helper: GameTestHelper): UpgradeKit {
@@ -105,11 +108,16 @@ internal fun craftUpgradeKit(helper: GameTestHelper): UpgradeKit {
     val ram = craft(Part.RAM_512.item, circuit, lapis, circuit, null, boardItem, null)
     craft(Part.RAM_1024.item, circuit, lapis, circuit, gold, boardItem, gold, null, circuit, null)
 
+    val airCooler = craft(Part.COOLER_AIR.item, iron, copper, iron, copper, circuit, copper, iron, dust, iron)
+    craft(Part.STORAGE_II.item, iron, copper, iron, circuit, boardItem, circuit, null, dust, null)
+    craft(Part.STORAGE_III.item, iron, gold, iron, circuit, boardItem, circuit, copper, dust, copper)
     val advanced = craft(CraftingComponent.ADVANCED_IC.item, Items.QUARTZ, diamond, Items.QUARTZ, circuit, dust, circuit)
     discover(advanced)
     val chipItem = advanced.item
     craft(Part.CPU_PROFESSIONAL.item, gold, chipItem, gold, circuit, diamond, circuit, boardItem, chipItem, boardItem)
     craft(Part.CPU_EXTREME.item, gold, chipItem, gold, chipItem, diamond, chipItem, boardItem, chipItem, boardItem)
     craft(Part.RAM_2048.item, circuit, chipItem, circuit, gold, lapis, gold, circuit, boardItem, circuit)
-    return UpgradeKit(drive, compact, basic, ram, heatsink)
+    val desktop = craft(Chassis.DESKTOP.block.asItem(), iron, chipItem, iron, boardItem, transmitter.item, boardItem, iron, chipItem, iron)
+    val dataDrive = craft(Part.STORAGE_IV.item, iron, chipItem, iron, circuit, boardItem, circuit, copper, dust, copper)
+    return UpgradeKit(drive, compact, basic, ram, heatsink, desktop, airCooler, dataDrive)
 }

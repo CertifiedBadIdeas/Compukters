@@ -30,6 +30,7 @@ import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.properties.AttachFace
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
+import ru.lazyhat.compukters.core.device.computer.ComputerHardware.Cooling
 import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
 import ru.lazyhat.compukters.impl.assembly.AssemblyMenu
@@ -175,40 +176,77 @@ internal object ChassisDoorGameTestScenario {
             check(computer.togglePower(player) && !computer.powered)
             checkDoor(Direction.WEST, false)
         }
-        // Move the original boot drive straight to a freshly crafted Compact.
-        awaitDriveRelease()
-        sequence.thenExecute {
-            val original = computer.createMenu(1, player.inventory, player)
-            val removed = original.quickMoveStack(player, original.sockets.indexOf(Socket.STORAGE))
-            check(Part.STORAGE_I.matches(removed) && original.stack(Socket.STORAGE).isEmpty)
-            level.setBlockAndUpdate(pos, (kit.compact.item as BlockItem).block.defaultBlockState())
-            computer = level.getBlockEntity(pos) as AssemblyEntity
-            layout(Direction.NORTH)
-            val top = pos.above()
-            level.setBlockAndUpdate(top, Assembly.generator.defaultBlockState())
-            (level.getBlockEntity(top) as GeneratorEntity).fuel.setItem(0, ItemStack(Items.COAL, 64))
-            player.inventory.setItem(9, kit.cpu)
-            player.inventory.setItem(10, kit.heatsink)
-            player.inventory.setItem(11, kit.ram)
-            val menu = computer.createMenu(2, player.inventory, player)
-            for (part in listOf(Part.CPU_BASIC, Part.COOLER, Part.RAM_512, Part.STORAGE_I)) {
-                val slot = menu.slots.indices.single { it >= menu.sockets.size && part.matches(menu.slots[it].item) }
-                check(part.matches(menu.quickMoveStack(player, slot)) && !menu.slots[slot].hasItem()) { "Cannot install $part" }
+
+        fun upgrade(case: ItemStack) {
+            awaitDriveRelease()
+            sequence.thenExecute {
+                val original = computer.createMenu(1, player.inventory, player)
+
+                fun remove(socket: Socket) {
+                    val removed = original.quickMoveStack(player, original.sockets.indexOf(socket))
+                    check(!removed.isEmpty && original.stack(socket).isEmpty)
+                }
+
+                remove(Socket.STORAGE)
+                if (computer.model == Chassis.COMPACT) {
+                    remove(Socket.COOLER)
+                    remove(Socket.CPU)
+                    remove(Socket.RAM)
+                    player.inventory.setItem(9, kit.airCooler)
+                    player.inventory.setItem(10, kit.dataDrive)
+                } else {
+                    player.inventory.setItem(9, kit.cpu)
+                    player.inventory.setItem(10, kit.heatsink)
+                    player.inventory.setItem(11, kit.ram)
+                }
+                level.setBlockAndUpdate(pos, (case.item as BlockItem).block.defaultBlockState())
+                computer = level.getBlockEntity(pos) as AssemblyEntity
+                layout(Direction.NORTH)
+                val top = pos.above()
+                level.setBlockAndUpdate(top, Assembly.generator.defaultBlockState())
+                (level.getBlockEntity(top) as GeneratorEntity).fuel.setItem(0, ItemStack(Items.COAL, 64))
+                val menu = computer.createMenu(2, player.inventory, player)
+
+                fun install(part: Part) {
+                    val slot = menu.slots.indices.single { it >= menu.sockets.size && part.matches(menu.slots[it].item) }
+                    check(part.matches(menu.quickMoveStack(player, slot)) && !menu.slots[slot].hasItem()) { "Cannot install $part" }
+                }
+
+                install(Part.CPU_BASIC)
+                val desktop = computer.model == Chassis.DESKTOP
+                check(menu.accepts(Socket.COOLER, kit.airCooler) == desktop)
+                install(if (desktop) Part.COOLER_AIR else Part.COOLER)
+                install(Part.RAM_512)
+                install(Part.STORAGE_I)
+                if (desktop) install(Part.STORAGE_IV)
+                check(Part.STORAGE_I.matches(menu.stack(Socket.STORAGE)))
             }
-            check(Part.STORAGE_I.matches(menu.stack(Socket.STORAGE)))
+            sequence.thenWaitUntil {
+                val menu = computer.createMenu(2, player.inventory, player)
+                helper.assertTrue(menu.canToggle, "${computer.model} waiting for power or drive: ${menu.notice}")
+                check(menu.clickMenuButton(player, AssemblyMenu.POWER))
+                val hardware = checkNotNull(computer.hardware)
+                check(hardware.nominalFuel == Part.CPU_BASIC.fuelPerTick)
+                if (computer.model == Chassis.DESKTOP) {
+                    check(hardware.memoryKiB == listOf(512, null))
+                    check(hardware.cooling == Cooling.AIR && hardware.drivesMiB == listOf(8, 20))
+                } else {
+                    check(hardware.memoryKiB == listOf(512))
+                    check(hardware.cooling == Cooling.PASSIVE && hardware.drivesMiB == listOf(8))
+                }
+            }
+            terminal.awaitText()
+            terminal.command("door", "Door ready", waitingForInput = false)
+            sequence.thenExecute { press(Direction.NORTH) }
+            awaitDoor(Direction.NORTH, true)
+            awaitDoor(Direction.NORTH, false)
         }
-        sequence.thenWaitUntil {
-            val menu = computer.createMenu(2, player.inventory, player)
-            helper.assertTrue(menu.canToggle, "Compact waiting for power or drive: ${menu.notice}")
-            check(menu.clickMenuButton(player, AssemblyMenu.POWER))
-            val hardware = checkNotNull(computer.hardware)
-            check(hardware.nominalFuel == Part.CPU_BASIC.fuelPerTick && hardware.memoryKiB == listOf(512))
-        }
-        terminal.awaitText()
-        terminal.command("door", "Door ready", waitingForInput = false)
-        sequence.thenExecute { press(Direction.NORTH) }
-        awaitDoor(Direction.NORTH, true)
-        awaitDoor(Direction.NORTH, false)
+
+        // Reuse the original boot drive and executable through both upgrades.
+        upgrade(kit.compact)
+        terminal.interrupt()
+        sequence.thenExecute { check(computer.togglePower(player) && !computer.powered) }
+        upgrade(kit.desktop)
         sequence.thenSucceed()
     }
 }

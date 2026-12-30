@@ -61,6 +61,25 @@ Starting from raw materials, the upgrade including the second generator costs
 5. Run `door` at the prompt. When you see `Door ready`, press the button.
    The door should open and close without recompiling the program.
 
+## Move the program to Desktop
+
+If you need a second drive, move the controller to Desktop. Reuse both
+generators, the Basic CPU, the RAM and the system drive from Compact.
+
+1. Pick up an IC to unlock the air cooler and Storage II and III (12 and
+   16 MiB). Craft two advanced ICs. Pick them up to unlock Desktop and
+   Storage IV (20 MiB).
+2. Craft the case and air cooler at a regular crafting table. The case uses
+   both advanced ICs. Storage IV takes one more.
+3. Wait for the door to close and power off Compact. Remove the heat sink
+   first, then the CPU, RAM and drive. Replace the case with Desktop facing
+   the same way. Keep both generators connected.
+4. Install the CPU, the air cooler on top of it and the RAM. Put the original
+   system drive in the first drive slot. An optional second drive stores data
+   under `/mnt/data`.
+5. Power on, run `door` and try the button. If you see an OS installation
+   prompt, check the drive order before confirming.
+
 ## Next
 
 [Lesson 2. Open a door over radio](../remote-door/README.md).

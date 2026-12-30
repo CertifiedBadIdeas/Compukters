@@ -250,7 +250,7 @@
   "assembly.compukters.install_cpu": "Install the CPU first",
   "assembly.compukters.install_cooler": "Place the cooler on the CPU",
   "assembly.compukters.remove_cooler": "Remove the cooler before the CPU",
-  "block.compukters.desktop": "Desktop / prototype",
+  "block.compukters.desktop": "Desktop",
   "item.compukters.desktop_quad": "Ethernet ×4",
   "assembly.compukters.grid": "×1 takes one bay, ×2 a row, ×4 the full panel",
   "assembly.compukters.ram": "Install a RAM module",

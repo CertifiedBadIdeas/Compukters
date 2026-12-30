@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "IAI",
+    "PaP",
+    "IAI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "A": "compukters:advanced_ic",
+    "P": "compukters:pcb",
+    "a": "compukters:redstone_transmitter"
+  },
+  "result": {
+    "id": "compukters:desktop",
+    "count": 1
+  }
+}

@@ -33,8 +33,11 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Craft a Compact case, a passive heat sink, any of the five CPUs and four
   RAM sizes. Pick up an IC to unlock Compact and the advanced IC recipe.
   Professional and Extreme CPUs and 2 MiB RAM require advanced ICs.
-  Move your Nettop drive to Compact to keep the OS, source files and compiled
-  programs. The `examples/door` guide walks through the upgrade.
+- Craft Desktop and the air cooler at a regular crafting table. An IC unlocks
+  the air cooler and Storage II (12 MiB) and III (16 MiB). An advanced IC
+  unlocks Desktop and Storage IV (20 MiB).
+  The `examples/door` guide moves the same boot drive from Nettop through
+  Compact to Desktop and adds a second drive at `/mnt/data` without reinstalling the OS.
 - Use the six sides of a Nettop, Compact or Desktop as independent redstone
   inputs and outputs. Turning off the case or losing power clears its outputs.
   The `examples/door` project connects a button to an iron door.

@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "IAI",
+    "MPM",
+    "CRC"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "A": "compukters:advanced_ic",
+    "M": "compukters:ic",
+    "P": "compukters:pcb",
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "compukters:desktop_storage_32",
+    "count": 1
+  }
+}

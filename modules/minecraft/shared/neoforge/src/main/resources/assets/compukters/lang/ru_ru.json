@@ -242,7 +242,7 @@
   "assembly.compukters.install_cpu": "Сначала установите процессор",
   "assembly.compukters.install_cooler": "Установите кулер на процессор",
   "assembly.compukters.remove_cooler": "Сначала снимите кулер с процессора",
-  "block.compukters.desktop": "Desktop / прототип",
+  "block.compukters.desktop": "Desktop",
   "item.compukters.desktop_quad": "Ethernet ×4",
   "assembly.compukters.grid": "×1 — место, ×2 — ряд, ×4 — вся панель",
   "assembly.compukters.ram": "Установите модуль памяти",
