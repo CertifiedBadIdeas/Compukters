@@ -50,10 +50,12 @@ import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.VmSystemImage
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalChange
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalUpdate
 import ru.lazyhat.compukters.lang.runtime.vm.VmArtifactVerifier
 import ru.lazyhat.compukters.lang.runtime.vm.VmCanonicalLineException
 import ru.lazyhat.compukters.lang.runtime.vm.VmCanonicalLineFailure
@@ -168,6 +170,77 @@ class ProgramRuntimeHostIntegrationTest {
             )
         }
     }
+
+    @Test
+    fun `builtin editor keeps unmodified cells visible`() =
+        withEditor { host ->
+            fun state() = requireNotNull(host.terminalFullState())
+
+            fun fuel(): Long {
+                val snapshot = assertIs<ProgramResourceSnapshot.Available>(host.resourceSnapshot())
+                return snapshot.fixedGuestUnits + snapshot.dynamicGuestUnits
+            }
+
+            fun patches(action: () -> Unit): List<TerminalChange.Patch> {
+                val before = state()
+                action()
+                val changes = assertIs<TerminalUpdate.Delta>(host.terminalChangesSince(before.revision)).changes
+                assertTrue(changes.all { it is TerminalChange.Patch || it is TerminalChange.Cursor })
+                return changes.filterIsInstance<TerminalChange.Patch>().filter { it.start / before.width in 1..16 }
+            }
+
+            submit(host, "first\nA😀BC")
+            val width = state().width
+            val beforeAppend = fuel()
+            val append = patches { submit(host, "D") }.single()
+            assertTrue(fuel() - beforeAppend <= ComputerHardware.NETTOP_FUEL)
+            assertEquals(2 * width + 4, append.start)
+            assertEquals(listOf('D'.code), append.cells.map { it.codePoint })
+            assertTrue(patches { press(host, TerminalKey.LEFT) }.isEmpty())
+            val insert = patches { submit(host, "X") }.single()
+            assertEquals(2 * width + 4, insert.start)
+            assertEquals(listOf('X'.code, 'D'.code), insert.cells.map { it.codePoint })
+            val erase = patches { press(host, TerminalKey.BACKSPACE) }.single()
+            assertEquals(listOf('D'.code, ' '.code), erase.cells.map { it.codePoint })
+            assertTrue(patches { press(host, TerminalKey.S, setOf(TerminalModifier.CONTROL)) }.isEmpty())
+            assertTrue(terminalText(state()).contains("Saved"))
+        }
+
+    @Test
+    fun `builtin editor redraws split joined and scrolled lines without stale text`() =
+        withEditor { host ->
+            fun rows() = terminalText(requireNotNull(host.terminalFullState())).lines()
+
+            submit(host, "first\n  ab😀cd\nXY")
+            press(host, TerminalKey.UP)
+            press(host, TerminalKey.ENTER)
+            assertEquals(listOf("first", "  ab", "  😀cd", "  XY"), rows().subList(1, 5))
+            press(host, TerminalKey.HOME)
+            press(host, TerminalKey.BACKSPACE)
+            assertEquals(listOf("first", "  ab  😀cd", "  XY", ""), rows().subList(1, 5))
+            press(host, TerminalKey.END)
+            press(host, TerminalKey.DELETE)
+            assertEquals(listOf("first", "  ab  😀cd  XY", ""), rows().subList(1, 4))
+            press(host, TerminalKey.END)
+            submit(host, (1..18).joinToString("") { "\nrow$it" })
+            assertEquals("  row3", rows()[1])
+            assertEquals("  row18", rows()[16])
+            press(host, TerminalKey.PAGE_UP)
+            press(host, TerminalKey.PAGE_UP)
+            assertEquals("first", rows()[1])
+            press(host, TerminalKey.PAGE_DOWN)
+            press(host, TerminalKey.PAGE_DOWN)
+            assertEquals("  row18", rows()[16])
+            press(host, TerminalKey.END)
+            submit(host, "😀" + "z".repeat(51))
+            assertEquals("z".repeat(50), rows()[16])
+            press(host, TerminalKey.HOME)
+            assertEquals("  row18😀" + "z".repeat(43), rows()[16])
+            press(host, TerminalKey.X, setOf(TerminalModifier.CONTROL))
+            assertTrue(rows()[17].contains("Save modified buffer?"))
+            press(host, TerminalKey.ESCAPE)
+            assertEquals("Ln 20, Col 1", rows()[17])
+        }
 
     @Test
     fun `builtin editor save preserves the cursor and subsequent insertion position`() {

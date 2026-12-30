@@ -70,28 +70,14 @@ fun main(args: Array<String>) {
     var state: EditState = initialState
     var dirty = source.contains("\r\n")
     var status = if (dirty) "CRLF normalized" else ""
-    var rowOffset = 0
-    var columnOffset = 0
     var confirmExit = false
     var running = true
-    val rowBuffer = CharArray(102)
-
+    val view = EditView(buffer, path)
+    view.open()
+    var rendered = editEmpty(buffer)
     while (running) {
-        val cursorLine = editCursorLine(buffer, state)
-        val cursorColumn = editCursorColumn(buffer, state)
-        rowOffset = editAdjustRowOffset(cursorLine, rowOffset, 16)
-        columnOffset = editAdjustColumnOffset(cursorColumn, columnOffset, 51)
-        editRender(
-            buffer,
-            state,
-            path,
-            dirty,
-            status,
-            confirmExit,
-            rowOffset,
-            columnOffset,
-            rowBuffer,
-        )
+        view.render(rendered, state, dirty, status, confirmExit)
+        rendered = state
         status = ""
 
         val event = Terminal.readEvent()
@@ -140,24 +126,23 @@ fun main(args: Array<String>) {
                 state =
                     when (key) {
                         TerminalKey.BACKSPACE -> editBackspace(buffer, state)
+                        TerminalKey.RIGHT -> editMoveRight(buffer, state)
+                        TerminalKey.LEFT -> editMoveLeft(buffer, state)
                         TerminalKey.TAB -> editInsertTab(buffer, state)
                         TerminalKey.ENTER -> editInsertNewline(buffer, state)
                         TerminalKey.DELETE -> editDelete(buffer, state)
                         TerminalKey.HOME -> editMoveHome(buffer, state)
                         TerminalKey.END -> editMoveEnd(buffer, state)
-                        TerminalKey.PAGE_UP -> editMoveVertical(buffer, state, -16)
-                        TerminalKey.PAGE_DOWN -> editMoveVertical(buffer, state, 16)
-                        TerminalKey.UP -> editMoveVertical(buffer, state, -1)
-                        TerminalKey.LEFT -> editMoveLeft(buffer, state)
-                        TerminalKey.DOWN -> editMoveVertical(buffer, state, 1)
-                        TerminalKey.RIGHT -> editMoveRight(buffer, state)
+                        TerminalKey.PAGE_UP -> editMoveVertical(buffer, state, -16, view.column)
+                        TerminalKey.PAGE_DOWN -> editMoveVertical(buffer, state, 16, view.column)
+                        TerminalKey.UP -> editMoveVertical(buffer, state, -1, view.column)
+                        TerminalKey.DOWN -> editMoveVertical(buffer, state, 1, view.column)
                         else -> state
                     }
                 if (state != previous &&
                     (key == TerminalKey.BACKSPACE || key == TerminalKey.TAB || key == TerminalKey.ENTER || key == TerminalKey.DELETE)
                 ) {
-                    dirty =
-                        true
+                    dirty = true
                 }
                 if (state == previous && (key == TerminalKey.TAB || key == TerminalKey.ENTER)) status = "Buffer full"
             }
@@ -197,7 +182,11 @@ fun editMoveLeft(
     val gapEnd = state.gapEnd
     if (gapStart == 0) return state
     val width = editScalarBefore(buffer, gapStart)
-    buffer.copyInto(buffer, gapEnd - width, gapStart - width, gapStart)
+    if (width == 1) {
+        buffer[gapEnd - 1] = buffer[gapStart - 1]
+    } else {
+        buffer.copyInto(buffer, gapEnd - width, gapStart - width, gapStart)
+    }
     return EditState(gapStart - width, gapEnd - width)
 }
 
@@ -209,7 +198,11 @@ fun editMoveRight(
     val gapEnd = state.gapEnd
     if (gapEnd == buffer.size) return state
     val width = editScalarAt(buffer, gapEnd, buffer.size)
-    buffer.copyInto(buffer, gapStart, gapEnd, gapEnd + width)
+    if (width == 1) {
+        buffer[gapStart] = buffer[gapEnd]
+    } else {
+        buffer.copyInto(buffer, gapStart, gapEnd, gapEnd + width)
+    }
     return EditState(gapStart + width, gapEnd + width)
 }
 
@@ -261,32 +254,15 @@ fun editInsertNewline(
     return next
 }
 
-fun editCursorLine(
-    buffer: CharArray,
-    state: EditState,
-): Int {
-    var line = 0
-    var index = 0
-    val gapStart = state.gapStart
-    while (index < gapStart) {
-        if (buffer[index] == '\n') line = line + 1
-        index = index + 1
-    }
-    return line
-}
-
 fun editCursorColumn(
     buffer: CharArray,
     state: EditState,
 ): Int {
-    var lineStart = state.gapStart
-    while (lineStart > 0 && buffer[lineStart - 1] != '\n') lineStart = lineStart - 1
+    var index = state.gapStart
     var column = 0
-    var index = lineStart
-    val gapStart = state.gapStart
-    while (index < gapStart) {
-        index = index + editScalarAt(buffer, index, gapStart)
-        column = column + 1
+    while (index > 0 && buffer[index - 1] != '\n') {
+        index -= editScalarBefore(buffer, index)
+        column++
     }
     return column
 }
@@ -331,7 +307,7 @@ fun editMoveHome(
     state: EditState,
 ): EditState {
     var target = state.gapStart
-    while (target > 0 && editLogicalCharAt(buffer, state, target - 1) != '\n') target = target - 1
+    while (target > 0 && buffer[target - 1] != '\n') target = target - 1
     return editMoveTo(buffer, state, target)
 }
 
@@ -339,100 +315,63 @@ fun editMoveEnd(
     buffer: CharArray,
     state: EditState,
 ): EditState {
-    var target = state.gapStart
-    val length = editLogicalLength(buffer, state)
-    while (target < length && editLogicalCharAt(buffer, state, target) != '\n') target = target + 1
-    return editMoveTo(buffer, state, target)
+    var end = state.gapEnd
+    while (end < buffer.size && buffer[end] != '\n') end++
+    return editMoveTo(buffer, state, state.gapStart + end - state.gapEnd)
 }
 
 fun editMoveVertical(
     buffer: CharArray,
     state: EditState,
     delta: Int,
+    column: Int,
 ): EditState {
-    val column = editCursorColumn(buffer, state)
-    val currentLine = editCursorLine(buffer, state)
-    var targetLine = currentLine + delta
-    if (targetLine < 0) targetLine = 0
-    val lastLine = editLineCount(buffer, state) - 1
-    if (targetLine > lastLine) targetLine = lastLine
-    var target = editLineStart(buffer, state, targetLine)
-    val length = editLogicalLength(buffer, state)
-    var currentColumn = 0
-    while (
-        target < length &&
-        editLogicalCharAt(buffer, state, target) != '\n' &&
-        currentColumn < column
-    ) {
-        target = target + editLogicalScalarWidth(buffer, state, target)
-        currentColumn = currentColumn + 1
+    // Both sides of the gap are contiguous. Walk only the requested lines.
+    var target = state.gapStart
+    var steps = delta
+    if (steps < 0) {
+        while (target > 0 && buffer[target - 1] != '\n') target--
+        while (steps < 0 && target > 0) {
+            target--
+            while (target > 0 && buffer[target - 1] != '\n') target--
+            steps++
+        }
+        if (steps == delta) return state
+        var cells = 0
+        while (target < state.gapStart && buffer[target] != '\n' && cells < column) {
+            target += editScalarAt(buffer, target, state.gapStart)
+            cells++
+        }
+    } else {
+        var index = state.gapEnd
+        while (steps > 0 && index < buffer.size) {
+            if (buffer[index] == '\n') {
+                target = state.gapStart + index + 1 - state.gapEnd
+                steps--
+            }
+            index++
+        }
+        if (target == state.gapStart) return state
+        index = state.gapEnd + target - state.gapStart
+        var cells = 0
+        while (index < buffer.size && buffer[index] != '\n' && cells < column) {
+            index += editScalarAt(buffer, index, buffer.size)
+            cells++
+        }
+        target = state.gapStart + index - state.gapEnd
     }
     return editMoveTo(buffer, state, target)
 }
 
 private fun editMoveTo(
     buffer: CharArray,
-    initialState: EditState,
+    state: EditState,
     target: Int,
 ): EditState {
-    var state = initialState
-    while (state.gapStart > target) state = editMoveLeft(buffer, state)
-    while (state.gapStart < target) state = editMoveRight(buffer, state)
-    return state
-}
-
-private fun editLineCount(
-    buffer: CharArray,
-    state: EditState,
-): Int {
-    var count = 1
-    var index = 0
-    val length = editLogicalLength(buffer, state)
-    while (index < length) {
-        if (editLogicalCharAt(buffer, state, index) == '\n') count = count + 1
-        index = index + 1
-    }
-    return count
-}
-
-private fun editLineStart(
-    buffer: CharArray,
-    state: EditState,
-    requestedLine: Int,
-): Int {
-    var line = 0
-    var index = 0
-    val length = editLogicalLength(buffer, state)
-    while (index < length && line < requestedLine) {
-        if (editLogicalCharAt(buffer, state, index) == '\n') line = line + 1
-        index = index + 1
-    }
-    return index
-}
-
-private fun editLogicalCharAt(
-    buffer: CharArray,
-    state: EditState,
-    index: Int,
-): Char {
-    val gapStart = state.gapStart
-    return if (index < gapStart) buffer[index] else buffer[state.gapEnd + index - gapStart]
-}
-
-private fun editLogicalScalarWidth(
-    buffer: CharArray,
-    state: EditState,
-    index: Int,
-): Int {
-    val length = editLogicalLength(buffer, state)
-    if (
-        index + 1 < length &&
-        editHighSurrogate(editLogicalCharAt(buffer, state, index)) &&
-        editLowSurrogate(editLogicalCharAt(buffer, state, index + 1))
-    ) {
-        return 2
-    }
-    return 1
+    val end = state.gapEnd + target - state.gapStart
+    if (target < state.gapStart) buffer.copyInto(buffer, end, target, state.gapStart)
+    if (target > state.gapStart) buffer.copyInto(buffer, state.gapStart, state.gapEnd, end)
+    return EditState(target, end)
 }
 
 private fun editInsertCharacter(
@@ -480,6 +419,12 @@ private fun editInsertInput(
     state: EditState,
     text: String,
 ): EditState {
+    if (text.length == 1 && text[0] >= ' ' && text[0] != '\u007f') {
+        return editInsertCharacter(buffer, state, text[0])
+    }
+    if (text.length == 2 && editHighSurrogate(text[0]) && editLowSurrogate(text[1])) {
+        return editInsertText(buffer, state, text)
+    }
     // Preflight the expanded paste before changing any buffer contents.
     var lineStart = state.gapStart
     while (lineStart > 0 && buffer[lineStart - 1] != '\n') lineStart = lineStart - 1
@@ -526,66 +471,177 @@ private fun editInsertInput(
     return next
 }
 
-private fun editRender(
-    buffer: CharArray,
-    state: EditState,
-    path: String,
-    dirty: Boolean,
-    status: String,
-    confirmExit: Boolean,
-    rowOffset: Int,
-    columnOffset: Int,
-    rowBuffer: CharArray,
-) {
-    Terminal.setColors(TerminalColor.WHITE, TerminalColor.BLACK)
-    Terminal.fill(Rect2i(Vector2i(0, 0), Terminal.size))
-    Terminal.writeAt(Vector2i(0, 0), "Compukters edit  " + path + if (dirty) " *" else "")
-    repeat(16) { row ->
-        val units = editVisibleLine(buffer, state, rowOffset + row, columnOffset, rowBuffer)
-        if (units > 0) Terminal.writeAt(Vector2i(0, row + 1), rowBuffer, 0, units)
-    }
-    val cursorLine = editCursorLine(buffer, state)
-    val cursorColumn = editCursorColumn(buffer, state)
-    var message = status
-    if (confirmExit) {
-        message = "Save modified buffer? Y/N"
-    } else if (message == "") {
-        message = "Ln ${cursorLine + 1}, Col ${cursorColumn + 1}"
-    }
-    Terminal.writeAt(Vector2i(0, 17), message)
-    Terminal.writeAt(Vector2i(0, 18), "^S Save  ^X Exit")
-    Terminal.setCursor(Vector2i(cursorColumn - columnOffset, cursorLine - rowOffset + 1))
-    Terminal.setCursorVisible(!confirmExit)
-}
+// Cursor positions count Unicode scalars. Gap positions count UTF-16 units.
+private class EditView(private val buffer: CharArray, path: String) {
+    private val title = "Compukters edit  " + path
+    private var titleCells = 0
+    private val widths = IntArray(16)
+    private val scratch = CharArray(102)
+    private var line = 0
+    var column = 0
+    private var top = 0
+    private var left = 0
+    private var modified = false
+    private var confirming = false
+    private var message = ""
 
-private fun editVisibleLine(
-    buffer: CharArray,
-    state: EditState,
-    line: Int,
-    columnOffset: Int,
-    rowBuffer: CharArray,
-): Int {
-    var index = editLineStart(buffer, state, line)
-    val length = editLogicalLength(buffer, state)
-    var skipped = 0
-    while (index < length && editLogicalCharAt(buffer, state, index) != '\n' && skipped < columnOffset) {
-        index = index + editLogicalScalarWidth(buffer, state, index)
-        skipped = skipped + 1
-    }
-    var cells = 0
-    var units = 0
-    while (index < length && editLogicalCharAt(buffer, state, index) != '\n' && cells < 51) {
-        val width = editLogicalScalarWidth(buffer, state, index)
-        var unit = 0
-        while (unit < width) {
-            rowBuffer[units] = editLogicalCharAt(buffer, state, index + unit)
-            units = units + 1
-            unit = unit + 1
+    fun open() {
+        var index = 0
+        while (index < title.length && titleCells < 51) {
+            if (editHighSurrogate(title[index]) && index + 1 < title.length && editLowSurrogate(title[index + 1])) index++
+            titleCells++
+            index++
         }
-        index = index + width
-        cells = cells + 1
+        Terminal.setColors(TerminalColor.WHITE, TerminalColor.BLACK)
+        Terminal.fill(Rect2i(Vector2i(0, 0), Terminal.size))
+        Terminal.writeAt(Vector2i(0, 0), title)
+        Terminal.writeAt(Vector2i(0, 18), "^S Save  ^X Exit")
+        Terminal.setCursor(Vector2i(0, 1))
+        Terminal.setCursorVisible(true)
     }
-    return units
+
+    fun render(previous: EditState, state: EditState, dirty: Boolean, status: String, confirm: Boolean) {
+        if (state != previous) {
+            val oldLine = line
+            val oldColumn = column
+            // Cursor movement shifts both ends of the gap equally. An edit changes its length.
+            val delta = state.gapStart - previous.gapStart
+            if (delta == 1 && buffer[previous.gapStart] != '\n') column++ else advance(previous, state)
+            var cursorMoved = false
+            val row = editAdjustRowOffset(line, top, 16)
+            val col = editAdjustColumnOffset(column, left, 51)
+            if (row != top || col != left) {
+                top = row
+                left = col
+                rows(state, top)
+            } else if (delta != state.gapEnd - previous.gapEnd) {
+                if (line != oldLine || (state.gapEnd > previous.gapEnd && buffer[previous.gapEnd] == '\n')) {
+                    rows(state, if (line < oldLine) line else oldLine)
+                } else {
+                    val inserting = state.gapStart > previous.gapStart
+                    val start = if (inserting) previous.gapStart else state.gapStart
+                    val x = (if (inserting) oldColumn else column) - left
+                    val y = line - top
+                    if (inserting && (state.gapEnd == buffer.size || buffer[state.gapEnd] == '\n')) {
+                        if (delta == 1 && buffer[start] >= ' ') {
+                            Terminal.write(buffer[start])
+                            cursorMoved = true
+                        } else {
+                            Terminal.writeAt(Vector2i(x, y + 1), buffer, start, state.gapStart)
+                        }
+                        widths[y] = column - left
+                    } else {
+                        draw(state, start, y, x, 0, false)
+                    }
+                }
+            }
+            if (!cursorMoved && (line != oldLine || column != oldColumn)) {
+                Terminal.setCursor(Vector2i(column - left, line - top + 1))
+            }
+        }
+        if (modified != dirty) {
+            modified = dirty
+            if (titleCells < 51) Terminal.writeAt(Vector2i(titleCells, 0), if (dirty) " *" else "  ")
+        }
+        val next = if (confirm) "Save modified buffer? Y/N" else if (status.isNotEmpty()) status else "Ln ${line + 1}, Col ${column + 1}"
+        if (next != message) {
+            val padding = message.length - next.length
+            val text = if (padding > 0) next + CharArray(padding) { ' ' }.concatToString(0, padding) else next
+            Terminal.writeAt(Vector2i(0, 17), text)
+            message = next
+        }
+        if (confirming != confirm) {
+            confirming = confirm
+            Terminal.setCursorVisible(!confirm)
+        }
+    }
+
+    private fun advance(previous: EditState, state: EditState) {
+        if (state.gapStart > previous.gapStart) {
+            var index = previous.gapStart
+            while (index < state.gapStart) {
+                if (buffer[index] == '\n') {
+                    line++
+                    column = 0
+                } else {
+                    column++
+                }
+                index += editScalarAt(buffer, index, state.gapStart)
+            }
+        } else if (state.gapStart < previous.gapStart) {
+            // Moving left copies the crossed text behind the gap. Backspace leaves it inside.
+            var index = if (state.gapEnd < previous.gapEnd) state.gapEnd else state.gapStart
+            val end = index + previous.gapStart - state.gapStart
+            val oldLine = line
+            while (index < end) {
+                if (buffer[index] == '\n') line--
+                column--
+                index += editScalarAt(buffer, index, end)
+            }
+            if (oldLine != line) column = editCursorColumn(buffer, state)
+        }
+    }
+
+    // Find the first affected row relative to the cursor, then stream rows in order.
+    private fun rows(state: EditState, first: Int) {
+        var index = state.gapStart
+        var remaining = line - first
+        if (remaining == 0) {
+            var back = column - left
+            while (back > 0) {
+                index -= editScalarBefore(buffer, index)
+                back--
+            }
+        } else {
+            while (index > 0) {
+                if (buffer[index - 1] == '\n') {
+                    if (remaining == 0) break
+                    remaining--
+                }
+                index--
+            }
+        }
+        var y = first - top
+        while (y < 16) {
+            val skip = if (first == line && y == line - top) 0 else left
+            index = draw(state, index, y, 0, skip, y < 15)
+            y++
+        }
+    }
+
+    // Emit one patch containing the new suffix and spaces over any stale cells.
+    private fun draw(state: EditState, start: Int, y: Int, x: Int, skip: Int, moreRows: Boolean): Int {
+        var index = start
+        var hidden = skip
+        var cells = x
+        var units = 0
+        while (index < buffer.size) {
+            if (cells == 51 && !moreRows) break
+            if (index == state.gapStart) index = state.gapEnd
+            if (index == buffer.size) break
+            if (buffer[index] == '\n') {
+                index++
+                break
+            }
+            val width = editScalarAt(buffer, index, buffer.size)
+            if (hidden > 0) {
+                hidden--
+            } else if (cells < 51) {
+                scratch[units++] = buffer[index]
+                if (width == 2) scratch[units++] = buffer[index + 1]
+                cells++
+            }
+            index += width
+        }
+        var tail = widths[y]
+        widths[y] = cells
+        while (tail > cells) {
+            scratch[units++] = ' '
+            tail--
+        }
+        if (units > 0) Terminal.writeAt(Vector2i(x, y + 1), scratch, 0, units)
+        return index
+    }
 }
 
 private fun editSave(
