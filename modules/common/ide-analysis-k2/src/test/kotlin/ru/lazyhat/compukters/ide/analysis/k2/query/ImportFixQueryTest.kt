@@ -28,6 +28,40 @@ import kotlin.test.assertTrue
 
 class ImportFixQueryTest {
     @Test
+    fun `dot on an unresolved object offers exact imports and no unrelated extensions`() {
+        for (suffix in listOf("", "se")) {
+            val source = "fun main() { Messages.$suffix }"
+            K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
+                val dot = source.indexOf('.') + 1
+                assertTrue(fixture.complete("main.kt", dot + suffix.length).items.isEmpty())
+                assertEquals(listOf("compukter.network.Messages"), fixture.fixes(dot).items.map { it.fqName })
+            }
+        }
+        val imported = "import compukter.network.Messages\n\nfun main() { Messages. }"
+        K2QueryFixture.sourceWithGuestApi(true, "main.kt" to imported).use { fixture ->
+            val dot = imported.lastIndexOf('.') + 1
+            assertTrue(fixture.fixes(dot).items.isEmpty())
+            assertTrue(fixture.complete("main.kt", dot).items.any { it.insertText == "send" })
+        }
+    }
+
+    @Test
+    fun `dot import needs an unqualified unresolved exact receiver and preserves alternatives`() {
+        for (expression in listOf("Messages", "Mes", "other.Messages", "val Messages = 1; Messages")) {
+            val source = "fun main() { $expression. }"
+            K2QueryFixture
+                .source(
+                    "main.kt" to source,
+                    "a.kt" to "package a\nobject Messages",
+                    "b.kt" to "package b\nobject Messages",
+                ).use { fixture ->
+                    val names = fixture.fixes(source.lastIndexOf('.') + 1).items.map { it.fqName }
+                    assertEquals(if (expression == "Messages") listOf("a.Messages", "b.Messages") else emptyList(), names, expression)
+                }
+        }
+    }
+
+    @Test
     fun `editor imports stay below file annotations and preserve trailing comments`() {
         for (header in listOf("@file:Suppress(\"unused\")", "package app // app", "import kotlin.Unit // used")) {
             val source = "$header\n\nfun main() { greet() }"

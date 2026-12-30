@@ -79,6 +79,79 @@ import kotlin.test.assertTrue
 
 class IdeAnalysisFlowTest {
     @Test
+    fun `a late dot import cannot change newer text and competing names require a choice`() {
+        val requests = FlowAnalysisRequests()
+        val fixture =
+            ControllerFixture(preferences("demo", "src/main.kt"), analysisCoordinatorFactory = { workspace ->
+                coordinator(workspace, requests)
+            })
+        fixture.startAndTick()
+
+        fun edit(input: IdeEditorInput) = fixture.controller.dispatch(IdeCommand.Edit(input))
+        val source = "fun main() { Messages. }"
+        val caret = source.indexOf('.') + 1
+
+        fun emptyCompletion(end: Int) {
+            val active = assertIs<IdeAnalysisState.Active>(fixture.analysisCoordinator?.state())
+            requests.publish(
+                AnalysisClientResult.Success(
+                    AnalysisResult.Completion.create(active.identity, EditorRange(caret, end), emptyList(), source.length + end - caret),
+                ),
+            )
+        }
+        edit(IdeEditorInput.SelectAll)
+        edit(IdeEditorInput.Type(source.replace(".", "")))
+        edit(IdeEditorInput.SetCaret(caret - 1, false))
+        edit(IdeEditorInput.Type("."))
+        emptyCompletion(caret)
+        edit(IdeEditorInput.Type("s"))
+        val typed = source.replace(".", ".s")
+        requests.completeImportFixes(0, source, "Messages", listOf("a.Messages"))
+        fixture.controller.tick()
+        assertEquals(typed, fixture.textEditor().visibleLines.single())
+        emptyCompletion(caret + 1)
+        requests.completeImportFixes(1, typed, "Messages", listOf("a.Messages", "b.Messages"))
+        fixture.controller.tick()
+        assertEquals(typed, fixture.textEditor().visibleLines.single())
+        fixture.controller.dispatch(IdeCommand.AcceptImportFix(1))
+        assertEquals("import b.Messages\n\n$typed", fixture.textEditor().visibleLines.joinToString("\n"))
+        fixture.controller.close()
+    }
+
+    @Test
+    fun `typing a dot without a popup imports an exact object and resumes member completion`() {
+        val requests = FlowAnalysisRequests()
+        val fixture =
+            ControllerFixture(preferences("demo", "src/main.kt"), analysisCoordinatorFactory = { workspace ->
+                coordinator(workspace, requests)
+            })
+        fixture.startAndTick()
+
+        fun edit(input: IdeEditorInput) = fixture.controller.dispatch(IdeCommand.Edit(input))
+        val source = "fun main() { Messages. }"
+        val caret = source.indexOf('.') + 1
+        edit(IdeEditorInput.SelectAll)
+        edit(IdeEditorInput.Type(source.replace(".", "")))
+        edit(IdeEditorInput.SetCaret(caret - 1, false))
+        edit(IdeEditorInput.Type("."))
+        val active = assertIs<IdeAnalysisState.Active>(fixture.analysisCoordinator?.state())
+        requests.publish(
+            AnalysisClientResult.Success(
+                AnalysisResult.Completion.create(active.identity, EditorRange(caret, caret), emptyList(), source.length),
+            ),
+        )
+        requests.completeImportFixes(0, source, "Messages", listOf("compukter.network.Messages"))
+        fixture.controller.tick()
+        val insertion = "import compukter.network.Messages\n\n"
+        assertEquals(insertion + source, fixture.textEditor().visibleLines.joinToString("\n"))
+        assertEquals(caret + insertion.length, fixture.textEditor().caretUtf16)
+        assertEquals(caret + insertion.length, requests.manualOffsets.last())
+        edit(IdeEditorInput.Undo)
+        assertEquals(source, fixture.textEditor().visibleLines.single())
+        fixture.controller.close()
+    }
+
+    @Test
     fun `explicit save during format waits for the formatted text`() {
         val requests = FlowAnalysisRequests()
         val f =
@@ -988,11 +1061,13 @@ private class FlowAnalysisRequests : AnalysisRequestCoordinator {
     fun completeImportFixes(
         index: Int,
         source: String,
+        name: String = "greet",
+        names: List<String> = listOf("a.greet", "b.greet"),
     ) {
         val request = importFixRequests[index]
-        val reference = source.indexOf("greet")
+        val reference = source.indexOf(name)
         val items =
-            listOf("a.greet", "b.greet").map {
+            names.map {
                 ru.lazyhat.compukters.ide.analysis
                     .ImportQuickFix(it, CompletionTextEdit(EditorRange(0, 0), "import $it\n\n"))
             }
@@ -1000,7 +1075,7 @@ private class FlowAnalysisRequests : AnalysisRequestCoordinator {
             AnalysisClientResult.Success(
                 AnalysisResult.ImportFixes.create(
                     request.identity,
-                    EditorRange(reference, reference + 5),
+                    EditorRange(reference, reference + name.length),
                     items,
                     source.length,
                 ),

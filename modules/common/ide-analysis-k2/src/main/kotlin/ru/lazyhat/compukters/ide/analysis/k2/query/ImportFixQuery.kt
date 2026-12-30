@@ -30,6 +30,7 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassLikeSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.idea.references.mainReference
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPackageDirective
@@ -37,6 +38,7 @@ import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
 import ru.lazyhat.compukters.ide.analysis.AnalysisQuery
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
 import ru.lazyhat.compukters.ide.analysis.AnalysisResultLimits
+import ru.lazyhat.compukters.ide.analysis.CompletionKind
 import ru.lazyhat.compukters.ide.analysis.DeclarationOrigin
 import ru.lazyhat.compukters.ide.analysis.EditorDiagnostic
 import ru.lazyhat.compukters.ide.analysis.EditorDiagnosticHighlight
@@ -57,7 +59,10 @@ internal object ImportFixQuery {
         val original = snapshot.sourceText(query.path)
         require(query.offsetUtf16 in 0..original.length)
         val coordinates = KotlinSourceCoordinates(original)
-        val cursor = coordinates.toPsi(query.offsetUtf16)
+        val offset = coordinates.toPsi(query.offsetUtf16)
+        // A request immediately after a dot targets the receiver, even while the selector is being typed.
+        val afterDot = original.getOrNull(query.offsetUtf16 - 1) == '.'
+        val cursor = if (afterDot) offset - 1 else offset
         val prepared =
             ReadAction.compute<Prepared?, RuntimeException> {
                 val file = requireNotNull(snapshot.files[query.path])
@@ -75,23 +80,20 @@ internal object ImportFixQuery {
                 ) {
                     return@compute null
                 }
-                if (snapshot.files.values.any { PsiTreeUtil.findChildOfType(it, PsiErrorElement::class.java) != null }) return@compute null
-                val range = EditorRange(reference.textRange.startOffset, reference.textRange.endOffset)
-                val originalErrors = errors(snapshot, limits)
-                if (originalErrors.none {
-                        it.path == query.path && it.highlight == EditorDiagnosticHighlight.UnresolvedReference &&
-                            it.range?.let { error -> error.startUtf16 <= range.startUtf16 && error.endUtf16 >= range.endUtf16 } == true
-                    }
-                ) {
+                if (afterDot) {
+                    val qualified = reference.parent as? KtDotQualifiedExpression ?: return@compute null
+                    if (qualified.receiverExpression != reference || reference.textRange.endOffset != cursor) return@compute null
+                } else if (snapshot.files.values.any { PsiTreeUtil.findChildOfType(it, PsiErrorElement::class.java) != null }) {
                     return@compute null
                 }
+                val range = EditorRange(reference.textRange.startOffset, reference.textRange.endOffset)
                 val name = reference.getReferencedName()
                 val candidates =
                     (
                         snapshot.projectCompletionIndex.lookup(name, limits.completionItems) +
                             snapshot.platformCompletionIndex.lookup(name, limits.completionItems)
                     ).filter {
-                        it.shortName == name && (
+                        it.shortName == name && (!afterDot || it.kind == CompletionKind.Object) && (
                             it.origin == DeclarationOrigin.Project ||
                                 (it.origin as? DeclarationOrigin.Platform)?.identity in snapshot.moduleIdentities.values
                         )
@@ -108,6 +110,15 @@ internal object ImportFixQuery {
                             }
                         }.sortedBy { it.fqName }
                         .take(minOf(limits.completionItems, MAX_PREVIEWS))
+                if (fixes.isEmpty()) return@compute null
+                val originalErrors = errors(snapshot, limits)
+                if (originalErrors.none {
+                        it.path == query.path && it.highlight == EditorDiagnosticHighlight.UnresolvedReference &&
+                            it.range?.let { error -> error.startUtf16 <= range.startUtf16 && error.endUtf16 >= range.endUtf16 } == true
+                    }
+                ) {
+                    return@compute null
+                }
                 Prepared(file.text, range, fixes, originalErrors, SemanticBindings.collect(snapshot, limits))
             }
         val items =
@@ -158,7 +169,23 @@ internal object ImportFixQuery {
                                         }
                                     }.toMutableList()
                             val actual = SemanticBindings.collect(candidate, limits).associateBy { it.site }
-                            target == fix.fqName && errors(candidate, limits).all { previousErrors.remove(it) } &&
+                            // Resolving Messages in Messages.se can expose a new error on the unfinished selector.
+                            val selector = (reference?.parent as? KtDotQualifiedExpression)?.selectorExpression
+                            val partial =
+                                if (afterDot && selector is KtNameReferenceExpression &&
+                                    selector.textRange.startOffset == shifted.endUtf16 + 1
+                                ) {
+                                    EditorRange(selector.textRange.startOffset, selector.textRange.endOffset)
+                                } else {
+                                    null
+                                }
+                            target == fix.fqName &&
+                                errors(candidate, limits).all { error ->
+                                    val onSelector =
+                                        partial != null && error.path == query.path && error.range == partial &&
+                                            error.highlight == EditorDiagnosticHighlight.UnresolvedReference
+                                    onSelector || previousErrors.remove(error)
+                                } &&
                                 prepared.bindings.filter { it.target != null }.all { binding ->
                                     val expected =
                                         binding.copy(

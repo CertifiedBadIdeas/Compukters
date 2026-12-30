@@ -33,6 +33,7 @@ data class IdeImportFixState(
     val reference: EditorRange,
     val items: List<ImportQuickFix>,
     val selectedIndex: Int = 0,
+    val afterDot: Boolean = false,
 ) {
     init {
         require(items.isNotEmpty() && selectedIndex in items.indices)

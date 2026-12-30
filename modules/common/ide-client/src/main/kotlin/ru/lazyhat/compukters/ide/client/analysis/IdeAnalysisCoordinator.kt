@@ -383,8 +383,21 @@ class IdeAnalysisCoordinator(
                 } else {
                     null
                 }
+            // Keep the receiver through fast typing (Messages.se) until the matching snapshot is ready.
+            val receiverEnd =
+                when {
+                    insertedText == "." && caretOffsetUtf16 >= 2 && text[caretOffsetUtf16 - 1] == '.' &&
+                        Character.isJavaIdentifierPart(text.codePointBefore(caretOffsetUtf16 - 1)) -> caretOffsetUtf16 - 1
+
+                    current.receiverEnd != null && insertedText != null && change?.oldRange?.startUtf16 == current.caretOffsetUtf16 &&
+                        change.oldRange.length == 0 && current.caretOffsetUtf16 >= current.receiverEnd + 1 &&
+                        insertedText.codePoints().allMatch(Character::isJavaIdentifierPart) -> current.receiverEnd
+
+                    else -> null
+                }
             val updated =
                 current.copy(
+                    receiverEnd = receiverEnd,
                     text = text,
                     documentRevision = documentRevision,
                     caretOffsetUtf16 = caretOffsetUtf16,
@@ -466,13 +479,21 @@ class IdeAnalysisCoordinator(
         dismissParameterInfo()
         dismissSemanticInteraction()
         val current = synchronized(lock) { session?.takeIf { !closed && it.snapshot != null } } ?: return false
+        requestImportFixes(current)
+        return true
+    }
+
+    private fun requestImportFixes(
+        current: Session,
+        receiverEnd: Int? = null,
+    ) {
         val snapshot = requireNotNull(current.snapshot)
         val (operation, expectedTarget) =
             synchronized(lock) {
                 importFixOperation = Math.incrementExact(importFixOperation)
                 importFixOperation to targetRevision
             }
-        requests.importFixes(current.path, current.caretOffsetUtf16).whenComplete { value, failure ->
+        requests.importFixes(current.path, receiverEnd?.plus(1) ?: current.caretOffsetUtf16).whenComplete { value, failure ->
             synchronized(lock) {
                 if (closed || operation != importFixOperation || session?.snapshot !== snapshot ||
                     session?.project !== current.project || session?.documentRevision != current.documentRevision ||
@@ -488,12 +509,11 @@ class IdeAnalysisCoordinator(
                 ) {
                     return@whenComplete
                 }
-                publishedState.set(
-                    active.copy(importFixes = IdeImportFixState.create(result, current.path, current.documentRevision, expectedTarget)),
-                )
+                val fixes = IdeImportFixState.create(result, current.path, current.documentRevision, expectedTarget)
+                if (receiverEnd != null && fixes?.reference?.endUtf16 != receiverEnd) return@whenComplete
+                publishedState.set(active.copy(importFixes = fixes?.copy(afterDot = receiverEnd != null)))
             }
         }
-        return true
     }
 
     fun dismissImportFixes() {
@@ -675,7 +695,11 @@ class IdeAnalysisCoordinator(
             val current = session ?: return
             require(offsetUtf16 in 0..current.text.length) { "analysis caret exceeds current source" }
             if (current.caretOffsetUtf16 != offsetUtf16) dismissImportFixes()
-            val updated = current.copy(caretOffsetUtf16 = offsetUtf16)
+            val updated =
+                current.copy(
+                    caretOffsetUtf16 = offsetUtf16,
+                    receiverEnd = current.receiverEnd.takeIf { current.caretOffsetUtf16 == offsetUtf16 },
+                )
             session = updated
             caretOccurrencesEnabled = requestOccurrences
             if (!requestOccurrences) invalidateCaretOccurrencesLocked()
@@ -895,7 +919,7 @@ class IdeAnalysisCoordinator(
             requests.cancelCompletion()
             updateCompletion { null }
             session?.let {
-                session = it.copy(emptyLookup = null, pendingCompletion = null, diagnosticsDeferred = false)
+                session = it.copy(emptyLookup = null, pendingCompletion = null, diagnosticsDeferred = false, receiverEnd = null)
                 requests.setDiagnosticsEnabled(it.attachedModule == null, it.path)
             }
         }
@@ -1168,6 +1192,12 @@ class IdeAnalysisCoordinator(
                 if (active?.projectAnalysisStarted != null) publishedState.set(active.copy(projectAnalysisStarted = null))
                 if (result.items.isEmpty() || !validRange(current.text, result.replacement.startUtf16, result.replacement.endUtf16)) {
                     session = current.copy(diagnosticsDeferred = false)
+                    val receiverEnd = current.receiverEnd
+                    if (result.items.isEmpty() && receiverEnd != null && result.replacement.startUtf16 == receiverEnd + 1 &&
+                        result.replacement.endUtf16 == current.caretOffsetUtf16
+                    ) {
+                        requestImportFixes(current, receiverEnd)
+                    }
                     updateCompletion { null }
                     requests.setDiagnosticsEnabled(current.attachedModule == null, current.path)
                     visibleLatency.resultUnavailable(IdeVisibleLatencyKind.AutomaticCompletion, current.documentRevision)
@@ -1688,6 +1718,7 @@ class IdeAnalysisCoordinator(
         val input: IdeBuildInput?,
         val snapshot: AdmittedAnalysisSnapshot?,
         val pendingCompletion: PendingCompletion? = null,
+        val receiverEnd: Int? = null,
         val emptyLookup: IdeCompletionState? = null,
         val provisionalPresentation: IdeAnalysisPresentation = IdeAnalysisPresentation.Empty,
         val diagnosticsDeferred: Boolean = false,

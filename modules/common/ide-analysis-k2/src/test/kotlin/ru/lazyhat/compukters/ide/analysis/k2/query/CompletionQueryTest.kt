@@ -42,6 +42,32 @@ import kotlin.test.assertTrue
 
 class CompletionQueryTest {
     @Test
+    fun `completion inside when skips the implicit subject and offers else`() {
+        val source =
+            """
+            import compukter.network.Messages
+            import compukter.redstone.Redstone
+
+            fun main() {
+                val doorRemote = Messages.open("door")
+                while (true) {
+                    val message = doorRemote.receive()
+                    when (message.text()) {
+                        "OPEN" -> Redstone.left.set(16)
+                        "CLOSE" -> Redstone.left.set(0)
+                        e
+                    }
+                }
+            }
+            """.trimIndent()
+        K2QueryFixture.sourceWithGuestApi(true, "main.kt" to source).use { fixture ->
+            val items = fixture.complete("main.kt", source.lastIndexOf("e\n") + 1).items
+            assertTrue(items.any { it.insertText == "else" })
+            assertTrue(items.none { it.insertText == "<when-subject>" })
+        }
+    }
+
+    @Test
     fun `editor coordinates preserve CRLF for replacements and imports`() {
         val source = "package app\r\n\r\nfun main() { RemoteA }"
         K2QueryFixture.source("main.kt" to source, "api.kt" to "package library\nclass RemoteApi").use { fixture ->

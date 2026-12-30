@@ -819,6 +819,7 @@ class IdeClientController(
             is IdeCommand.AcceptImportFix -> {
                 if (attachedSourcePreview == null && computerPreview == null && state.dialog == null && state.busy.isEmpty()) {
                     val active = editor
+                    val afterDot = (analysisCoordinator?.state() as? IdeAnalysisState.Active)?.importFixes?.afterDot == true
                     val fix =
                         active?.let {
                             analysisCoordinator?.selectImportFix(
@@ -833,6 +834,7 @@ class IdeClientController(
                                 active.lastEditMillis = clock.nowMillis()
                                 visibleLatency.editApplied(active.document.revision)
                                 updateAnalysis(active, null, result.change)
+                                if (afterDot) analysisCoordinator?.manualCompletion()
                             }
 
                             else -> {
@@ -947,6 +949,8 @@ class IdeClientController(
         refreshTargetState()
         restoreComputerProject()
         refreshComputerFiles()
+        val fixes = (analysisCoordinator?.state() as? IdeAnalysisState.Active)?.importFixes
+        if (fixes?.afterDot == true && fixes.items.size == 1) dispatch(IdeCommand.AcceptImportFix())
         val active =
             documents.values.firstOrNull {
                 it.dirty && !it.conflict && it.saveInFlight == null && it.formatInFlight == null &&

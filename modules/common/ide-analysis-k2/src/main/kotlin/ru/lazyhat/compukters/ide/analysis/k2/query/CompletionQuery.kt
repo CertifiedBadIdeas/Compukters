@@ -58,6 +58,7 @@ import org.jetbrains.kotlin.analysis.api.symbols.findClass
 import org.jetbrains.kotlin.analysis.api.symbols.findTopLevelCallables
 import org.jetbrains.kotlin.analysis.api.symbols.markers.KaNamedSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.symbol
+import org.jetbrains.kotlin.analysis.api.types.KaErrorType
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
 import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.analysis.api.types.KaTypeNullability
@@ -145,13 +146,15 @@ internal object CompletionQuery {
         val scopedFqNames = mutableSetOf<String>()
         val matcher = CompletionNameMatcher(context.prefix)
         val nameMatches: (org.jetbrains.kotlin.name.Name) -> Boolean = { name ->
-            matcher.quality(name.asString()) > 0
+            !name.isSpecial && matcher.quality(name.asString()) > 0
         }
         val scopeContext = file.scopeContext(context.position)
         val receiverType =
             context.receiver?.expressionType?.let { type ->
                 if (context.receiver.parent is KtSafeQualifiedExpression) type.withNullability(false) else type
             }
+        // An unresolved name has no member scope. Its error type would match unrelated extensions.
+        if (context.receiver != null && (receiverType == null || receiverType is KaErrorType)) return emptyList()
         val explicitReceiver =
             context.receiver?.let {
                 ExplicitReceiverCompletion(file, context.position, it.text, it.parent is KtSafeQualifiedExpression)

@@ -241,6 +241,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Click a project folder to expand or collapse it. Right-click a project entry to
   create a file or directory, rename, move or delete it. With the project tree
   focused, F2 selects the name for editing and Delete asks for confirmation.
+- Type a complete object name followed by a dot, such as `Messages.`, to import it
+  and see its members. The IDE offers a choice when several imports match.
+- Completion inside a `when` expression skips compiler-generated names and keeps
+  working while you type the next branch.
 - Opening an IDE project with more than 64 Kotlin files across installed addons
   now works. Addon navigation and analysis use a separate source budget.
 - The IDE marks missing Kotlin tokens even at the end of a file. Syntax errors no longer
