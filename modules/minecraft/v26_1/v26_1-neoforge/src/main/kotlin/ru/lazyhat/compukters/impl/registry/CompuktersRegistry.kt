@@ -166,6 +166,7 @@ object CompuktersRegistry {
                     .displayItems { _, output ->
                         output.accept(COMPUTER_ITEM.get())
                         Chassis.entries.forEach { output.accept(it.block.asItem()) }
+                        output.accept(Assembly.generator.asItem())
                         Part.entries.forEach { output.accept(it.item) }
                         output.accept(DRONE_ITEM.get())
                         output.accept(DRONE_DOCK_ITEM.get())
@@ -209,6 +210,7 @@ object CompuktersRegistry {
 
     fun register(eventBus: IEventBus) {
         eventBus.addListener(Assembly::register)
+        eventBus.addListener(Assembly::powerCapabilities)
         blocks.register(eventBus)
         ru.lazyhat.compukters.impl.terminal.DroneMenu.types
             .register(eventBus)

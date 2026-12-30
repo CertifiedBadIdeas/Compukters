@@ -54,6 +54,7 @@ internal enum class BootNotice(
     NEW_DISK("new_disk"),
     INVALID_DISK("invalid_disk"),
     COOLING("cooling"),
+    NO_POWER("no_power"),
     INSTALLING("installing"),
     STARTING("starting"),
     RUNNING("running"),
@@ -104,6 +105,21 @@ abstract class AssemblyStorage(
         }
     var powered = false
         private set
+    internal val energy = PowerBuffer(PowerBuffer.CASE_CAPACITY)
+    internal val port = PowerPort(this, energy)
+    private val readyToStart: Boolean
+        get() {
+            val fuel = Part.of(model.stack(chassis, Socket.CPU))?.fuelPerTick?.takeIf { it > 0 } ?: ComputerHardware.NETTOP_FUEL
+            return energy.stored >= 10 * CpuPower.forFuel(fuel).peak
+        }
+
+    private fun powerLost() {
+        operatorId?.let { level?.getPlayerByUUID(it) }?.let {
+            assemblyMessage(it, Component.translatable("assembly.$MOD.no_power"))
+        }
+        setPower(false)
+    }
+
     private val heat = CpuHeat()
     val celsius get() = heat.celsius
     val cpuPercent get() = if (powered) heat.level.percent else 0
@@ -171,6 +187,7 @@ abstract class AssemblyStorage(
                 return if (storage?.install == true) BootNotice.INSTALLING else BootNotice.STARTING
             }
             if (overheated && celsius >= CpuHeat.RESTART) return BootNotice.COOLING
+            if (!readyToStart) return BootNotice.NO_POWER
             return failure ?: driveNotice()
         }
 
@@ -185,16 +202,25 @@ abstract class AssemblyStorage(
         val profile = installed.bootProfile
 
         val cpu =
-            if (installed.integratedCpu) {
-                profile.cpu
-            } else {
-                CpuProfile(installed.nominalFuel, heat.level) { sampleCpu(installed, it) }
+            CpuProfile(installed.nominalFuel, heat.level) { usage ->
+                if (isRemoved || hardware !== installed) {
+                    CpuLevel.FULL
+                } else if (!energy.work(installed.nominalFuel, usage)) {
+                    powerLost()
+                    CpuLevel.FULL
+                } else {
+                    sampleCpu(installed, usage)
+                }
             }
         return ComputerBootProfile(profile.ram, cpu, profile.interfaceMask, checkNotNull(storage))
     }
 
     internal fun tickMachine() {
         if (!powerEnabled) return
+        val cpu = CpuPower.forFuel(checkNotNull(hardware).nominalFuel)
+        if (!energy.consume(cpu.idle)) return powerLost()
+        // Energy has no comparator output. Mark the chunk dirty without notifying neighbours.
+        level?.blockEntityChanged(blockPos)
         tickComputer()
         val state = runtimeState
         if (state !is ProgramComputerState.PoweredOff) {
@@ -250,6 +276,10 @@ abstract class AssemblyStorage(
             }
             if (bootNotice == BootNotice.COOLING) {
                 assemblyMessage(player, Component.translatable("assembly.$MOD.cooling"))
+                return false
+            }
+            if (!readyToStart) {
+                assemblyMessage(player, Component.translatable("assembly.$MOD.no_power"))
                 return false
             }
             val media = drives(initialize = true)

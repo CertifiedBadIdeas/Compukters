@@ -19,21 +19,26 @@
 package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.entity.BlockEntity
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuUsage
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
+import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
 import ru.lazyhat.compukters.impl.assembly.AssemblyMenu
 import ru.lazyhat.compukters.impl.assembly.BootNotice
 import ru.lazyhat.compukters.impl.assembly.Chassis
 import ru.lazyhat.compukters.impl.assembly.CpuHeat
+import ru.lazyhat.compukters.impl.assembly.GeneratorEntity
 import ru.lazyhat.compukters.impl.assembly.Kind
 import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.assembly.Socket
+import ru.lazyhat.compukters.impl.assembly.deliver
 import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
 import ru.lazyhat.compukters.impl.terminal.TerminalResourceGaugeWindow
 import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
@@ -45,6 +50,7 @@ import java.util.concurrent.CompletableFuture
 
 internal object AssemblyGameTestScenario {
     fun run(helper: GameTestHelper) {
+        checkGenerator(helper)
         val level = helper.level
         val player = helper.makeMockServerPlayerInLevel()
         for ((i, model) in Chassis.entries.withIndex()) {
@@ -70,6 +76,9 @@ internal object AssemblyGameTestScenario {
             }
             check(menu.missing == "drive")
             install(Socket.STORAGE, Part.STORAGE_II)
+            check(menu.notice == BootNotice.NO_POWER && !menu.canInstall && !entity.togglePower(player))
+            check(deliver(level, pos, Direction.UP, 1280) == 1280)
+            check(menu.storedEnergy == 1280)
             check(menu.notice == BootNotice.NEW_DISK && !menu.canToggle && menu.canInstall)
             check(!menu.clickMenuButton(player, AssemblyMenu.POWER) && !entity.powered)
             check(!menu.clickMenuButton(player, AssemblyMenu.INSTALL))
@@ -190,6 +199,18 @@ internal object AssemblyGameTestScenario {
         desktop.put(Socket.COOLER, ItemStack(Part.COOLER.item))
         compact.put(Socket.COOLER, ItemStack(Part.COOLER.item))
         compact.put(Socket.LEFT, ItemStack(Part.RADIO.item))
+
+        // The asynchronous VM can take thousands of accelerated GameTest ticks to finish booting.
+        fun supply(entity: AssemblyEntity): GeneratorEntity {
+            val pos = entity.blockPos.above()
+            level.setBlockAndUpdate(pos, Assembly.generator.defaultBlockState())
+            return (level.getBlockEntity(pos) as GeneratorEntity).also {
+                it.fuel.setItem(0, ItemStack(Items.COAL, 64))
+            }
+        }
+        val nettopSource = supply(nettop)
+        supply(compact)
+        supply(desktop)
         val data = Socket(Kind.STORAGE, 1)
         desktop.put(data, ItemStack(Part.STORAGE_IV.item))
         var current = nettop
@@ -199,7 +220,9 @@ internal object AssemblyGameTestScenario {
 
         fun awaitText(expected: String? = null) {
             sequence.thenWaitUntil {
-                check(current.powered) { "Unexpected power loss on ${current.model} awaiting $expected: ${current.runtimeState}" }
+                check(current.powered) {
+                    "Power loss on ${current.model} awaiting $expected: ${current.runtimeState}, FE=${current.energy.stored}, tick=${level.gameTime}"
+                }
                 ComputerGameTestFixtures.paceWorkerWait(helper)
                 if (snapshot == null) snapshot = current.terminalFullStateAsync()
                 helper.assertTrue(snapshot!!.isDone, "pending terminal snapshot")
@@ -302,7 +325,10 @@ internal object AssemblyGameTestScenario {
         input { current.submitTerminalTextAsync("portable-root") }
         awaitText("portable-root")
         save()
-        sequence.thenExecute { check(nettop.celsius == CpuHeat.AMBIENT) }
+        sequence.thenExecute {
+            check(nettop.celsius == CpuHeat.AMBIENT)
+            check(nettop.energy.stored > 0 && nettopSource.remaining > 0)
+        }
         move(desktop)
         checkResources()
         sequence.thenWaitUntil {
@@ -324,6 +350,7 @@ internal object AssemblyGameTestScenario {
             current = BlockEntity.loadStatic(pos, level.getBlockState(pos), tag, level.registryAccess()) as AssemblyEntity
             level.setBlockEntity(current)
             check(current.computerId() == id && current.powered)
+            check(current.energy.stored > 0)
         }
         awaitText("unsaved-second")
         save()
@@ -338,6 +365,11 @@ internal object AssemblyGameTestScenario {
         awaitText("portable-root")
         sequence
             .thenExecute {
+                current.energy.consume(current.energy.stored)
+                current.tickMachine()
+                check(!current.powered && current.bootNotice == BootNotice.NO_POWER)
+                check(deliver(level, current.blockPos, Direction.DOWN, 1280) == 1280)
+                check(current.togglePower(player))
                 current.put(Socket.STORAGE, ItemStack(Part.STORAGE_I.item))
                 check(!current.powered && current.terminalMachineId == null)
             }.thenSucceed()

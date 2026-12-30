@@ -1,4 +1,8 @@
 {
+  "block.compukters.generator": "Solid Fuel Generator",
+  "block.compukters.generator.status": "%s/%s FE · Fuel left: %s FE · Queued: %s",
+  "assembly.compukters.no_power": "Connect FE power",
+  "assembly.compukters.energy": "%s/%s FE · %s–%s FE/t",
   "block.compukters.drone_dock": "Drone Dock",
   "block.compukters.drone": "Drone",
   "container.compukters.drone": "Cargo",

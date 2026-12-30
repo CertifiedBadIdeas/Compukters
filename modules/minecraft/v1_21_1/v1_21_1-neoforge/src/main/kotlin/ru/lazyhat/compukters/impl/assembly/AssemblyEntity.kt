@@ -88,6 +88,8 @@ class AssemblyEntity(
     ) {
         super.saveAdditional(tag, registries)
         savedConfiguration?.let { tag.putString("Configuration", it) }
+        tag.putInt("Energy", energy.stored)
+        tag.putInt("EnergyFraction", energy.fraction)
         tag.putBoolean("Powered", powered)
         tag.putInt("CpuCelsius", celsius)
         tag.putInt("CpuPercent", cpuPercent)
@@ -108,6 +110,7 @@ class AssemblyEntity(
             restorePanel(temperature, percent, tripped, running, tag.getInt("Signals"), tag.getLong("TestUntil"))
             return
         }
+        energy.restore(tag.getInt("Energy"), tag.getInt("EnergyFraction"))
         chassis.items.clear()
         ContainerHelper.loadAllItems(tag.getCompound("Components"), chassis.items, registries)
         restore(temperature, percent, tripped, running, tag.getString("Configuration"))

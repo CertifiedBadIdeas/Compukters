@@ -85,6 +85,8 @@ class AssemblyEntity(
     override fun saveAdditional(output: ValueOutput) {
         super.saveAdditional(output)
         savedConfiguration?.let { output.putString("Configuration", it) }
+        output.putInt("Energy", energy.stored)
+        output.putInt("EnergyFraction", energy.fraction)
         output.putBoolean("Powered", powered)
         output.putInt("CpuCelsius", celsius)
         output.putInt("CpuPercent", cpuPercent)
@@ -102,6 +104,7 @@ class AssemblyEntity(
             restorePanel(temperature, percent, tripped, running, input.getIntOr("Signals", 0), input.getLongOr("TestUntil", 0L))
             return
         }
+        energy.restore(input.getIntOr("Energy", 0), input.getIntOr("EnergyFraction", 0))
         chassis.items.clear()
         ContainerHelper.loadAllItems(input.childOrEmpty("Components"), chassis.items)
         restore(temperature, percent, tripped, running, input.getStringOr("Configuration", ""))

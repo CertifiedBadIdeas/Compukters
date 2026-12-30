@@ -63,7 +63,9 @@ class AssemblyMenu(
         }
     internal val notice get() = BootNotice.entries[startup.get() / 2]
     internal val confirming get() = startup.get() and 1 != 0
-    internal val canInstall get() = !powered && missing == null && notice != BootNotice.INVALID_DISK && notice != BootNotice.COOLING
+    internal val canInstall get() =
+        !powered && missing == null && notice != BootNotice.INVALID_DISK && notice != BootNotice.COOLING &&
+            notice != BootNotice.NO_POWER
     internal val canToggle get() = powered || (canInstall && notice != BootNotice.NEW_DISK)
 
     private val status =
@@ -80,6 +82,18 @@ class AssemblyMenu(
                 value = newValue
             }
         }
+
+    private val energy =
+        object : DataSlot() {
+            private var value = 0
+
+            override fun get() = host?.energy?.stored ?: value
+
+            override fun set(newValue: Int) {
+                value = newValue
+            }
+        }
+    internal val storedEnergy get() = energy.get()
 
     // A throttled CPU can have two different speeds at the same temperature. Send the actual clock in 10% units.
     private val heat =
@@ -221,6 +235,7 @@ class AssemblyMenu(
     init {
         addDataSlot(status)
         addDataSlot(heat)
+        addDataSlot(energy)
         addDataSlot(startup)
         for ((index, socket) in sockets.withIndex()) {
             val area = layout.areas.getValue(socket)

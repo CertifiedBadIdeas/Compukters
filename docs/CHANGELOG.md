@@ -26,6 +26,11 @@ headings so this page has one stable URL that can be shared outside the reposito
   radio cards and up to five Ethernet sockets. Right-click a running case for its
   terminal or Shift + right-click for assembly. Removing a card releases its plugs
   while other cables stay connected.
+- Modular cases draw NeoForge Energy based on CPU work. Hover over the power
+  button to see stored energy and the idle and peak rates. Place a solid fuel
+  generator next to a case and right-click with furnace fuel. One coal supplies
+  6,400 FE at the default shared output of 4 FE/t. Hoppers can load fuel.
+  A loss of power shuts the computer down until restarted manually.
 - Compact and Desktop CPU temperature follows actual work and cooling. At 90 °C
   the CPU begins to slow down in 10% steps to half speed. At 105 °C the computer
   shuts down and can be restarted manually once below 75 °C. Nettop runs at a fixed speed.

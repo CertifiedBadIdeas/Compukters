@@ -536,6 +536,11 @@ class AssemblyScreen(
             } else {
                 Component.translatable("assembly.$MOD.$hint")
             }
+        if (power.contains(sx, sy) && menu.nominalFuel > 0) {
+            val cpu = CpuPower.forFuel(menu.nominalFuel)
+            val info = Component.translatable("assembly.$MOD.energy", menu.storedEnergy, PowerBuffer.CASE_CAPACITY, cpu.idle, cpu.peak)
+            message.append("\n").append(info)
+        }
         g.hint(message, x, y)
     }
 }

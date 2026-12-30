@@ -1,4 +1,8 @@
 {
+  "block.compukters.generator": "Твердотопливный генератор",
+  "block.compukters.generator.status": "%s/%s FE · Остаток топлива: %s FE · В очереди: %s",
+  "assembly.compukters.no_power": "Подайте питание FE",
+  "assembly.compukters.energy": "%s/%s FE · %s–%s FE/т",
   "block.compukters.drone_dock": "Док для дронов",
   "block.compukters.drone": "Дрон",
   "container.compukters.drone": "Груз",

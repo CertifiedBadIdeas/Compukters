@@ -95,6 +95,19 @@ object CompuktersServerConfig {
 
     fun peripheralAccessRadius(): Int = peripheralRadius.get()
 
+    private val generatorPower =
+        builder
+            .comment("Maximum FE generated and delivered per tick across all sides.")
+            .defineInRange("generator.power", 4, 1, 2000)
+    private val generatorEfficiency =
+        builder
+            .comment("Fuel yield in percent. At 100%, one furnace burn tick yields 4 FE.")
+            .defineInRange("generator.efficiency_percent", 100, 1, 10000)
+
+    fun generatorPower(): Int = generatorPower.get()
+
+    fun generatorYield(ticks: Int): Long = ticks.toLong() * 4 * generatorEfficiency.get() / 100
+
     val SPEC: ModConfigSpec = builder.build()
 
     @Volatile

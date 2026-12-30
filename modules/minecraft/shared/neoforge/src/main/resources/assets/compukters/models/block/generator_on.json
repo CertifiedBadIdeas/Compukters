@@ -1,0 +1,6 @@
+{
+  "parent": "compukters:block/generator",
+  "textures": {
+    "front": "minecraft:block/blast_furnace_front_on"
+  }
+}

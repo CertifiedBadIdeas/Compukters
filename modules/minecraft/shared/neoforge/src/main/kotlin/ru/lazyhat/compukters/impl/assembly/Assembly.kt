@@ -24,6 +24,7 @@ import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.Item
 import net.minecraft.world.level.block.entity.BlockEntityType
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.registries.RegisterEvent
 import ru.lazyhat.compukters.impl.compat.Identifier
 
@@ -32,14 +33,22 @@ internal fun assemblyId(path: String) = Identifier.fromNamespaceAndPath(MOD, pat
 object Assembly {
     lateinit var entityType: BlockEntityType<AssemblyEntity>
 
+    lateinit var generator: GeneratorBlock
+    lateinit var generatorType: BlockEntityType<GeneratorEntity>
+
+    fun powerCapabilities(event: RegisterCapabilitiesEvent) = registerPower(event)
+
     fun register(event: RegisterEvent) {
         event.register(Registries.BLOCK) { registry ->
+            generator = GeneratorBlock()
+            registry.register(assemblyId("generator"), generator)
             for (model in Chassis.entries) {
                 model.block = if (model == Chassis.DESKTOP) DesktopBlock() else AssemblyBlock(model)
                 registry.register(assemblyId(model.name.lowercase()), model.block)
             }
         }
         event.register(Registries.ITEM) { registry ->
+            registry.register(assemblyId("generator"), BlockItem(generator, assemblyItemProperties("generator", true)))
             for (model in Chassis.entries) {
                 registry.register(
                     assemblyId(model.name.lowercase()),
@@ -52,6 +61,8 @@ object Assembly {
             }
         }
         event.register(Registries.BLOCK_ENTITY_TYPE) { registry ->
+            generatorType = generatorEntityType()
+            registry.register(assemblyId("generator"), generatorType)
             entityType = assemblyType()
             registry.register(assemblyId("assembly"), entityType)
         }
