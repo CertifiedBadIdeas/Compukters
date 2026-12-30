@@ -47,7 +47,8 @@ so that a single press only counts once.
 
 1. Stop the counter with Ctrl+C. Move the display three blocks east of the
    Nettop, leaving two empty blocks in between.
-2. Hold right-click in the air with the configurator and select **Network binding**.
+2. Hold right-click in the air with the configurator. Point at **Network** and
+   release the button. The overlay should read **Configurator · Network binding**.
    Right-click the Nettop, then the display.
 3. Switch to **Names**, right-click the display and save the name `panel`.
 4. Run `counter panel`. The same program now calls `TextDisplay.named("panel")`.
