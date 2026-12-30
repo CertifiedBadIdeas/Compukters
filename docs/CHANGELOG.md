@@ -248,6 +248,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Click a project folder to expand or collapse it. Right-click a project entry to
   create a file or directory, rename, move or delete it. With the project tree
   focused, F2 selects the name for editing and Delete asks for confirmation.
+- The IDE no longer freezes Minecraft when a cursor movement replaces a pending
+  hover request while the editor is dismissing completion.
 - Type a complete object name followed by a dot, such as `Messages.`, to import it
   and see its members. The IDE offers a choice when several imports match.
 - Completion inside a `when` expression skips compiler-generated names and keeps

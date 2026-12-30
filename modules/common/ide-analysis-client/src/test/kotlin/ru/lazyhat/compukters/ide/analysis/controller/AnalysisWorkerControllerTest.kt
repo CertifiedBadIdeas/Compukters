@@ -60,6 +60,41 @@ import kotlin.test.assertTrue
 
 class AnalysisWorkerControllerTest {
     @Test
+    fun `displaced hover cannot block the editor while occurrences are dispatched`() =
+        withController(1) { controller, _, processes, workerIdentity, limits ->
+            val worker = processes.single()
+            val snapshot = open(controller, worker, workerIdentity, limits)
+            // Keep the worker busy so the occurrence request displaces the queued hover.
+            controller.query(snapshot, AnalysisQuery.ExpressionInfo(snapshot.identity, path(), 3))
+            assertIs<AnalysisQueryRequest>(worker.awaitWrite())
+            val scheduler = ManualAnalysisTaskScheduler()
+            DefaultAnalysisRequestCoordinator(controller, scheduler, 100, 0, 0).use { requests ->
+                requests.sourceChanged(snapshot, path())
+                val hover = requests.hoverInfo(path(), 3)
+                scheduler.advanceBy(0)
+                val callbackStarted = CountDownLatch(1)
+                val editorReleased = CountDownLatch(1)
+                val observed =
+                    hover.thenApply { result ->
+                        callbackStarted.countDown()
+                        check(editorReleased.await(10, TimeUnit.SECONDS))
+                        result
+                    }
+                requests.symbolOccurrences(path(), 4)
+                val dispatch = CompletableFuture.runAsync { scheduler.advanceBy(0) }
+                try {
+                    assertTrue(callbackStarted.await(5, TimeUnit.SECONDS))
+                    // The editor must be able to dismiss completion before the hover callback can enter it.
+                    dispatch.get(5, TimeUnit.SECONDS)
+                    requests.setDiagnosticsEnabled(false, path())
+                } finally {
+                    editorReleased.countDown()
+                }
+                assertEquals(AnalysisClientResult.Stale, observed.get(5, TimeUnit.SECONDS))
+            }
+        }
+
+    @Test
     fun `cancellation returns while the query pipe write is blocked`() =
         withController(1) { controller, _, processes, workerIdentity, limits ->
             val worker = processes.single()

@@ -170,7 +170,10 @@ class AnalysisWorkerController(
                 scheduler.dropQueuedExcept(snapshot.identity).map { it.value } +
                 enqueueLocked(Pending.Query(nextRequestId(), snapshot, query, workKind(query), future))
         }
-        stale.forEach(::completeStale)
+        // The submitting coordinator may still hold its monitor. Completing a displaced
+        // hover inline can enter the editor while the render thread waits for that monitor.
+        // Keep notification independent of both submission and the busy worker queue.
+        if (stale.isNotEmpty()) CompletableFuture.runAsync { stale.forEach(::completeStale) }
         return future
     }
 
