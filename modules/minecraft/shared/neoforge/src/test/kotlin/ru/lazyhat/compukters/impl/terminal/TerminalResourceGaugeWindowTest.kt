@@ -139,6 +139,20 @@ class TerminalResourceGaugeWindowTest {
     }
 
     @Test
+    fun `waiting for input reports idle only after an observed interval without work`() {
+        val window = TerminalResourceGaugeWindow()
+        val waiting = snapshot(state = ProgramRuntimeState.WaitingForInput, fixed = 32, granted = 768)
+        assertNull(window.accept(waiting).vmBudgetBasisPoints)
+        // The carrier omits sleeping shells from the clock until input arrives.
+        assertEquals(0, window.accept(waiting).vmBudgetBasisPoints)
+        val active = waiting.copy(dynamicGuestUnits = 384, grantedGuestUnits = 1536)
+        assertEquals(5_000, window.accept(active).vmBudgetBasisPoints)
+        assertEquals("CPU 0% | RAM 0% | DISK 0% | WAIT IN", TerminalResourceText.format(window.accept(active)))
+        assertNull(window.accept(active.copy(fixedGuestUnits = 33)).vmBudgetBasisPoints)
+        assertNull(window.accept(active.copy(grantedGuestUnits = null)).vmBudgetBasisPoints)
+    }
+
+    @Test
     fun `resets saturation and invalid intervals never publish a misleading budget`() {
         val window = TerminalResourceGaugeWindow()
         window.accept(snapshot(fixed = 10, granted = 20))

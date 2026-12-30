@@ -158,9 +158,7 @@ class NativeProgramRuntimeServiceIntegrationTest {
         service.use {
             endpoints.forEach { start(service, it, "redstone") }
             endpoints.forEachIndexed { index, endpoint ->
-                val reply = await(service, service.request(endpoint, ProgramRuntimeActorCommand::ResourceSnapshot))
-                val value = assertIs<ProgramRuntimeActorValue.ResourceSnapshotValue>(reply.value)
-                val snapshot = assertIs<ProgramResourceSnapshot.Available>(value.snapshot)
+                val snapshot = resources(service, endpoint)
                 assertEquals((256L shl index) * 1024, snapshot.heapCapacityBytes)
             }
             for (tick in 1L..21L) {
@@ -177,6 +175,8 @@ class NativeProgramRuntimeServiceIntegrationTest {
                 assertTrue(samples.first().charged > 0uL)
                 assertEquals(listOf(3840L, 5120L, 7680L, 15360L, 204800L)[index], samples.first().available)
                 assertEquals(ratings[index] * 10L, samples.last().available)
+                val budget = samples.sumOf { it.available } + ratings[index]
+                assertEquals(budget, resources(service, endpoint).grantedGuestUnits)
             }
         }
     }
@@ -298,12 +298,32 @@ class NativeProgramRuntimeServiceIntegrationTest {
     }
 
     @Test
+    fun `idle terminal retains a measurable CPU budget without a thermal sampler`() {
+        install()
+        val hardware = ComputerBootProfile(cpu = CpuProfile(768))
+        NativeProgramRuntimeService(config(), hardwareFor = { hardware }).use { service ->
+            val endpoint = endpoint(5)
+            start(service, endpoint, "terminal")
+            assertEquals(ProgramRuntimeState.WaitingForInput, frame(service, endpoint, 1).state)
+            val waiting = resources(service, endpoint)
+            assertEquals(768L, waiting.grantedGuestUnits)
+            assertTrue(waiting.fixedGuestUnits + waiting.dynamicGuestUnits > 0)
+            for (tick in 2L..11L) frame(service, endpoint, tick)
+            val idle = resources(service, endpoint)
+            assertEquals(11 * 768L, idle.grantedGuestUnits)
+            assertEquals(waiting.fixedGuestUnits, idle.fixedGuestUnits)
+            assertEquals(waiting.dynamicGuestUnits, idle.dynamicGuestUnits)
+        }
+    }
+
+    @Test
     fun `terminal input wakes a waiting native computer without a second authority for credit`() {
         install()
         NativeProgramRuntimeService(config(), safeInstructionCapacity = 512).use { service ->
             val endpoint = endpoint(5)
             start(service, endpoint, "terminal")
             assertEquals(ProgramRuntimeState.WaitingForInput, frame(service, endpoint, 1).state)
+            assertEquals(null, resources(service, endpoint).grantedGuestUnits)
             val input =
                 await(service, service.request(endpoint) { ProgramRuntimeActorCommand.SubmitCanonicalLine(it, "hello".toCharArray()) })
             assertEquals(ProgramRuntimeActorValue.Accepted(true), input.value)
@@ -412,6 +432,15 @@ class NativeProgramRuntimeServiceIntegrationTest {
         val result = await(service, service.request(endpoint) { ProgramRuntimeActorCommand.Start(it, bytes) })
         assertEquals(ProgramStartResult.Started, assertIs<ProgramRuntimeActorValue.Start>(result.value).result)
         return lease
+    }
+
+    private fun resources(
+        service: NativeProgramRuntimeService,
+        endpoint: VmActorEndpoint,
+    ): ProgramResourceSnapshot.Available {
+        val reply = await(service, service.request(endpoint, ProgramRuntimeActorCommand::ResourceSnapshot))
+        val value = assertIs<ProgramRuntimeActorValue.ResourceSnapshotValue>(reply.value)
+        return assertIs<ProgramResourceSnapshot.Available>(value.snapshot)
     }
 
     private fun frame(

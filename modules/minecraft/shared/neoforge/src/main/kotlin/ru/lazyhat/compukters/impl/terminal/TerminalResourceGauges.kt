@@ -174,7 +174,14 @@ internal class TerminalResourceGaugeWindow {
         val previousGranted = previous.grantedGuestUnits ?: return ResourceInterval(null, maintenance)
         val currentGranted = current.grantedGuestUnits ?: return ResourceInterval(null, maintenance)
         val granted = differenceOrNull(currentGranted, previousGranted) ?: return null
-        if (granted == 0L || consumed > granted) return ResourceInterval(null, maintenance)
+        if (granted == 0L) {
+            // Sleeping shells can be omitted from the fleet clock for the entire interval.
+            val idle =
+                consumed == 0L && previous.state == ProgramRuntimeState.WaitingForInput &&
+                    current.state == ProgramRuntimeState.WaitingForInput
+            return ResourceInterval(if (idle) 0 else null, maintenance)
+        }
+        if (consumed > granted) return ResourceInterval(null, maintenance)
         return ResourceInterval(ratioBasisPoints(consumed, granted), maintenance)
     }
 

@@ -31,6 +31,7 @@ import ru.lazyhat.compukters.impl.assembly.Kind
 import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.assembly.Socket
 import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
+import ru.lazyhat.compukters.impl.terminal.TerminalResourceGaugeWindow
 import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -131,13 +132,17 @@ internal object AssemblyGameTestScenario {
             }
         }
 
-        fun checkStorage() {
+        fun checkResources(observe: (ProgramResourceSnapshot.Available) -> Unit = {}) {
             var pending: CompletableFuture<ProgramResourceSnapshot?>? = null
             sequence.thenWaitUntil {
                 if (pending == null) pending = current.resourceSnapshotAsync()
                 val resources = ComputerGameTestFixtures.awaitObservation(helper, pending!!) { pending = null }
                 check(resources is ProgramResourceSnapshot.Available)
+                check(checkNotNull(resources.grantedGuestUnits) > 0) { "Missing CPU budget: $resources" }
+                val installed = if (current === desktop) 512L else 256L
+                check(resources.heapCapacityBytes == installed * 1024) { "Unexpected shared RAM: $resources" }
                 check(resources.filesystemLogicalCapacityBytes == 8L * 1024 * 1024) { "Unexpected root quota: $resources" }
+                observe(resources)
             }
         }
 
@@ -194,13 +199,18 @@ internal object AssemblyGameTestScenario {
             check(!menu.clickMenuButton(player, AssemblyMenu.INSTALL))
         }
         awaitText()
-        checkStorage()
+        val gauges = TerminalResourceGaugeWindow()
+        checkResources { gauges.accept(it) }
         edit("portable.txt")
+        checkResources {
+            val load = gauges.accept(it).vmBudgetBasisPoints
+            check(load != null && load > 0) { "Missing Nettop CPU load after launching edit: $it" }
+        }
         input { current.submitTerminalTextAsync("portable-root") }
         awaitText("portable-root")
         save()
         move(desktop)
-        checkStorage()
+        checkResources()
         command("ifconfig", "eth4 DOWN")
         awaitText()
         edit("portable.txt")
@@ -224,7 +234,7 @@ internal object AssemblyGameTestScenario {
         awaitText("unsaved-second")
         save()
         move(compact)
-        checkStorage()
+        checkResources()
         command("ifconfig", "wlan0 DOWN")
         awaitText()
         edit("portable.txt")

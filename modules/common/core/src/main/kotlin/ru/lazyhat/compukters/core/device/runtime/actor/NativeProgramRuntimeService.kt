@@ -9,6 +9,7 @@ import ru.lazyhat.compukters.api.addon.ProgramAddonAction
 import ru.lazyhat.compukters.api.addon.ProgramAddonHost
 import ru.lazyhat.compukters.core.device.runtime.compiler.CompilerCompletionRouter
 import ru.lazyhat.compukters.core.device.runtime.program.BootStorage
+import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramTickBudget
@@ -277,7 +278,7 @@ class NativeProgramRuntimeService(
         val cpu = bootCpu(hardware.cpu)
         val host = ProgramRuntimeHost(tickBudget, hardware.ram)
         val lease = runtime.attach(endpoint, host) ?: return null.also { host.close() }
-        registered[endpoint] = Registration(lease, cpu)
+        registered[endpoint] = Registration(lease, cpu, hardware.ram)
         return lease
     }
 
@@ -317,7 +318,7 @@ class NativeProgramRuntimeService(
                 val digest = MessageDigest.getInstance("SHA-256").digest(endpoint.computerId.toByteArray())
                 ByteBuffer.wrap(digest).long
             }
-        registered[endpoint] = Registration(lease, cpu, cable, address, hardware.interfaceMask)
+        registered[endpoint] = Registration(lease, cpu, hardware.ram, cable, address, hardware.interfaceMask)
         return lease
     }
 
@@ -327,9 +328,14 @@ class NativeProgramRuntimeService(
     ): CompletableFuture<ProgramRuntimeActorReply> {
         checkOwner()
         var input = false
+        var granted: Long? = null
         val future =
             runtime.request(endpoint) { id ->
                 command(id).also {
+                    // Capture at submission. Later clock publications can precede delivery of this reply.
+                    if (it is ProgramRuntimeActorCommand.ResourceSnapshot && safeInstructionCapacity == null) {
+                        granted = registered[endpoint]?.grantedFuel
+                    }
                     input = it is ProgramRuntimeActorCommand.SendTerminalKey || it is ProgramRuntimeActorCommand.SendTerminalText
                 }
             }
@@ -340,9 +346,22 @@ class NativeProgramRuntimeService(
                 if (input) rejectedInputs = add(rejectedInputs, 1)
                 throw CompletionException(failure)
             }
-            registered[endpoint]?.state = reply.state
+            val registration = registered[endpoint]
+            registration?.state = reply.state
             if (input && (reply.value as? ProgramRuntimeActorValue.Accepted)?.accepted == false) rejectedInputs = add(rejectedInputs, 1)
-            reply
+            val snapshot = (reply.value as? ProgramRuntimeActorValue.ResourceSnapshotValue)?.snapshot
+            if (registration != null && snapshot is ProgramResourceSnapshot.Available) {
+                val measured =
+                    snapshot.copy(
+                        grantedGuestUnits = granted,
+                        countersSaturated = snapshot.countersSaturated || granted == Long.MAX_VALUE,
+                        // Native snapshots sum process heap ceilings, but all heaps share this RAM.
+                        heapCapacityBytes = registration.ram.bytes.toLong(),
+                    )
+                reply.copy(value = ProgramRuntimeActorValue.ResourceSnapshotValue(measured))
+            } else {
+                reply
+            }
         }
     }
 
@@ -594,6 +613,8 @@ class NativeProgramRuntimeService(
         reserved = minOf(requested, capacity)
         throttled = minOf(demand.toLong(), requested - reserved).toInt()
         for (frame in members) {
+            // Only a successful publication installs credit. Retries reuse the frozen grant.
+            frame.registration.grantedFuel = add(frame.registration.grantedFuel, frame.fuel.toLong())
             if (frame.tick != latestTick) runtime.markClockPublished(frame.machine, latestTick)
             if (frame.gated) {
                 frame.tick = latestTick
@@ -676,6 +697,7 @@ class NativeProgramRuntimeService(
     private fun actorClosing(endpoint: VmActorEndpoint) {
         registered[endpoint]?.let { registration ->
             registration.cpu?.detach()
+            registration.grantedFuel = 0
             if (registration.cable != null) {
                 registration.wires.forEach { it?.indicator?.invoke(0) }
                 networkDirty = true
@@ -820,6 +842,7 @@ class NativeProgramRuntimeService(
     private class Registration(
         val lease: ProgramRuntimeActorLease,
         val cpu: FleetCpu?,
+        val ram: VmGuestRam,
         val cable: WiredNetworkHost? = null,
         private val address: Long = 0,
         mask: Int = FleetInterfaces.CLASSIC,
@@ -840,6 +863,7 @@ class NativeProgramRuntimeService(
                     else -> index.toLong() shl 48
                 }
 
+        var grantedFuel = 0L
         var trunkRevision = Long.MIN_VALUE
         var networkRevision = Long.MIN_VALUE
         var networkMachine: Long? = null
