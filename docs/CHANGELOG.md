@@ -13,6 +13,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Recompiled Guest programs use less CPU fuel when iterating over a `String` with a standard `for` loop.
 - Use `net status eth0` and `net static eth0 IP/PREFIX` for network configuration.
   Move scripts that used `netd` commands to `net`. The background service still runs
   as `netd` and reads the same settings. The remote console runs as `/bin/remote`.

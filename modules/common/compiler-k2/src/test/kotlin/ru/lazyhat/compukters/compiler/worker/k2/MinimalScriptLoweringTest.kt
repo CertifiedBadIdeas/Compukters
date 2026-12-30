@@ -1008,6 +1008,26 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
+    fun `direct String loops read UTF16 units without an iterator`() =
+        withAdapter { adapter ->
+            val source =
+                """
+                fun sum(s: String): Int {
+                    var total = 0
+                    for (c in s) total += c.code
+                    return total
+                }
+                fun main() { check(sum("abc") == 294) }
+                """.trimIndent()
+            val result = adapter.compile(request(source))
+            val artifact = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
+            val application = ArtifactReader.read(artifact).modules.single { it.kind == ModuleKind.APPLICATION }
+            val instructions = application.blocks.flatMap(Block::instructions)
+            assertTrue(instructions.any { it is Instruction.StringLength })
+            assertTrue(instructions.any { it is Instruction.StringGet })
+        }
+
+    @Test
     fun `text stdlib preserves UTF16 cleanup search extraction and transformations`() =
         withAdapter { adapter ->
             val source =
@@ -1184,6 +1204,44 @@ class MinimalScriptLoweringTest {
                     try { iterator.next() } catch (failure: NoSuchElementException) { exhausted = true }
                     require(exhausted)
                 }
+                fun source(count: IntArray): kotlin.String {
+                    count[0]++
+                    return "abc"
+                }
+                fun firstUnit(text: kotlin.String): Char {
+                    for (c in text) return c
+                    return '?'
+                }
+                fun checkStringLoops() {
+                    require(firstUnit("abc") == 'a' && firstUnit("") == '?')
+                    custom.checkIterator()
+                    val count = intArrayOf(0)
+                    var visits = 0
+                    for (c in source(count)) {
+                        try {
+                            if (c == 'a') continue
+                            if (c == 'c') break
+                            require(c == 'b')
+                        } finally {
+                            visits++
+                        }
+                    }
+                    require(count[0] == 1 && visits == 3)
+                    var text = "abc"
+                    var sum = 0
+                    for (c in text) {
+                        text = ""
+                        for (d in "xy") sum += c.code
+                    }
+                    for (c in text) sum++
+                    require(sum == 588)
+                    val sequence: CharSequence = "abc"
+                    for (c in sequence) sum -= c.code
+                    require(sum == 294)
+                    var length = 0
+                    for (c in "ab".repeat(256)) length++
+                    require(length == 512)
+                }
                 fun checkSizing() {
                     require("abc".take(2) == "ab" && "abc".drop(2) == "c")
                     require("abc".takeLast(2) == "bc" && "abc".dropLast(2) == "a")
@@ -1238,6 +1296,7 @@ class MinimalScriptLoweringTest {
                 }
                 fun main() {
                     checkCharSequences()
+                    checkStringLoops()
                     checkBuilding()
                     checkSizing()
                     checkNumbers()
@@ -1318,21 +1377,28 @@ class MinimalScriptLoweringTest {
                     println("text stdlib ok")
                 }
                 """.trimIndent()
-            val result =
-                adapter.compile(
-                    request(
-                        "project/RootString.kt" to "class String(val value: kotlin.String)",
-                        "project/main.kt" to source,
-                    ),
+            val customIterator =
+                """
+                package custom
+                operator fun kotlin.String.iterator(): kotlin.collections.CharIterator {
+                    val replacement: CharSequence = "x"
+                    return replacement.iterator()
+                }
+                fun checkIterator() {
+                    var sum = 0
+                    for (c in "abc") sum += c.code
+                    require(sum == 'x'.code)
+                }
+                """.trimIndent()
+            val sources =
+                request(
+                    "project/RootString.kt" to "class String(val value: kotlin.String)",
+                    "project/StringIterator.kt" to customIterator,
+                    "project/main.kt" to source,
                 )
+            val result = adapter.compile(sources)
             val bytes = assertNotNull(result.artifact, result.diagnostics.joinToString()).toByteArray()
-            val repeated =
-                adapter.compile(
-                    request(
-                        "project/RootString.kt" to "class String(val value: kotlin.String)",
-                        "project/main.kt" to source,
-                    ),
-                )
+            val repeated = adapter.compile(sources)
             assertContentEquals(bytes, assertNotNull(repeated.artifact, repeated.diagnostics.joinToString()).toByteArray())
             val parsed = ArtifactReader.read(bytes)
             assertEquals(AbiVersion(1u, 18u), parsed.minimumRuntimeAbi)

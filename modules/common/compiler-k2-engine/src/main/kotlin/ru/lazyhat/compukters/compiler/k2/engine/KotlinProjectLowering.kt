@@ -86,6 +86,7 @@ import org.jetbrains.kotlin.ir.types.IrSimpleType
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.IrTypeProjection
 import org.jetbrains.kotlin.ir.types.IrTypeSubstitutor
+import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
 import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.types.isUnit
@@ -9866,29 +9867,61 @@ private class FunctionCompiler(
     private fun compileForLoop(block: IrBlock) {
         val iterator = block.statements.firstOrNull() as? IrVariable
         val iteratorCall = iterator?.initializer as? IrCall
-        if (iteratorCall?.targetFqName() == "kotlin.Array.iterator" ||
-            GuestPrimitive.entries.any { iteratorCall?.targetFqName() == "${it.arrayName}.iterator" }
-        ) {
-            compileArrayForLoop(block)
-        } else if (iteratorCall?.targetFqName() in
-            setOf("kotlin.collections.Iterable.iterator", "kotlin.collections.List.iterator")
-        ) {
-            block.statements.forEach(::compileStatement)
-        } else if (intForLoopPlan(block) != null) {
+        val target = iteratorCall?.targetFqName()
+        if (target == "kotlin.Array.iterator" || GuestPrimitive.entries.any { target == "${it.arrayName}.iterator" }) {
+            val plan = arrayForLoopPlan(block) ?: throw UnsupportedKotlinIr(block, "unsupported canonical array for-loop shape")
+            compileIndexedForLoop(block, plan)
+            return
+        }
+        if (target == "kotlin.text.iterator") {
+            stringForLoopPlan(block, iterator, iteratorCall)?.let {
+                compileIndexedForLoop(block, it)
+                return
+            }
+        }
+        if (intForLoopPlan(block) != null) {
             compileIntForLoop(block)
         } else {
             block.statements.forEach(::compileStatement)
         }
     }
 
-    private fun compileArrayForLoop(block: IrBlock) {
-        val plan =
-            arrayForLoopPlan(block) ?: throw UnsupportedKotlinIr(block, "unsupported canonical array for-loop shape")
-        val source = compileExpression(plan.array)
-        val array = allocate(valueType(plan.array.type, plan.array))
-        emit(Instruction.Move(array, source))
+    @OptIn(UnsafeDuringIrConstructionAPI::class)
+    private fun stringForLoopPlan(
+        block: IrBlock,
+        iterator: IrVariable,
+        call: IrCall,
+    ): IndexedForLoopPlan? {
+        if (block.statements.size != 2 || iterator.origin.toString() != "FOR_LOOP_ITERATOR") return null
+        val text = call.arguments.filterNotNull().singleOrNull() ?: return null
+        // Only String has immutable length and contents. A CharSequence may change between calls.
+        if (text.type != kotlinStringType) return null
+        val target = call.symbol.owner
+        val owner = target.parent
+        if (owner is IrFile) {
+            if (session.trustedPlatformModule(owner.fileEntry.name) != PlatformModuleId("stdlib", "core")) return null
+        } else if (!isLinkedPlatformFunction(target, session)) {
+            return null
+        }
+        val receiver = target.parameters.singleOrNull() ?: return null
+        if (receiver.kind != IrParameterKind.ExtensionReceiver) return null
+        val receiverClass = receiver.type.classOrNull?.owner ?: return null
+        if (receiverClass.fqNameWhenAvailable?.asString() != RuntimeImports.charSequence.name) return null
+        val canonical = canonicalForLoopBody(block, iterator, charType, "CharIterator") ?: return null
+        return IndexedForLoopPlan(canonical, text)
+    }
+
+    private fun compileIndexedForLoop(
+        block: IrBlock,
+        plan: IndexedForLoopPlan,
+    ) {
+        // Snapshot the receiver before the body can reassign its source variable.
+        val text = plan.source.type == kotlinStringType
+        val source = compileExpression(plan.source)
+        val receiver = allocate(valueType(plan.source.type, plan.source))
+        emit(Instruction.Move(receiver, source))
         val length = allocate(ValueType.I32)
-        emit(Instruction.ArrayLength(length, array))
+        emit(if (text) Instruction.StringLength(length, receiver) else Instruction.ArrayLength(length, receiver))
         val index = allocate(ValueType.I32)
         emit(Instruction.Move(index, emitI32Constant(0, block)))
 
@@ -9902,10 +9935,12 @@ private class FunctionCompiler(
         currentBlock = body
         val loopVariable = plan.canonical.loopVariable
         val loopValue =
-            if (GuestPrimitive.array(resolvedType(plan.array.type)) != null) {
-                allocate(valueType(loopVariable.type, loopVariable)).also { emit(Instruction.ArrayLoad(it, array, index)) }
+            if (text) {
+                allocate(ValueType.Char).also { emit(Instruction.StringGet(it, receiver, index)) }
+            } else if (GuestPrimitive.array(resolvedType(plan.source.type)) != null) {
+                allocate(valueType(loopVariable.type, loopVariable)).also { emit(Instruction.ArrayLoad(it, receiver, index)) }
             } else {
-                compileGuestArrayLoad(array, index, loopVariable.type, loopVariable)
+                compileGuestArrayLoad(receiver, index, loopVariable.type, loopVariable)
             }
         values[loopVariable.symbol] = loopValue
         val context = LoopContext(plan.canonical.loop, continueTarget = null, placeholderTarget = body, finallyDepth = finallyContexts.size)
@@ -10065,7 +10100,7 @@ private class FunctionCompiler(
     }
 
     @OptIn(UnsafeDuringIrConstructionAPI::class)
-    private fun arrayForLoopPlan(block: IrBlock): ArrayForLoopPlan? {
+    private fun arrayForLoopPlan(block: IrBlock): IndexedForLoopPlan? {
         if (block.statements.size != 2) return null
         val iterator = block.statements[0] as? IrVariable ?: return null
         if (iterator.origin.toString() != "FOR_LOOP_ITERATOR") return null
@@ -10084,7 +10119,7 @@ private class FunctionCompiler(
         val loopVariable = loopBody.statements.firstOrNull() as? IrVariable ?: return null
         if (primitive != null && GuestPrimitive.scalar(resolvedType(loopVariable.type)) != primitive) return null
         val canonical = canonicalForLoopBody(block, iterator, loopVariable.type, iteratorName) ?: return null
-        return ArrayForLoopPlan(canonical, array)
+        return IndexedForLoopPlan(canonical, array)
     }
 
     @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -10931,9 +10966,9 @@ private class FunctionCompiler(
         val body: IrExpression,
     )
 
-    private data class ArrayForLoopPlan(
+    private data class IndexedForLoopPlan(
         val canonical: CanonicalForLoopBody,
-        val array: IrExpression,
+        val source: IrExpression,
     )
 }
 
