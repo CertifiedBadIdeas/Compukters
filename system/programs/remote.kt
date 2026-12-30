@@ -130,7 +130,8 @@ private fun runLine(line: String): String {
     val pid = when (cmd) {
         "ps", "pwd", "ls", "cat", "stat", "echo", "mkdir", "rm", "mv", "help" ->
             Process.spawn(Path("/bin/shell"), args)
-        "net", "ping", "ifconfig", "route" -> Process.spawn(Path("/bin/netd"), args)
+        "net" -> Process.spawn(Path("/bin/net"), args.copyOfRange(1, args.size))
+        "ping", "ifconfig", "route" -> Process.spawn(Path("/bin/net"), args)
         "remote", "shell", "edit", "clear" -> throw IOException("Interactive command unavailable")
         else -> {
             val file = path(cmd)
@@ -427,14 +428,26 @@ private class Client(private val socket: Socket, private val address: Int) {
     }
 }
 
-internal fun remote(args: Array<String>) {
-    if (args.size !in 2..3) {
+fun main(args: Array<String>) {
+    try {
+        remote(args)
+    } catch (failure: IllegalArgumentException) {
+        println("invalid settings or arguments")
+        Process.exit(1)
+    } catch (failure: Exception) {
+        println(failure.message ?: "Network unavailable")
+        Process.exit(1)
+    }
+}
+
+private fun remote(args: Array<String>) {
+    if (args.size !in 1..2) {
         println("remote serve [IFACE] | remote HOST [IFACE]")
         return
     }
-    val nic = if (args.size == 3) interfaceNumber(args[2]) else Network.defaultInterface()
+    val nic = if (args.size == 2) interfaceNumber(args[1]) else Network.defaultInterface()
     val sockets = Sockets()
-    val target = args[1]
+    val target = args[0]
     val server = target == "serve"
     val address = if (server) 0 else if (target.indexOf('.') >= 0) ip(target)
         else MessageClient(sockets, nic).resolveHost(target)

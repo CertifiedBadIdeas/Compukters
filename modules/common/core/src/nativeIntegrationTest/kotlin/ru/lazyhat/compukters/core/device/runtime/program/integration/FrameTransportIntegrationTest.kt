@@ -492,6 +492,7 @@ class FrameTransportIntegrationTest {
                     "/bin/client" to root.resolve("netd-client.cpkt").readBytes(),
                     "/bin/contender" to root.resolve("netd-contender.cpkt").readBytes(),
                     "/bin/netd" to daemon,
+                    "/bin/net" to Path.of(requireNotNull(System.getProperty("compukters.netRuntime.artifact"))).readBytes(),
                     "/bin/turn" to root.resolve("netd-turn.cpkt").readBytes(),
                 ),
             )

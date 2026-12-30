@@ -35,7 +35,9 @@ class SystemDistributionImageTest {
         val vmbench = byteArrayOf(13, 14)
         val cmatrix = byteArrayOf(15, 16)
         val netd = byteArrayOf(17, 18)
-        val first = SystemDistributionImage.encodePrograms(boot, shell, kotlinc, edit, vmbench, cmatrix, netd)
+        val net = byteArrayOf(19, 20)
+        val remote = byteArrayOf(21, 22)
+        val first = SystemDistributionImage.encodePrograms(boot, shell, kotlinc, edit, vmbench, cmatrix, netd, net, remote)
         boot.fill(0)
         shell.fill(0)
         kotlinc.fill(0)
@@ -43,6 +45,8 @@ class SystemDistributionImageTest {
         vmbench.fill(0)
         cmatrix.fill(0)
         netd.fill(0)
+        net.fill(0)
+        remote.fill(0)
         val second =
             SystemDistributionImage.encodePrograms(
                 byteArrayOf(9, 8),
@@ -52,6 +56,8 @@ class SystemDistributionImageTest {
                 byteArrayOf(13, 14),
                 byteArrayOf(15, 16),
                 byteArrayOf(17, 18),
+                byteArrayOf(19, 20),
+                byteArrayOf(21, 22),
             )
         assertContentEquals(first, second)
 
@@ -61,11 +67,13 @@ class SystemDistributionImageTest {
         assertContentEquals("CPKTSYS\u0000".encodeToByteArray(), ByteArray(8).also(buffer::get))
         assertEquals(1, buffer.short.toInt())
         assertEquals(0, buffer.short.toInt())
-        assertEquals(12, buffer.int)
+        assertEquals(14, buffer.int)
         assertEntry(buffer, "/bin/cmatrix", byteArrayOf(15, 16))
         assertEntry(buffer, "/bin/edit", byteArrayOf(10, 11, 12))
         assertEntry(buffer, "/bin/kotlinc", byteArrayOf(5, 6, 7))
+        assertEntry(buffer, "/bin/net", byteArrayOf(19, 20))
         assertEntry(buffer, "/bin/netd", byteArrayOf(17, 18))
+        assertEntry(buffer, "/bin/remote", byteArrayOf(21, 22))
         assertEntry(buffer, "/bin/shell", byteArrayOf(1, 2, 3, 4))
         assertEntry(buffer, "/bin/vmbench", byteArrayOf(13, 14))
         assertEntry(buffer, "/boot/init", byteArrayOf(9, 8))

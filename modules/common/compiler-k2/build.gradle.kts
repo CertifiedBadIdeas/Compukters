@@ -364,7 +364,6 @@ val constructorDefaultsConformanceArtifact = layout.buildDirectory.file("generat
 val adaptedConstructorsConformanceArtifact = layout.buildDirectory.file("generated/conformance/kotlin-adapted-constructors.cpkt")
 val mutableFieldsConformanceArtifact = layout.buildDirectory.file("generated/conformance/kotlin-mutable-fields.cpkt")
 val functionValuesConformanceArtifact = layout.buildDirectory.file("generated/conformance/kotlin-function-values.cpkt")
-val netdArtifact = layout.buildDirectory.file("generated/system/netd.cpkt")
 val bootArtifact = layout.buildDirectory.file("generated/system/boot.cpkt")
 val shellArtifact = layout.buildDirectory.file("generated/system/shell.cpkt")
 val kotlincArtifact = layout.buildDirectory.file("generated/system/kotlinc.cpkt")
@@ -1637,22 +1636,26 @@ val generateShellArtifact = tasks.register<Test>("generateShellArtifact") {
 }
 
 val generateNetdArtifact = tasks.register<Test>("generateNetdArtifact") {
-    description = "Compiles the checked-in Guest Kotlin netd program into a deterministic Compukter Artifact."
+    description = "Compiles the checked-in Guest Kotlin network daemon, CLI and remote console into separate artifacts."
     group = "build"
     dependsOn(tasks.jar)
     useJUnitPlatform()
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
-    filter.includeTestsMatching("*checked in netd compiles deterministically*")
-    inputs.file(rootProject.file("system/programs/netd.kt"))
-    inputs.file(rootProject.file("system/programs/remote.kt"))
+    filter.includeTestsMatching("*checked in network programs compile deterministically*")
+    inputs.file(rootProject.file("system/programs/NetworkAddress.kt"))
+    inputs.file(rootProject.file("system/programs/NetworkSettings.kt"))
+    listOf("netd", "net", "remote").forEach { name ->
+        inputs.file(rootProject.file("system/programs/$name.kt"))
+        val artifact = layout.buildDirectory.file("generated/system/$name.cpkt")
+        outputs.file(artifact)
+        systemProperty("compukters.$name.artifact", artifact.get().asFile.absolutePath)
+    }
     inputs.file(rootProject.file("system/programs/shell/Completion.kt"))
     inputs.file(rootProject.file("system/programs/shell/ShellEditor.kt"))
     inputs.file(rootProject.file("system/programs/shell/Lexer.kt"))
     inputs.file(workerJar)
-    outputs.file(netdArtifact)
     systemProperty("compukters.worker.jar", workerJar.get().asFile.absolutePath)
-    systemProperty("compukters.netd.artifact", netdArtifact.get().asFile.absolutePath)
 }
 
 val generateBootArtifact = tasks.register<Test>("generateBootArtifact") {

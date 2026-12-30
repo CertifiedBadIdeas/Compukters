@@ -91,6 +91,7 @@ private class Matches(val prefix: String, val width: Int) {
                 while (true) {
                     val child = reader.read() ?: break
                     val name = child.name ?: continue
+                    if (commands && path == "/bin" && base.isEmpty() && name == "netd") continue
                     if (!name.startsWith(leaf) || (name.startsWith(".") && !leaf.startsWith("."))) continue
                     val info = FileSystem.statOrNull(child) ?: continue
                     if (info.kind == FileKind.DIRECTORY) {
@@ -131,20 +132,20 @@ private fun candidates(m: Matches, args: Array<String>, remote: Boolean) {
         return
     }
     when (command) {
-        "help" -> if (n == 1) m.options(shellBuiltins() + " cmatrix edit kotlinc netd vmbench")
+        "help" -> if (n == 1) m.options(shellBuiltins() + " cmatrix edit kotlinc vmbench")
         "net" -> {
-            if (n == 1) m.options("discover info name probe radio")
+            if (n == 1) m.options("auto dhcp discover info lookup name off probe radio static stats status")
             else if (n == 2 && args[1] == "radio") m.options("off on wlan0 wlan1 wlan2 wlan3")
             else if (n == 3 && args[1] == "radio" && args[2].startsWith("wlan")) m.options("off on")
             else if (n == 2 && args[1] == "discover") m.options(interfaces)
-            else if (args[1] == "probe") {
+            else if (args[1] == "probe" || args[1] == "stats") {
                 if (n == 2) m.options("--watch -w " + interfaces)
                 else if (n == 3 && args[2].startsWith("-")) m.options(interfaces)
+            } else if (n == 2) {
+                when (args[1]) {
+                    "auto", "dhcp", "lookup", "off", "static", "status" -> m.options(interfaces)
+                }
             }
-        }
-        "netd" -> {
-            if (n == 1) m.options("auto dhcp lookup off static status")
-            if (n == 2) m.options(interfaces)
         }
         "ping" -> {
             if (n == 1) m.options("--watch -w " + interfaces)

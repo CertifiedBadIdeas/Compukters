@@ -23,6 +23,10 @@ internal object SystemProgramImage {
 
     fun netd(): ByteArray = load("/system/programs/netd", "netd")
 
+    fun net(): ByteArray = load("/system/programs/net", "net")
+
+    fun remote(): ByteArray = load("/system/programs/remote", "remote")
+
     fun shell(): ByteArray = load(SHELL_RESOURCE, "shell")
 
     fun kotlinc(): ByteArray = load(KOTLINC_RESOURCE, "kotlinc")

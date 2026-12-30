@@ -65,9 +65,11 @@ private fun dispatchWords(words: Array<String>) {
         "service" -> service(words)
 
         "remote", "net", "ping", "ifconfig", "route" -> {
-            val result = Process.run(Path("/bin/netd"), words)
+            val path = if (command == "remote") "/bin/remote" else "/bin/net"
+            val args = if (command == "net" || command == "remote") words.copyOfRange(1, words.size) else words
+            val result = Process.run(Path(path), args)
             if (result is ProcessResult.Failed) {
-                Stderr.write(shellProcessDiagnostic(result, "/bin/netd") + "\n")
+                Stderr.write(shellProcessDiagnostic(result, path) + "\n")
             }
         }
 
@@ -161,7 +163,7 @@ private fun writeHelp(words: Array<String>) {
     if (words.size == 1) {
         println("help echo clear pwd ls stat cat mkdir mv rm")
         println("kotlinc edit vmbench cmatrix")
-        println("service ps net ping netd ifconfig route remote")
+        println("service ps net ping ifconfig route remote")
         println("help <command> for usage")
         println("Relative paths start at /home; quote spaces.")
         println("Tab: complete, twice: list matches")
@@ -185,12 +187,11 @@ private fun commandUsage(command: String): String =
     when (command) {
         "help" -> "help [command]"
         "ps" -> "ps"
-        "net" -> "net info | net name [NAME] | net discover [ethN|wlanN]\nnet radio [wlanN] [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP\nnet stats [-w|--watch] [IFACE]"
+        "net" -> "net info | net name [NAME] | net discover [ethN|wlanN]\nnet radio [wlanN] [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP\nnet stats [-w|--watch] [IFACE]\nnet status|auto|dhcp|off ethN|wlanN\nnet static ethN IP/PREFIX [GATEWAY [DNS]]\nnet lookup ethN NAME"
         "ifconfig" -> "ifconfig [ethN|wlanN]"
         "route" -> "route [ethN|wlanN]"
         "ping" -> "ping [-w|--watch] [IFACE] HOST|IP (Ctrl+C stops watch)"
         "remote" -> "remote serve [IFACE] | remote HOST [IFACE]\nTrusted networks only. Session: get put exit"
-        "netd" -> "netd status|auto|dhcp|off ethN|wlanN\nnetd static ethN IP/PREFIX [GATEWAY [DNS]]\nnetd lookup ethN NAME"
         "service" -> "service list | add NAME /path | start|stop|restart|status|logs NAME | enable|disable [--now] NAME"
         "echo" -> "echo [words...]"
         "clear" -> "clear"

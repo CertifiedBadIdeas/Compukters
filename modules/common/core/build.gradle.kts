@@ -72,6 +72,10 @@ val cmatrixRuntimeArtifact =
     project(":compiler-k2").layout.buildDirectory.file("generated/system/cmatrix.cpkt")
 val netdRuntimeArtifact =
     project(":compiler-k2").layout.buildDirectory.file("generated/system/netd.cpkt")
+val netRuntimeArtifact =
+    project(":compiler-k2").layout.buildDirectory.file("generated/system/net.cpkt")
+val remoteRuntimeArtifact =
+    project(":compiler-k2").layout.buildDirectory.file("generated/system/remote.cpkt")
 val editRuntimeArtifact =
     project(":compiler-k2").layout.buildDirectory.file("generated/system/edit.cpkt")
 val vmbenchAgentRuntimeArtifact =
@@ -135,6 +139,8 @@ val programRuntimeIntegrationTest =
         inputs.file(editRuntimeArtifact)
         inputs.file(cmatrixRuntimeArtifact)
         inputs.file(netdRuntimeArtifact)
+        inputs.file(netRuntimeArtifact)
+        inputs.file(remoteRuntimeArtifact)
         inputs.file(filesystemRuntimeArtifact)
         inputs.file(compilationRuntimeArtifact)
         inputs.file(lexicalPathRuntimeArtifact)
@@ -154,6 +160,8 @@ val programRuntimeIntegrationTest =
         systemProperty("compukters.editRuntime.artifact", editRuntimeArtifact.get().asFile.absolutePath)
         systemProperty("compukters.cmatrixRuntime.artifact", cmatrixRuntimeArtifact.get().asFile.absolutePath)
         systemProperty("compukters.netdRuntime.artifact", netdRuntimeArtifact.get().asFile.absolutePath)
+        systemProperty("compukters.netRuntime.artifact", netRuntimeArtifact.get().asFile.absolutePath)
+        systemProperty("compukters.remoteRuntime.artifact", remoteRuntimeArtifact.get().asFile.absolutePath)
         systemProperty("compukters.vmbenchAgentRuntime.artifact", vmbenchAgentRuntimeArtifact.get().asFile.absolutePath)
         systemProperty("compukters.compilerWorker.payload", compilerWorkerPayload.get().asFile.absolutePath)
         systemProperty("compukters.compilerWorker.manifest", compilerWorkerManifest.get().asFile.absolutePath)

@@ -12705,23 +12705,24 @@ class MinimalScriptLoweringTest {
         }
 
     @Test
-    fun `checked in netd compiles deterministically`() =
+    fun `checked in network programs compile deterministically`() =
         withAdapter { adapter ->
-            val source = repositoryFile("system/programs/netd.kt").readText()
-            val request =
-                request(
-                    "system/programs/netd.kt" to source,
-                    "system/programs/remote.kt" to repositoryFile("system/programs/remote.kt").readText(),
-                    "system/programs/shell/Completion.kt" to repositoryFile("system/programs/shell/Completion.kt").readText(),
-                    "system/programs/shell/Lexer.kt" to repositoryFile("system/programs/shell/Lexer.kt").readText(),
-                    "system/programs/shell/ShellEditor.kt" to repositoryFile("system/programs/shell/ShellEditor.kt").readText(),
-                )
-            val first = adapter.compile(request)
-            val artifact = assertNotNull(first.artifact, first.diagnostics.joinToString()).toByteArray()
-            assertContentEquals(artifact, assertNotNull(adapter.compile(request).artifact).toByteArray())
-            assertOrdinaryEntry(artifact)
-            System.getProperty("compukters.netd.artifact")?.let { output ->
-                Path.of(output).also { it.parent.createDirectories() }.writeBytes(artifact)
+            val settings = listOf("NetworkSettings")
+            val console = listOf("shell/Completion", "shell/Lexer", "shell/ShellEditor")
+            for ((name, helpers) in listOf("netd" to settings, "net" to settings, "remote" to console)) {
+                val sources =
+                    (listOf(name, "NetworkAddress") + helpers).sorted().map {
+                        val path = "system/programs/$it.kt"
+                        path to repositoryFile(path).readText()
+                    }
+                val request = request(*sources.toTypedArray())
+                val first = adapter.compile(request)
+                val artifact = assertNotNull(first.artifact, first.diagnostics.joinToString()).toByteArray()
+                assertContentEquals(artifact, assertNotNull(adapter.compile(request).artifact).toByteArray())
+                assertOrdinaryEntry(artifact)
+                System.getProperty("compukters.$name.artifact")?.let { output ->
+                    Path.of(output).also { it.parent.createDirectories() }.writeBytes(artifact)
+                }
             }
         }
 
@@ -14147,7 +14148,7 @@ class MinimalScriptLoweringTest {
                             check(after.peakBatch in 1..8 && after.busy == 0L)
                             check(before.calls == 0L && api.stats(nic).calls == after.calls)
                             val name = if (nic == 2) "wlan0" else "eth0"
-                            val cli = Process.spawn(Path("/bin/netd"), arrayOf("net", "stats", name))
+                            val cli = Process.spawn(Path("/bin/net"), arrayOf("stats", name))
                             check(cli > 0)
                             while (Process.status(cli) == -1) Tasks.sleepTicks(1)
                             check(Process.status(cli) == 0)

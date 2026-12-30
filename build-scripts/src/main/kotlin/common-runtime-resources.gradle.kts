@@ -30,6 +30,8 @@ val systemPrograms =
     mapOf(
         "boot" to "generateBootArtifact",
         "netd" to "generateNetdArtifact",
+        "net" to "generateNetdArtifact",
+        "remote" to "generateNetdArtifact",
         "shell" to "generateShellArtifact",
         "kotlinc" to "generateKotlincArtifact",
         "edit" to "generateEditArtifact",

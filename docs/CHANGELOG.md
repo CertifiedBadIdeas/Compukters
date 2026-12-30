@@ -13,6 +13,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Use `net status eth0` and `net static eth0 IP/PREFIX` for network configuration.
+  Move scripts that used `netd` commands to `net`. The background service still runs
+  as `netd` and reads the same settings. The remote console runs as `/bin/remote`.
 - The Guest editor updates only the affected text while typing and keeps the document visible when moving the cursor.
 - Guest core 14.3.0 supports sparse Ethernet and radio interfaces through
   `eth4` and `wlan3`. Use `Network.installedMask` to enumerate installed cards,
@@ -189,7 +192,7 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Guest core 13.9.0 resolves individual computers and services for Messages, ping, probe
   and remote connections, even when the full LAN directory would overflow. Rebuild the
   clients and `netd` together and update peers to respond to targeted queries.
-- One `netd` service manages both Ethernet ports and the radio. Use `netd off eth1` and
+- One `netd` service manages both Ethernet ports and the radio. Use `net off eth1` and
   `service restart netd` to reserve a port for raw frames. Disable old numbered services and
   enable `netd` on existing installations. Recompile socket clients with the current Guest core.
   On busy links, the daemon processes small batches of queued frames and reuses the local

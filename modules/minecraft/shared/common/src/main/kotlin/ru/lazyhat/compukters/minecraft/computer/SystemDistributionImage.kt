@@ -34,6 +34,8 @@ internal object SystemDistributionImage {
                 SystemProgramImage.vmbench(),
                 SystemProgramImage.cmatrix(),
                 SystemProgramImage.netd(),
+                SystemProgramImage.net(),
+                SystemProgramImage.remote(),
             ),
         )
     }
@@ -46,6 +48,8 @@ internal object SystemDistributionImage {
         vmbenchArtifact: ByteArray,
         cmatrixArtifact: ByteArray,
         netdArtifact: ByteArray,
+        netArtifact: ByteArray,
+        remoteArtifact: ByteArray,
     ): ByteArray {
         val programs =
             listOf(
@@ -56,6 +60,8 @@ internal object SystemDistributionImage {
                 "/bin/vmbench" to vmbenchArtifact,
                 "/bin/cmatrix" to cmatrixArtifact,
                 "/bin/netd" to netdArtifact,
+                "/bin/net" to netArtifact,
+                "/bin/remote" to remoteArtifact,
             )
         return SystemImageEncoder.encode(programs)
     }

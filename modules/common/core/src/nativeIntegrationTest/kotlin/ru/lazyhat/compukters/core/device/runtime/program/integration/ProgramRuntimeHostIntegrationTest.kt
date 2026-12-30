@@ -448,6 +448,12 @@ class ProgramRuntimeHostIntegrationTest {
             tab()
             assertTrue(screen().endsWith("> ping --watch\n"), screen())
             clearLine()
+            submit(host, "net statu")
+            tab()
+            submit(host, "wl")
+            tab()
+            assertTrue(screen().endsWith("> net status wlan\n"), screen())
+            clearLine()
             submit(host, "net ra")
             tab()
             submit(host, "of")
@@ -685,8 +691,10 @@ class ProgramRuntimeHostIntegrationTest {
                             HostResponse.IntSuccess((request.arguments.first() as VmValue.I32).value - 1)
                         }
 
-                        11 -> {
-                            val value = (request.arguments.first() as VmValue.I32).value
+                        14 -> HostResponse.IntSuccess(0b111)
+
+                        15 -> {
+                            val value = (request.arguments.last() as VmValue.I32).value
                             if (value >= 0) channel = value
                             HostResponse.IntSuccess(
                                 when (value) {
@@ -742,9 +750,9 @@ class ProgramRuntimeHostIntegrationTest {
             command("ifconfig", "eth1 DOWN")
             command("route eth0", "eth0 Interface offline")
             command("net info", "Interface offline")
-            command("netd status eth0", "Interface offline")
+            command("net status eth0", "Interface offline")
             command("service disable --now netd", "netd stopped no")
-            command("netd status eth0", "Network service unavailable")
+            command("net status eth0", "Network service unavailable")
         }
     }
 
@@ -777,21 +785,26 @@ class ProgramRuntimeHostIntegrationTest {
                 assertTrue(output.contains(result), output)
             }
             expect("service status netd", "netd stopped no")
+            expect("remote", "remote serve [IFACE]")
+            expect("remote host eth5", "invalid settings or arguments")
+            expect("net lookup eth0 station", "Network service unavailable")
+            expect("net off eth1", "apply with service restart netd")
+            expect("cat /etc/netd1.conf", "off")
             expect("net name station", "name station")
             expect("net name bad/name", "invalid settings")
             expect("cat /etc/hostname", "station")
             expect("net discover", "Network service unavailable")
             expect("net discover eth1", "Network service unavailable")
-            expect("net discover eth2", "invalid settings")
-            expect("ifconfig eth2", "invalid settings")
+            expect("net discover eth5", "invalid settings")
+            expect("ifconfig eth5", "invalid settings")
             expect("route eth0 extra", "invalid settings")
-            expect("route", "eth1 Network service unavailable")
+            expect("route eth1", "eth1 Network service unavailable")
             expect("ping station", "Network service unavailable")
-            expect("netd static eth0 10.1.0.2/24 10.1.0.1 10.1.0.3", "saved eth0 static 10.1.0.2/24")
-            expect("netd static eth0 10.1.0.2/24 10.2.0.1", "invalid settings")
-            expect("netd status eth0", "eth0 saved static 10.1.0.2/24 10.1.0.1 10.1.0.3")
-            expect("netd dhcp eth1", "saved eth1 dhcp")
-            expect("netd auto eth1", "saved eth1 auto")
+            expect("net static eth0 10.1.0.2/24 10.1.0.1 10.1.0.3", "saved eth0 static 10.1.0.2/24")
+            expect("net static eth0 10.1.0.2/24 10.2.0.1", "invalid settings")
+            expect("net status eth0", "eth0 saved static 10.1.0.2/24 10.1.0.1 10.1.0.3")
+            expect("net dhcp eth1", "saved eth1 dhcp")
+            expect("net auto eth1", "saved eth1 auto")
             expect("service enable netd", "netd stopped yes")
             expect("service disable netd", "netd stopped no")
         }
@@ -1309,6 +1322,8 @@ class ProgramRuntimeHostIntegrationTest {
                 "/boot/init" to boot,
                 "/bin/cmatrix" to Path.of(requiredProperty("compukters.cmatrixRuntime.artifact")).readBytes(),
                 "/bin/netd" to Path.of(requiredProperty("compukters.netdRuntime.artifact")).readBytes(),
+                "/bin/net" to Path.of(requiredProperty("compukters.netRuntime.artifact")).readBytes(),
+                "/bin/remote" to Path.of(requiredProperty("compukters.remoteRuntime.artifact")).readBytes(),
                 "/bin/edit" to edit,
                 "/bin/hello" to child,
                 "/bin/completion" to Path.of(requiredProperty("compukters.services.directory"), "completion.cpkt").readBytes(),
