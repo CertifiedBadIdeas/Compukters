@@ -148,6 +148,8 @@ fun main(args: Array<String>) {
             }
         }
     }
+    Terminal.clear()
+    Terminal.setCursorVisible(true)
 }
 
 fun editError(args: Array<String>): String = if (args.size == 1) "" else "usage: edit <path>"
@@ -425,32 +427,16 @@ private fun editInsertInput(
     if (text.length == 2 && editHighSurrogate(text[0]) && editLowSurrogate(text[1])) {
         return editInsertText(buffer, state, text)
     }
-    // Preflight the expanded paste before changing any buffer contents.
-    var lineStart = state.gapStart
-    while (lineStart > 0 && buffer[lineStart - 1] != '\n') lineStart = lineStart - 1
-    var indentationEnd = lineStart
-    while (indentationEnd < state.gapStart && (buffer[indentationEnd] == ' ' || buffer[indentationEnd] == '\t')) {
-        indentationEnd = indentationEnd + 1
-    }
-    var indentation = indentationEnd - lineStart
-    var inIndentation = indentationEnd == state.gapStart
+    // Enter copies the current indentation. A paste already contains its own indentation.
+    // Count expanded tabs up front so an oversized paste leaves the gap untouched.
     var required = 0
     var index = 0
     while (index < text.length) {
         val character = text[index]
-        if (character == '\n') {
-            required = required + 1 + indentation
-            inIndentation = true
-        } else if (character == '\t') {
-            required = required + 4
-            if (inIndentation) indentation = indentation + 4
-        } else if (character >= ' ' && character != '\u007f') {
-            required = required + 1
-            if (inIndentation && character == ' ') {
-                indentation = indentation + 1
-            } else {
-                inIndentation = false
-            }
+        if (character == '\t') {
+            required += 4
+        } else if (character == '\n' || (character >= ' ' && character != '\u007f')) {
+            required++
         }
         if (required > state.gapEnd - state.gapStart) return state
         index = index + 1
@@ -459,11 +445,9 @@ private fun editInsertInput(
     index = 0
     while (index < text.length) {
         val character = text[index]
-        if (character == '\n') {
-            next = editInsertNewline(buffer, next)
-        } else if (character == '\t') {
+        if (character == '\t') {
             next = editInsertTab(buffer, next)
-        } else if (character >= ' ' && character != '\u007f') {
+        } else if (character == '\n' || (character >= ' ' && character != '\u007f')) {
             next = editInsertCharacter(buffer, next, character)
         }
         index = index + 1

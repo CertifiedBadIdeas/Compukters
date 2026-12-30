@@ -17,6 +17,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   Move scripts that used `netd` commands to `net`. The background service still runs
   as `netd` and reads the same settings. The remote console runs as `/bin/remote`.
 - The Guest editor updates only the affected text while typing and keeps the document visible when moving the cursor.
+  Pasting code preserves its indentation. Exiting the editor clears the screen for the shell prompt.
 - Guest core 14.3.0 supports sparse Ethernet and radio interfaces through
   `eth4` and `wlan3`. Use `Network.installedMask` to enumerate installed cards,
   `ifconfig` to check links and `net radio wlan1 on 7` to tune a specific card.

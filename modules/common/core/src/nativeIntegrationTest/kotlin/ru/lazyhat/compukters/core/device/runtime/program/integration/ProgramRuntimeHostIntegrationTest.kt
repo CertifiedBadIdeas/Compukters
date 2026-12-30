@@ -211,7 +211,7 @@ class ProgramRuntimeHostIntegrationTest {
         withEditor { host ->
             fun rows() = terminalText(requireNotNull(host.terminalFullState())).lines()
 
-            submit(host, "first\n  ab😀cd\nXY")
+            submit(host, "first\n  ab😀cd\n  XY")
             press(host, TerminalKey.UP)
             press(host, TerminalKey.ENTER)
             assertEquals(listOf("first", "  ab", "  😀cd", "  XY"), rows().subList(1, 5))
@@ -222,7 +222,7 @@ class ProgramRuntimeHostIntegrationTest {
             press(host, TerminalKey.DELETE)
             assertEquals(listOf("first", "  ab  😀cd  XY", ""), rows().subList(1, 4))
             press(host, TerminalKey.END)
-            submit(host, (1..18).joinToString("") { "\nrow$it" })
+            submit(host, (1..18).joinToString("") { "\n  row$it" })
             assertEquals("  row3", rows()[1])
             assertEquals("  row18", rows()[16])
             press(host, TerminalKey.PAGE_UP)
@@ -240,6 +240,17 @@ class ProgramRuntimeHostIntegrationTest {
             assertTrue(rows()[17].contains("Save modified buffer?"))
             press(host, TerminalKey.ESCAPE)
             assertEquals("Ln 20, Col 1", rows()[17])
+        }
+
+    @Test
+    fun `builtin editor preserves pasted indentation and clears the status line on exit`() =
+        withEditor { host ->
+            val code = "fun main() {\n    while (true) {\n        work()\n    }\n}"
+            submit(host, code + "\n".repeat(12))
+            press(host, TerminalKey.S, setOf(TerminalModifier.CONTROL))
+            press(host, TerminalKey.X, setOf(TerminalModifier.CONTROL))
+            assertEquals(">", terminalText(requireNotNull(host.terminalFullState())).trim())
+            assertTrue(shellCommand(host, "cat regression.txt").contains(code))
         }
 
     @Test
@@ -265,7 +276,7 @@ class ProgramRuntimeHostIntegrationTest {
 
     @Test
     fun `builtin editor rejects expanded paste atomically at buffer capacity`() {
-        for ((length, paste) in listOf(16376 to "\tZ", 16376 to "\nZ", 16376 to "😀\t", 16368 to "\n \nZ")) {
+        for ((length, paste) in listOf(16376 to "\tZ", 16376 to "\nabcZ", 16376 to "😀\t", 16376 to "\n  \nZ")) {
             withEditor { host ->
                 ("\t" + "x".repeat(length)).chunked(1000).forEach { submit(host, it) }
                 val cursor = requireNotNull(host.terminalFullState()).cursor
@@ -282,7 +293,7 @@ class ProgramRuntimeHostIntegrationTest {
 
     @Test
     fun `builtin editor accepts expanded paste exactly filling the buffer`() {
-        for ((length, paste) in listOf(16375 to "\tZ", 16375 to "\n", 16367 to "\n \nZ")) {
+        for ((length, paste) in listOf(16375 to "\tZ", 16379 to "\n", 16375 to "\n  \nZ")) {
             withEditor { host ->
                 ("\t" + "x".repeat(length)).chunked(1000).forEach { submit(host, it) }
                 submit(host, paste)
