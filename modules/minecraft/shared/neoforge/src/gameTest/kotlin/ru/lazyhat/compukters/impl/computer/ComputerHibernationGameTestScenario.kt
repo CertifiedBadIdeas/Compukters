@@ -21,6 +21,7 @@ package ru.lazyhat.compukters.impl.computer
 import com.mojang.logging.LogUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtAccounter
 import net.minecraft.nbt.NbtIo
 import net.minecraft.world.level.block.entity.BlockEntity
@@ -120,19 +121,33 @@ internal object ComputerHibernationGameTestScenario {
             stopStore: Boolean = false,
             damageCheckpoint: ((Path) -> Unit)? = null,
         ) {
+            val level = helper.level
+            val absolutePosition = helper.absolutePos(position)
+            lateinit var payload: CompoundTag
             sequence.thenExecute {
                 val old = computer
-                val level = helper.level
-                val absolutePosition = helper.absolutePos(position)
-                val state = level.getBlockState(absolutePosition)
                 LogUtils.getLogger().info("Hibernation reload stopStore={} id={} epoch={}", stopStore, identity, old.terminalMachineId)
-                val payload = old.saveWithFullMetadata(level.registryAccess())
-                if (stopStore) NeoForgeWorldFileSystemStores.onServerStopping(ServerStoppingEvent(level.server))
+                payload = old.saveWithFullMetadata(level.registryAccess())
+                if (stopStore && damageCheckpoint == null) {
+                    NeoForgeWorldFileSystemStores.onServerStopping(ServerStoppingEvent(level.server))
+                }
                 level.removeBlockEntity(absolutePosition)
                 helper.assertTrue(old.isRemoved, "carrier was not removed")
                 helper.assertTrue(old.runtimeState == ProgramComputerState.Closed, "old carrier still runs")
+            }
+            if (damageCheckpoint != null) {
+                check(stopStore) { "checkpoint edits require a completed store close barrier" }
+                // The fault injection needs a standalone file. Drain this machine before the
+                // world shutdown can group its checkpoint with other GameTest computers.
+                sequence.thenWaitUntil {
+                    val released = NeoForgeWorldFileSystemStores.contextSource.available(level, identity)
+                    if (!released) ComputerGameTestFixtures.paceWorkerWait(helper)
+                    helper.assertTrue(released, "waiting for the isolated checkpoint")
+                }
+            }
+            sequence.thenExecute {
                 damageCheckpoint?.let { damage ->
-                    check(stopStore) { "checkpoint edits require a completed store close barrier" }
+                    NeoForgeWorldFileSystemStores.onServerStopping(ServerStoppingEvent(level.server))
                     val checkpoint =
                         level.server
                             .getWorldPath(LevelResource.ROOT)
@@ -142,6 +157,7 @@ internal object ComputerHibernationGameTestScenario {
                     helper.assertTrue(Files.isRegularFile(checkpoint), "running computer did not publish a checkpoint")
                     damage(checkpoint)
                 }
+                val state = level.getBlockState(absolutePosition)
                 computer = BlockEntity.loadStatic(absolutePosition, state, payload, level.registryAccess()) as NeoForgeComputerBlockEntity
                 level.setBlockEntity(computer)
                 helper.assertTrue(computer.computerId() == identity, "hibernation changed ComputerId")
