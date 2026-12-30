@@ -44,6 +44,26 @@ private fun ItemStack.volume(initialize: Boolean): VolumeId? {
     return VolumeId.fromLongs(id.mostSignificantBits, id.leastSignificantBits)
 }
 
+// Inspect only item metadata while the menu is open. An ID is not proof of a bootable OS.
+internal fun AssemblyStorage.driveNotice(): BootNotice {
+    var first = true
+    var fresh = false
+    var previous: VolumeId? = null
+    for (index in model.layout.drives.indices) {
+        val stack = model.stack(chassis, Socket(Kind.STORAGE, index))
+        if (stack.isEmpty) continue
+        if (stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.contains(VOLUME) == true) {
+            val volume = stack.volume(false) ?: return BootNotice.INVALID_DISK
+            if (volume == previous) return BootNotice.INVALID_DISK
+            previous = volume
+        } else if (first) {
+            fresh = true
+        }
+        first = false
+    }
+    return if (fresh) BootNotice.NEW_DISK else BootNotice.READY
+}
+
 internal fun AssemblyStorage.drives(initialize: Boolean = false): InstalledDrives? {
     val installed = mutableListOf<InstalledDrive>()
     for (index in model.layout.drives.indices) {

@@ -26,7 +26,9 @@ import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
 import ru.lazyhat.compukters.impl.assembly.AssemblyMenu
+import ru.lazyhat.compukters.impl.assembly.BootNotice
 import ru.lazyhat.compukters.impl.assembly.Chassis
+import ru.lazyhat.compukters.impl.assembly.CpuHeat
 import ru.lazyhat.compukters.impl.assembly.Kind
 import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.assembly.Socket
@@ -55,11 +57,33 @@ internal object AssemblyGameTestScenario {
             ) {
                 entity.chassis.setItem(model.sockets.indexOf(socket), ItemStack(part.item))
             }
+            player.setPos(pos.center)
+            val menu = entity.createMenu(1, player.inventory, player)
+            check(!menu.canToggle && !menu.canInstall)
             if (model != Chassis.NETTOP) {
+                check(menu.missing == "install_cpu")
                 install(Socket.CPU, Part.CPU_BASIC)
+                check(menu.missing == "ram")
                 install(Socket.RAM, Part.RAM)
             }
+            check(menu.missing == "drive")
             install(Socket.STORAGE, Part.STORAGE_II)
+            check(menu.notice == BootNotice.NEW_DISK && !menu.canToggle && menu.canInstall)
+            check(!menu.clickMenuButton(player, AssemblyMenu.POWER) && !entity.powered)
+            check(!menu.clickMenuButton(player, AssemblyMenu.INSTALL))
+            check(menu.clickMenuButton(player, AssemblyMenu.PREPARE_INSTALL))
+            check(menu.confirming && !entity.createMenu(2, player.inventory, player).confirming)
+            install(Socket.STORAGE, Part.STORAGE_II)
+            check(!menu.confirming && !menu.clickMenuButton(player, AssemblyMenu.INSTALL))
+            if (model == Chassis.DESKTOP) {
+                val second = Socket(Kind.STORAGE, 1)
+                install(second, Part.STORAGE_III)
+                entity.chassis.removeItem(model.sockets.indexOf(Socket.STORAGE), 1)
+                check(menu.rootSlot == 1 && menu.canInstall)
+                install(Socket.STORAGE, Part.STORAGE_II)
+                check(menu.rootSlot == 0)
+                entity.chassis.removeItem(model.sockets.indexOf(second), 1)
+            }
             val card =
                 when (model) {
                     Chassis.NETTOP -> Part.LAN
@@ -80,8 +104,23 @@ internal object AssemblyGameTestScenario {
             val restored = BlockEntity.loadStatic(pos, level.getBlockState(pos), saved, level.registryAccess()) as AssemblyEntity
             check(restored.powered && restored.hardware == installed)
             check(restored.ethernetCentre(last) != null)
-            entity.chassis.removeItem(model.sockets.indexOf(Socket.STORAGE), 1)
+            if (model == Chassis.COMPACT) {
+                repeat(25) { entity.thermalTick() }
+                check(menu.overheated && menu.notice == BootNotice.COOLING)
+                check(!menu.canToggle && !menu.canInstall && !entity.togglePower(player))
+                repeat(13) { entity.thermalTick() }
+                check(menu.celsius == CpuHeat.AMBIENT && menu.canToggle)
+            }
+            val disk = entity.chassis.removeItem(model.sockets.indexOf(Socket.STORAGE), 1)
             check(!entity.powered && entity.hardware == null)
+            if (model == Chassis.DESKTOP) {
+                val second = model.sockets.indexOf(Socket(Kind.STORAGE, 1))
+                entity.chassis.setItem(second, disk.copy())
+                entity.chassis.setItem(model.sockets.indexOf(Socket.STORAGE), disk)
+                check(menu.notice == BootNotice.INVALID_DISK && !menu.canInstall && !menu.canToggle)
+                entity.chassis.removeItem(second, 1)
+                entity.chassis.removeItem(model.sockets.indexOf(Socket.STORAGE), 1)
+            }
         }
         boot(helper)
     }
@@ -195,10 +234,19 @@ internal object AssemblyGameTestScenario {
         sequence.thenExecute {
             player.setPos(nettop.blockPos.center)
             val menu = nettop.createMenu(1, player.inventory, player)
+            check(menu.notice == BootNotice.START_FAILED)
+            nettop.put(Socket.STORAGE, ItemStack(Part.STORAGE_I.item))
+            check(menu.notice == BootNotice.NEW_DISK)
+            check(menu.clickMenuButton(player, AssemblyMenu.PREPARE_INSTALL))
+            check(menu.clickMenuButton(player, AssemblyMenu.CANCEL_INSTALL))
+            check(!menu.clickMenuButton(player, AssemblyMenu.INSTALL) && !menu.powered)
+            check(menu.clickMenuButton(player, AssemblyMenu.PREPARE_INSTALL))
             check(menu.clickMenuButton(player, AssemblyMenu.INSTALL))
+            check(menu.notice == BootNotice.INSTALLING && !menu.confirming)
             check(!menu.clickMenuButton(player, AssemblyMenu.INSTALL))
         }
         awaitText()
+        sequence.thenExecute { check(nettop.bootNotice == BootNotice.RUNNING) }
         val gauges = TerminalResourceGaugeWindow()
         checkResources { gauges.accept(it) }
         edit("portable.txt")

@@ -27,7 +27,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   much of the installed memory is occupied by all process heaps together.
 - Local and remote shells update the edited part of a command in place. Typing on
   a Nettop keeps the prompt visible as commands grow.
-- Use Install in the assembly screen to put the OS on the first occupied drive.
+- The assembly screen lists missing parts and guides first startup on a new drive.
+  Choose Install OS and confirm the drive number. Changing parts cancels confirmation.
+  The panel shows startup failures and explains when an overheated CPU can restart.
   Storage I–IV hold 8, 12, 16 and 20 MiB. Desktop mounts a second drive at
   `/mnt/data`. Power off to move a drive and its files between cases.
 

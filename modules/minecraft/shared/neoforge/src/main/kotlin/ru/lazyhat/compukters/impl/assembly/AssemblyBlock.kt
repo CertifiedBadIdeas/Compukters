@@ -127,7 +127,11 @@ open class AssemblyBlock(
         if (!level.isClientSide) {
             (level.getBlockEntity(pos) as? AssemblyEntity)?.let { entity ->
                 if (!player.isShiftKeyDown && hitsPower(state.getValue(FACING), pos, hit)) {
-                    entity.togglePower(player)
+                    if (!entity.powered && (model.missing(entity.chassis) != null || entity.bootNotice != BootNotice.READY)) {
+                        player.openMenu(entity)
+                    } else {
+                        entity.togglePower(player)
+                    }
                 } else if (entity.powered && !player.isShiftKeyDown && player is ServerPlayer) {
                     TerminalNetwork.open(player, entity)
                 } else {

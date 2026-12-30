@@ -41,7 +41,30 @@ class AssemblyMenu(
         const val POWER = 0
         const val TEST = 1
         const val INSTALL = 2
+        const val PREPARE_INSTALL = 3
+        const val CANCEL_INSTALL = 4
     }
+
+    // A confirmation belongs to one open menu and one unchanged assembly, including its drives.
+    private var preparedRevision: Long? = null
+    private val startup =
+        object : DataSlot() {
+            private var value = 0
+
+            override fun get(): Int {
+                val entity = host ?: return value
+                val prepared = preparedRevision == entity.assemblyRevision
+                return entity.bootNotice.ordinal * 2 + if (prepared) 1 else 0
+            }
+
+            override fun set(newValue: Int) {
+                value = newValue
+            }
+        }
+    internal val notice get() = BootNotice.entries[startup.get() / 2]
+    internal val confirming get() = startup.get() and 1 != 0
+    internal val canInstall get() = !powered && missing == null && notice != BootNotice.INVALID_DISK && notice != BootNotice.COOLING
+    internal val canToggle get() = powered || (canInstall && notice != BootNotice.NEW_DISK)
 
     private val status =
         object : DataSlot() {
@@ -90,10 +113,34 @@ class AssemblyMenu(
         val entity = host ?: return false
         if (!stillValid(player) || !carried.isEmpty) return false
         return when (id) {
-            POWER -> entity.togglePower(player)
-            TEST -> entity.testLights()
-            INSTALL -> entity.togglePower(player, install = true)
-            else -> false
+            POWER -> {
+                !confirming && canToggle && entity.togglePower(player)
+            }
+
+            TEST -> {
+                entity.testLights()
+            }
+
+            PREPARE_INSTALL -> {
+                if (!canInstall || confirming) return false
+                preparedRevision = entity.assemblyRevision
+                true
+            }
+
+            CANCEL_INSTALL -> {
+                preparedRevision = null
+                true
+            }
+
+            INSTALL -> {
+                if (!confirming || !canInstall) return false
+                preparedRevision = null
+                entity.togglePower(player, install = true)
+            }
+
+            else -> {
+                false
+            }
         }
     }
 
@@ -172,6 +219,7 @@ class AssemblyMenu(
     init {
         addDataSlot(status)
         addDataSlot(heat)
+        addDataSlot(startup)
         for ((index, socket) in sockets.withIndex()) {
             val area = layout.areas.getValue(socket)
             addSlot(

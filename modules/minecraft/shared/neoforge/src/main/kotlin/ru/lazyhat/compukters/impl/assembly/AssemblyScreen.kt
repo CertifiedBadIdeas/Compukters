@@ -32,7 +32,7 @@ class AssemblyScreen(
         val texture = Identifier.fromNamespaceAndPath(MOD, "textures/gui/industrial.png")
         val fan = Identifier.fromNamespaceAndPath(MOD, "textures/gui/rotor.png")
         val power = Area(13, 182, 59, 17)
-        val test = Area(75, 182, 54, 17)
+        val secondary = Area(75, 182, 54, 17)
         val components = Identifier.fromNamespaceAndPath(MOD, "textures/gui/components.png")
         val details = Identifier.fromNamespaceAndPath(MOD, "textures/gui/desktop.png")
         const val ACCENT = 0xffd277
@@ -219,6 +219,11 @@ class AssemblyScreen(
         val processor = layout.processors.first()
         val hint =
             when {
+                menu.confirming -> {
+                    val key = if (menu.notice == BootNotice.NEW_DISK) "confirm_new" else "confirm_replace"
+                    Component.translatable("assembly.$MOD.$key", driveNumber)
+                }
+
                 menu.powered && menu.cpuPercent < 100 -> {
                     Component.translatable("assembly.$MOD.throttle", menu.celsius, menu.cpuPercent)
                 }
@@ -232,7 +237,7 @@ class AssemblyScreen(
                 }
 
                 menu.powered -> {
-                    Component.translatable("assembly.$MOD.running", menu.storageMiB)
+                    Component.translatable("assembly.$MOD.${menu.notice.key}")
                 }
 
                 cooler != null && !cooler.fits(processor.clearance) -> {
@@ -240,7 +245,15 @@ class AssemblyScreen(
                 }
 
                 menu.missing != null -> {
-                    Component.translatable("assembly.$MOD.${menu.missing}")
+                    missingParts()
+                }
+
+                menu.notice == BootNotice.NEW_DISK -> {
+                    Component.translatable("assembly.$MOD.new_disk", driveNumber)
+                }
+
+                menu.notice != BootNotice.READY -> {
+                    Component.translatable("assembly.$MOD.${menu.notice.key}")
                 }
 
                 menu.overheated && !menu.hasCooler() -> {
@@ -260,7 +273,8 @@ class AssemblyScreen(
             label(Component.translatable("assembly.$MOD.spec", rating, menu.ramKiB).string, 71, 148, ACCENT)
         }
         val warning =
-            (menu.powered && menu.cpuPercent < 100) ||
+            menu.confirming || (!menu.powered && menu.notice != BootNotice.READY) ||
+                (menu.powered && menu.cpuPercent < 100) ||
                 (!menu.hasCooler() && menu.missing == null && (cooler == null || menu.powered))
         val lines = font.split(hint, 116)
         for ((i, line) in lines.withIndex()) {
@@ -304,7 +318,35 @@ class AssemblyScreen(
         label(Component.translatable("assembly.$MOD.$key").string, area.x + area.w / 2, area.y + 5, color)
     }
 
-    private var confirmSlot: Int? = null
+    private val driveNumber get() = (menu.rootSlot ?: 0) + 1
+
+    private fun missingParts(): Component {
+        val missing =
+            buildList {
+                if (!menu.hasCpu()) add("CPU")
+                if (menu.ramKiB == 0) add("RAM")
+                if (menu.rootSlot == null) add(Component.translatable("assembly.$MOD.disk").string)
+            }
+        return if (missing.size > 1) {
+            Component.translatable("assembly.$MOD.missing", missing.joinToString(", "))
+        } else {
+            Component.translatable("assembly.$MOD.${menu.missing}")
+        }
+    }
+
+    private val primaryAction get() =
+        when {
+            menu.confirming -> AssemblyMenu.CANCEL_INSTALL
+            menu.canToggle -> AssemblyMenu.POWER
+            else -> null
+        }
+    private val secondaryAction get() =
+        when {
+            menu.powered && !menu.testing -> AssemblyMenu.TEST
+            !menu.canInstall -> null
+            menu.confirming -> AssemblyMenu.INSTALL
+            else -> AssemblyMenu.PREPARE_INSTALL
+        }
 
     override fun clickControl(
         x: Double,
@@ -314,19 +356,12 @@ class AssemblyScreen(
         if (button == 0 && menu.carried.isEmpty) {
             val sx = x.toInt() - leftPos
             val sy = y.toInt() - topPos
-            val install = test.contains(sx, sy) && !menu.powered && menu.missing == null
-            if (install && confirmSlot == null) {
-                confirmSlot = menu.rootSlot
-                return true
-            }
             val id =
                 when {
-                    install && confirmSlot == menu.rootSlot -> AssemblyMenu.INSTALL
-                    power.contains(sx, sy) && (menu.powered || menu.missing == null) -> AssemblyMenu.POWER
-                    test.contains(sx, sy) && menu.powered && !menu.testing -> AssemblyMenu.TEST
+                    power.contains(sx, sy) -> primaryAction
+                    secondary.contains(sx, sy) -> secondaryAction
                     else -> null
                 }
-            confirmSlot = null
             if (id != null) {
                 minecraft?.gameMode?.handleInventoryButtonClick(menu.containerId, id)
                 return true
@@ -344,17 +379,20 @@ class AssemblyScreen(
         g.beginBoard(leftPos, topPos)
         g.sprite(0, 0, 0, 0, imageWidth, imageHeight)
         g.caseView(partial)
-        g.control(power, if (menu.powered) "turn_off" else "turn_on", menu.powered || menu.missing == null, x, y)
-        if (menu.powered || menu.missing != null || menu.rootSlot != confirmSlot || !test.contains(x - leftPos, y - topPos)) {
-            confirmSlot = null
-        }
+        val primary =
+            when {
+                menu.confirming -> "cancel"
+                menu.powered -> "turn_off"
+                else -> "turn_on"
+            }
         val action =
             when {
                 menu.powered -> "test_led"
-                confirmSlot != null -> "confirm"
+                menu.confirming -> "confirm"
                 else -> "install"
             }
-        g.control(test, action, if (menu.powered) !menu.testing else menu.missing == null, x, y)
+        g.control(power, primary, primaryAction != null, x, y)
+        g.control(secondary, action, secondaryAction != null, x, y)
         g.panel()
         g.label(playerInventoryTitle.string, 229, 109)
         g.endBoard()
@@ -424,15 +462,24 @@ class AssemblyScreen(
             when {
                 power.contains(sx, sy) -> {
                     when {
+                        menu.confirming -> "cancel"
                         menu.powered -> "locked"
                         menu.missing != null -> menu.missing!!
+                        !menu.canToggle -> menu.notice.key
                         !menu.hasCooler() -> "no_cooler"
                         else -> "ready"
                     }
                 }
 
-                test.contains(sx, sy) -> {
-                    if (menu.powered) "test_hint" else menu.missing ?: "install_hint"
+                secondary.contains(sx, sy) -> {
+                    when {
+                        menu.powered -> "test_hint"
+                        menu.missing != null -> menu.missing!!
+                        !menu.canInstall -> menu.notice.key
+                        !menu.hasCooler() && menu.notice == BootNotice.NEW_DISK -> "hot_install"
+                        menu.notice == BootNotice.NEW_DISK -> "new_hint"
+                        else -> "install_hint"
+                    }
                 }
 
                 layout.onboardLan.contains(sx, sy) -> {
@@ -465,6 +512,10 @@ class AssemblyScreen(
                             }
                         }
 
+                        Kind.CPU -> {
+                            "install_cpu"
+                        }
+
                         Kind.RAM -> {
                             "ram"
                         }
@@ -480,8 +531,8 @@ class AssemblyScreen(
                 }
             }
         val message =
-            if (hint == "install_hint") {
-                Component.translatable("assembly.$MOD.install_hint", requireNotNull(menu.rootSlot) + 1)
+            if (hint == "install_hint" || hint == "new_hint" || hint == "new_disk" || hint == "hot_install") {
+                Component.translatable("assembly.$MOD.$hint", driveNumber)
             } else {
                 Component.translatable("assembly.$MOD.$hint")
             }

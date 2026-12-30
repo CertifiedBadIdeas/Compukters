@@ -32,12 +32,14 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import ru.lazyhat.compukters.core.device.computer.ComputerHardware
+import ru.lazyhat.compukters.core.device.computer.ProgramComputerFailure
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerStopReason
 import ru.lazyhat.compukters.core.device.runtime.actor.ComputerBootProfile
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuProfile
 import ru.lazyhat.compukters.core.device.runtime.program.BootStorage
+import ru.lazyhat.compukters.core.device.runtime.program.ProgramFailure
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
@@ -57,6 +59,22 @@ object CpuHeat {
         } else {
             (90 - (celsius - THROTTLE) / 6 * 10).coerceAtLeast(50)
         }
+}
+
+internal enum class BootNotice(
+    val key: String,
+) {
+    READY("ready"),
+    NEW_DISK("new_disk"),
+    INVALID_DISK("invalid_disk"),
+    COOLING("cooling"),
+    INSTALLING("installing"),
+    STARTING("starting"),
+    RUNNING("running"),
+    START_FAILED("start_failed"),
+    INSTALL_FAILED("install_failed"),
+    OUT_OF_MEMORY("out_of_memory"),
+    CRASHED("crashed"),
 }
 
 abstract class AssemblyStorage(
@@ -140,6 +158,20 @@ abstract class AssemblyStorage(
     val testing get() = powered && (level?.gameTime ?: 0L) < testUntil
     val indicators get() = if (testing) PanelSignals.TEST else signals
 
+    internal var assemblyRevision = 0L
+        private set
+    private var failure: BootNotice? = null
+    private var started = false
+    internal val bootNotice: BootNotice
+        get() {
+            if (powered) {
+                if (runtimeState !is ProgramComputerState.PoweredOff) return BootNotice.RUNNING
+                return if (storage?.install == true) BootNotice.INSTALLING else BootNotice.STARTING
+            }
+            if (overheated && celsius >= CpuHeat.THROTTLE) return BootNotice.COOLING
+            return failure ?: driveNotice()
+        }
+
     private var storage: BootStorage? = null
     protected var savedConfiguration: String? = null
         private set
@@ -158,11 +190,36 @@ abstract class AssemblyStorage(
     internal fun tickMachine() {
         if (!powerEnabled) return
         tickComputer()
-        val state = runtimeState as? ProgramComputerState.PoweredOff ?: return
+        val state = runtimeState
+        if (state !is ProgramComputerState.PoweredOff) {
+            started = state != ProgramComputerState.Closed
+            return
+        }
         if (state.reason == ProgramComputerStopReason.NeverStarted) return
-        if (state.reason is ProgramComputerStopReason.Failure) {
+        val stopped = state.reason as? ProgramComputerStopReason.Failure
+        if (stopped != null) {
+            val cause = (stopped.failure as? ProgramComputerFailure.Runtime)?.failure
+            val notice =
+                when (cause) {
+                    is ProgramFailure.Allocation -> {
+                        BootNotice.OUT_OF_MEMORY
+                    }
+
+                    is ProgramFailure.UncaughtException, is ProgramFailure.Trap, is ProgramFailure.Fault -> {
+                        BootNotice.CRASHED
+                    }
+
+                    else -> {
+                        when {
+                            started -> BootNotice.CRASHED
+                            storage?.install == true -> BootNotice.INSTALL_FAILED
+                            else -> BootNotice.START_FAILED
+                        }
+                    }
+                }
+            failure = notice
             operatorId?.let { level?.getPlayerByUUID(it) }?.let {
-                assemblyMessage(it, Component.translatable("assembly.$MOD.boot_failed"))
+                assemblyMessage(it, Component.translatable("assembly.$MOD.${notice.key}"))
             }
         }
         setPower(false)
@@ -185,6 +242,10 @@ abstract class AssemblyStorage(
                 assemblyMessage(player, Component.translatable("assembly.$MOD.$it"))
                 return false
             }
+            if (bootNotice == BootNotice.COOLING) {
+                assemblyMessage(player, Component.translatable("assembly.$MOD.cooling"))
+                return false
+            }
             val media = drives(initialize = true)
             if (media == null) {
                 assemblyMessage(player, Component.translatable("assembly.$MOD.invalid_disk"))
@@ -202,6 +263,9 @@ abstract class AssemblyStorage(
         on: Boolean,
         tripped: Boolean = false,
     ) {
+        assemblyRevision++
+        started = false
+        if (on) failure = null
         hardware = if (on) requireNotNull(model.capture(chassis)) else null
         powered = on
         switchPower(on)
@@ -267,6 +331,8 @@ abstract class AssemblyStorage(
         }
 
     private fun componentsChanged() {
+        assemblyRevision++
+        failure = null
         if (powered && level?.isClientSide == false && (model.capture(chassis) != hardware || drives() != storage?.drives)) {
             setPower(false)
         }
