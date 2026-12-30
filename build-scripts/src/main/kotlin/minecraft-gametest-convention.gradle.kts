@@ -34,9 +34,11 @@ kotlin.target.compilations.named(gameTest.name) {
 }
 
 tasks.named<ProcessResources>(gameTest.processResourcesTaskName) {
-    from(rootProject.file("examples/door/src/main.kt")) {
-        into("fixtures")
-        rename { "door.kt" }
+    for (example in listOf("door", "remote-door/gate", "remote-door/button")) {
+        from(rootProject.file("examples/$example/src/main.kt")) {
+            into("fixtures")
+            rename { example.substringAfterLast('/') + ".kt" }
+        }
     }
     dependsOn(":compiler-k2:generateRedstoneConformanceArtifact")
     dependsOn(":compiler-k2:generateDroneDockConformanceArtifact")

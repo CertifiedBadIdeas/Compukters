@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.gametest.framework.GameTestSequence
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
 import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
@@ -30,10 +31,10 @@ import java.util.concurrent.CompletableFuture
 
 internal class AssemblyTerminal(
     private val helper: GameTestHelper,
+    val sequence: GameTestSequence = helper.startSequence(),
     private val machine: () -> AssemblyEntity,
 ) {
     private val current get() = machine()
-    val sequence = helper.startSequence()
     private var snapshot: CompletableFuture<TerminalState?>? = null
     private var operation: CompletableFuture<Boolean>? = null
 
@@ -76,7 +77,7 @@ internal class AssemblyTerminal(
 
     fun command(
         text: String,
-        expected: String,
+        expected: String? = null,
         waitingForInput: Boolean = true,
     ) {
         input { current.submitTerminalTextAsync(text) }
@@ -84,7 +85,25 @@ internal class AssemblyTerminal(
         awaitText(expected, waitingForInput)
     }
 
+    fun compileExample(
+        name: String,
+        marker: String,
+    ) {
+        val source = checkNotNull(javaClass.getResourceAsStream("/fixtures/$name.kt")).bufferedReader().use { it.readText() }
+        edit("$name.kt")
+        input { current.submitTerminalTextAsync(source) }
+        awaitText(marker)
+        save()
+        command("kotlinc $name.kt", "compiled: /home/$name")
+        awaitText()
+    }
+
     fun edit(path: String) = command("edit $path", "Compukters edit")
+
+    fun interrupt() {
+        input { current.submitTerminalKeyAsync(TerminalKey.C, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL)) }
+        awaitText()
+    }
 
     fun save() {
         input { current.submitTerminalKeyAsync(TerminalKey.S, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL)) }

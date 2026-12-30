@@ -42,6 +42,10 @@ object CompuktersGameTests {
     fun chassisDoor(helper: GameTestHelper) = ChassisDoorGameTestScenario.run(helper)
 
     @JvmStatic
+    @GameTest(batch = "remote_door", template = EMPTY_TEMPLATE, templateNamespace = "compukters", timeoutTicks = TIMEOUT_TICKS)
+    fun remoteDoor(helper: GameTestHelper) = RemoteDoorGameTestScenario.run(helper)
+
+    @JvmStatic
     @GameTest(batch = "modular_assembly", template = EMPTY_TEMPLATE, templateNamespace = "compukters", timeoutTicks = TIMEOUT_TICKS)
     fun modularAssembly(helper: GameTestHelper) = AssemblyGameTestScenario.run(helper)
 

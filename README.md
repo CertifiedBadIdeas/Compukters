@@ -26,8 +26,10 @@ and runtime behavior live in [About Compukters](https://certifiedbadideas.github
 The [changelog](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CHANGELOG/) distinguishes published releases from
 current development features.
 
-For a first project on the development branch, [connect a button to an iron door](examples/door/README.md)
-with a Nettop and a short Kotlin program. [Инструкция на русском](examples/door/README.ru.md).
+Try these Nettop lessons on the development branch.
+
+1. [Connect a button to an iron door](examples/door/README.md) · [На русском](examples/door/README.ru.md)
+2. [Open the door over radio with a second Nettop](examples/remote-door/README.md) · [На русском](examples/remote-door/README.ru.md)
 
 ## Repository
 

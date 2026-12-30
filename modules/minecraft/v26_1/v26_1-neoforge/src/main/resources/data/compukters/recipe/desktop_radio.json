@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " T ",
+    "IBI"
+  ],
+  "key": {
+    "T": "compukters:redstone_transmitter",
+    "I": "minecraft:iron_ingot",
+    "B": "compukters:redstone_logic_board"
+  },
+  "result": {
+    "id": "compukters:desktop_radio",
+    "count": 1
+  }
+}

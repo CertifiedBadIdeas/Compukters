@@ -34,3 +34,8 @@ The loop waits for any input on the left, sets the right output to 15, waits for
 to fall to zero, then clears the output. To stop the loop, wait for the door to close and
 press Ctrl+C in the terminal. Stopping the program leaves the last output in place.
 Turning off the computer clears it. Run `door` again after powering back on.
+
+## Next
+
+[Lesson 2. Open a door over radio](../remote-door/README.md).
+Keep the door in place and move the button to a second Nettop.

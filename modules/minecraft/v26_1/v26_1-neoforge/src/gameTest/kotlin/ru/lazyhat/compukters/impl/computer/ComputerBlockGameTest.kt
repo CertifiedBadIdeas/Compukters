@@ -72,6 +72,10 @@ object ComputerBlockGameTest {
             ChassisDoorGameTest(testData("chassis_door")),
         )
         event.registerTest(
+            Identifier.fromNamespaceAndPath(MOD_ID, "remote_door"),
+            RemoteDoorGameTest(testData("remote_door")),
+        )
+        event.registerTest(
             Identifier.fromNamespaceAndPath(MOD_ID, "modular_assembly"),
             AssemblyGameTest(testData("modular_assembly")),
         )

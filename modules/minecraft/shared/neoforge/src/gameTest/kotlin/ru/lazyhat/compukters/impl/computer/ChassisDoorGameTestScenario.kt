@@ -36,9 +36,6 @@ import ru.lazyhat.compukters.impl.assembly.GeneratorEntity
 import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.assembly.Socket
 import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
-import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
-import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
-import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 
 internal object ChassisDoorGameTestScenario {
@@ -126,13 +123,7 @@ internal object ChassisDoorGameTestScenario {
             checkDoor(Direction.NORTH, false)
         }
         awaitDoor(Direction.NORTH, false)
-        val source = checkNotNull(javaClass.getResourceAsStream("/fixtures/door.kt")).bufferedReader().use { it.readText() }
-        terminal.edit("door.kt")
-        terminal.input { computer.submitTerminalTextAsync(source) }
-        terminal.awaitText("Redstone.right.set(15)")
-        terminal.save()
-        terminal.command("kotlinc door.kt", "compiled: /home/door")
-        terminal.awaitText()
+        terminal.compileExample("door", "Redstone.right.set(15)")
         terminal.command("door", "Door ready", waitingForInput = false)
 
         for (front in facing) {
@@ -171,8 +162,7 @@ internal object ChassisDoorGameTestScenario {
             level.setBlockAndUpdate(pos.relative(Direction.SOUTH), Blocks.REDSTONE_BLOCK.defaultBlockState())
         }
         awaitDoor(Direction.WEST, true)
-        terminal.input { computer.submitTerminalKeyAsync(TerminalKey.C, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL)) }
-        terminal.awaitText()
+        terminal.interrupt()
         sequence.thenExecute {
             checkDoor(Direction.WEST, true)
             check(computer.togglePower(player) && !computer.powered)

@@ -65,6 +65,8 @@ internal fun craftNettopKit(helper: GameTestHelper): ItemStack {
     val cpu = craft(RedstoneComponent.PROCESSOR.item, null, torch, null, Items.REPEATER, copper, Items.REPEATER, null, dust, null)
     val transmitter = craft(RedstoneComponent.TRANSMITTER.item, null, Items.LIGHTNING_ROD, null, copper, copper, copper, null, dust, null)
     val memory = craft(RedstoneComponent.MEMORY_CHIP.item, torch, dust, torch, slab, slab, slab)
+    discover(transmitter)
+    craft(Part.RADIO.item, null, transmitter.item, null, iron, board.item, iron)
     discover(memory)
     val chip = memory.item
     craft(Chassis.NETTOP.block.asItem(), iron, transmitter.item, iron, copper, cpu.item, copper, chip, board.item, chip)
