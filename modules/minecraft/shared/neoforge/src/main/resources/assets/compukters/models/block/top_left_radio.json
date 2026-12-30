@@ -1,0 +1,6 @@
+{
+  "parent": "compukters:block/top_left_blank",
+  "textures": {
+    "face": "compukters:block/plate_radio"
+  }
+}

@@ -28,6 +28,12 @@ import net.minecraft.world.phys.Vec3
 interface ComputerEthernetPanel {
     fun ethernetIndex(hit: BlockHitResult): Int?
 
+    /** 0 = disconnected, 1 = linked, 2 = traffic. */
+    fun ethernetIndicator(
+        index: Int,
+        value: Int,
+    ) {}
+
     /** World position of the installed socket on this block, or null for a vacant bay. */
     fun ethernetCentre(index: Int): Vec3?
 }

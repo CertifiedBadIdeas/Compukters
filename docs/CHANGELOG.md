@@ -17,9 +17,10 @@ headings so this page has one stable URL that can be shared outside the reposito
   `eth4` and `wlan3`. Use `Network.installedMask` to enumerate installed cards,
   `ifconfig` to check links and `net radio wlan1 on 7` to tune a specific card.
 
-- Computer blocks with a variable Ethernet panel can expose up to five physical sockets
-  to the cable and reel tools. Empty bays keep their positions. Removing a card releases
-  its plugs while other cables stay connected.
+- Nettop, Compact and Desktop cases, parts and their assembly screens are available
+  directly in Compukters. The prototypes support power and temperature tests,
+  panel LEDs and up to five Ethernet sockets. Removing a card releases its plugs
+  while other cables stay connected. Guest VM startup on these cases is still pending.
 
 - New installations include the network service configuration and start `netd` automatically.
   Rebooting or running `/compukters system-update` preserves edited or deleted service

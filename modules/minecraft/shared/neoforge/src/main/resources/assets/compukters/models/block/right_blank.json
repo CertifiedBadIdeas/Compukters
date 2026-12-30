@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "face": "compukters:block/plate_blank",
+    "particle": "compukters:block/plate_blank"
+  },
+  "elements": [
+    {"from":[10.5,1,15.95],"to":[16,6,16.125],"faces":{"south":{"texture":"#face","uv":[0,0,16,16]}}}
+  ]
+}

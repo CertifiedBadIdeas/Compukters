@@ -13,11 +13,23 @@
 package ru.lazyhat.compukters.impl.computer
 
 import com.google.gson.JsonParser
+import ru.lazyhat.compukters.impl.assembly.Chassis
+import ru.lazyhat.compukters.impl.assembly.Part
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 class ComputerItemResourceTest {
+    @Test
+    fun `assembly items reference the shared models`() {
+        val names = Chassis.entries.map { it.name.lowercase() } + Part.entries.map { "desktop_${it.registryKey}" }
+        for (name in names) {
+            val path = "/assets/compukters/items/$name.json"
+            val item = assertNotNull(javaClass.getResourceAsStream(path), path).reader().use { JsonParser.parseReader(it).asJsonObject }
+            assertEquals("compukters:item/$name", item.getAsJsonObject("model")["model"].asString)
+        }
+    }
+
     @Test
     fun `item definition points to the shared block model`() {
         val item =

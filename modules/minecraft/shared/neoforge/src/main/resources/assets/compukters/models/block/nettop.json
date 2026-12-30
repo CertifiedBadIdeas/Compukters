@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "lid": "compukters:block/nettop_lid",
+    "front": "compukters:block/nettop_front",
+    "back": "compukters:block/nettop_back",
+    "side": "compukters:block/nettop_side",
+    "particle": "compukters:block/nettop_side"
+  },
+  "elements": [
+    {"from":[0,0,0],"to":[16,7,16],"faces":{"north":{"texture":"#front","uv":[0,0,16,7]},"east":{"texture":"#side","uv":[0,0,16,7]},"south":{"texture":"#back","uv":[0,0,16,7]},"west":{"texture":"#side","uv":[0,0,16,7]},"up":{"texture":"#lid","uv":[0,0,16,16]},"down":{"texture":"#lid","uv":[0,0,16,16]}}}
+  ]
+}

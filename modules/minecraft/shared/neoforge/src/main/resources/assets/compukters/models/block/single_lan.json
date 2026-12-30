@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "face": "compukters:block/plate_lan",
+    "particle": "compukters:block/plate_lan"
+  },
+  "elements": [
+    {
+      "from": [
+        9.5,
+        1,
+        15.95
+      ],
+      "to": [
+        15,
+        6,
+        16.125
+      ],
+      "faces": {
+        "south": {
+          "texture": "#face",
+          "uv": [
+            0,
+            0,
+            5.5,
+            5
+          ]
+        }
+      }
+    }
+  ]
+}

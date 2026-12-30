@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "lid": "compukters:block/compact_lid",
+    "front": "compukters:block/compact_front",
+    "back": "compukters:block/compact_back",
+    "side": "compukters:block/compact_side",
+    "particle": "compukters:block/compact_side"
+  },
+  "elements": [
+    {"from":[0,0,0],"to":[16,11,16],"faces":{"north":{"texture":"#front","uv":[0,0,16,11]},"east":{"texture":"#side","uv":[0,0,16,11]},"south":{"texture":"#back","uv":[0,0,16,11]},"west":{"texture":"#side","uv":[0,0,16,11]},"up":{"texture":"#lid","uv":[0,0,16,16]},"down":{"texture":"#lid","uv":[0,0,16,16]}}}
+  ]
+}

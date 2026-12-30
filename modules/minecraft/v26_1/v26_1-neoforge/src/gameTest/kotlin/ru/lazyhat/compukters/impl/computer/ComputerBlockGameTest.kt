@@ -68,6 +68,10 @@ object ComputerBlockGameTest {
             PeripheralTransferGameTest(testData("peripheral_transfer")),
         )
         event.registerTest(
+            Identifier.fromNamespaceAndPath(MOD_ID, "modular_assembly"),
+            AssemblyGameTest(testData("modular_assembly")),
+        )
+        event.registerTest(
             Identifier.fromNamespaceAndPath(MOD_ID, "drone_dock"),
             DroneDockGameTest(testData("drone_dock")),
         )

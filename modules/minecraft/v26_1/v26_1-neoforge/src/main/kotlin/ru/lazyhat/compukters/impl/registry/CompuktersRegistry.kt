@@ -33,6 +33,9 @@ import net.neoforged.neoforge.registries.DeferredHolder
 import net.neoforged.neoforge.registries.DeferredItem
 import net.neoforged.neoforge.registries.DeferredRegister
 import ru.lazyhat.compukters.core.MOD_ID
+import ru.lazyhat.compukters.impl.assembly.Assembly
+import ru.lazyhat.compukters.impl.assembly.Chassis
+import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.computer.NeoForgeComputerBlockEntity
 import ru.lazyhat.compukters.impl.display.NeoForgeDisplayBlockEntity
 import ru.lazyhat.compukters.impl.network.WireParts
@@ -162,6 +165,8 @@ object CompuktersRegistry {
                     .icon { ItemStack(COMPUTER_ITEM.get()) }
                     .displayItems { _, output ->
                         output.accept(COMPUTER_ITEM.get())
+                        Chassis.entries.forEach { output.accept(it.block.asItem()) }
+                        Part.entries.forEach { output.accept(it.item) }
                         output.accept(DRONE_ITEM.get())
                         output.accept(DRONE_DOCK_ITEM.get())
                         output.accept(MANIPULATOR.get())
@@ -203,6 +208,7 @@ object CompuktersRegistry {
         blockEntities.register("redstone_port", Supplier { BlockEntityType(::NeoForgeRedstonePortBlockEntity, false, REDSTONE_PORT.get()) })
 
     fun register(eventBus: IEventBus) {
+        eventBus.addListener(Assembly::register)
         blocks.register(eventBus)
         ru.lazyhat.compukters.impl.terminal.DroneMenu.types
             .register(eventBus)

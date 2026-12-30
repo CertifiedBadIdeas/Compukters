@@ -1,0 +1,65 @@
+/*
+ * The Compukters Developers
+ *
+ * Copyright 2026 Vsevolod Petrov (lazyhat)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package ru.lazyhat.compukters.impl.assembly
+
+import net.minecraft.core.registries.Registries
+import net.minecraft.world.flag.FeatureFlags
+import net.minecraft.world.inventory.MenuType
+import net.minecraft.world.item.BlockItem
+import net.minecraft.world.item.Item
+import net.minecraft.world.level.block.entity.BlockEntityType
+import net.neoforged.neoforge.registries.RegisterEvent
+import ru.lazyhat.compukters.impl.compat.Identifier
+
+internal fun assemblyId(path: String) = Identifier.fromNamespaceAndPath(MOD, path)
+
+object Assembly {
+    lateinit var entityType: BlockEntityType<AssemblyEntity>
+
+    fun register(event: RegisterEvent) {
+        event.register(Registries.BLOCK) { registry ->
+            for (model in Chassis.entries) {
+                model.block = if (model == Chassis.DESKTOP) DesktopBlock() else AssemblyBlock(model)
+                registry.register(assemblyId(model.name.lowercase()), model.block)
+            }
+        }
+        event.register(Registries.ITEM) { registry ->
+            for (model in Chassis.entries) {
+                registry.register(
+                    assemblyId(model.name.lowercase()),
+                    BlockItem(model.block, assemblyItemProperties(model.name.lowercase(), true)),
+                )
+            }
+            for (part in Part.entries) {
+                part.item = Item(assemblyItemProperties("desktop_" + part.registryKey, false))
+                registry.register(assemblyId("desktop_" + part.registryKey), part.item)
+            }
+        }
+        event.register(Registries.BLOCK_ENTITY_TYPE) { registry ->
+            entityType = assemblyType()
+            registry.register(assemblyId("assembly"), entityType)
+        }
+        event.register(Registries.MENU) { registry ->
+            for (model in Chassis.entries) {
+                model.menu = MenuType({ n, inv -> AssemblyMenu(n, inv, model) }, FeatureFlags.DEFAULT_FLAGS)
+                registry.register(assemblyId(model.name.lowercase()), model.menu)
+            }
+        }
+    }
+}

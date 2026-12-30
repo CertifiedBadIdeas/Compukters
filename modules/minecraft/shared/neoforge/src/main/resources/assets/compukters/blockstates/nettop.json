@@ -1,0 +1,20 @@
+{
+  "multipart": [
+    {"when": {"facing": "north"}, "apply": {"model": "compukters:block/nettop", "y": 0}},
+    {"when": {"facing": "north", "right": "blank"}, "apply": {"model": "compukters:block/single_blank", "y": 0}},
+    {"when": {"facing": "north", "right": "lan"}, "apply": {"model": "compukters:block/single_lan", "y": 0}},
+    {"when": {"facing": "north", "right": "radio"}, "apply": {"model": "compukters:block/single_radio", "y": 0}},
+    {"when": {"facing": "east"}, "apply": {"model": "compukters:block/nettop", "y": 90}},
+    {"when": {"facing": "east", "right": "blank"}, "apply": {"model": "compukters:block/single_blank", "y": 90}},
+    {"when": {"facing": "east", "right": "lan"}, "apply": {"model": "compukters:block/single_lan", "y": 90}},
+    {"when": {"facing": "east", "right": "radio"}, "apply": {"model": "compukters:block/single_radio", "y": 90}},
+    {"when": {"facing": "south"}, "apply": {"model": "compukters:block/nettop", "y": 180}},
+    {"when": {"facing": "south", "right": "blank"}, "apply": {"model": "compukters:block/single_blank", "y": 180}},
+    {"when": {"facing": "south", "right": "lan"}, "apply": {"model": "compukters:block/single_lan", "y": 180}},
+    {"when": {"facing": "south", "right": "radio"}, "apply": {"model": "compukters:block/single_radio", "y": 180}},
+    {"when": {"facing": "west"}, "apply": {"model": "compukters:block/nettop", "y": 270}},
+    {"when": {"facing": "west", "right": "blank"}, "apply": {"model": "compukters:block/single_blank", "y": 270}},
+    {"when": {"facing": "west", "right": "lan"}, "apply": {"model": "compukters:block/single_lan", "y": 270}},
+    {"when": {"facing": "west", "right": "radio"}, "apply": {"model": "compukters:block/single_radio", "y": 270}}
+  ]
+}

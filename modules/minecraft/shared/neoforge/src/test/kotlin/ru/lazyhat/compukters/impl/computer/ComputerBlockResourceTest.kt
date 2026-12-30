@@ -20,6 +20,8 @@ package ru.lazyhat.compukters.impl.computer
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import ru.lazyhat.compukters.impl.assembly.Chassis
+import ru.lazyhat.compukters.impl.assembly.Part
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import javax.imageio.ImageIO
@@ -28,6 +30,42 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 class ComputerBlockResourceTest {
+    @Test
+    fun `modular cases resolve every faceplate and component without the stand`() {
+        val root = "/assets/compukters"
+        val names = listOf("en_us", "ru_ru").map { resourceJson("$root/lang/$it.json") }
+        val models = mutableSetOf<String>()
+        for (case in Chassis.entries) {
+            val name = case.name.lowercase()
+            for (lang in names) assertNotNull(lang["block.compukters.$name"])
+            val parts = resourceJson("$root/blockstates/$name.json").getAsJsonArray("multipart")
+            for (part in parts) {
+                val model = part.asJsonObject.getAsJsonObject("apply")["model"].asString
+                models.add(model.removePrefix("compukters:"))
+            }
+            val parent = resourceJson("$root/models/item/$name.json")["parent"].asString
+            models.add(parent.removePrefix("compukters:"))
+            resourceJson("/data/compukters/loot_table/blocks/$name.json")
+        }
+        for (part in Part.entries) {
+            val name = "desktop_${part.registryKey}"
+            for (lang in names) assertNotNull(lang["item.compukters.$name"])
+            models.add("item/$name")
+        }
+        for (id in models) {
+            val model = resourceJson("$root/models/$id.json")
+            for ((_, value) in model.getAsJsonObject("textures").entrySet()) {
+                val texture = value.asString
+                if (texture.startsWith("#")) continue
+                resourceBytes("$root/textures/" + texture.removePrefix("compukters:") + ".png")
+            }
+        }
+        for (sprite in listOf("components", "desktop", "industrial", "rotor")) {
+            resourceBytes("$root/textures/gui/$sprite.png")
+        }
+        resourceBytes("$root/textures/misc/indicator.png")
+    }
+
     @Test
     fun `blue workbench textures are restored byte for byte`() {
         EXPECTED_TEXTURE_HASHES.forEach { (name, expectedHash) ->

@@ -69,7 +69,10 @@ object ComputerCableMessages {
         check(level.server.isSameThread)
         val book = EthernetStorage.get(level)
         val world = world(level)
-        return (0..1).map { socket ->
+        val panel = level.getBlockEntity(position) as? ComputerEthernetPanel
+        val sockets = if (panel == null) EthernetPort.COMPUTER.indices else EthernetJack.COMPUTER_SOCKETS
+        return sockets.map { socket ->
+            if (panel != null && panel.ethernetCentre(socket) == null) return@map null
             val jack = EthernetJack(position.asLong(), socket, false)
             val line = book.at(jack) ?: return@map null
             val remote = (if (line.start.jack == jack) line.end else line.start).jack ?: return@map null
@@ -82,7 +85,10 @@ object ComputerCableMessages {
                         world.panel(remote.block)
                     }
 
-                    !remote.switch && block is ComputerBlock -> {
+                    !remote.switch && (
+                        (block is ComputerBlock && remote.socket in EthernetPort.COMPUTER.indices) ||
+                            (level.getBlockEntity(destination) as? ComputerEthernetPanel)?.ethernetCentre(remote.socket) != null
+                    ) -> {
                         world.direct.getOrPut(line.id) {
                             nextSegment.getAndIncrement().also {
                                 world.cables[it] =
@@ -213,8 +219,11 @@ object ComputerCableMessages {
             val level = owner.get() ?: return
             if (!level.hasChunkAt(pos)) return
             val state = level.getBlockState(pos)
-            if (state.block !is ComputerBlock) return
-            val led = EthernetPort.COMPUTER[socket].indicator
+            if (state.block !is ComputerBlock) {
+                (level.getBlockEntity(pos) as? ComputerEthernetPanel)?.ethernetIndicator(socket, value)
+                return
+            }
+            val led = EthernetPort.COMPUTER.getOrNull(socket)?.indicator ?: return
             if (state.getValue(led) != value) level.setBlock(pos, state.setValue(led, value), 2)
         }
 
