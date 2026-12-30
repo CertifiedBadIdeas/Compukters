@@ -21,6 +21,7 @@ package ru.lazyhat.compukters.core.device.runtime.program
 import ru.lazyhat.compukters.lang.runtime.capability.HostCapabilitySchema
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
+import ru.lazyhat.compukters.lang.runtime.fs.InstalledDrives
 import ru.lazyhat.compukters.lang.runtime.fs.VmDirectoryListing
 import ru.lazyhat.compukters.lang.runtime.fs.VmFileChunk
 import ru.lazyhat.compukters.lang.runtime.fs.VmFileStat
@@ -176,23 +177,46 @@ internal data class ProgramVmRestoration(
     val hostState: ByteArray,
 )
 
+class BootStorage(
+    val drives: InstalledDrives,
+    val resume: Boolean,
+    val install: Boolean,
+) {
+    init {
+        require(!resume || !install)
+    }
+}
+
 internal class ProgramFileSystemLaunchContext(
     val store: WorldFileSystemStore,
     val computerId: ComputerId,
-    systemImage: VmSystemImage,
+    private val systemImage: VmSystemImage,
+    private val storage: BootStorage? = null,
 ) {
-    private val systemImage = systemImage
+    private var installPending = storage?.install == true
+
+    // Only the bootstrap worker may acquire drives or wait on durable writes.
+    private fun selectDrives() {
+        storage?.let { store.selectDrives(computerId, it.drives) }
+    }
 
     fun open(
         artifact: ByteArray,
         capabilitySchemas: List<HostCapabilitySchema>,
         ram: VmGuestRam,
-    ): VmSession = VmSession.openInStore(artifact, store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
+    ): VmSession {
+        selectDrives()
+        return VmSession.openInStore(artifact, store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
+    }
 
     fun restoreBoot(
         capabilitySchemas: List<HostCapabilitySchema>,
         ram: VmGuestRam,
-    ) = VmSession.restoreInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
+    ): ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointRestoration? {
+        if (storage?.resume == false) return null
+        selectDrives()
+        return VmSession.restoreInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
+    }
 
     fun checkpoint(
         session: VmSession,
@@ -201,12 +225,19 @@ internal class ProgramFileSystemLaunchContext(
 
     fun discardCheckpoint() = store.discardCheckpoint(computerId)
 
-    fun installSystem() = store.installSystem(computerId, systemImage.copyBytes())
+    fun installSystem() {
+        selectDrives()
+        store.installSystem(computerId, systemImage.copyBytes())
+        installPending = false
+    }
 
     fun boot(
         capabilitySchemas: List<HostCapabilitySchema>,
         ram: VmGuestRam,
-    ): VmSession = VmSession.bootInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
+    ): VmSession {
+        if (installPending) installSystem() else selectDrives()
+        return VmSession.bootInStore(store, computerId, systemImage.copyBytes(), capabilitySchemas, ram)
+    }
 }
 
 internal class NativeProgramVmSessionFactory(

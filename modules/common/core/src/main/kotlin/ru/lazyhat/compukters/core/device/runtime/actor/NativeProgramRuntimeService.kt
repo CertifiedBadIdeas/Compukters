@@ -8,6 +8,7 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 import ru.lazyhat.compukters.api.addon.ProgramAddonAction
 import ru.lazyhat.compukters.api.addon.ProgramAddonHost
 import ru.lazyhat.compukters.core.device.runtime.compiler.CompilerCompletionRouter
+import ru.lazyhat.compukters.core.device.runtime.program.BootStorage
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramTickBudget
@@ -46,6 +47,7 @@ class ComputerBootProfile(
     val ram: VmGuestRam = VmGuestRam.DEFAULT,
     val cpu: CpuProfile? = null,
     val interfaceMask: Int = FleetInterfaces.CLASSIC,
+    val storage: BootStorage? = null,
 ) {
     companion object {
         val DEFAULT = ComputerBootProfile()
@@ -61,6 +63,7 @@ class NativeProgramRuntimeService(
     onResultsReady: () -> Unit = {},
     private val tickBudget: ProgramTickBudget = DEFAULT_FLEET_BUDGET,
     private val hardwareFor: ((VmActorEndpoint) -> ComputerBootProfile)? = null,
+    profiledFleet: Boolean = hardwareFor != null,
     private val nanoTime: () -> Long = System::nanoTime,
 ) : ProgramRuntimeService() {
     override val supportsCommandOnlyPump: Boolean get() = true
@@ -153,7 +156,7 @@ class NativeProgramRuntimeService(
 
     init {
         require(perComputerEntitlement > 0)
-        require(hardwareFor == null || safeInstructionCapacity == null) { "CPU profiles require metered frames" }
+        require(!profiledFleet || safeInstructionCapacity == null) { "CPU profiles require metered frames" }
         require(safeInstructionCapacity != null || capacityGovernor.fuelPerComputer >= tickBudget.guestBudgetPerAdvance)
         require(safeInstructionCapacity == null || safeInstructionCapacity >= 0)
         val fleetConfig =
@@ -161,10 +164,10 @@ class NativeProgramRuntimeService(
                 config.workerCount,
                 config.mailboxCapacity,
                 maximumCommandAttempts,
-                if (hardwareFor == null) tickBudget.guestBudgetPerAdvance else minOf(512, tickBudget.guestBudgetPerAdvance),
+                if (!profiledFleet) tickBudget.guestBudgetPerAdvance else minOf(512, tickBudget.guestBudgetPerAdvance),
                 tickBudget.maintenanceBudgetPerAdvance,
                 tickBudget.hostRequestsPerTick,
-                if (hardwareFor == null) tickBudget.maximumAdvancesPerTick else minOf(128, tickBudget.maximumAdvancesPerTick),
+                if (!profiledFleet) tickBudget.maximumAdvancesPerTick else minOf(128, tickBudget.maximumAdvancesPerTick),
                 NativeFleetCommandRequests.INSPECTION,
                 executionMode = FleetExecutionMode.AUTONOMOUS_FRAMES,
             )
@@ -286,11 +289,12 @@ class NativeProgramRuntimeService(
         compilerRouter: CompilerCompletionRouter?,
         initialRedstoneOutput: Int,
         addonHost: ProgramAddonHost?,
+        installed: ComputerBootProfile?,
     ): ProgramRuntimeActorLease? {
         checkOwner()
         require(tickBudget == this.tickBudget) { "native fleet requires uniform tick quotas" }
         check(!closed)
-        val hardware = hardwareFor?.invoke(endpoint) ?: ComputerBootProfile.DEFAULT
+        val hardware = installed ?: hardwareFor?.invoke(endpoint) ?: ComputerBootProfile.DEFAULT
         val cpu = bootCpu(hardware.cpu)
         val lease =
             runtime.attachBootable(
@@ -302,6 +306,7 @@ class NativeProgramRuntimeService(
                 addonHost,
                 compilerRouter,
                 hardware.ram,
+                hardware.storage,
             )
                 ?: return null
         val cable = addonHost as? WiredNetworkHost
@@ -827,12 +832,13 @@ class NativeProgramRuntimeService(
         val wires = arrayOfNulls<WiredAttachment>(FleetInterfaces.COUNT)
 
         fun mac(index: Int): Long =
-            address xor when (index) {
-                0 -> 0L
-                1 -> Long.MIN_VALUE
-                2 -> 0x4000000000008000L
-                else -> index.toLong() shl 48
-            }
+            address xor
+                when (index) {
+                    0 -> 0L
+                    1 -> Long.MIN_VALUE
+                    2 -> 0x4000000000008000L
+                    else -> index.toLong() shl 48
+                }
 
         var trunkRevision = Long.MIN_VALUE
         var networkRevision = Long.MIN_VALUE

@@ -88,9 +88,10 @@ class ProgramRuntimeHost internal constructor(
         initialRedstoneOutput: Int = 0,
         addonLifecyclePort: ProgramAddonLifecyclePort = ProgramAddonLifecyclePort { true },
         ram: VmGuestRam = VmGuestRam.DEFAULT,
+        storage: BootStorage? = null,
     ) : this(
         NativeProgramVmSessionFactory(
-            ProgramFileSystemLaunchContext(store, computerId, systemImage),
+            ProgramFileSystemLaunchContext(store, computerId, systemImage, storage),
             addonCapabilitySchemas,
             ram,
         ),

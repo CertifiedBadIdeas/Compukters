@@ -41,6 +41,7 @@ abstract class ProgramRuntimeService : ProgramRuntimeLifecycle {
         compilerRouter: CompilerCompletionRouter? = null,
         initialRedstoneOutput: Int = 0,
         addonHost: ProgramAddonHost? = null,
+        installed: ComputerBootProfile? = null,
     ): ProgramRuntimeActorLease?
 
     abstract fun request(

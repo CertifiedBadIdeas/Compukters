@@ -8,6 +8,7 @@ package ru.lazyhat.compukters.core.device.runtime.actor
 import ru.lazyhat.compukters.api.addon.ProgramAddonAction
 import ru.lazyhat.compukters.api.addon.ProgramAddonHost
 import ru.lazyhat.compukters.core.device.runtime.compiler.CompilerCompletionRouter
+import ru.lazyhat.compukters.core.device.runtime.program.BootStorage
 import ru.lazyhat.compukters.core.device.runtime.program.HostRequestRoutes
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramAddonLifecyclePort
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
@@ -154,6 +155,7 @@ internal class NativeFleetActorRuntimeService(
         addonHost: ProgramAddonHost? = null,
         compilerRouter: CompilerCompletionRouter? = null,
         ram: VmGuestRam = VmGuestRam.DEFAULT,
+        storage: BootStorage? = null,
     ): ProgramRuntimeActorLease? {
         checkOwner()
         if (!canAttach(endpoint)) return null
@@ -166,6 +168,7 @@ internal class NativeFleetActorRuntimeService(
                 initialRedstoneOutput = initialRedstoneOutput,
                 compilerRouter = compilerRouter,
                 ram = ram,
+                storage = storage,
                 addonCapabilitySchemas = addonHost?.capabilitySchemas.orEmpty(),
             )
         return attach(endpoint, host)
