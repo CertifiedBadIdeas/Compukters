@@ -32,6 +32,32 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
+/** Immutable media captured on the owner thread. The first disk is /, the second is /mnt/data. */
+data class InstalledDrive(
+    val volume: VolumeId,
+    val capacityMiB: Int,
+) {
+    init {
+        require(capacityMiB in 1..64)
+    }
+}
+
+data class InstalledDrives(
+    val root: InstalledDrive,
+    val data: InstalledDrive? = null,
+) {
+    init {
+        require(data?.volume != root.volume)
+    }
+
+    internal fun encode(): ByteArray {
+        val records = listOfNotNull(root, data)
+        val buffer = ByteBuffer.allocate(records.size * 20).order(ByteOrder.LITTLE_ENDIAN)
+        for (drive in records) buffer.put(drive.volume.toByteArray()).putInt(drive.capacityMiB shl 20)
+        return buffer.array()
+    }
+}
+
 class WorldFileSystemStore private constructor(
     handle: Long,
     private val bridge: LowLevelVmBridge,
@@ -53,6 +79,13 @@ class WorldFileSystemStore private constructor(
         volume: VolumeId,
     ) = operationLock.withLock {
         bridge.storeSelectRoot(requireHandle(), id.toByteArray(), volume.toByteArray())
+    }
+
+    fun selectDrives(
+        id: ComputerId,
+        drives: InstalledDrives,
+    ) = operationLock.withLock {
+        bridge.storeSelectDrives(requireHandle(), id.toByteArray(), drives.encode())
     }
 
     fun durableGeneration(id: ComputerId): Long =

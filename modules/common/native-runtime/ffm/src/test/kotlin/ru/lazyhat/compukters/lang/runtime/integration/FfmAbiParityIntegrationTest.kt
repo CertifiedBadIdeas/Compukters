@@ -124,6 +124,7 @@ class FfmAbiParityIntegrationTest {
             FfmAbiFunction.STORE_TOMBSTONE,
             FfmAbiFunction.STORE_RECOVER,
             FfmAbiFunction.STORE_SELECT_ROOT,
+            FfmAbiFunction.STORE_SELECT_DRIVES,
             FfmAbiFunction.STORE_INSTALL_SYSTEM,
             FfmAbiFunction.CREATE,
             FfmAbiFunction.CREATE_IN_STORE,

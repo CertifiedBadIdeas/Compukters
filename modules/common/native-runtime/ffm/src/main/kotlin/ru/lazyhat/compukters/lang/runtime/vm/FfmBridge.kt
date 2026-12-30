@@ -40,6 +40,7 @@ internal class FfmBridge private constructor(
     private val storeFlushHandle: MethodHandle,
     private val storeTombstoneHandle: MethodHandle,
     private val storeRecoverHandle: MethodHandle,
+    private val storeSelectDrivesHandle: MethodHandle,
     private val storeSelectRootHandle: MethodHandle,
     private val storeInstallSystemHandle: MethodHandle,
     private val storeCloseHandle: MethodHandle,
@@ -200,6 +201,26 @@ internal class FfmBridge private constructor(
         handle: Long,
         id: ByteArray,
     ) = storeIdOperation("filesystem recovery", storeRecoverHandle, handle, id)
+
+    override fun storeSelectDrives(
+        handle: Long,
+        id: ByteArray,
+        drives: ByteArray,
+    ) {
+        requireComputerId(id)
+        require(drives.size == 20 || drives.size == 40)
+        Arena.ofConfined().use { callArena ->
+            requireSuccess(
+                "drive selection",
+                storeSelectDrivesHandle.invokeExact(
+                    handle,
+                    callArena.nativeBytes(id),
+                    callArena.nativeBytes(drives),
+                    drives.size.toLong(),
+                ) as Int,
+            )
+        }
+    }
 
     override fun storeSelectRoot(
         handle: Long,
@@ -1145,6 +1166,7 @@ internal class FfmBridge private constructor(
                         downcall(FfmAbiFunction.STORE_TOMBSTONE),
                     storeRecoverHandle =
                         downcall(FfmAbiFunction.STORE_RECOVER),
+                    storeSelectDrivesHandle = downcall(FfmAbiFunction.STORE_SELECT_DRIVES),
                     storeSelectRootHandle = downcall(FfmAbiFunction.STORE_SELECT_ROOT),
                     storeInstallSystemHandle = downcall(FfmAbiFunction.STORE_INSTALL_SYSTEM),
                     storeCloseHandle =

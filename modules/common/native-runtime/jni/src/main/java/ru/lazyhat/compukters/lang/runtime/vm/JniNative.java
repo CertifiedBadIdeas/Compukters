@@ -40,6 +40,8 @@ final class JniNative {
     static native int storeTombstone(long handle, byte[] id);
 
     static native int storeRecover(long handle, byte[] id);
+    static native int storeSelectDrives(long handle, byte[] id, byte[] drives);
+
     static native int storeSelectRoot(long handle, byte[] id, byte[] volume);
 
     static native int storeInstallSystem(long handle, byte[] id, byte[] image);

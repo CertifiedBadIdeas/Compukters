@@ -75,6 +75,16 @@ internal class JniBridge private constructor() : LowLevelVmBridge {
         id: ByteArray,
     ) = storeIdOperation("filesystem recovery", handle, id, JniNative::storeRecover)
 
+    override fun storeSelectDrives(
+        handle: Long,
+        id: ByteArray,
+        drives: ByteArray,
+    ) {
+        requireComputerId(id)
+        require(drives.size == 20 || drives.size == 40)
+        requireSuccess("drive selection", JniNative.storeSelectDrives(handle, id, drives))
+    }
+
     override fun storeSelectRoot(
         handle: Long,
         id: ByteArray,

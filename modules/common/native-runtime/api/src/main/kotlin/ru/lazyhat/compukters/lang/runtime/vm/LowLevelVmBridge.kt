@@ -56,6 +56,12 @@ interface LowLevelVmBridge {
         id: ByteArray,
     ): Unit = error("filesystem recovery is unavailable")
 
+    fun storeSelectDrives(
+        handle: Long,
+        id: ByteArray,
+        drives: ByteArray,
+    ): Unit = error("installed drive selection is unavailable")
+
     fun storeSelectRoot(
         handle: Long,
         id: ByteArray,

@@ -22,6 +22,8 @@ import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import ru.lazyhat.compukters.lang.runtime.fs.FileSystemStoreHealth
 import ru.lazyhat.compukters.lang.runtime.fs.FileSystemStoreOpenException
 import ru.lazyhat.compukters.lang.runtime.fs.FileSystemStoreOpenFailure
+import ru.lazyhat.compukters.lang.runtime.fs.InstalledDrive
+import ru.lazyhat.compukters.lang.runtime.fs.InstalledDrives
 import ru.lazyhat.compukters.lang.runtime.fs.VolumeId
 import ru.lazyhat.compukters.lang.runtime.fs.WorldFileSystemStore
 import ru.lazyhat.compukters.lang.runtime.vm.JniBridge
@@ -74,6 +76,20 @@ class JniCheckpointIntegrationTest {
                 store.selectRoot(first, disk)
                 val error = assertFailsWith<VmCheckpointException> { VmSession.restoreInStore(store, first, rom) }
                 assertEquals(VmCheckpointFailure.INCOMPATIBLE, error.failure)
+            }
+            val data = VolumeId.fromLongs(19, 201)
+            val drives = InstalledDrives(InstalledDrive(disk, 8), InstalledDrive(data, 12))
+            WorldFileSystemStore.open(root, bridge).use { store ->
+                store.selectDrives(first, drives)
+                VmSession.bootInStore(store, first, rom).use { session ->
+                    assertFailsWith<VmStoreBusyException> { store.selectRoot(second, data) }
+                    session.checkpoint(store, first, byteArrayOf(21))
+                }
+            }
+            WorldFileSystemStore.open(root, bridge).use { store ->
+                store.selectDrives(first, drives)
+                val restored = requireNotNull(VmSession.restoreInStore(store, first, rom))
+                restored.session.use { assertContentEquals(byteArrayOf(21), restored.hostStateBytes()) }
             }
             val old = Files.createDirectory(root.resolve("legacy"))
             Files.createDirectory(old.resolve("computers"))
