@@ -18,7 +18,7 @@ class ManipulatorItem(
 /** Keep the original cargo indices stable in saves and in Guest calls. */
 object DroneEquipment {
     const val FIRST = CargoHost.SIZE
-    const val END = FIRST + 4
+    const val END = FIRST + 2
 
     fun hasManipulator(storage: Container): Boolean = (FIRST until END).any { storage.getItem(it).item is ManipulatorItem }
 

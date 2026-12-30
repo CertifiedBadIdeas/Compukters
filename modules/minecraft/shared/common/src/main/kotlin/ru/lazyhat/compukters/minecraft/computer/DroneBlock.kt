@@ -7,6 +7,7 @@
 package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.core.NonNullList
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Containers
@@ -19,6 +20,8 @@ import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
 import net.minecraft.world.level.block.state.properties.BooleanProperty
+import net.minecraft.world.level.storage.loot.LootParams
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams
 import java.util.function.Supplier
 
 class DroneBlock(
@@ -50,14 +53,36 @@ class DroneBlock(
         }
     }
 
+    override fun getDrops(
+        state: BlockState,
+        params: LootParams.Builder,
+    ): MutableList<ItemStack> {
+        val drops = super.getDrops(state, params)
+        val body = params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) as? ComputerBlockEntity
+        val assembled = body?.harvestedDrone ?: return drops
+        val index = drops.indexOfFirst { it.item === asItem() }
+        if (index >= 0) drops[index] = assembled
+        return drops
+    }
+
     internal fun dropCargo(
         level: ServerLevel,
         pos: BlockPos,
-        cargo: DroneCargo,
+        body: ComputerBlockEntity,
     ) {
+        if (body.enteringDock) return
+        val cargo = body.computer.cargo ?: return
         val points = cargo.experience.withdraw(DroneExperience.CAPACITY)
         if (points > 0) popExperience(level, pos, points)
-        Containers.dropContents(level, pos, cargo)
+        val loose =
+            if (body.harvestedDrone == null) {
+                cargo.storedItems()
+            } else {
+                NonNullList.withSize(DroneEquipment.FIRST, ItemStack.EMPTY).also { slots ->
+                    for (slot in slots.indices) slots[slot] = cargo.removeItemNoUpdate(slot)
+                }
+            }
+        Containers.dropContents(level, pos, loose)
     }
 
     companion object {

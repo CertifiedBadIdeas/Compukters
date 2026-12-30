@@ -7,18 +7,28 @@
 package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponents
 import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.network.chat.Component
 import net.minecraft.world.Container
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.ExperienceOrb
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.context.UseOnContext
+import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.Vec3
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.drone.DockOutcome
+import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
+import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
 import ru.lazyhat.compukters.lang.runtime.fs.VmVirtualPath
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
@@ -28,6 +38,7 @@ import ru.lazyhat.compukters.minecraft.computer.ComputerPeripheralIdentity
 import ru.lazyhat.compukters.minecraft.computer.DroneDockBlockEntity
 import ru.lazyhat.compukters.minecraft.computer.DroneDockMenu
 import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
+import ru.lazyhat.compukters.minecraft.computer.DroneSocket
 import ru.lazyhat.compukters.minecraft.peripheral.ComputerPeripheralNames
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -48,8 +59,31 @@ internal object DroneDockGameTestScenario {
         val drone = helper.compuktersComputerBlockEntity(exit)
         val id = drone.computerId().let { UUID(it.highBits, it.lowBits) }
         val cargo = requireNotNull(drone.cargoInventory())
+        helper.assertTrue(cargo.containerSize == 18 && DroneEquipment.FIRST == 16, "expected 16 cargo and two expansion slots")
         cargo.setItem(0, ItemStack(Items.STONE, 23))
-        cargo.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
+        cargo.setItem(15, ItemStack(Items.IRON_PICKAXE))
+        val disk = ItemStack(Part.STORAGE_I.item)
+        disk.set(DataComponents.CUSTOM_NAME, Component.literal("Bay drive"))
+        val hardware = requireNotNull(drone.droneHardware)
+        helper.assertTrue(runCatching { hardware[DroneSocket.CPU] = disk }.isFailure, "drive accepted as CPU")
+        helper.assertTrue(runCatching { hardware[DroneSocket.STORAGE] = disk.copyWithCount(2) }.isFailure, "stacked drives accepted")
+        hardware[DroneSocket.STORAGE] = disk
+        hardware[DroneSocket.CPU] = ItemStack(Part.CPU_BASIC.item)
+        hardware[DroneSocket.RAM] = ItemStack(Part.RAM.item)
+        hardware[DroneSocket.COOLER] = ItemStack(Part.COOLER.item)
+
+        fun checkParts(body: ComputerBlockEntity) {
+            val parts = requireNotNull(body.droneHardware)
+            helper.assertTrue(ItemStack.matches(parts[DroneSocket.STORAGE], disk), "lost drive metadata")
+            helper.assertTrue(Part.CPU_BASIC.matches(parts[DroneSocket.CPU]), "lost CPU")
+            helper.assertTrue(Part.RAM.matches(parts[DroneSocket.RAM]), "lost RAM")
+            helper.assertTrue(Part.COOLER.matches(parts[DroneSocket.COOLER]), "lost cooler")
+            helper.assertTrue(parts[DroneSocket.BATTERY].isEmpty, "unexpected battery")
+            val right = requireNotNull(body.cargoInventory()).getItem(DroneEquipment.END - 1)
+            helper.assertTrue(right.item === CompuktersRegistry.MANIPULATOR.get(), "manipulator changed slots")
+        }
+
+        cargo.setItem(DroneEquipment.END - 1, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
         requireNotNull(drone.droneExperience).deposit(57)
         var dock = level.getBlockEntity(at) as DroneDockBlockEntity
         val artifact = requireNotNull(javaClass.getResourceAsStream("/fixtures/drone-dock.cpkt")).use { it.readAllBytes() }
@@ -122,6 +156,7 @@ internal object DroneDockGameTestScenario {
         await { deploy(computer) }
         await { deploy(drone) }
         await { drone.submitTerminalTextAsync("dock-marker").thenAccept { check(it) } }
+        expectOutput({ drone }, "dock-marker")
         command()
         sequence
             .thenWaitUntil {
@@ -168,6 +203,7 @@ internal object DroneDockGameTestScenario {
                 val restored = requireNotNull(launched.cargoInventory())
                 helper.assertTrue(restored.getItem(0).count == 23 && DroneEquipment.hasManipulator(restored), "lost cargo or arm")
                 helper.assertTrue(launched.droneExperience?.points == 57, "lost XP")
+                checkParts(launched)
                 launched.prepareTerminalAsync()
             }.thenWaitUntil {
                 ComputerGameTestFixtures.paceWorkerWait(helper)
@@ -175,14 +211,60 @@ internal object DroneDockGameTestScenario {
                 val state = ComputerGameTestFixtures.awaitObservation(helper, requireNotNull(snapshot)) { snapshot = null }
                 snapshot = null
                 val text = state?.let { buildString { for (cell in it.cells) appendCodePoint(cell.codePoint) } }
-                helper.assertTrue(text?.contains("dock-marker") == true, "unsent terminal text lost: $text")
+                check(text?.contains("dock-marker") != true) { "dock resumed the old terminal: $text" }
+                helper.assertTrue(state?.hasShellPrompt() == true, "waiting for a fresh shell: $text")
             }
         await { launched.fileStatAsync(VmVirtualPath.of("/home/bay")).thenAccept { check(it != null) } }
+        lateinit var placed: ComputerBlockEntity
+        var placedPrompt: ShellPromptProbe? = null
         sequence.thenExecute {
             val other = requireNotNull(dock.occupant(17))
             val stack = dock.removeItem(17, 1)
             dock.setItem(0, stack)
             helper.assertTrue(dock.occupant(0) == other && dock.launch(other) == DockOutcome.BLOCKED, "wrong shared exit")
+            val player = helper.makeMockServerPlayerInLevel()
+            player.setGameMode(GameType.SURVIVAL)
+            helper.assertTrue(!player.hasInfiniteMaterials(), "test player must consume placed blocks")
+            player.setPos(at.x + 2.5, at.y + 1.0, at.z + 0.5)
+            for (slot in 0 until 36) player.inventory.setItem(slot, ItemStack(Items.COBBLESTONE, 64))
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(Items.DIAMOND_PICKAXE))
+            helper.assertTrue(player.gameMode.destroyBlock(at.above()), "survival harvest failed")
+            val area = AABB(at.above()).inflate(1.0)
+            val drops = level.getEntitiesOfClass(ItemEntity::class.java, area)
+            val assembled = drops.single { it.item.item === CompuktersRegistry.DRONE_ITEM.get() }
+            helper.assertTrue(drops.filter { it.item.item === Items.STONE }.sumOf { it.item.count } == 23, "wrong stone count")
+            helper.assertTrue(drops.count { it.item.item === Items.IRON_PICKAXE } == 1, "wrong tool count")
+            helper.assertTrue(
+                drops.all { it === assembled || it.item.item === Items.STONE || it.item.item === Items.IRON_PICKAXE },
+                "installed parts dropped separately",
+            )
+            val points = level.getEntitiesOfClass(ExperienceOrb::class.java, area).sumOf { it.value }
+            helper.assertTrue(points == 57, "expected 57 XP, got $points")
+            player.setItemInHand(InteractionHand.MAIN_HAND, assembled.item.copy())
+            assembled.discard()
+            val landing = BlockPos(3, 2, 4)
+            helper.setBlock(landing, Blocks.STONE)
+            val floor = helper.absolutePos(landing)
+            player.setPos(floor.x + 2.5, floor.y + 1.0, floor.z + 0.5)
+            val hit = BlockHitResult(Vec3.atCenterOf(floor).add(0.0, 0.5, 0.0), Direction.UP, floor, false)
+            helper.assertTrue(level.isEmptyBlock(floor.above()) && level.noCollision(AABB(floor.above())), "landing site is blocked")
+            val result = player.mainHandItem.useOn(UseOnContext(player, InteractionHand.MAIN_HAND, hit))
+            helper.assertTrue(player.mainHandItem.isEmpty, "placement did not consume the drone: $result")
+            placed = helper.compuktersComputerBlockEntity(landing.above())
+            helper.assertTrue(placed.computerId() == drone.computerId(), "pickup lost drone ID")
+            val hold = requireNotNull(placed.cargoInventory())
+            helper.assertTrue((0 until DroneEquipment.FIRST).all { hold.getItem(it).isEmpty }, "duplicated cargo")
+            helper.assertTrue(DroneEquipment.hasManipulator(hold) && placed.droneExperience?.points == 0, "lost arm or duplicated XP")
+            checkParts(placed)
+            placed.prepareTerminalAsync()
+            placedPrompt = ShellPromptProbe(helper, placed)
+        }
+        sequence.thenWaitUntil {
+            ComputerGameTestFixtures.paceWorkerWait(helper)
+            helper.assertTrue(placedPrompt?.ready() == true, "waiting for the placed drone to start")
+        }
+        await { placed.fileStatAsync(VmVirtualPath.of("/home/bay")).thenAccept { check(it != null) } }
+        sequence.thenExecute {
             helper.setBlock(bay, Blocks.AIR)
             val items = level.getEntitiesOfClass(ItemEntity::class.java, AABB(at).inflate(2.0))
             helper.assertTrue(items.count { it.item.item == CompuktersRegistry.DRONE_ITEM.get() } == 17, "dock drops duplicated or lost")

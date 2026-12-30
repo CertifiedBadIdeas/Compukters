@@ -65,10 +65,7 @@ open class ComputerBlockEntity internal constructor(
         registries: HolderLookup.Provider,
     ) {
         super.loadAdditional(tag, registries)
-        computer.cargo?.let {
-            it.items.clear()
-            ContainerHelper.loadAllItems(tag, it.items, registries)
-        }
+        computer.cargo?.restoreItems { ContainerHelper.loadAllItems(tag, it, registries) }
         computer.closeCarrier()
         val payload = tag.takeIf { it.contains(ROOT_KEY) }?.getCompound(ROOT_KEY)
         computer.cargo?.experience?.load(payload?.getInt(DroneExperience.KEY) ?: 0)
@@ -88,7 +85,7 @@ open class ComputerBlockEntity internal constructor(
         registries: HolderLookup.Provider,
     ) {
         super.saveAdditional(tag, registries)
-        computer.cargo?.let { ContainerHelper.saveAllItems(tag, it.items, registries) }
+        computer.cargo?.let { ContainerHelper.saveAllItems(tag, it.storedItems(), registries) }
         val payload = CompoundTag()
         computer.identity.save(payload)
         computer.cargo?.experience?.let { payload.putInt(DroneExperience.KEY, it.points) }

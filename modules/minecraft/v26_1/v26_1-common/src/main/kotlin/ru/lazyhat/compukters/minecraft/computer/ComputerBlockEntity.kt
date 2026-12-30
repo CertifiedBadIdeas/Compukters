@@ -72,9 +72,7 @@ open class ComputerBlockEntity internal constructor(
     ) {
         val world = level
         val drone = state.block as? DroneBlock
-        if (!enteringDock && world is net.minecraft.server.level.ServerLevel && drone != null) {
-            computer.cargo?.let { drone.dropCargo(world, pos, it) }
-        }
+        if (world is net.minecraft.server.level.ServerLevel && drone != null) drone.dropCargo(world, pos, this)
         super.preRemoveSideEffects(pos, state)
     }
 
@@ -87,10 +85,7 @@ open class ComputerBlockEntity internal constructor(
 
     override fun loadAdditional(input: ValueInput) {
         super.loadAdditional(input)
-        computer.cargo?.let {
-            it.items.clear()
-            ContainerHelper.loadAllItems(input, it.items)
-        }
+        computer.cargo?.restoreItems { ContainerHelper.loadAllItems(input, it) }
         computer.closeCarrier()
         val payload = input.child(ROOT_KEY).orElse(null)
         computer.cargo?.experience?.load(payload?.getIntOr(DroneExperience.KEY, 0) ?: 0)
@@ -106,7 +101,7 @@ open class ComputerBlockEntity internal constructor(
 
     override fun saveAdditional(output: ValueOutput) {
         super.saveAdditional(output)
-        computer.cargo?.let { ContainerHelper.saveAllItems(output, it.items) }
+        computer.cargo?.let { ContainerHelper.saveAllItems(output, it.storedItems()) }
         val payload = output.child(ROOT_KEY)
         computer.identity.save(payload)
         computer.cargo?.experience?.let { payload.putInt(DroneExperience.KEY, it.points) }

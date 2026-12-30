@@ -6,6 +6,7 @@
 
 package ru.lazyhat.compukters.minecraft.computer
 
+import net.minecraft.core.NonNullList
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
@@ -24,7 +25,26 @@ internal class DroneCargo(
 ) : SimpleContainer(DroneEquipment.END),
     CargoPort {
     val experience = DroneExperience { housing().setChanged() }
+    val hardware = DroneHardware { housing().setChanged() }
     private var equipmentDirty = true
+
+    private fun storageSlots() = NonNullList.withSize(DroneEquipment.END + DroneSocket.entries.size, ItemStack.EMPTY)
+
+    fun storedItems(includeCargo: Boolean = true): NonNullList<ItemStack> {
+        val slots = storageSlots()
+        val start = if (includeCargo) 0 else DroneEquipment.FIRST
+        for (i in start until DroneEquipment.END) slots[i] = getItem(i)
+        hardware.save(slots)
+        return slots
+    }
+
+    fun restoreItems(read: (NonNullList<ItemStack>) -> Unit) {
+        val slots = storageSlots()
+        read(slots)
+        for (i in 0 until DroneEquipment.END) items[i] = slots[i]
+        hardware.load(slots)
+        equipmentChanged()
+    }
 
     override fun canPlaceItem(
         slot: Int,

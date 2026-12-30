@@ -41,12 +41,14 @@ import ru.lazyhat.compukters.api.addon.ProgramAddonDispatch
 import ru.lazyhat.compukters.api.addon.ProgramAddonRequest
 import ru.lazyhat.compukters.core.drone.ArmStatus
 import ru.lazyhat.compukters.core.drone.ManipulatorHost
+import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.impl.terminal.DroneMenu
 import ru.lazyhat.compukters.lang.runtime.capability.HostResponse
 import ru.lazyhat.compukters.lang.runtime.vm.VmHostRequestIdentity
 import ru.lazyhat.compukters.lang.runtime.vm.VmValue
 import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
+import ru.lazyhat.compukters.minecraft.computer.DroneSocket
 import java.util.function.Consumer
 
 internal object DroneCargoGameTestScenario {
@@ -56,6 +58,7 @@ internal object DroneCargoGameTestScenario {
         val at = helper.absolutePos(origin)
         helper.setBlock(origin, CompuktersRegistry.DRONE.get())
         val drone = helper.compuktersComputerBlockEntity(origin)
+        requireNotNull(drone.droneHardware)[DroneSocket.RAM] = ItemStack(Part.RAM.item)
         val hold = requireNotNull(drone.cargoInventory())
         hold.setItem(DroneEquipment.FIRST, ItemStack(CompuktersRegistry.MANIPULATOR.get()))
         hold.setItem(0, ItemStack(Items.STONE, 3))
@@ -159,6 +162,8 @@ internal object DroneCargoGameTestScenario {
                 val registries = level.registryAccess()
                 val saved = drone.saveWithFullMetadata(registries)
                 val restored = BlockEntity.loadStatic(at, drone.blockState, saved, registries) as NeoForgeComputerBlockEntity
+                val parts = requireNotNull(restored.droneHardware)
+                helper.assertTrue(Part.RAM.matches(parts[DroneSocket.RAM]), "lost RAM on reload")
                 helper.assertTrue(restored.droneExperience?.points == stored, "lost XP on reload")
                 val before = operator.totalExperience
                 operator.isShiftKeyDown = true
@@ -195,6 +200,7 @@ internal object DroneCargoGameTestScenario {
                 val remaining = level.getBlockEntity(helper.absolutePos(furnace)) as Container
                 helper.assertTrue(remaining.getItem(0).count == 7, "replacement inventory changed")
                 val drops = level.getEntitiesOfClass(ItemEntity::class.java, AABB(at).inflate(3.0))
+                helper.assertTrue(drops.count { Part.RAM.matches(it.item) } == 1, "lost or duplicated RAM on removal")
                 val tools = drops.filter { it.item.item == Items.DIAMOND_PICKAXE }
                 helper.assertTrue(tools.size == 1 && tools.single().item.damageValue == 0, "tool lost, duplicated or worn")
                 helper.assertTrue(drops.filter { it.item.item == arm }.sumOf { it.item.count } == 1, "arm dropped exactly once")

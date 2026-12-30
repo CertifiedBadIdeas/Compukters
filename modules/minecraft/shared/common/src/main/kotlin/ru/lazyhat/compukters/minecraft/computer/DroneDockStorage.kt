@@ -188,7 +188,7 @@ abstract class DroneDockStorage(
             if (slot < 0 || drones.any { itemId(it) == expected }) return@change DockOutcome.FULL
             if (ComputerWorldBinding.wired(world, exit) || body.computer.binding?.pinned == true) return@change DockOutcome.ATTACHED
             if (body.computer.carrier?.restoring == true) return@change DockOutcome.BUSY
-            val item = DroneItemState.pack(world, body)
+            val item = DroneItemState.pack(body, includeCargo = true)
             if (DroneItemState.data(item)?.let(::storedId) != expected) return@change DockOutcome.UNAVAILABLE
             // Only the removal inside this transaction suppresses normal cargo and XP drops.
             body.enteringDock = true
@@ -199,7 +199,7 @@ abstract class DroneDockStorage(
             }
             released.clear()
             drones[slot] = item
-            closing[slot] = body.prepareBlockTransferAsync()
+            closing[slot] = body.computer.closeCarrier(hibernate = false)
             DockOutcome.SUCCESS
         }
 

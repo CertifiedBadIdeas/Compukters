@@ -124,7 +124,7 @@ open class ComputerBlock(
     ) {
         if (this is DroneBlock && level is net.minecraft.server.level.ServerLevel && newState.block !== state.block) {
             val entity = level.getBlockEntity(position) as? ComputerBlockEntity
-            if (entity?.enteringDock != true) entity?.computer?.cargo?.let { dropCargo(level, position, it) }
+            if (entity != null) dropCargo(level, position, entity)
         }
         super.onRemove(state, level, position, newState, movedByPiston)
         if (level is net.minecraft.server.level.ServerLevel &&
@@ -143,7 +143,7 @@ open class ComputerBlock(
         player: Player,
     ): BlockState {
         if (!level.isClientSide) {
-            (level.getBlockEntity(position) as? ComputerBlockEntity)?.destroyFileSystem()
+            (level.getBlockEntity(position) as? ComputerBlockEntity)?.preparePlayerBreak(player)
         }
         return super.playerWillDestroy(level, position, blockState, player)
     }

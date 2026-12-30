@@ -17,7 +17,7 @@ import net.minecraft.world.item.component.ItemLore
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
 import java.util.UUID
 
-/** An unplaced drone owns no carrier. Only the identity references the world's files and checkpoint. */
+/** An unplaced drone owns no carrier. The identity references its files in this world. */
 internal object DroneItemState {
     fun data(stack: ItemStack): CompoundTag? = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.takeIf { it.contains("compukters") }
 
@@ -33,28 +33,36 @@ internal object DroneItemState {
     fun initialize(stack: ItemStack) {
         if (data(stack) != null) return
         val id = UUID.randomUUID()
-        identify(stack, ComputerId.fromLongs(id.mostSignificantBits, id.leastSignificantBits))
+        writeIdentity(stack, ComputerId.fromLongs(id.mostSignificantBits, id.leastSignificantBits), "north", 0)
+    }
+
+    // Only durable state travels with the item. Never copy resume flags or live redstone outputs.
+    private fun writeIdentity(
+        stack: ItemStack,
+        id: ComputerId,
+        facing: String,
+        experience: Int,
+    ) {
+        identify(stack, id)
         val payload = CompoundTag()
-        payload.putLong("computer_id_high", id.mostSignificantBits)
-        payload.putLong("computer_id_low", id.leastSignificantBits)
+        payload.putLong("computer_id_high", id.highBits)
+        payload.putLong("computer_id_low", id.lowBits)
+        payload.putInt(DroneExperience.KEY, experience)
         CustomData.update(DataComponents.CUSTOM_DATA, stack) {
             it.put("compukters", payload)
-            it.putString("dock_facing", "north")
+            it.putString("dock_facing", facing)
         }
     }
 
     fun pack(
-        world: ServerLevel,
-        body: ComputerBlockEntity,
+        body: ComputerHousingBlockEntity,
+        includeCargo: Boolean,
     ): ItemStack {
         val stack = ItemStack(body.blockState.block)
-        identify(stack, body.computerId())
-        val tag = body.saveWithFullMetadata(world.registryAccess())
-        val data = CompoundTag()
-        data.put("compukters", requireNotNull(tag.get("compukters")))
-        data.putString("dock_facing", body.blockState.getValue(ComputerBlock.FACING).serializedName)
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data))
-        stack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(requireNotNull(body.computer.cargo).items))
+        val cargo = requireNotNull(body.computer.cargo)
+        val facing = body.blockState.getValue(ComputerBlock.FACING).serializedName
+        writeIdentity(stack, body.computerId(), facing, if (includeCargo) cargo.experience.points else 0)
+        stack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(cargo.storedItems(includeCargo)))
         return stack
     }
 
@@ -65,7 +73,7 @@ internal object DroneItemState {
     ) {
         val data = data(stack) ?: return
         body.loadDroneState(world.registryAccess(), data)
-        stack.get(DataComponents.CONTAINER)?.copyInto(requireNotNull(body.computer.cargo).items)
+        requireNotNull(body.computer.cargo).restoreItems { stack.get(DataComponents.CONTAINER)?.copyInto(it) }
         body.setChanged()
     }
 }

@@ -137,8 +137,11 @@ headings so this page has one stable URL that can be shared outside the reposito
   of the same type need no extra call.
 - Store up to 18 drones in a stationary Drone Dock. Open it like a chest or
   move whole drones through hoppers. Each drone takes one slot. Hover over
-  a stored drone to see its computer ID. Its VM hibernates while stored.
-  Files, equipment, cargo and XP follow it when you launch it again in the same world.
+  a stored drone to see its computer ID. Recovery shuts it down. Launch boots a
+  fresh session with the same files, equipment, cargo and XP in the same world.
+- Mining a drone in survival drops the assembled drone with its installed
+  parts. Cargo and XP drop separately. Place it in the same world to access
+  its files again. Drones have 16 cargo slots and two expansion slots.
 - Guest core 13.11.24 adds `dock.launch(3)` for a specific slot and
   `dock.launch(3, "pit", "miner 1")` to install and start a program as well.
   Omit the slot to select the first occupied slot. Use `dock[3]` or a single
@@ -152,7 +155,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   through `idAt(18)` to select a drone for `launch(id)`, or `launch()` for the
   first occupied slot. Fly a drone to the block above the dock before calling
   `recover(id)` or `recover()`. Recovery takes the first free slot. Keep the
-  shared exit clear for takeoff and retry `BUSY` after the checkpoint finishes.
+  shared exit clear for takeoff and retry `BUSY` after shutdown finishes.
 
 - Fixed radio communication between Sable constructions and with computers on
   the ground. Antennas follow the position and rotation of their construction.

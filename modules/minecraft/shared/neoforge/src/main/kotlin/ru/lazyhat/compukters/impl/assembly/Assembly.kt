@@ -27,6 +27,8 @@ import net.minecraft.world.level.block.entity.BlockEntityType
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.registries.RegisterEvent
 import ru.lazyhat.compukters.impl.compat.Identifier
+import ru.lazyhat.compukters.minecraft.computer.DroneComponentItem
+import ru.lazyhat.compukters.minecraft.computer.DroneSocket
 
 internal fun assemblyId(path: String) = Identifier.fromNamespaceAndPath(MOD, path)
 
@@ -77,7 +79,15 @@ object Assembly {
                 registry.register(assemblyId(name), component.item)
             }
             for (part in Part.entries) {
-                part.item = Item(assemblyItemProperties("desktop_" + part.registryKey, false))
+                val properties = assemblyItemProperties("desktop_" + part.registryKey, false)
+                part.item =
+                    when (part.kind) {
+                        Kind.CPU -> DroneComponentItem(properties, DroneSocket.CPU)
+                        Kind.COOLER -> DroneComponentItem(properties, DroneSocket.COOLER)
+                        Kind.RAM -> DroneComponentItem(properties, DroneSocket.RAM)
+                        Kind.STORAGE -> DroneComponentItem(properties, DroneSocket.STORAGE)
+                        Kind.BAY -> Item(properties)
+                    }
                 registry.register(assemblyId("desktop_" + part.registryKey), part.item)
             }
         }

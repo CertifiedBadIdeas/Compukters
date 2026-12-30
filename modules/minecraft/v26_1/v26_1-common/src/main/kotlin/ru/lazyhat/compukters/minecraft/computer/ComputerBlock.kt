@@ -130,7 +130,7 @@ open class ComputerBlock(
         player: Player,
     ): BlockState {
         if (!level.isClientSide) {
-            (level.getBlockEntity(position) as? ComputerBlockEntity)?.destroyFileSystem()
+            (level.getBlockEntity(position) as? ComputerBlockEntity)?.preparePlayerBreak(player)
         }
         return super.playerWillDestroy(level, position, blockState, player)
     }

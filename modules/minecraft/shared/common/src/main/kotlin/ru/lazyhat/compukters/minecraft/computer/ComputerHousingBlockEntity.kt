@@ -21,6 +21,8 @@ package ru.lazyhat.compukters.minecraft.computer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
@@ -45,6 +47,7 @@ abstract class ComputerHousingBlockEntity internal constructor(
     filesystemContextSource: ComputerFileSystemContextSource?,
 ) : BlockEntity(type, position, blockState) {
     internal var enteringDock = false
+    internal var harvestedDrone: ItemStack? = null
     internal var computer = ComputerRuntime(this, carrierFactory, identity, filesystemContextSource)
         private set
 
@@ -81,6 +84,7 @@ abstract class ComputerHousingBlockEntity internal constructor(
     val armDriver: ArmDriver?
         get() = computer.armDriver ?: createArmDriver()?.also { computer.armDriver = it }
 
+    val droneHardware: DroneHardware? get() = computer.cargo?.hardware
     val droneExperience: DroneExperience? get() = computer.cargo?.experience
 
     fun cargoInventory(): net.minecraft.world.Container? = computer.cargo
@@ -178,6 +182,14 @@ abstract class ComputerHousingBlockEntity internal constructor(
 
     internal fun destroyFileSystem() = computer.destroyFileSystem()
 
+    internal fun preparePlayerBreak(player: Player) {
+        if (blockState.block is DroneBlock && !player.hasInfiniteMaterials() && player.hasCorrectToolForDrops(blockState)) {
+            harvestedDrone = DroneItemState.pack(this, includeCargo = false)
+        } else {
+            destroyFileSystem()
+        }
+    }
+
     fun reboot(installSystem: Boolean = false) = computer.reboot(installSystem)
 
     /** Capture world-owned resources before a construction copies or removes any source block. */
@@ -192,7 +204,7 @@ abstract class ComputerHousingBlockEntity internal constructor(
     }
 
     override fun setRemoved() {
-        computer.closeCarrier()
+        computer.closeCarrier(hibernate = !enteringDock && harvestedDrone == null)
         super.setRemoved()
     }
 }

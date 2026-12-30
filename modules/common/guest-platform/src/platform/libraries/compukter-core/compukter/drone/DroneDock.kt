@@ -127,7 +127,7 @@ public value class DroneDock internal constructor(private val handle: Int) : Per
         return slot.launch(program, arguments)
     }
 
-    /** Hibernate the drone directly above this dock. This does not command a flight home. */
+    /** Shut down and store the drone directly above this dock. Launch boots a fresh session. */
     public fun recover(expectedId: String): DockResult = dockResult(DockBindings.recover(handle, expectedId))
 
     public fun recover(): DockResult {

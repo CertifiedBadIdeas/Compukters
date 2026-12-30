@@ -38,6 +38,7 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 import ru.lazyhat.compukters.impl.terminal.DroneMenu
 import ru.lazyhat.compukters.impl.terminal.TerminalTarget
@@ -49,6 +50,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.computer.DroneBlock
 import ru.lazyhat.compukters.minecraft.computer.DroneEquipment
+import ru.lazyhat.compukters.minecraft.computer.DroneSocket
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
@@ -100,6 +102,7 @@ internal object ComputerNetworkGameTestScenario {
         }
         var d = helper.compuktersComputerBlockEntity(origin)
         val flightCargo = requireNotNull(d.cargoInventory())
+        requireNotNull(d.droneHardware)[DroneSocket.CPU] = ItemStack(Part.CPU_BASIC.item)
         val computers = mutableListOf(a, b, c, d)
         computers.forEach { it.prepareTerminalAsync() }
         var setup: CompletableFuture<Void>? = null
@@ -311,6 +314,9 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(epoch != null && target.terminalMachineId == epoch && d.terminalMachineId == null, "machine epoch")
                 helper.assertTrue(target.computerId() == id && helper.getBlockState(origin).isAir, "mobile identity")
                 helper.assertTrue(target.cargoInventory() === flightCargo, "flight detached the inventory")
+                val processor = requireNotNull(target.droneHardware)[DroneSocket.CPU]
+                helper.assertTrue(Part.CPU_BASIC.matches(processor), "flight lost the CPU")
+                helper.assertTrue(requireNotNull(d.droneHardware)[DroneSocket.CPU].isEmpty, "old housing retained CPU")
                 helper.assertTrue(requireNotNull(d.cargoInventory()).isEmpty, "retired housing retained cargo")
                 helper.assertTrue(target.droneExperience?.points == 11 && d.droneExperience?.points == 0, "flight duplicated XP")
                 d = target
@@ -679,7 +685,7 @@ internal object ComputerNetworkGameTestScenario {
                 val fresh = observeClick(fourth.east(), Direction.WEST, false)
                 helper.assertTrue(fresh !== actor && fresh.uuid == actor.uuid, "idle player was not released")
                 val menu = DroneMenu(1, player.inventory, hold)
-                helper.assertTrue(menu.slots.size == 56, "16 cargo slots, four modules and 36 player slots")
+                helper.assertTrue(menu.slots.size == 54, "16 cargo slots, two modules and 36 player slots")
                 val arm = CompuktersRegistry.MANIPULATOR.get()
                 helper.assertTrue(body.blockState.getValue(DroneBlock.MANIPULATOR), "folded arm follows the drone")
                 helper.assertTrue(hold.getItem(16).item == arm, "module lost during flight")
@@ -687,11 +693,11 @@ internal object ComputerNetworkGameTestScenario {
                 helper.assertTrue(!menu.slots[17].mayPlace(ItemStack(Items.STONE)), "ordinary item in module slot")
                 helper.assertTrue(menu.quickMoveStack(player, 16).item == arm && hold.getItem(16).isEmpty, "remove module")
                 val spare = menu.slots.indexOfFirst { it.item.item == arm }
-                helper.assertTrue(spare >= 20 && menu.quickMoveStack(player, spare).item == arm, "install module")
+                helper.assertTrue(spare >= DroneEquipment.END && menu.quickMoveStack(player, spare).item == arm, "install module")
                 helper.assertTrue(hold.getItem(16).item == arm, "arm placed in cargo instead of equipment")
                 helper.assertTrue(menu.quickMoveStack(player, 0).count == 3 && hold.getItem(0).isEmpty, "shift-click unload")
                 val loaded = menu.slots.indexOfFirst { it.item.item == Items.STONE }
-                helper.assertTrue(loaded >= 20 && menu.quickMoveStack(player, loaded).count == 3, "shift-click load")
+                helper.assertTrue(loaded >= DroneEquipment.END && menu.quickMoveStack(player, loaded).count == 3, "shift-click load")
                 for (slot in 1..15) hold.setItem(slot, ItemStack(Items.DIRT, 64))
                 val extra = ItemStack(Items.STONE, 62)
                 returnArmItems(hold, extra)
