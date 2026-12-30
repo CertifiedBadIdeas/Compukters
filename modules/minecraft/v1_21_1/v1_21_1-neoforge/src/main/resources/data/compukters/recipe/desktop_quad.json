@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "JMJ",
+    "CPC",
+    "JMJ"
+  ],
+  "key": {
+    "J": {
+      "item": "compukters:rj45"
+    },
+    "M": {
+      "item": "compukters:ic"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "P": {
+      "item": "compukters:pcb"
+    }
+  },
+  "result": {
+    "id": "compukters:desktop_quad",
+    "count": 1
+  }
+}

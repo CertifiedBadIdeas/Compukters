@@ -56,7 +56,7 @@ internal object ChassisDoorGameTestScenario {
         level.setBlockAndUpdate(pos, Chassis.NETTOP.block.defaultBlockState())
         var computer = level.getBlockEntity(pos) as AssemblyEntity
         player.setPos(pos.center)
-        val kit = craftUpgradeKit(helper)
+        val kit = SurvivalCrafting(helper).craftUpgradeKit()
         computer.chassis.setItem(computer.model.sockets.indexOf(Socket.STORAGE), kit.storage)
         val terminal = AssemblyTerminal(helper) { computer }
         val sequence = terminal.sequence

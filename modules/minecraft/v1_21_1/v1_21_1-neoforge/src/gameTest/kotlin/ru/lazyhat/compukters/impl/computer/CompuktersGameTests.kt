@@ -46,6 +46,10 @@ object CompuktersGameTests {
     fun remoteDoor(helper: GameTestHelper) = RemoteDoorGameTestScenario.run(helper)
 
     @JvmStatic
+    @GameTest(batch = "wired_door", template = EMPTY_TEMPLATE, templateNamespace = "compukters", timeoutTicks = TIMEOUT_TICKS)
+    fun wiredDoor(helper: GameTestHelper) = RemoteDoorGameTestScenario.run(helper, wired = true)
+
+    @JvmStatic
     @GameTest(batch = "creative_hardware", template = EMPTY_TEMPLATE, templateNamespace = "compukters", timeoutTicks = TIMEOUT_TICKS)
     fun creativeHardware(helper: GameTestHelper) = CreativeHardwareGameTestScenario.run(helper)
 

@@ -45,6 +45,7 @@ import java.util.concurrent.CompletableFuture
 internal object AssemblyGameTestScenario {
     fun run(helper: GameTestHelper) {
         checkGenerator(helper)
+        val cards = SurvivalCrafting(helper).craftEthernetCards()
         val level = helper.level
         val player = helper.makeMockServerPlayerInLevel()
         for ((i, model) in Chassis.entries.withIndex()) {
@@ -89,20 +90,11 @@ internal object AssemblyGameTestScenario {
                 check(menu.rootSlot == 0)
                 entity.chassis.removeItem(model.sockets.indexOf(second), 1)
             }
-            val card =
-                when (model) {
-                    Chassis.NETTOP -> Part.LAN
-                    Chassis.COMPACT -> Part.DUAL
-                    Chassis.DESKTOP -> Part.QUAD
-                }
-            install(
-                model.layout.bays.keys
-                    .first(),
-                card,
-            )
+            val bays = model.layout.bays
+            entity.chassis.setItem(model.sockets.indexOf(bays.keys.first()), cards.getValue(model))
             check(entity.togglePower(player))
             val installed = checkNotNull(entity.hardware)
-            val last = model.layout.bays.size
+            val last = bays.size
             check(installed.ethernet.keys == (0..last).toSet())
             check(entity.createMenu(1, player.inventory, player).type == model.menu)
             val saved = entity.saveWithFullMetadata(level.registryAccess())

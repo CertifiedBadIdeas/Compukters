@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "I I",
+    " C ",
+    "B B"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:copper_ingot",
+    "B": "#minecraft:planks"
+  },
+  "result": {
+    "id": "compukters:cable_stripper",
+    "count": 1
+  }
+}

@@ -5,6 +5,8 @@ Move the button to a guard post with a second Nettop. Pressing the button sends
 one `open` command. The computer at the entrance closes the door about three
 seconds later, even if the guard turns off the remote.
 
+The same programs also work [over Ethernet](#connect-over-ethernet).
+
 ## Build the guard post
 
 Add a Nettop, a Storage I drive, a generator with coal and two radio adapters
@@ -104,5 +106,32 @@ door with nothing valuable behind it.
 
 Wait for the door to close before stopping `gate` with Ctrl+C. Stopping a program
 leaves the last output in place. Turning off the case clears it.
+
+## Connect over Ethernet
+
+Keep the button and door in the positions shown above. Skip the radio adapters
+and the `net radio` commands. Each Nettop has a built-in `eth0` port.
+To try expansion cards, install an Ethernet ×1 card in each powered-off case
+and connect the new `eth1` ports.
+
+For the built-in ports, gather seven copper ingots, six iron ingots, seven
+planks and two glass blocks. That covers the reel, plugs and both tools.
+You’ll have five plugs left after the first cable.
+
+1. Pick up iron and craft an empty spool. Combine it with five copper ingots
+   for a 50 m reel. Copper also unlocks the stripper and a batch of eight
+   RJ45 plugs. Pick up the plugs to unlock the crimper. It takes one plug
+   to craft the crimper and two more to finish the cable.
+2. Hold the reel in your off hand. Right-click with the stripper, then the
+   crimper. Move the reel to your main hand, empty your off hand and
+   right-click the first socket.
+3. Walk to the second socket and right-click it with an empty hand to mark
+   the end. Right-click with the stripper to cut the cable, then again to
+   strip it. Crimp the end and right-click the socket with an empty hand.
+4. Power on the computers. Name the receiver `porch` and start `gate` as
+   described above. On the remote, run `net discover eth0` or use
+   `net discover eth1` for the expansion card. Look for `porch/door`,
+   start `button` and press the button. The door should open for about
+   three seconds.
 
 [Lesson 3. Count button presses on a display](../counter/README.md)

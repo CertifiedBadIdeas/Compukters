@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "CCC",
+    "CWC"
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "W": "compukters:empty_spool"
+  },
+  "result": {
+    "id": "compukters:ethernet_reel",
+    "count": 1
+  }
+}

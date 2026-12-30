@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "JIJ",
+    "PMP",
+    "JIJ"
+  ],
+  "key": {
+    "J": "compukters:rj45",
+    "I": "minecraft:iron_ingot",
+    "P": "compukters:pcb",
+    "M": "compukters:ic"
+  },
+  "result": {
+    "id": "compukters:network_switch",
+    "count": 1
+  }
+}

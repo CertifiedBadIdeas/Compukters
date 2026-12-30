@@ -28,6 +28,11 @@ import net.minecraft.world.level.block.ButtonBlock
 import net.minecraft.world.level.block.state.properties.AttachFace
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
+import ru.lazyhat.compukters.core.network.CableEnd
+import ru.lazyhat.compukters.core.network.CableSpan
+import ru.lazyhat.compukters.core.network.EthernetJack
+import ru.lazyhat.compukters.core.network.EthernetRun
+import ru.lazyhat.compukters.core.network.Termination
 import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
 import ru.lazyhat.compukters.impl.assembly.BootNotice
@@ -36,9 +41,15 @@ import ru.lazyhat.compukters.impl.assembly.GeneratorEntity
 import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.assembly.Socket
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+import ru.lazyhat.compukters.minecraft.network.EthernetStorage
+import ru.lazyhat.compukters.minecraft.network.point
 
 internal object RemoteDoorGameTestScenario {
-    fun run(helper: GameTestHelper) {
+    fun run(
+        helper: GameTestHelper,
+        wired: Boolean = false,
+    ) {
+        val crafting = if (wired) SurvivalCrafting(helper) else null
         val level = helper.level
         val player = helper.makeMockServerPlayerInLevel()
         val sequence = helper.startSequence()
@@ -53,7 +64,7 @@ internal object RemoteDoorGameTestScenario {
             (level.getBlockEntity(rear) as GeneratorEntity).fuel.setItem(0, ItemStack(Items.COAL, 64))
             computer.chassis.setItem(model.sockets.indexOf(Socket.STORAGE), ItemStack(Part.STORAGE_I.item))
             val bays = model.layout.bays
-            computer.chassis.setItem(model.sockets.indexOf(bays.keys.single()), ItemStack(Part.RADIO.item))
+            computer.chassis.setItem(model.sockets.indexOf(bays.keys.single()), crafting?.craftLanCard() ?: ItemStack(Part.RADIO.item))
             sequence.thenWaitUntil {
                 helper.assertTrue(computer.bootNotice == BootNotice.NEW_DISK, "Waiting for power at $pos")
             }
@@ -66,6 +77,7 @@ internal object RemoteDoorGameTestScenario {
 
         val sender = install(2)
         val receiver = install(7)
+        val cable = if (wired) connect(helper, sender, receiver) else null
         val buttonPos = sender.blockPos.west()
         val doorPos = receiver.blockPos.east()
         val button = Blocks.STONE_BUTTON as ButtonBlock
@@ -100,10 +112,10 @@ internal object RemoteDoorGameTestScenario {
         val remote = AssemblyTerminal(helper, sequence) { sender }
         gate.awaitText()
         gate.command("net name porch", "name porch")
-        gate.command("net radio on 17", "wlan0 channel 17")
+        if (!wired) gate.command("net radio on 17", "wlan0 channel 17")
         gate.compileExample("gate", "Tasks.sleepTicks(60)")
         remote.awaitText()
-        remote.command("net radio on 17", "wlan0 channel 17")
+        if (!wired) remote.command("net radio on 17", "wlan0 channel 17")
         remote.compileExample("button", "Redstone.left.await(0)")
         remote.command("button", "Button ready", waitingForInput = false)
         // The receiver is online but has no service yet. The remote must survive a failed send.
@@ -117,7 +129,8 @@ internal object RemoteDoorGameTestScenario {
         awaitDoor(false)
 
         remote.interrupt()
-        remote.command("net discover wlan0", "porch/door")
+        val device = if (wired) "eth1" else "wlan0"
+        remote.command("net discover $device", "porch/door")
         remote.awaitText()
         // The first "Button ready" is still visible until the prompt is cleared.
         remote.command("clear")
@@ -139,7 +152,26 @@ internal object RemoteDoorGameTestScenario {
             check(receiver.powered)
             player.setPos(receiver.blockPos.center)
             check(receiver.togglePower(player) && !receiver.powered)
+            if (cable != null) EthernetStorage.get(level).remove(cable)
         }
         sequence.thenSucceed()
+    }
+
+    // Manual termination is covered by ComputerCableGameTestScenario. Use only the add-in ports here.
+    private fun connect(
+        helper: GameTestHelper,
+        sender: AssemblyEntity,
+        receiver: AssemblyEntity,
+    ): Long {
+        fun plug(computer: AssemblyEntity): CableEnd {
+            val jack = EthernetJack(computer.blockPos.asLong(), 1, false)
+            return CableEnd(checkNotNull(computer.ethernetCentre(1)).point(), Termination.PLUG, jack)
+        }
+        val left = plug(sender)
+        val right = plug(receiver)
+        val book = EthernetStorage.get(helper.level)
+        val id = book.nextId
+        book.put(EthernetRun(id, left, right, listOf(CableSpan(listOf(left.point, right.point)))))
+        return id
     }
 }

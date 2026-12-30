@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " J ",
+    "CRC",
+    " X "
+  ],
+  "key": {
+    "J": "compukters:rj45",
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone",
+    "X": "compukters:redstone_logic_board"
+  },
+  "result": {
+    "id": "compukters:desktop_lan",
+    "count": 1
+  }
+}

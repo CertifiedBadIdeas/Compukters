@@ -18,13 +18,8 @@
 
 package ru.lazyhat.compukters.impl.computer
 
-import net.minecraft.advancements.CriteriaTriggers
-import net.minecraft.gametest.framework.GameTestHelper
-import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
-import net.minecraft.world.item.crafting.CraftingInput
-import net.minecraft.world.item.crafting.RecipeType
 import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.Chassis
 import ru.lazyhat.compukters.impl.assembly.CraftingComponent
@@ -42,32 +37,7 @@ internal class UpgradeKit(
     val dataDrive: ItemStack,
 )
 
-internal fun craftUpgradeKit(helper: GameTestHelper): UpgradeKit {
-    val player = helper.makeMockServerPlayerInLevel()
-    val level = helper.level
-
-    fun discover(stack: ItemStack) {
-        player.inventory.setItem(0, stack)
-        CriteriaTriggers.INVENTORY_CHANGED.trigger(player, player.inventory, stack)
-    }
-
-    fun craft(
-        output: Item,
-        vararg cells: Item?,
-        count: Int = 1,
-        width: Int = 3,
-    ): ItemStack {
-        val input = CraftingInput.of(width, cells.size / width, cells.map { if (it == null) ItemStack.EMPTY else ItemStack(it) })
-        val recipe =
-            level.server.recipeManager.getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow {
-                IllegalStateException("Missing crafting recipe for $output")
-            }
-        check(player.recipeBook.contains(recipe.id())) { "Recipe for $output was not unlocked" }
-        val stack = recipe.value().craftForTest(input, helper)
-        check(stack.item == output && stack.count == count)
-        return stack
-    }
-
+internal fun SurvivalCrafting.craftUpgradeKit(): UpgradeKit {
     val dust = Items.REDSTONE
     val slab = Items.SMOOTH_STONE_SLAB
     val torch = Items.REDSTONE_TORCH

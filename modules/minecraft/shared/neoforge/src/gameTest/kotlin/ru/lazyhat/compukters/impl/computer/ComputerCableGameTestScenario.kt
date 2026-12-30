@@ -41,6 +41,7 @@ import kotlin.math.atan2
 
 internal object ComputerCableGameTestScenario {
     fun run(helper: GameTestHelper) {
+        val kit = SurvivalCrafting(helper).craftCableKit()
         val first = BlockPos(2, 2, 2)
         val second = BlockPos(6, 2, 2)
         val level = helper.level
@@ -113,8 +114,8 @@ internal object ComputerCableGameTestScenario {
         }
 
         fun tool(crimp: Boolean = false) {
-            val item = if (crimp) CompuktersRegistry.CRIMPER else CompuktersRegistry.STRIPPER
-            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(item.get()))
+            val item = if (crimp) kit.crimper else kit.stripper
+            player.setItemInHand(InteractionHand.MAIN_HAND, item.copy())
             click(b)
         }
 
@@ -124,7 +125,7 @@ internal object ComputerCableGameTestScenario {
         }
 
         var id = 0L
-        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+        player.setItemInHand(InteractionHand.MAIN_HAND, kit.reel.copy())
         helper
             .startSequence()
             .thenExecute { click(a) }
@@ -194,7 +195,7 @@ internal object ComputerCableGameTestScenario {
                         id,
                     )}, start=${line.start}, end=${line.end})",
                 )
-                player.inventory.setItem(6, ItemStack(CompuktersRegistry.SPOOL.get()))
+                player.inventory.setItem(6, kit.spool.copy())
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.FILL)
                 val patch = requireNotNull(WireParts.stock(player.mainHandItem))
@@ -213,8 +214,8 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(reeled.reel && reeled.outer == Termination.PLUG && reeled.inner == Termination.PLUG, "B lost a plug")
             }.thenExecuteAfter(2) {
                 player.isShiftKeyDown = false
-                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(CompuktersRegistry.REEL.get()))
-                player.inventory.setItem(4, ItemStack(CompuktersRegistry.CONNECTOR.get(), 2))
+                player.setItemInHand(InteractionHand.OFF_HAND, kit.reel.copy())
+                player.inventory.setItem(4, kit.connectors.split(2))
                 tool()
             }.thenExecuteAfter(2) { tool(true) }
             .thenExecuteAfter(2) {
@@ -244,7 +245,7 @@ internal object ComputerCableGameTestScenario {
                     player.offhandItem.item === CompuktersRegistry.REEL.get() && player.mainHandItem.isEmpty,
                     "laying did not free the main hand",
                 )
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.stripper.copy())
                 helper.assertTrue(WireInstall.act(player, WireAction.EXTRA), "stripper could not select allowance")
             }.thenExecuteAfter(2) { tool() }
             .thenWaitUntil { awaitPlacement() }
@@ -318,7 +319,7 @@ internal object ComputerCableGameTestScenario {
                     "wound coil did not drop",
                 )
                 book.remove(id)
-                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+                player.setItemInHand(InteractionHand.OFF_HAND, kit.reel.copy())
             }.thenExecuteAfter(2) {
                 tool()
             }.thenExecuteAfter(2) {
@@ -409,7 +410,7 @@ internal object ComputerCableGameTestScenario {
                     player.mainHandItem.isEmpty && player.offhandItem.isEmpty && book[id]?.parkedMm == 10000,
                     "oversize recovery should wait for a spool",
                 )
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.SPOOL.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.spool.copy())
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
                 val partial = requireNotNull(WireParts.stock(player.offhandItem, true))
@@ -462,7 +463,7 @@ internal object ComputerCableGameTestScenario {
                         .add(1.0, -.026, .0)
                 val before = draft.mm
                 val bound = player.offhandItem.copy()
-                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+                player.setItemInHand(InteractionHand.OFF_HAND, kit.reel.copy())
                 helper.assertTrue(!draft.holding(player), "unbound reel replaced a winding in progress")
                 player.setItemInHand(InteractionHand.OFF_HAND, bound)
                 WireInstall.act(player, WireAction.USE, BlockHitResult(point, Direction.UP, BlockPos.containing(point).below(), false))
@@ -559,7 +560,7 @@ internal object ComputerCableGameTestScenario {
                 )
                 player.setPos(a.x + 2.0, a.y.toDouble(), a.z + 3.0)
                 aim(mark.vec())
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.SPOOL.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.spool.copy())
             }.thenExecuteAfter(2) {
                 WireInstall.act(player, WireAction.WIND)
                 val reel = requireNotNull(WireParts.stock(player.mainHandItem))
@@ -669,7 +670,7 @@ internal object ComputerCableGameTestScenario {
                     "Q failed to park the same cable",
                 )
                 book.remove(parked.id)
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.reel.copy())
             }.thenExecuteAfter(2) {
                 val next = book.nextId
                 WireInstall.act(player, WireAction.DROP)
@@ -694,7 +695,7 @@ internal object ComputerCableGameTestScenario {
                     "measuring did not select the second socket",
                 )
                 player.setPos(a.x + 1.7, a.y.toDouble(), a.z + 4.2)
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.stripper.copy())
                 helper.assertTrue(session.drawing?.extra == 50, "missing cut allowance")
                 helper.assertTrue(WireInstall.act(player, WireAction.WHEEL, steps = 2), "could not fine tune slack")
                 helper.assertTrue(session.drawing?.extra == 150, "wheel did not start at saved allowance")
@@ -717,7 +718,7 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(!session.onFloor && session.lastGrip != null, "selected end did not lift when approached")
                 WireInstall.act(player, WireAction.USE)
             }.thenExecuteAfter(2) {
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.CRIMPER.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.crimper.copy())
                 WireInstall.act(player, WireAction.USE)
             }.thenExecuteAfter(2) {
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
@@ -748,7 +749,7 @@ internal object ComputerCableGameTestScenario {
                     EthernetRun(id, CableEnd(start, Termination.PLUG, socket), CableEnd(finish, Termination.PLUG, other), listOf(span)),
                 )
                 player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 3.25)
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.stripper.copy())
                 aim(Vec3.atLowerCornerOf(a).add(2.5, .026, 1.35))
             }.thenExecuteAfter(2) {
                 val total = requireNotNull(book[id]).mm
@@ -759,7 +760,7 @@ internal object ComputerCableGameTestScenario {
                 helper.assertTrue(ComputerCableMessages.segment(level, a) == null && one.end.jack == null, "split did not break link")
                 book.remove(one.id)
                 book.remove(two.id)
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.REEL.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.reel.copy())
                 helper.assertTrue(WireParts.replace(player, player.mainHandItem, CableStock(50000, Termination.PLUG)), "new reel")
             }.thenExecuteAfter(2) { click(a) }
             .thenExecuteAfter(2) {
@@ -770,7 +771,7 @@ internal object ComputerCableGameTestScenario {
                 draft.spans += CableSpan(lead + mark)
                 draft.length = draft.spans.single().metres
                 player.setPos(a.x + 2.5, a.y.toDouble(), a.z + 3.25)
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(CompuktersRegistry.STRIPPER.get()))
+                player.setItemInHand(InteractionHand.MAIN_HAND, kit.stripper.copy())
                 aim(mark.copy(x = a.x + 2.0).vec())
                 WireInstall.act(player, WireAction.USE)
                 val fixed = requireNotNull(book.at(socket))
@@ -789,8 +790,7 @@ internal object ComputerCableGameTestScenario {
                 for (face in listOf(Direction.NORTH, Direction.EAST, Direction.WEST, Direction.SOUTH)) {
                     helper.setBlock(
                         second,
-                        CompuktersRegistry.NETWORK_SWITCH
-                            .get()
+                        kit.networkSwitch
                             .defaultBlockState()
                             .setValue(NetworkSwitchBlock.FACING, face),
                     )

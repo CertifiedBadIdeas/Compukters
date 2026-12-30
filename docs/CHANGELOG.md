@@ -38,6 +38,11 @@ headings so this page has one stable URL that can be shared outside the reposito
   unlocks Desktop and Storage IV (20 MiB).
   The `examples/door` guide moves the same boot drive from Nettop through
   Compact to Desktop and adds a second drive at `/mnt/data` without reinstalling the OS.
+- Craft Ethernet cables by hand. Iron unlocks the empty spool, which unlocks
+  the 50 m reel. Copper unlocks RJ45 plugs (eight per craft), the stripper
+  and the tape measure. Pick up a plug to unlock the crimper, cable tester,
+  four-port switch and Ethernet cards with one, two or four extra ports.
+  Each case also has a built-in Ethernet port.
 - Use the six sides of a Nettop, Compact or Desktop as independent redstone
   inputs and outputs. Turning off the case or losing power clears its outputs.
   The `examples/door` project connects a button to an iron door.

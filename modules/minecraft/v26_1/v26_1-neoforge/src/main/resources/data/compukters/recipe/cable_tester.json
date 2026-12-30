@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " J ",
+    "RPM",
+    " I "
+  ],
+  "key": {
+    "J": "compukters:rj45",
+    "R": "minecraft:redstone",
+    "P": "compukters:pcb",
+    "M": "compukters:ic",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "compukters:cable_tester",
+    "count": 1
+  }
+}
