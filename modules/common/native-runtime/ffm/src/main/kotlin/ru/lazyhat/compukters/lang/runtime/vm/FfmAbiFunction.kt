@@ -116,6 +116,7 @@ internal enum class FfmAbiFunction(
             ValueLayout.ADDRESS,
         ),
     ),
+    CHECKPOINT_SAVE_GROUP("compukter_checkpoint_save_group", status(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)),
     CHECKPOINT_SAVE(
         "compukter_checkpoint_save",
         status(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG),

@@ -160,8 +160,11 @@ class JniCheckpointIntegrationTest {
                     VmSession.bootInStore(store, second, rom, ram = larger).use { large ->
                         assertEquals(256L * 1024, small.resourceSnapshot().heapCapacityBytes)
                         assertEquals(larger.bytes.toLong(), large.resourceSnapshot().heapCapacityBytes)
-                        small.checkpoint(store, first, byteArrayOf(1))
-                        large.checkpoint(store, second, byteArrayOf(2))
+                        val a = WorldFileSystemStore.Checkpoint(small, first, byteArrayOf(1))
+                        val b = WorldFileSystemStore.Checkpoint(large, second, byteArrayOf(2))
+                        assertFailsWith<IllegalArgumentException> { store.saveCheckpointGroup(listOf(a, a)) }
+                        store.saveCheckpointGroup(listOf(a, b))
+                        assertEquals(1L, Files.list(root).use { files -> files.filter { it.toString().endsWith(".group") }.count() })
                     }
                 }
             }

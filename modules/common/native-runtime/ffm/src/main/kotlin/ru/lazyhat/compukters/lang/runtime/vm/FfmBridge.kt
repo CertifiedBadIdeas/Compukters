@@ -47,6 +47,7 @@ internal class FfmBridge private constructor(
     private val createHandle: MethodHandle,
     private val createInStoreHandle: MethodHandle,
     private val createBootInStoreHandle: MethodHandle,
+    private val checkpointGroupHandle: MethodHandle,
     private val checkpointSaveHandle: MethodHandle,
     private val checkpointRestoreHandle: MethodHandle,
     private val checkpointDiscardHandle: MethodHandle,
@@ -335,6 +336,18 @@ internal class FfmBridge private constructor(
                 ) as Int
             requireSuccess("boot in filesystem store", status)
             copyResult("boot in filesystem store", output, written, maximum)
+        }
+    }
+
+    override fun checkpointSaveGroup(
+        storeHandle: Long,
+        input: ByteArray,
+    ) {
+        Arena.ofConfined().use { arena ->
+            requireCheckpointSuccess(
+                "checkpoint group save",
+                checkpointGroupHandle.invokeExact(storeHandle, arena.nativeBytes(input), input.size.toLong()) as Int,
+            )
         }
     }
 
@@ -1144,6 +1157,7 @@ internal class FfmBridge private constructor(
                         downcall(FfmAbiFunction.CREATE_IN_STORE),
                     createBootInStoreHandle =
                         downcall(FfmAbiFunction.CREATE_BOOT_IN_STORE),
+                    checkpointGroupHandle = downcall(FfmAbiFunction.CHECKPOINT_SAVE_GROUP),
                     checkpointSaveHandle = downcall(FfmAbiFunction.CHECKPOINT_SAVE),
                     checkpointRestoreHandle = downcall(FfmAbiFunction.CHECKPOINT_RESTORE),
                     checkpointDiscardHandle = downcall(FfmAbiFunction.CHECKPOINT_DISCARD),

@@ -44,6 +44,8 @@ final class JniNative {
 
     static native int storeInstallSystem(long handle, byte[] id, byte[] image);
 
+    static native int checkpointSaveGroup(long storeHandle, byte[] input);
+
     static native int checkpointSave(long handle, long storeHandle, byte[] id, byte[] hostState);
 
     static native int checkpointRestoreWithRam(long storeHandle, byte[] id, byte[] rom, byte[] schemas, int guestRamBytes, byte[] output, long[] written);

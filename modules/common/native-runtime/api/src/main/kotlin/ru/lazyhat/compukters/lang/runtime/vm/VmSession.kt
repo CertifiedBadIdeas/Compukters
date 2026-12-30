@@ -325,6 +325,11 @@ class VmSession private constructor(
 
     fun confirmRedstoneOutput(packed: Int): Unit = bridge.confirmRedstoneOutput(requireHandle(), RedstoneWire.requireOutputRegister(packed))
 
+    internal fun checkpointHandle(expectedBridge: LowLevelVmBridge): Long {
+        require(bridge === expectedBridge) { "computer and filesystem store use different runtime bridges" }
+        return requireHandle()
+    }
+
     /** The actor must be frozen and its external mutations settled before capture. */
     fun checkpoint(
         store: WorldFileSystemStore,

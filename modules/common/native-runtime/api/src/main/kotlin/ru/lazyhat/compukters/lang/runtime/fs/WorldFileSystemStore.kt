@@ -20,8 +20,11 @@ package ru.lazyhat.compukters.lang.runtime.fs
 
 import ru.lazyhat.compukters.lang.runtime.vm.LowLevelVmBridge
 import ru.lazyhat.compukters.lang.runtime.vm.VmBridgeException
+import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointException
+import ru.lazyhat.compukters.lang.runtime.vm.VmCheckpointFailure
 import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 import ru.lazyhat.compukters.lang.runtime.vm.VmRuntime
+import ru.lazyhat.compukters.lang.runtime.vm.VmSession
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Path
@@ -106,6 +109,27 @@ class WorldFileSystemStore private constructor(
             bridge to bridge.createBootInStore(requireHandle(), id.toByteArray(), romImage, capabilitySchemas, ram.bytes)
         }
 
+    class Checkpoint(
+        internal val session: VmSession,
+        internal val id: ComputerId,
+        internal val host: ByteArray,
+    )
+
+    /** Keep all members and their host state frozen until the shared durability barrier returns. */
+    fun saveCheckpointGroup(entries: List<Checkpoint>) {
+        require(entries.size in 2..MAX_CHECKPOINT_GROUP)
+        require(entries.distinctBy { it.id }.size == entries.size)
+        val size = 4L + entries.sumOf { 28L + it.host.size }
+        if (size > MAX_GROUP_BYTES) throw VmCheckpointException(VmCheckpointFailure.LIMIT)
+        val buffer = ByteBuffer.allocate(size.toInt()).order(ByteOrder.LITTLE_ENDIAN).putInt(entries.size)
+        for (entry in entries) {
+            require(entry.host.size <= 4 * 1024 * 1024)
+            buffer.putLong(entry.session.checkpointHandle(bridge)).put(entry.id.toByteArray())
+            buffer.putInt(entry.host.size).put(entry.host)
+        }
+        operationLock.withLock { bridge.checkpointSaveGroup(requireHandle(), buffer.array()) }
+    }
+
     internal fun saveCheckpoint(
         sessionHandle: Long,
         sessionBridge: LowLevelVmBridge,
@@ -146,6 +170,8 @@ class WorldFileSystemStore private constructor(
     private fun requireHandle(): Long = handle.get().takeIf { it != CLOSED } ?: error("filesystem store is closed")
 
     companion object {
+        const val MAX_CHECKPOINT_GROUP = 32
+        private const val MAX_GROUP_BYTES = 8 * 1024 * 1024
         private const val CLOSED = 0L
 
         fun open(root: Path): WorldFileSystemStore = open(root, VmRuntime.bridge())

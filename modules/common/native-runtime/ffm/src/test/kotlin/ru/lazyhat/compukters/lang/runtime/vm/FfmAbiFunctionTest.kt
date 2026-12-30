@@ -24,10 +24,10 @@ import kotlin.test.assertEquals
 
 class FfmAbiFunctionTest {
     @Test
-    fun `ABI v31 inventory has 51 unique C status and scalar functions`() {
+    fun `ABI v31 inventory has 52 unique C status and scalar functions`() {
         val functions = FfmAbiFunction.entries
 
-        assertEquals(51, functions.size)
+        assertEquals(52, functions.size)
         assertEquals(functions.size, functions.map(FfmAbiFunction::symbol).toSet().size)
         functions.forEach { function ->
             assert(function.symbol.startsWith("compukter_"))

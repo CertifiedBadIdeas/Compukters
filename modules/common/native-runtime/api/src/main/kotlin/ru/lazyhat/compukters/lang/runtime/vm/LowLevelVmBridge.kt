@@ -95,6 +95,11 @@ interface LowLevelVmBridge {
         guestRamBytes: Int = VmGuestRam.DEFAULT.bytes,
     ): ByteArray = error("persistent VM boot is unavailable")
 
+    fun checkpointSaveGroup(
+        storeHandle: Long,
+        input: ByteArray,
+    ): Unit = error("checkpoint group saving is unavailable")
+
     fun checkpointSave(
         handle: Long,
         storeHandle: Long,

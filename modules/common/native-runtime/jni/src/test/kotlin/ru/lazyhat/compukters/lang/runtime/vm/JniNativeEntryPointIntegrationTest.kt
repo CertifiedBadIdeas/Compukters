@@ -99,6 +99,7 @@ class JniNativeEntryPointIntegrationTest {
             JniNative.storeSelectRoot(0, id, id),
             JniNative.storeClose(0),
             JniNative.checkpointSave(0, 0, id, bytes),
+            JniNative.checkpointSaveGroup(0, bytes),
             JniNative.checkpointRestoreWithRam(0, id, bytes, capabilitySchemas, 256 * 1024, output, written),
             JniNative.checkpointDiscard(0, id),
             JniNative.checkpointHostSize(0, written),

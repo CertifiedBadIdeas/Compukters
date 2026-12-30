@@ -143,6 +143,13 @@ internal class JniBridge private constructor() : LowLevelVmBridge {
         }
     }
 
+    override fun checkpointSaveGroup(
+        storeHandle: Long,
+        input: ByteArray,
+    ) {
+        requireCheckpointSuccess("checkpoint group save", JniNative.checkpointSaveGroup(storeHandle, input))
+    }
+
     override fun checkpointSave(
         handle: Long,
         storeHandle: Long,

@@ -112,6 +112,7 @@ class FfmAbiParityIntegrationTest {
             }
 
             FfmAbiFunction.CHECKPOINT_SAVE,
+            FfmAbiFunction.CHECKPOINT_SAVE_GROUP,
             FfmAbiFunction.CHECKPOINT_RESTORE,
             FfmAbiFunction.CHECKPOINT_DISCARD,
             FfmAbiFunction.CHECKPOINT_HOST_SIZE,
