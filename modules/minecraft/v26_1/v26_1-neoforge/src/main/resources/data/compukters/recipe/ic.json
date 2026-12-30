@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "GLG",
+    "RPR"
+  ],
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "L": "minecraft:lapis_lazuli",
+    "R": "minecraft:redstone",
+    "P": "compukters:pcb"
+  },
+  "result": {
+    "id": "compukters:ic",
+    "count": 2
+  }
+}

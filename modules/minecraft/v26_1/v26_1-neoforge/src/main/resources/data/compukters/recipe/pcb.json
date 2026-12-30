@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "CRC",
+    " V "
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone",
+    "V": "minecraft:glass"
+  },
+  "result": {
+    "id": "compukters:pcb",
+    "count": 2
+  }
+}

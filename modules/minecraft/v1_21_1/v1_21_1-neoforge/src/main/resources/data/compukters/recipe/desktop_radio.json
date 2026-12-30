@@ -2,18 +2,19 @@
   "type": "minecraft:crafting_shaped",
   "category": "redstone",
   "pattern": [
-    " T ",
-    "IBI"
+    "a",
+    "M",
+    "P"
   ],
   "key": {
-    "T": {
+    "a": {
       "item": "compukters:redstone_transmitter"
     },
-    "I": {
-      "item": "minecraft:iron_ingot"
+    "M": {
+      "item": "compukters:ic"
     },
-    "B": {
-      "item": "compukters:redstone_logic_board"
+    "P": {
+      "item": "compukters:pcb"
     }
   },
   "result": {

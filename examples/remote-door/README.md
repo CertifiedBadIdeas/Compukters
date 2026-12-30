@@ -8,17 +8,28 @@ seconds later, even if the guard turns off the remote.
 ## Build the guard post
 
 Add a Nettop, a Storage I drive, a generator with coal and two radio adapters
-to the first setup. Pick up a Redstone Transmitter to unlock the adapter recipe.
-Craft one adapter for each computer.
+to the first setup. The built-in modem talks to peripherals. The two radio
+adapters will carry messages between computers.
+
+For **two adapters**, gather 16 copper ingots, 6 redstone dust, 2 glass blocks,
+2 gold ingots and 1 lapis lazuli. The copper includes both lightning rods.
+
+1. Craft two Redstone Transmitters as you did for the Nettop. Pick one up
+   to unlock the adapter recipe.
+2. Craft Printed Circuit Boards (PCB) twice. Pick up the four boards to
+   unlock the Integrated Circuit (IC) recipe.
+3. Turn one board into two chips. Craft each radio adapter by stacking
+   the three parts vertically. You will have one spare board.
 
 ```text
-    ·       Redstone Transmitter      ·
-Iron ingot  Redstone Logic Board  Iron ingot
+     PCB ×2                IC ×2           Radio adapter ×1
+
+Copper Dust  Copper    Gold Lapis Gold       Transmitter
+  ·    Glass   ·       Dust  PCB  Dust            IC
+                                                 PCB
 ```
 
-The board and transmitter are the same parts you used to craft the Nettop.
-The built-in modem talks to peripherals. The two radio adapters will carry
-messages between computers.
+## Install the adapters
 
 1. Wait for the door to close, press Ctrl+C in the terminal and turn off the Nettop.
 2. Place the stone button on the floor to the left of the second computer.

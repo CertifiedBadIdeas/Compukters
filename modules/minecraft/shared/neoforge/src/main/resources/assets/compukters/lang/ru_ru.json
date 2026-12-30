@@ -208,6 +208,8 @@
   "item.compukters.redstone_processor": "Редстоуновый процессор",
   "item.compukters.redstone_memory_chip": "Редстоуновый чип памяти",
   "item.compukters.redstone_transmitter": "Редстоуновый передатчик",
+  "item.compukters.pcb": "Печатная плата (PCB)",
+  "item.compukters.ic": "Микросхема (IC)",
   "block.compukters.compact": "Compact / прототип",
   "assembly.compukters.fixed_io": "Встроенный Ethernet",
   "assembly.compukters.redstone_cpu": "Редстоуновый процессор · пассивное охлаждение",

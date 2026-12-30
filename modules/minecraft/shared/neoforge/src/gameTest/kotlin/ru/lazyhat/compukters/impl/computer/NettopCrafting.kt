@@ -27,8 +27,8 @@ import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.RecipeType
 import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.Chassis
+import ru.lazyhat.compukters.impl.assembly.CraftingComponent
 import ru.lazyhat.compukters.impl.assembly.Part
-import ru.lazyhat.compukters.impl.assembly.RedstoneComponent
 
 internal fun craftNettopKit(helper: GameTestHelper): ItemStack {
     val player = helper.makeMockServerPlayerInLevel()
@@ -42,15 +42,17 @@ internal fun craftNettopKit(helper: GameTestHelper): ItemStack {
     fun craft(
         output: Item,
         vararg cells: Item?,
+        count: Int = 1,
+        width: Int = 3,
     ): ItemStack {
-        val input = CraftingInput.of(3, cells.size / 3, cells.map { if (it == null) ItemStack.EMPTY else ItemStack(it) })
+        val input = CraftingInput.of(width, cells.size / width, cells.map { if (it == null) ItemStack.EMPTY else ItemStack(it) })
         val recipe =
             level.server.recipeManager.getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow {
                 IllegalStateException("Missing crafting recipe for $output")
             }
         check(player.recipeBook.contains(recipe.id())) { "Recipe for $output was not unlocked" }
         val stack = recipe.value().craftForTest(input, helper)
-        check(stack.item == output && stack.count == if (output == RedstoneComponent.MEMORY_CHIP.item) 2 else 1)
+        check(stack.item == output && stack.count == count)
         return stack
     }
 
@@ -61,12 +63,16 @@ internal fun craftNettopKit(helper: GameTestHelper): ItemStack {
     val iron = Items.IRON_INGOT
     discover(ItemStack(dust))
     craft(Assembly.generator.asItem(), null, iron, null, copper, Items.FURNACE, copper, null, dust, null)
-    val board = craft(RedstoneComponent.LOGIC_BOARD.item, dust, null, dust, slab, slab, slab)
-    val cpu = craft(RedstoneComponent.PROCESSOR.item, null, torch, null, Items.REPEATER, copper, Items.REPEATER, null, dust, null)
-    val transmitter = craft(RedstoneComponent.TRANSMITTER.item, null, Items.LIGHTNING_ROD, null, copper, copper, copper, null, dust, null)
-    val memory = craft(RedstoneComponent.MEMORY_CHIP.item, torch, dust, torch, slab, slab, slab)
+    val board = craft(CraftingComponent.LOGIC_BOARD.item, dust, null, dust, slab, slab, slab)
+    val cpu = craft(CraftingComponent.PROCESSOR.item, null, torch, null, Items.REPEATER, copper, Items.REPEATER, null, dust, null)
+    val transmitter = craft(CraftingComponent.TRANSMITTER.item, null, Items.LIGHTNING_ROD, null, copper, copper, copper, null, dust, null)
+    val pcb = craft(CraftingComponent.PCB.item, copper, dust, copper, null, Items.GLASS, null, count = 2)
+    discover(pcb)
+    val gold = Items.GOLD_INGOT
+    val ic = craft(CraftingComponent.IC.item, gold, Items.LAPIS_LAZULI, gold, dust, pcb.item, dust, count = 2)
     discover(transmitter)
-    craft(Part.RADIO.item, null, transmitter.item, null, iron, board.item, iron)
+    craft(Part.RADIO.item, transmitter.item, ic.item, pcb.item, width = 1)
+    val memory = craft(CraftingComponent.MEMORY_CHIP.item, torch, dust, torch, slab, slab, slab, count = 2)
     discover(memory)
     val chip = memory.item
     craft(Chassis.NETTOP.block.asItem(), iron, transmitter.item, iron, copper, cpu.item, copper, chip, board.item, chip)
