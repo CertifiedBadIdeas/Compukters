@@ -250,7 +250,7 @@
   "assembly.compukters.new_disk": "New drive %s\nSelect Install OS",
   "assembly.compukters.confirm_new": "Install OS on\ndrive %s?",
   "assembly.compukters.confirm_replace": "Replace system\nfiles on drive %s?",
-  "assembly.compukters.hot_install": "Installing the OS on drive %s starts the computer. Without a cooler the CPU will overheat.",
+  "assembly.compukters.hot_install": "Installing the OS on drive %s starts the computer. Without a cooler the CPU may overheat under load.",
   "assembly.compukters.new_hint": "Install the OS on drive %s and start the computer.",
   "assembly.compukters.installing": "Installing OS…",
   "assembly.compukters.starting": "Starting OS…",

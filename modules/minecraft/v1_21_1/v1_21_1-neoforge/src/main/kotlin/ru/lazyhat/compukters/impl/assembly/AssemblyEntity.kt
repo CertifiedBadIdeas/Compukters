@@ -90,6 +90,7 @@ class AssemblyEntity(
         savedConfiguration?.let { tag.putString("Configuration", it) }
         tag.putBoolean("Powered", powered)
         tag.putInt("CpuCelsius", celsius)
+        tag.putInt("CpuPercent", cpuPercent)
         tag.putBoolean("Overheated", overheated)
         tag.put("Components", ContainerHelper.saveAllItems(CompoundTag(), chassis.items, registries))
     }
@@ -100,15 +101,16 @@ class AssemblyEntity(
     ) {
         super.loadAdditional(tag, registries)
         val temperature = tag.getInt("CpuCelsius")
+        val percent = tag.getInt("CpuPercent")
         val tripped = tag.getBoolean("Overheated")
         val running = tag.getBoolean("Powered")
         if (level?.isClientSide == true && tag.contains("Signals")) {
-            restorePanel(temperature, tripped, running, tag.getInt("Signals"), tag.getLong("TestUntil"))
+            restorePanel(temperature, percent, tripped, running, tag.getInt("Signals"), tag.getLong("TestUntil"))
             return
         }
         chassis.items.clear()
         ContainerHelper.loadAllItems(tag.getCompound("Components"), chassis.items, registries)
-        restore(temperature, tripped, running, tag.getString("Configuration"))
+        restore(temperature, percent, tripped, running, tag.getString("Configuration"))
     }
 }
 

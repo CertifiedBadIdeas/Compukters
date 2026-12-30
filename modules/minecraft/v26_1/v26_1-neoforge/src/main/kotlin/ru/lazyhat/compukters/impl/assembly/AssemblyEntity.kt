@@ -87,6 +87,7 @@ class AssemblyEntity(
         savedConfiguration?.let { output.putString("Configuration", it) }
         output.putBoolean("Powered", powered)
         output.putInt("CpuCelsius", celsius)
+        output.putInt("CpuPercent", cpuPercent)
         output.putBoolean("Overheated", overheated)
         ContainerHelper.saveAllItems(output.child("Components"), chassis.items)
     }
@@ -94,15 +95,16 @@ class AssemblyEntity(
     override fun loadAdditional(input: ValueInput) {
         super.loadAdditional(input)
         val temperature = input.getIntOr("CpuCelsius", CpuHeat.AMBIENT)
+        val percent = input.getIntOr("CpuPercent", 100)
         val tripped = input.getBooleanOr("Overheated", false)
         val running = input.getBooleanOr("Powered", false)
         if (level?.isClientSide == true && input.getInt("Signals").isPresent) {
-            restorePanel(temperature, tripped, running, input.getIntOr("Signals", 0), input.getLongOr("TestUntil", 0L))
+            restorePanel(temperature, percent, tripped, running, input.getIntOr("Signals", 0), input.getLongOr("TestUntil", 0L))
             return
         }
         chassis.items.clear()
         ContainerHelper.loadAllItems(input.childOrEmpty("Components"), chassis.items)
-        restore(temperature, tripped, running, input.getStringOr("Configuration", ""))
+        restore(temperature, percent, tripped, running, input.getStringOr("Configuration", ""))
     }
 }
 

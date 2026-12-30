@@ -38,6 +38,7 @@ import ru.lazyhat.compukters.core.device.computer.ProgramComputerStopReason
 import ru.lazyhat.compukters.core.device.runtime.actor.ComputerBootProfile
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuProfile
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuUsage
 import ru.lazyhat.compukters.core.device.runtime.program.BootStorage
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramFailure
 import ru.lazyhat.compukters.core.network.EthernetJack
@@ -45,21 +46,6 @@ import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 import ru.lazyhat.compukters.minecraft.network.ComputerEthernetPanel
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
-
-// Prototype under constant load. Only exposed processors and residual heat need scheduled ticks.
-object CpuHeat {
-    const val AMBIENT = 30
-    const val THROTTLE = 75
-    const val SHUTDOWN = 105
-    const val INTERVAL = 10
-
-    fun percent(celsius: Int) =
-        if (celsius < THROTTLE) {
-            100
-        } else {
-            (90 - (celsius - THROTTLE) / 6 * 10).coerceAtLeast(50)
-        }
-}
 
 internal enum class BootNotice(
     val key: String,
@@ -118,39 +104,55 @@ abstract class AssemblyStorage(
         }
     var powered = false
         private set
-    var celsius = CpuHeat.AMBIENT
-        private set
+    private val heat = CpuHeat()
+    val celsius get() = heat.celsius
+    val cpuPercent get() = if (powered) heat.level.percent else 0
+    internal val heatAlarm get() = if (powered) heat.level != CpuLevel.FULL else overheated && celsius >= CpuHeat.RESTART
     var overheated = false
         private set
-    private val exposed get() =
-        !model.layout.processors
-            .first()
-            .fixedCooler &&
-            Part.of(model.stack(chassis, Socket.COOLER))?.kind != Kind.COOLER
-    val cpuPercent get() = if (powered) CpuHeat.percent(celsius) else 0
 
+    // Powered machines advance exclusively from fleet samples. An old scheduled tick can
+    // still fire after the player has restarted the computer.
     private fun scheduleHeat() {
         val world = level as? ServerLevel ?: return
-        if (celsius > CpuHeat.AMBIENT || (powered && exposed)) {
+        if (!powered && celsius > CpuHeat.AMBIENT) {
             world.scheduleTick(blockPos, blockState.block, CpuHeat.INTERVAL)
         }
     }
 
     fun thermalTick() {
-        val heating = powered && exposed
-        celsius =
-            if (heating) {
-                (celsius + 3).coerceAtMost(CpuHeat.SHUTDOWN)
-            } else {
-                (celsius - 6).coerceAtLeast(CpuHeat.AMBIENT)
-            }
+        if (powered || celsius == CpuHeat.AMBIENT) return
+        val before = celsius
+        val alarm = heatAlarm
+        heat.cool(model.cooling(chassis))
+        temperatureChanged(before, alarm)
+        scheduleHeat()
+    }
+
+    private fun temperatureChanged(
+        before: Int,
+        alarm: Boolean,
+    ) {
+        if (before == celsius) return
+        setChanged()
+        // The menu synchronizes the sensor directly. Only the warning light needs a block update.
+        if (alarm != heatAlarm) syncPanel()
+    }
+
+    internal fun sampleCpu(
+        installed: ComputerHardware,
+        usage: CpuUsage,
+    ): CpuLevel {
+        if (isRemoved || hardware !== installed || installed.integratedCpu) return CpuLevel.FULL
+        val before = celsius
+        val alarm = heatAlarm
+        heat.sample(installed, usage)
         if (celsius >= CpuHeat.SHUTDOWN) {
             setPower(false, tripped = true)
         } else {
-            setChanged()
-            syncPanel()
-            scheduleHeat()
+            temperatureChanged(before, alarm)
         }
+        return heat.level
     }
 
     private var signals = PanelSignals()
@@ -168,7 +170,7 @@ abstract class AssemblyStorage(
                 if (runtimeState !is ProgramComputerState.PoweredOff) return BootNotice.RUNNING
                 return if (storage?.install == true) BootNotice.INSTALLING else BootNotice.STARTING
             }
-            if (overheated && celsius >= CpuHeat.THROTTLE) return BootNotice.COOLING
+            if (overheated && celsius >= CpuHeat.RESTART) return BootNotice.COOLING
             return failure ?: driveNotice()
         }
 
@@ -182,8 +184,12 @@ abstract class AssemblyStorage(
         val installed = checkNotNull(hardware)
         val profile = installed.bootProfile
 
-        fun level() = CpuLevel.entries.first { it.percent == CpuHeat.percent(celsius) }
-        val cpu = if (exposed) CpuProfile(installed.nominalFuel, level()) { level() } else profile.cpu
+        val cpu =
+            if (installed.integratedCpu) {
+                profile.cpu
+            } else {
+                CpuProfile(installed.nominalFuel, heat.level) { sampleCpu(installed, it) }
+            }
         return ComputerBootProfile(profile.ram, cpu, profile.interfaceMask, checkNotNull(storage))
     }
 
@@ -274,7 +280,7 @@ abstract class AssemblyStorage(
             savedConfiguration = null
             operatorId = null
         }
-        overheated = tripped
+        overheated = tripped && model != Chassis.NETTOP
         testUntil = 0L
         signals = PanelSignals()
         setChanged()
@@ -325,6 +331,7 @@ abstract class AssemblyStorage(
         CompoundTag().apply {
             putBoolean("Powered", powered)
             putInt("CpuCelsius", celsius)
+            putInt("CpuPercent", cpuPercent)
             putBoolean("Overheated", overheated)
             putInt("Signals", signals.bits)
             putLong("TestUntil", testUntil)
@@ -393,13 +400,14 @@ abstract class AssemblyStorage(
 
     protected fun restore(
         temperature: Int,
+        percent: Int,
         tripped: Boolean,
         running: Boolean,
         expected: String,
     ) {
-        celsius = temperature.coerceIn(CpuHeat.AMBIENT, CpuHeat.SHUTDOWN)
-        overheated = tripped
-        hardware = if (running && !tripped && celsius < CpuHeat.SHUTDOWN) model.capture(chassis) else null
+        heat.restore(if (model == Chassis.NETTOP) CpuHeat.AMBIENT else temperature, percent)
+        overheated = tripped && model != Chassis.NETTOP
+        hardware = if (running && !overheated && celsius < CpuHeat.SHUTDOWN) model.capture(chassis) else null
         val media = if (hardware != null) drives()?.takeIf { configuration(it) == expected } else null
         if (media == null) hardware = null
         storage = media?.let { BootStorage(it, resume = true, install = false) }
@@ -412,13 +420,14 @@ abstract class AssemblyStorage(
 
     protected fun restorePanel(
         temperature: Int,
+        percent: Int,
         tripped: Boolean,
         running: Boolean,
         lights: Int,
         until: Long,
     ) {
-        celsius = temperature.coerceIn(CpuHeat.AMBIENT, CpuHeat.SHUTDOWN)
-        overheated = tripped
+        heat.restore(if (model == Chassis.NETTOP) CpuHeat.AMBIENT else temperature, percent)
+        overheated = tripped && model != Chassis.NETTOP
         powered = running
         signals = PanelSignals.fromBits(lights)
         testUntil = until

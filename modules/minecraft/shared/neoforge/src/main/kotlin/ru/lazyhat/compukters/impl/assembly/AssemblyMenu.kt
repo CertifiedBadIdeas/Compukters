@@ -80,13 +80,15 @@ class AssemblyMenu(
                 value = newValue
             }
         }
+
+    // A throttled CPU can have two different speeds at the same temperature. Send the actual clock in 10% units.
     private val heat =
         object : DataSlot() {
             private var value = CpuHeat.AMBIENT
 
             override fun get(): Int {
                 val entity = host ?: return value
-                return entity.celsius or (if (entity.overheated) 256 else 0)
+                return entity.celsius or (if (entity.overheated) 256 else 0) or ((entity.cpuPercent / 10) shl 9)
             }
 
             override fun set(newValue: Int) {
@@ -95,7 +97,7 @@ class AssemblyMenu(
         }
     val celsius get() = heat.get() and 255
     val overheated get() = heat.get() and 256 != 0
-    val cpuPercent get() = if (powered) CpuHeat.percent(celsius) else 0
+    val cpuPercent get() = (heat.get() ushr 9) * 10
     val nominalFuel get() = part(Socket.CPU)?.fuelPerTick ?: if (layout.processors.first().fixedCpu) ComputerHardware.NETTOP_FUEL else 0
     val effectiveFuel get() = nominalFuel * cpuPercent / 100
 

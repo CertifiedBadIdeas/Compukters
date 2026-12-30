@@ -239,7 +239,7 @@
   "assembly.compukters.new_disk": "Новый диск %s\nНажмите «Уст. ОС»",
   "assembly.compukters.confirm_new": "Установить ОС\nна диск %s?",
   "assembly.compukters.confirm_replace": "Заменить файлы\nОС на диске %s?",
-  "assembly.compukters.hot_install": "После установки ОС на диск %s компьютер включится. Без кулера CPU перегреется.",
+  "assembly.compukters.hot_install": "После установки ОС на диск %s компьютер включится. Без кулера CPU может перегреться под нагрузкой.",
   "assembly.compukters.new_hint": "Установить ОС на диск %s и запустить компьютер.",
   "assembly.compukters.installing": "Установка ОС…",
   "assembly.compukters.starting": "Запуск ОС…",

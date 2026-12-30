@@ -23,6 +23,8 @@ import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntity
 import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuUsage
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
 import ru.lazyhat.compukters.impl.assembly.AssemblyMenu
@@ -105,11 +107,54 @@ internal object AssemblyGameTestScenario {
             check(restored.powered && restored.hardware == installed)
             check(restored.ethernetCentre(last) != null)
             if (model == Chassis.COMPACT) {
-                repeat(25) { entity.thermalTick() }
+                val fuel = installed.nominalFuel * 10L
+
+                fun load(level: CpuLevel): CpuLevel {
+                    val available = fuel * level.percent / 100
+                    return entity.sampleCpu(installed, CpuUsage(level, 10, available.toULong(), fuel, available))
+                }
+                repeat(40) { entity.thermalTick() }
+                check(menu.celsius == CpuHeat.AMBIENT && menu.cpuPercent == 100)
+                var clock = CpuLevel.FULL
+                val seen = mutableSetOf(clock)
+                repeat(120) {
+                    if (entity.powered) {
+                        clock = load(clock)
+                        if (seen.add(clock) && clock == CpuLevel.P90) {
+                            // Drop below 90 while still throttled. Temperature alone cannot reconstruct this state.
+                            val idle = CpuUsage(clock, 60, 0uL, fuel * 6, fuel * 6 * clock.percent / 100)
+                            check(entity.sampleCpu(installed, idle) == clock)
+                            check(menu.celsius < CpuHeat.THROTTLE && entity.heatAlarm)
+                            val warm = entity.saveWithFullMetadata(level.registryAccess())
+                            val loaded =
+                                BlockEntity.loadStatic(
+                                    pos,
+                                    level.getBlockState(pos),
+                                    warm,
+                                    level.registryAccess(),
+                                ) as AssemblyEntity
+                            check(loaded.powered && loaded.cpuPercent == clock.percent && loaded.heatAlarm)
+                        }
+                        if (entity.powered) {
+                            check(menu.cpuPercent == clock.percent)
+                            check(entity.heatAlarm == (clock != CpuLevel.FULL))
+                        }
+                    }
+                }
+                check(seen.containsAll(CpuLevel.entries)) { "Missing throttle levels: $seen" }
                 check(menu.overheated && menu.notice == BootNotice.COOLING)
                 check(!menu.canToggle && !menu.canInstall && !entity.togglePower(player))
-                repeat(13) { entity.thermalTick() }
-                check(menu.celsius == CpuHeat.AMBIENT && menu.canToggle)
+                repeat(24) { entity.thermalTick() }
+                check(menu.celsius >= CpuHeat.RESTART && entity.heatAlarm && !menu.canToggle)
+                repeat(3) { entity.thermalTick() }
+                check(menu.celsius < CpuHeat.RESTART && !entity.heatAlarm && menu.canToggle && !entity.powered)
+                check(entity.togglePower(player))
+                val before = menu.celsius
+                load(CpuLevel.FULL)
+                check(menu.celsius == before && menu.cpuPercent == 100)
+            } else if (model == Chassis.NETTOP) {
+                entity.sampleCpu(installed, CpuUsage(CpuLevel.FULL, 1000, 768000uL, 768000, 768000))
+                check(menu.celsius == CpuHeat.AMBIENT && menu.cpuPercent == 100)
             }
             val disk = entity.chassis.removeItem(model.sockets.indexOf(Socket.STORAGE), 1)
             check(!entity.powered && entity.hardware == null)
@@ -257,8 +302,12 @@ internal object AssemblyGameTestScenario {
         input { current.submitTerminalTextAsync("portable-root") }
         awaitText("portable-root")
         save()
+        sequence.thenExecute { check(nettop.celsius == CpuHeat.AMBIENT) }
         move(desktop)
         checkResources()
+        sequence.thenWaitUntil {
+            helper.assertTrue(desktop.celsius > CpuHeat.AMBIENT, "waiting for VM heat sample")
+        }
         command("ifconfig", "eth4 DOWN")
         awaitText()
         edit("portable.txt")

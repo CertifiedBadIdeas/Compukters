@@ -54,13 +54,6 @@ internal fun Chassis.capture(items: SimpleContainer): ComputerHardware? {
 
     fun part(socket: Socket) = Part.of(stack(items, socket))
     val cpu = layout.processors.single()
-    val cooling =
-        when {
-            cpu.fixedCooler -> Cooling.PASSIVE
-            part(Socket.COOLER) == Part.COOLER_AIR -> Cooling.AIR
-            part(Socket.COOLER) == Part.COOLER -> Cooling.PASSIVE
-            else -> Cooling.NONE
-        }
     return ComputerHardware.capture(
         when (this) {
             Chassis.NETTOP -> ComputerHardware.Chassis.NETTOP
@@ -68,7 +61,7 @@ internal fun Chassis.capture(items: SimpleContainer): ComputerHardware? {
             Chassis.DESKTOP -> ComputerHardware.Chassis.DESKTOP
         },
         if (cpu.fixedCpu) ComputerHardware.NETTOP_FUEL else requireNotNull(part(Socket.CPU)).fuelPerTick,
-        cooling,
+        cooling(items),
         layout.memory.indices.map { part(Socket(Kind.RAM, it))?.ramKiB },
         layout.drives.indices.map { part(Socket(Kind.STORAGE, it))?.storageMiB },
         layout.bays.keys.map {
@@ -82,3 +75,11 @@ internal fun Chassis.capture(items: SimpleContainer): ComputerHardware? {
         },
     )
 }
+
+internal fun Chassis.cooling(items: SimpleContainer): Cooling =
+    when {
+        layout.processors.single().fixedCooler -> Cooling.PASSIVE
+        Part.of(stack(items, Socket.COOLER)) == Part.COOLER_AIR -> Cooling.AIR
+        Part.of(stack(items, Socket.COOLER)) == Part.COOLER -> Cooling.PASSIVE
+        else -> Cooling.NONE
+    }

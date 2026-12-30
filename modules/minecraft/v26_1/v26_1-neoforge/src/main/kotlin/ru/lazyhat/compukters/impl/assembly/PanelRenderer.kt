@@ -53,7 +53,7 @@ class PanelRenderer : BlockEntityRenderer<AssemblyEntity, PanelRenderState> {
         state.facing = entity.blockState.getValue(BlockStateProperties.HORIZONTAL_FACING)
         state.tick = entity.level?.gameTime ?: 0L
         state.powered = entity.powered
-        state.alarm = entity.celsius >= CpuHeat.THROTTLE && (entity.powered || entity.overheated)
+        state.alarm = entity.heatAlarm
         state.signals = entity.indicators
         state.ports = entity.ports
         state.target = PanelGeometry.target()

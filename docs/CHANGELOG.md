@@ -23,6 +23,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   radio cards and up to five Ethernet sockets. Right-click a running case for its
   terminal or Shift + right-click for assembly. Removing a card releases its plugs
   while other cables stay connected.
+- Compact and Desktop CPU temperature follows actual work and cooling. At 90 °C
+  the CPU begins to slow down in 10% steps to half speed. At 105 °C the computer
+  shuts down and can be restarted manually once below 75 °C. Nettop runs at a fixed speed.
 - The terminal shows CPU usage against the budget available at the current clock
   speed. An idle shell shows 0% after the first sampling interval. RAM shows how
   much of the installed memory is occupied by all process heaps together.

@@ -60,7 +60,7 @@ class PanelRenderer : BlockEntityRenderer<AssemblyEntity> {
         val signals = entity.indicators
         val vertices = buffers.getBuffer(light)
         PanelGeometry.front(pose, state.getValue(BlockStateProperties.HORIZONTAL_FACING))
-        val alarm = entity.celsius >= CpuHeat.THROTTLE && (entity.powered || entity.overheated)
+        val alarm = entity.heatAlarm
         PanelGeometry.lights(pose.last(), vertices, signals, tick, alarm, entity.powered)
         pose.popPose()
         val target = SocketRenderer.target()
