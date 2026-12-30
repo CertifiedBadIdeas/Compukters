@@ -123,7 +123,7 @@ private fun candidates(m: Matches, args: Array<String>, remote: Boolean) {
         m.paths(true)
         return
     }
-    val interfaces = "eth0 eth1 wlan0"
+    val interfaces = "eth0 eth1 eth2 eth3 eth4 wlan0 wlan1 wlan2 wlan3"
     val n = args.size
     val command = args[0]
     if (remote && (command == "get" || command == "put")) {
@@ -134,7 +134,8 @@ private fun candidates(m: Matches, args: Array<String>, remote: Boolean) {
         "help" -> if (n == 1) m.options(shellBuiltins() + " cmatrix edit kotlinc netd vmbench")
         "net" -> {
             if (n == 1) m.options("discover info name probe radio")
-            else if (n == 2 && args[1] == "radio") m.options("off on")
+            else if (n == 2 && args[1] == "radio") m.options("off on wlan0 wlan1 wlan2 wlan3")
+            else if (n == 3 && args[1] == "radio" && args[2].startsWith("wlan")) m.options("off on")
             else if (n == 2 && args[1] == "discover") m.options(interfaces)
             else if (args[1] == "probe") {
                 if (n == 2) m.options("--watch -w " + interfaces)

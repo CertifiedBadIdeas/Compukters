@@ -125,7 +125,7 @@ private class ManagedLink(val nic: Int, val address: Int, val prefix: Int, val g
     private fun turn(read: Boolean) {
         try {
             val net = stack ?: open()
-            if (nic == 2) {
+            if (Network.isRadio(nic)) {
                 net.checkLink()
                 protocols.progressLink(net, work)
                 work.clear()
@@ -236,7 +236,7 @@ public class NetworkDaemon {
 
     /** Address zero selects link-local probing, -1 selects DHCP. */
     public fun manage(nic: Int, address: Int, prefix: Int, gateway: Int, dns: Int) {
-        require(nic in 0..2)
+        require(nic in 0..8)
         for (link in links) require(link.nic != nic)
         links.add(ManagedLink(nic, address, prefix, gateway, dns))
     }

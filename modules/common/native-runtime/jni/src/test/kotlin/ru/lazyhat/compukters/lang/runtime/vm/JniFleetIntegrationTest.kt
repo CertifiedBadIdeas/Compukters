@@ -91,6 +91,8 @@ class JniFleetIntegrationTest {
                     listOf(
                         FleetNetworkPort(machine, 1, 1),
                         FleetNetworkPort(machine, 2, 2, directional = true, index = 2, radio = pos),
+                        FleetNetworkPort(machine, 3, 3, index = 5),
+                        FleetNetworkPort(machine, 2, 4, directional = true, index = 8, radio = pos),
                     ),
                 )
             assertEquals(before, network.moveRadios(mapOf(machine to pos.copy(x = -65, y = 124, z = 99))))

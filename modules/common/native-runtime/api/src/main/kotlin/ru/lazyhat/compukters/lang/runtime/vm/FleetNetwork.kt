@@ -8,6 +8,25 @@ package ru.lazyhat.compukters.lang.runtime.vm
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Stable indices in the Guest API and fleet topology. Physical sockets keep their holes. */
+object FleetInterfaces {
+    const val COUNT = 9
+    const val MAX_PORTS = 4096 * COUNT
+    const val CLASSIC = 7
+
+    fun ethernet(socket: Int): Int {
+        require(socket in 0..4)
+        return if (socket < 2) socket else socket + 1
+    }
+
+    fun radio(bay: Int): Int {
+        require(bay in 0..3)
+        return if (bay == 0) 2 else bay + 5
+    }
+
+    fun isRadio(index: Int) = index == 2 || index in 6..8
+}
+
 interface FleetNetworkTransport : FleetCommandTransport {
     fun exchangeNetwork(
         packet: FleetNetwork,
@@ -87,14 +106,16 @@ class FleetNetwork(
         links: List<FleetNetworkLink> = emptyList(),
         trunks: Collection<FleetTrunk> = emptyList(),
     ): FleetNetworkStatus {
-        require(ports.size <= 4096 * 3 && trunks.size <= 16384 && links.size + trunks.size <= 65536)
-        val radio = ports.any { it.radio != null }
+        require(ports.size <= FleetInterfaces.MAX_PORTS && trunks.size <= 16384 && links.size + trunks.size <= 65536)
+        val modular = ports.any { it.index > 2 }
+        val radio = modular || ports.any { it.radio != null }
         val stride = if (radio) 60 else 40
         val length = HEADER + ports.size * stride + (links.size + trunks.size) * 16
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear()
         val operation =
             when {
+                modular -> 15
                 radio -> 10
                 trunks.isEmpty() -> 3
                 else -> 5
@@ -106,6 +127,8 @@ class FleetNetwork(
             .putInt(trunks.size)
         storage.position(HEADER)
         for (port in ports) {
+            require(port.index in 0 until FleetInterfaces.COUNT)
+            require(FleetInterfaces.isRadio(port.index) == (port.radio != null))
             storage.putLong(port.machine).putLong(port.segment).putLong(port.address)
             storage.putInt(port.delayTicks).putInt(if (port.directional) 1 else 0)
             storage.putInt(port.index).putInt(port.branch)
@@ -181,7 +204,7 @@ class FleetNetwork(
         segments: Set<Long>,
         observe: (Long, Int) -> Unit,
     ) {
-        require(segments.size <= 8192)
+        require(segments.size <= FleetInterfaces.MAX_PORTS)
         val length = HEADER + segments.size * 8
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear().putInt(4).position(HEADER)
@@ -197,7 +220,7 @@ class FleetNetwork(
         lights: (Long, Int) -> Unit,
         sample: (Long, Int, Long) -> Unit,
     ) {
-        require(segments.size <= 8192)
+        require(segments.size <= FleetInterfaces.MAX_PORTS)
         val length = HEADER + segments.size * 40
         if (storage.capacity() < length) storage = allocate(length)
         storage.clear().putInt(6)

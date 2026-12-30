@@ -8,6 +8,7 @@ package ru.lazyhat.compukters.core.device.computer
 
 import ru.lazyhat.compukters.core.device.runtime.actor.ComputerBootProfile
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuProfile
+import ru.lazyhat.compukters.lang.runtime.vm.FleetInterfaces
 import ru.lazyhat.compukters.lang.runtime.vm.VmGuestRam
 
 /** Installed hardware at power-on. Slots retain holes. Temperatures and link state are live inputs. */
@@ -60,7 +61,12 @@ data class ComputerHardware private constructor(
             require(cooling != Cooling.AIR || chassis == Chassis.DESKTOP)
         }
         val ram = onboardMemoryKiB + memoryKiB.sumOf { it ?: 0 }
-        bootProfile = ComputerBootProfile(VmGuestRam(ram * 1024), CpuProfile(nominalFuel))
+        var mask = 0
+        for (socket in ethernet.keys) mask = mask or (1 shl FleetInterfaces.ethernet(socket))
+        cards.forEachIndexed { bay, card ->
+            if (card == Card.RADIO) mask = mask or (1 shl FleetInterfaces.radio(bay))
+        }
+        bootProfile = ComputerBootProfile(VmGuestRam(ram * 1024), CpuProfile(nominalFuel), mask)
     }
 
     companion object {

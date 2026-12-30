@@ -27,7 +27,31 @@ public object Network {
         "/dev/net/eth0" -> 0
         "/dev/net/eth1" -> 1
         "/dev/net/wlan0" -> 2
+        "/dev/net/eth2" -> 3
+        "/dev/net/eth3" -> 4
+        "/dev/net/eth4" -> 5
+        "/dev/net/wlan1" -> 6
+        "/dev/net/wlan2" -> 7
+        "/dev/net/wlan3" -> 8
         else -> throw IllegalArgumentException("Invalid network device")
+    }
+
+    /** Installed hardware, including disconnected jacks and disabled radios. Bit n selects interface n. */
+    public val installedMask: Int get() = NetworkBindings.installedMask()
+
+    public fun isRadio(nic: Int): Boolean = nic == 2 || nic in 6..8
+
+    public fun interfaceName(nic: Int): String = when (nic) {
+        0 -> "eth0"
+        1 -> "eth1"
+        2 -> "wlan0"
+        3 -> "eth2"
+        4 -> "eth3"
+        5 -> "eth4"
+        6 -> "wlan1"
+        7 -> "wlan2"
+        8 -> "wlan3"
+        else -> throw IllegalArgumentException("Invalid interface")
     }
     /** Channel zero powers down the radio. Reading the channel never enables it. */
     public val radioChannel: Int get() = NetworkBindings.radio(-1)
@@ -39,8 +63,23 @@ public object Network {
         NetworkBindings.radio(channel)
     }
 
-    public fun defaultInterface(): Int =
-        if (Ipc.lookup(NetProtocol.name(2)) > 0 && generation(0) == 0L && generation(2) != 0L) 2 else 0
+    public fun radioChannel(nic: Int): Int = NetworkBindings.radioAt(nic, -1)
+    public fun radioSignal(nic: Int): Int = NetworkBindings.radioAt(nic, -2)
+    public fun radioBusyTicks(nic: Int): Int = NetworkBindings.radioAt(nic, -3)
+
+    public fun tuneRadio(nic: Int, channel: Int) {
+        require(isRadio(nic) && channel in 0..255)
+        NetworkBindings.radioAt(nic, channel)
+    }
+
+    public fun defaultInterface(): Int {
+        if (Ipc.lookup(NetProtocol.name(0)) == 0 || generation(0) != 0L) return 0
+        val mask = installedMask
+        for (nic in 1..8) {
+            if (mask and (1 shl nic) != 0 && generation(nic) != 0L) return nic
+        }
+        return 0
+    }
 
     public val connected: Boolean get() = NetworkBindings.connected()
     public val address: Long get() = NetworkBindings.address()
@@ -79,7 +118,7 @@ public object Network {
 
     /** A frame, or an empty array on timeout, local mail or stop. Leaves IPC queued. */
     public fun readOrMessage(nic: Int, ticks: Int): ByteArray {
-        require(nic in 0..2 && ticks in 0..65535)
+        require(nic in 0..8 && ticks in 0..65535)
         try {
             return NetworkBindings.readOrMessage(nic, ticks)
         } catch (unavailable: IllegalStateException) {
@@ -140,15 +179,21 @@ public class NetworkEvents {
     private var primary = 0L
     private var secondary = 0L
     private var radio = 0L
+    private var extended: ByteArray? = null
 
     /** Start watching [nic] or acknowledge its current connection. Returns the sampled generation. */
     public fun watch(nic: Int): Long {
-        require(nic in 0..2)
+        require(nic in 0..8)
         val generation = Network.generation(nic)
         when (nic) {
             0 -> primary = generation
             1 -> secondary = generation
-            else -> radio = generation
+            2 -> radio = generation
+            else -> {
+                val tokens = extended ?: ByteArray(72)
+                Wire.put64(tokens, nic * 8, generation)
+                extended = tokens
+            }
         }
         mask = mask or (1 shl nic)
         return generation
@@ -156,7 +201,7 @@ public class NetworkEvents {
 
     /** Stop watching [nic] without closing it or discarding frames. */
     public fun unwatch(nic: Int) {
-        require(nic in 0..2)
+        require(nic in 0..8)
         mask = mask and (1 shl nic).inv()
     }
 
@@ -171,6 +216,13 @@ public class NetworkEvents {
 
     private fun waitForEvents(deadline: Long): NetworkReady {
         try {
+            if (mask > 7) {
+                val tokens = extended ?: throw IllegalStateException("Missing link generations")
+                Wire.put64(tokens, 0, primary)
+                Wire.put64(tokens, 8, secondary)
+                Wire.put64(tokens, 16, radio)
+                return NetworkReady(NetworkBindings.awaitInterfaces(mask, deadline, tokens))
+            }
             return NetworkReady(NetworkBindings.awaitEvents(mask, deadline, primary, secondary, radio))
         } catch (unavailable: IllegalStateException) {
             throw IOException(unavailable.message, unavailable)
@@ -191,18 +243,21 @@ public value class NetworkReady internal constructor(private val flags: Int) {
 
     /** True if a frame was queued for [nic] on the watched connection. */
     public fun readable(nic: Int): Boolean {
-        require(nic in 0..2)
-        return flags and (1 shl nic) != 0
+        require(nic in 0..8)
+        return flags and (1 shl (if (nic < 3) nic else nic + 5)) != 0
     }
 
     /** True if [nic] joined, left or changed connection since the last watch. */
     public fun linkChanged(nic: Int): Boolean {
-        require(nic in 0..2)
-        return flags and (8 shl nic) != 0
+        require(nic in 0..8)
+        return flags and (1 shl (if (nic < 3) nic + 3 else nic + 11)) != 0
     }
 }
 
 private object NetworkBindings {
+    external fun installedMask(): Int
+    external fun radioAt(nic: Int, channel: Int): Int
+    external fun awaitInterfaces(mask: Int, deadline: Long, tokens: ByteArray): Int
     external fun awaitEvents(mask: Int, deadline: Long, primary: Long, secondary: Long, radio: Long): Int
     external fun radio(channel: Int): Int
     external fun connected(): Boolean

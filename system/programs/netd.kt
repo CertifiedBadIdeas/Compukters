@@ -72,6 +72,11 @@ private fun parse(text: String): Settings {
 
 private fun watchFlag(value: String): Boolean = value == "--watch" || value == "-w"
 
+private fun isInterfaceName(word: String): Boolean {
+    for (nic in 0..8) if (Network.interfaceName(nic) == word) return true
+    return false
+}
+
 private fun ping(args: Array<String>) {
     var watch = false
     var nic = -1
@@ -83,7 +88,7 @@ private fun ping(args: Array<String>) {
         if (watchFlag(word)) {
             require(!watch)
             watch = true
-        } else if (i < args.size - 1 && (word == "eth0" || word == "eth1" || word == "wlan0")) {
+        } else if (i < args.size - 1 && isInterfaceName(word)) {
             require(nic < 0)
             nic = interfaceNumber(word)
         } else {
@@ -128,13 +133,16 @@ internal fun interfaceNumber(name: String): Int {
     return Network.interfaceIndex("/dev/net/" + name)
 }
 
-private fun device(nic: Int): String = if (nic == 2) "wlan0" else "eth" + nic
+private fun device(nic: Int): String = Network.interfaceName(nic)
 
 private fun radio(args: Array<String>) {
-    if (args.size > 2) {
-        val enable = args[2] == "on"
-        require((enable && args.size <= 4) || (args[2] == "off" && args.size == 3))
-        val channel = if (args.size == 4) args[3].toIntOrNull() ?: 0 else 1
+    val named = args.size > 2 && args[2].startsWith("wlan")
+    val nic = if (named) interfaceNumber(args[2]) else 2
+    val offset = if (named) 3 else 2
+    if (args.size > offset) {
+        val enable = args[offset] == "on"
+        require((enable && args.size <= offset + 2) || (args[offset] == "off" && args.size == offset + 1))
+        val channel = if (args.size == offset + 2) args[offset + 1].toIntOrNull() ?: 0 else 1
         require(channel in 1..255)
         if (enable && Ipc.lookup("system.netd") == 0) {
             if (Ipc.lookup("system.init") != 1 || !Ipc.sendText(1, "start\nnetd")) {
@@ -149,14 +157,14 @@ private fun radio(args: Array<String>) {
                 }
             }
         }
-        Network.tuneRadio(if (enable) channel else 0)
+        Network.tuneRadio(nic, if (enable) channel else 0)
     }
-    val current = Network.radioChannel
-    println(if (current == 0) "wlan0 off" else "wlan0 channel " + current)
-    if (current != 0 && args.size == 2) {
-        val signal = Network.radioSignal
+    val current = Network.radioChannel(nic)
+    println(device(nic) + if (current == 0) " off" else " channel " + current)
+    if (current != 0 && args.size == offset) {
+        val signal = Network.radioSignal(nic)
         println(if (signal == 0) "Last RX: none" else "Last RX: " + signal + "/100")
-        println("Busy ticks: " + Network.radioBusyTicks)
+        println("Busy ticks: " + Network.radioBusyTicks(nic))
     }
 }
 
@@ -227,9 +235,9 @@ private fun stats(args: Array<String>) {
         println("Retries " + s.retries + "  expired " + s.expired)
         println("Duplicates " + s.duplicates)
         println("Full inbox " + s.inboxFull + "  outbox " + s.outboxFull)
-        if (nic == 2) {
-            println("Channel " + Network.radioChannel + "  busy ticks " + Network.radioBusyTicks)
-            val signal = Network.radioSignal
+        if (Network.isRadio(nic)) {
+            println("Channel " + Network.radioChannel(nic) + "  busy ticks " + Network.radioBusyTicks(nic))
+            val signal = Network.radioSignal(nic)
             println(if (signal == 0) "Last RX: none" else "Last RX: " + signal + "/100")
         }
         if (!watch) return
@@ -277,7 +285,10 @@ private fun command(args: Array<String>) {
         require(args.size <= 2)
         val routes = args[0] == "route"
         if (args.size == 2) inspect(interfaceNumber(args[1]), routes)
-        else for (nic in 0..2) inspect(nic, routes)
+        else {
+            val mask = Network.installedMask
+            for (nic in 0..8) if (mask and (1 shl nic) != 0) inspect(nic, routes)
+        }
         return
     }
     if (args.size > 0 && (args[0] == "net" || args[0] == "ping")) {
@@ -287,7 +298,9 @@ private fun command(args: Array<String>) {
     if (args.size == 1 && args[0] == "serve") {
         require(Process.parentPid == 1)
         val daemon = NetworkDaemon()
-        for (index in 0..2) {
+        val mask = Network.installedMask
+        for (index in 0..8) {
+            if (mask and (1 shl index) == 0) continue
             val file = Path("/etc/netd" + index + ".conf")
             try {
                 val text = if (FileSystem.statOrNull(file) == null) "auto" else FileSystem.readText(file, 256).trim()
@@ -339,10 +352,10 @@ fun main(args: Array<String>) {
         command(args)
     } catch (failure: IllegalArgumentException) {
         println("invalid settings or arguments")
-        println("net info | net name [NAME] | net discover [eth0|eth1|wlan0]\nnet radio [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP\nnet stats [-w|--watch] [IFACE]")
-        println("ifconfig [eth0|eth1|wlan0] | route [eth0|eth1|wlan0]")
+        println("net info | net name [NAME] | net discover [ethN|wlanN]\nnet radio [wlanN] [on [1-255]|off]\nnet probe [-w] [IFACE] HOST|IP\nnet stats [-w|--watch] [IFACE]")
+        println("ifconfig [ethN|wlanN] | route [ethN|wlanN]")
         println("ping [-w|--watch] [IFACE] HOST|IP")
-        println("netd status|auto|dhcp|off eth0|eth1|wlan0")
+        println("netd status|auto|dhcp|off ethN|wlanN")
         println("netd static ethN IP/PREFIX [GATEWAY [DNS]]")
         println("netd lookup ethN NAME")
         Process.exit(1)

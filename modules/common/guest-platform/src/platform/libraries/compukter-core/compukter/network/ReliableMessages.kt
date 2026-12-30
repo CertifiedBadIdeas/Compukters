@@ -402,8 +402,8 @@ internal class ReliableMessages(
             } else {
                 // Yield to inbound frames and IPC between transmissions.
                 var retry = now + 12L + (d.sequence and 7)
-                val radioCommand = net.nic == 2 && !d.wantsReply
-                val wiredRequest = net.nic != 2 && d.wantsReply && !d.probing
+                val radioCommand = Network.isRadio(net.nic) && !d.wantsReply
+                val wiredRequest = !Network.isRadio(net.nic) && d.wantsReply && !d.probing
                 if (radioCommand || wiredRequest) {
                     // After a lost receipt spread retries from synchronized callers.
                     val sender = (net.mac xor (net.mac ushr 32)).toInt()
@@ -465,7 +465,7 @@ internal class ReliableMessages(
                 nextTicket = ticket
                 // A waiting service may start as soon as admission commits,
                 // even if the wired receipt queue is full.
-                if (net.nic != 2) c.deliverQueued(counters)
+                if (!Network.isRadio(net.nic)) c.deliverQueued(counters)
             }
             return true
         }
@@ -551,7 +551,7 @@ internal class ReliableMessages(
 
     private fun transmit(peer: Long, packet: ByteArray, buffered: Boolean) {
         try {
-            if (buffered && net.nic != 2) Network.enqueue(net.nic, peer, packet)
+            if (buffered && !Network.isRadio(net.nic)) Network.enqueue(net.nic, peer, packet)
             else Network.unicast(net.nic, peer, packet)
         } catch (failure: IOException) {
             // The caller can retry within the original window.

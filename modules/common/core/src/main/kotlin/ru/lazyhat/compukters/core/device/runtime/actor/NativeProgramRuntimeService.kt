@@ -25,6 +25,7 @@ import ru.lazyhat.compukters.lang.runtime.vm.FleetClockTransport
 import ru.lazyhat.compukters.lang.runtime.vm.FleetConfig
 import ru.lazyhat.compukters.lang.runtime.vm.FleetEvent
 import ru.lazyhat.compukters.lang.runtime.vm.FleetExecutionMode
+import ru.lazyhat.compukters.lang.runtime.vm.FleetInterfaces
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetwork
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkPort
 import ru.lazyhat.compukters.lang.runtime.vm.FleetNetworkTransport
@@ -44,6 +45,7 @@ import java.util.concurrent.TimeUnit
 class ComputerBootProfile(
     val ram: VmGuestRam = VmGuestRam.DEFAULT,
     val cpu: CpuProfile? = null,
+    val interfaceMask: Int = FleetInterfaces.CLASSIC,
 ) {
     companion object {
         val DEFAULT = ComputerBootProfile()
@@ -310,7 +312,7 @@ class NativeProgramRuntimeService(
                 val digest = MessageDigest.getInstance("SHA-256").digest(endpoint.computerId.toByteArray())
                 ByteBuffer.wrap(digest).long
             }
-        registered[endpoint] = Registration(lease, cpu, cable, address)
+        registered[endpoint] = Registration(lease, cpu, cable, address, hardware.interfaceMask)
         return lease
     }
 
@@ -394,28 +396,30 @@ class NativeProgramRuntimeService(
                 networkDirty = true
                 registration.trunkRevision = trunks
             }
-            val port = registration.ports[2]
-            val radio = if (machine == null) null else cable.radio
-            if (machine != null && radio != null) {
-                if (port == null || port.machine != machine || port.segment != radio.world) {
-                    registration.ports[2] =
-                        FleetNetworkPort(
-                            machine,
-                            radio.world,
-                            registration.address xor 0x4000000000008000L,
-                            directional = true,
-                            index = 2,
-                            radio = radio,
-                        )
+            val radio = if (machine == null || registration.radios.isEmpty()) null else cable.radio
+            for (index in registration.radios) {
+                val port = registration.ports[index]
+                if (machine != null && radio != null) {
+                    if (port == null || port.machine != machine || port.segment != radio.world) {
+                        registration.ports[index] =
+                            FleetNetworkPort(
+                                machine,
+                                radio.world,
+                                registration.mac(index),
+                                directional = true,
+                                index = index,
+                                radio = radio,
+                            )
+                        networkDirty = true
+                    } else if (port.radio != radio) {
+                        movedRadios[machine] = radio
+                        registration.ports[index] = port.copy(radio = radio)
+                    }
+                } else if (port != null) {
+                    // An unloaded construction must not leave a transmitter at its last known position.
+                    registration.ports[index] = null
                     networkDirty = true
-                } else if (port.radio != radio) {
-                    movedRadios[machine] = radio
-                    registration.ports[2] = port.copy(radio = radio)
                 }
-            } else if (port != null) {
-                // An unloaded construction must not leave a transmitter at its last known position.
-                registration.ports[2] = null
-                networkDirty = true
             }
             val revision = cable.interfaceRevision()
             if (registration.networkRevision == revision && registration.networkMachine == machine) {
@@ -426,13 +430,14 @@ class NativeProgramRuntimeService(
             registration.networkMachine = machine
             networkDirty = true
             val wires = if (machine == null) emptyList() else cable.interfaces()
-            for (index in 0..1) {
+            for (socket in registration.sockets) {
+                val index = FleetInterfaces.ethernet(socket)
                 val previous = registration.ports[index]
-                val wire = wires.getOrNull(index)
+                val wire = wires.getOrNull(socket)
                 val old = registration.wires[index]
                 if (old != null && wire == null) old.indicator(0)
                 registration.wires[index] = wire
-                if (machine == null || (index == 1 && wire == null)) {
+                if (machine == null) {
                     if (previous != null) {
                         registration.ports[index] = null
                         networkDirty = true
@@ -440,10 +445,10 @@ class NativeProgramRuntimeService(
                     continue
                 }
                 active = true
-                val segment = wire?.segment ?: (machine * 3).inv()
+                val segment = wire?.segment ?: (machine * FleetInterfaces.COUNT + index).inv()
                 val branch = wire?.branch ?: 0
                 if (previous == null || previous.machine != machine || previous.segment != segment || previous.branch != branch) {
-                    val address = if (index == 0) registration.address else registration.address xor Long.MIN_VALUE
+                    val address = registration.mac(index)
                     registration.ports[index] = FleetNetworkPort(machine, segment, address, index = index, branch = branch)
                     networkDirty = true
                 }
@@ -458,13 +463,13 @@ class NativeProgramRuntimeService(
             val actual =
                 ports.map {
                     if (counts.getValue(it.segment to it.address) > 1) {
-                        it.copy(segment = (it.machine * 3 + it.index).inv(), branch = 0)
+                        it.copy(segment = (it.machine * FleetInterfaces.COUNT + it.index).inv(), branch = 0)
                     } else {
                         it
                     }
                 }
             val fabrics = registered.values.mapNotNull { it.cable?.fabric }.toSet()
-            // The native activity packet fits 8192 segment IDs. Keep connected
+            // Native trunk graphs allow 8192 switches. Keep connected
             // interfaces first and leave excess trunks dark until capacity frees up.
             val segments = actual.mapNotNullTo(mutableSetOf()) { it.segment.takeIf { id -> id > 0 } }
             val trunks =
@@ -485,7 +490,7 @@ class NativeProgramRuntimeService(
             control.configure(actual, trunks = trunks.values.flatten())
             radioWorlds.clear()
             for (registration in registered.values) {
-                val radio = registration.ports[2] ?: continue
+                val radio = registration.ports.firstOrNull { it?.radio != null } ?: continue
                 radioWorlds[radio.segment] = checkNotNull(registration.cable).fabric
             }
             val previous = switches.toMap()
@@ -811,12 +816,24 @@ class NativeProgramRuntimeService(
         val lease: ProgramRuntimeActorLease,
         val cpu: FleetCpu?,
         val cable: WiredNetworkHost? = null,
-        val address: Long = 0,
+        private val address: Long = 0,
+        mask: Int = FleetInterfaces.CLASSIC,
         var state: ProgramRuntimeState = ProgramRuntimeState.Idle,
         var lastSubmittedTick: Long = -1,
     ) {
-        val ports = arrayOfNulls<FleetNetworkPort>(3)
-        val wires = arrayOfNulls<WiredAttachment>(2)
+        val sockets = (0..4).filter { mask and (1 shl FleetInterfaces.ethernet(it)) != 0 }.toIntArray()
+        val radios = (0..3).map { FleetInterfaces.radio(it) }.filter { mask and (1 shl it) != 0 }.toIntArray()
+        val ports = arrayOfNulls<FleetNetworkPort>(FleetInterfaces.COUNT)
+        val wires = arrayOfNulls<WiredAttachment>(FleetInterfaces.COUNT)
+
+        fun mac(index: Int): Long =
+            address xor when (index) {
+                0 -> 0L
+                1 -> Long.MIN_VALUE
+                2 -> 0x4000000000008000L
+                else -> index.toLong() shl 48
+            }
+
         var trunkRevision = Long.MIN_VALUE
         var networkRevision = Long.MIN_VALUE
         var networkMachine: Long? = null

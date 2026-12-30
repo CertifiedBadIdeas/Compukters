@@ -55,7 +55,7 @@ internal object Lan {
     val LIFETIME: Int get() = 128
     // A radio command can outlive a burst of discovery and return traffic.
     // The sender, admission check and duplicate receipts share one deadline.
-    fun lifetime(nic: Int, request: Boolean): Int = if (nic == 2 && !request) 256 else LIFETIME
+    fun lifetime(nic: Int, request: Boolean): Int = if (Network.isRadio(nic) && !request) 256 else LIFETIME
 
     // Each pending caller counts, even when two lookups share a name.
     val RESOLVE_LIMIT: Int get() = 8
@@ -236,7 +236,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
         // tick. Spread only the first registration. Later changes are urgent.
         // Use the top five bits for 32 initial slots, reserving the next
         // eight bits for independent backoff during a startup burst.
-        if (registering && firstBind && net.nic == 2) {
+        if (registering && firstBind && Network.isRadio(net.nic)) {
             announceAt = Network.tick + (radioRank() ushr 27)
         } else announceAt = 0L
         firstBind = false
@@ -398,7 +398,7 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             pos += 5 + n
         }
         if (pos != b.size) return
-        if (net.nic != 2 && resolver.listening()) {
+        if (!Network.isRadio(net.nic) && resolver.listening()) {
             pos = 9 + length
             for (i in 0 until count) {
                 val n = b[pos + 4].toInt()
@@ -432,9 +432,9 @@ internal class LanDirectory(private val net: IpStack, private val clients: List<
             findMany(d, id)
         } else if (kind == Lan.FIND && d.port == Lan.PORT) {
             find(d, id, false)
-        } else if (kind == Lan.GROUP_FIND && d.port == Lan.PORT && net.nic != 2) {
+        } else if (kind == Lan.GROUP_FIND && d.port == Lan.PORT && !Network.isRadio(net.nic)) {
             find(d, id, true)
-        } else if (kind == Lan.GROUP_FOUND && d.port == Lan.PORT && net.nic != 2) {
+        } else if (kind == Lan.GROUP_FOUND && d.port == Lan.PORT && !Network.isRadio(net.nic)) {
             resolver.accept(d, id, true)
         } else if (kind == Lan.FOUND && d.port == Lan.PORT) {
             resolver.accept(d, id, false)

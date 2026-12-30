@@ -99,7 +99,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     // A hit can force a pending announcement before the reply. During
     // startup that creates a burst of broadcasts followed by blocked sends.
     // Probe singly until the first registration window and one quiet round.
-    private var batchAfter = if (net.nic == 2) Network.tick + 32L else 0L
+    private var batchAfter = if (Network.isRadio(net.nic)) Network.tick + 32L else 0L
 
     fun nextDeadline(scan: Long): Long {
         var next = scan
@@ -129,7 +129,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     fun observe(key: String, stamp: Int, group: Boolean) {
         for (query in pending) {
             if (query.key != key) continue
-            if (net.nic == 2) query.contended = true
+            if (Network.isRadio(net.nic)) query.contended = true
             else if (group) query.join(stamp) else query.shared = true
         }
     }
@@ -207,7 +207,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
 
     private fun enqueue(query: Lookup, now: Long) {
         pending.add(query)
-        if (net.nic == 2) query.sendAt = radioProbe(query, now) else schedule(query, now)
+        if (Network.isRadio(net.nic)) query.sendAt = radioProbe(query, now) else schedule(query, now)
     }
 
     // A speculative lookup owns no command, PID or IPC response. Real callers
@@ -230,7 +230,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
     fun changed(peer: Long) {
         catalogs.invalidate(peer)
         cache.invalidate(peer)
-        if (net.nic == 2) {
+        if (Network.isRadio(net.nic)) {
             val until = Network.tick + 16L
             if (until > batchAfter) batchAfter = until
         }
@@ -345,7 +345,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         // Probes and replies compete for radio airtime. Allow
         // queued probes more time, keeping 32 ticks of the command lifetime
         // for data and confirmation. Retry only if no binding matched.
-        val queueLimit = if (net.nic == 2) Lan.LIFETIME - 32 else 64
+        val queueLimit = if (Network.isRadio(net.nic)) Lan.LIFETIME - 32 else 64
         var i = 0
         while (i < pending.size) {
             val query = pending[i]
@@ -364,7 +364,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
                         query.end = query.start + queueLimit
                     } else {
                         if (query.shared) schedule(query, query.end)
-                        else query.sendAt = if (net.nic == 2) radioProbe(query, query.end) else query.end
+                        else query.sendAt = if (Network.isRadio(net.nic)) radioProbe(query, query.end) else query.end
                         query.end += 16L
                     }
                 } else if (now < batchAfter && query.second && !query.registrationProbe &&
@@ -439,7 +439,7 @@ internal class LanResolver(private val control: UdpSocket, private val net: IpSt
         }
         // Reserve a full tick per response even when short frames can share
         // airtime. A late responder may face contention or send a long reply.
-        val extra = if (net.nic == 2) queries.size - 1 else 0
+        val extra = if (Network.isRadio(net.nic)) queries.size - 1 else 0
         val until = Network.tick + 4L + extra
         for (q in queries) listen(q, until)
         return true

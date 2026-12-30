@@ -99,10 +99,11 @@ class FrameTransportIntegrationTest {
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, listOf("hotplug", "hotplug")) { tick, network, machines ->
-            if (tick == 60L || tick == 140L) {
+            if (tick == 1L || tick == 60L || tick == 140L) {
+                // Both machines boot with eth1 installed. Only the cable changes at runtime.
                 val primary = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 1, i + 1L) }
-                val extra = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, 2, i + 3L, index = 1) }
-                network.configure(if (tick == 60L) primary + extra else primary)
+                val extra = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, if (tick == 60L) 2L else -1L - i, i + 3L, index = 1) }
+                network.configure(primary + extra)
             }
         }
     }
@@ -112,6 +113,13 @@ class FrameTransportIntegrationTest {
         @TempDir temp: Path,
     ) {
         runNetworkPair(temp, false, listOf("multi", "multi"), secondary = true)
+    }
+
+    @Test
+    fun `extended interfaces isolate eth4 and wlan3 events and netd sockets`(
+        @TempDir temp: Path,
+    ) {
+        runNetworkPair(temp, false, listOf("indexed", "indexed"))
     }
 
     @Test
@@ -500,8 +508,18 @@ class FrameTransportIntegrationTest {
                 val halted = mutableSetOf<Long>()
                 try {
                     val worlds = mapOf(1L to object : RadioTerrain {})
-                    if (wireless) {
-                        // Fleet ownership requires a primary port. Keep each cable isolated.
+                    if (roles.first() == "indexed") {
+                        network.configure(
+                            machines.flatMapIndexed { i, machine ->
+                                listOf(
+                                    FleetNetworkPort(machine, 1, i + 1L),
+                                    FleetNetworkPort(machine, 2, i + 3L, index = 5),
+                                    FleetNetworkPort(machine, 3, i + 5L, directional = true, index = 8, radio = RadioPosition(3, i, 0, 0)),
+                                )
+                            },
+                        )
+                    } else if (wireless) {
+                        // Keep each cable isolated.
                         val cables = machines.mapIndexed { i, machine -> FleetNetworkPort(machine, i + 2L, i + 3L) }
                         val radios =
                             machines.mapIndexed { i, machine ->

@@ -549,21 +549,25 @@ public object Messages {
             val value = FileSystem.readText(path, 64).trim()
             if (Lan.valid(value)) return value
         }
-        // Only attached ports expose a MAC. Both ports share the low 32 bits.
-        val nic = if (Network.generation(0) == 0L && Network.generation(1) != 0L) 1 else 0
-        return "pc-" + (Network.mac(nic) and 4294967295L)
+        // The default hostname must not depend on which cable is plugged in.
+        val mask = Network.installedMask
+        for (nic in 0..8) {
+            if (mask and (1 shl nic) != 0) return "pc-" + (Network.mac(nic) and 4294967295L)
+        }
+        throw IOException("No network interface")
     }
 
     public fun setName(name: String) {
         require(Lan.valid(name))
         FileSystem.writeText(Path("/etc/hostname"), name + "\n")
-        for (nic in 0..2) {
-            val pid = Ipc.lookup(NetProtocol.name(nic))
-            if (pid > 0) {
-                val request = NetProtocol.packet(NetProtocol.RENAMED, 0, 0, 0, 0, ByteArray(0))
-                NetProtocol.route(request, nic)
-                Ipc.send(pid, request)
-            }
+        val pid = Ipc.lookup(NetProtocol.name(0))
+        if (pid <= 0) return
+        val mask = Network.installedMask
+        for (nic in 0..8) {
+            if (mask and (1 shl nic) == 0) continue
+            val request = NetProtocol.packet(NetProtocol.RENAMED, 0, 0, 0, 0, ByteArray(0))
+            NetProtocol.route(request, nic)
+            Ipc.send(pid, request)
         }
     }
 }

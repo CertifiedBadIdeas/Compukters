@@ -58,7 +58,7 @@ internal object NetProtocol {
     }
 
     fun name(nic: Int): String {
-        require(nic in 0..2)
+        require(nic in 0..8)
         return "system.netd"
     }
 
@@ -78,21 +78,18 @@ internal object NetProtocol {
         return frame
     }
 
-    // The top two operation bits select the NIC on requests only. Keep the
-    // version, transaction ID and maximum UDP payload unchanged.
+    // Requests carry the NIC in the upper nibble of the version byte. The
+    // operation and the full UDP payload survive re-reading the IPC message.
     fun route(request: ByteArray, nic: Int) {
-        request[2] = (request[2].toInt() or (nic shl 6)).toByte()
+        require(nic in 0..8)
+        request[1] = (1 or (nic shl 4)).toByte()
     }
 
-    fun takeRoute(request: ByteArray): Int {
-        val op = request[2].toInt()
-        request[2] = (op and 63).toByte()
-        return (op ushr 6) and 3
-    }
+    fun takeRoute(request: ByteArray): Int = (request[1].toInt() ushr 4) and 15
 
     fun valid(frame: ByteArray): Boolean =
-        frame.size >= HEADER && frame.size <= HEADER + limit(frame[2].toInt() and 63) &&
-            frame[0].toInt() == 78 && frame[1].toInt() == 1
+        frame.size >= HEADER && frame.size <= HEADER + limit(frame[2].toInt()) &&
+            frame[0].toInt() == 78 && frame[1].toInt() and 15 == 1 && takeRoute(frame) <= 8
 
     fun payload(frame: ByteArray): ByteArray {
         val data = ByteArray(frame.size - HEADER)
@@ -254,7 +251,7 @@ public class Sockets {
                 }
                 // Radios share airtime with receipts. Drain each batch there,
                 // but refill free wired slots as soon as a reply arrives.
-                var end = if (nic == 2) sampleEnd else commands.size
+                var end = if (Network.isRadio(nic)) sampleEnd else commands.size
                 if (results.size < end && active.size < width) generation = Network.generation(nic)
                 while (active.size < width && results.size < end) {
                     val index = results.size
@@ -279,10 +276,10 @@ public class Sockets {
                         active.add(call)
                         // Cable can overlap the next submission with a receipt.
                         val fast = if (first) Network.tick - started else -1L
-                        if (fast == 0L || (nic != 2 && fast == 1L)) {
+                        if (fast == 0L || (!Network.isRadio(nic) && fast == 1L)) {
                             width = Lan.RESOLVE_LIMIT
                             sampleEnd = if (width < commands.size) width else commands.size
-                            if (nic == 2) end = sampleEnd
+                            if (Network.isRadio(nic)) end = sampleEnd
                         }
                     } else {
                         failed = true
@@ -403,7 +400,7 @@ public class Sockets {
             // Count those ticks once, within the caller's original wait.
             if (op == NetProtocol.RECEIVE && port > 0) NetProtocol.putLong(request, Network.tick + port)
             // Radio setup may outlast the caller. Reuse the echo timing field for its deadline.
-            if (nic == 2 && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
+            if (Network.isRadio(nic) && op == NetProtocol.ECHO) NetProtocol.putLong(request, Network.tick + remaining)
             if (!Ipc.send(pid, request)) throw IOException("Network service busy")
             while (remaining > 0) {
                 // The worker checks already queued mail before parking, including

@@ -12877,8 +12877,8 @@ class MinimalScriptLoweringTest {
                 for (i in 0 until 8) check(Ipc.send(Process.pid, byteArrayOf(i.toByte())))
                 val poll = ByteArray(25)
                 poll[0] = 78
-                poll[1] = 1
-                poll[2] = (3 or (nic shl 6)).toByte()
+                poll[1] = (1 or (nic shl 4)).toByte()
+                poll[2] = 3
                 poll[10] = 1
                 check(Ipc.send(daemon, poll))
                 Tasks.sleepTicks(5)
@@ -13041,8 +13041,8 @@ class MinimalScriptLoweringTest {
                     // both be rejected before the daemon can start discovery.
                     val invalid = ByteArray(34)
                     invalid[0] = 78
-                    invalid[1] = 1
-                    invalid[2] = (14 or (nic shl 6)).toByte()
+                    invalid[1] = (1 or (nic shl 4)).toByte()
+                    invalid[2] = 14
                     invalid[10] = 2
                     invalid[12] = 5
                     invalid[33] = 97
@@ -13103,8 +13103,8 @@ class MinimalScriptLoweringTest {
                         // sending a command to the raw probe responder.
                         val lookup = ByteArray(34)
                         lookup[0] = 78
-                        lookup[1] = 1
-                        lookup[2] = (11 or (nic shl 6)).toByte()
+                        lookup[1] = (1 or (nic shl 4)).toByte()
+                        lookup[2] = 11
                         lookup[6] = 75
                         val key = "late/jobs"
                         for (i in 0 until key.length) lookup[25 + i] = key[i].code.toByte()
@@ -14167,8 +14167,8 @@ class MinimalScriptLoweringTest {
                             // a trailing byte without poisoning the next call.
                             val malformed = ByteArray(26)
                             malformed[0] = 78
-                            malformed[1] = 1
-                            malformed[2] = (15 or (nic shl 6)).toByte()
+                            malformed[1] = (1 or (nic shl 4)).toByte()
+                            malformed[2] = 15
                             check(Ipc.send(daemon, malformed))
                             // A child exit can wake receive() without a message.
                             check(Network.awaitMessage(64, daemon) >= 0)
@@ -14639,6 +14639,56 @@ class MinimalScriptLoweringTest {
                             }
                             check(api.info(0).address == 0x0a000000 + id)
                             stop(third)
+                        }
+                        """.trimIndent(),
+                    "netd-indexed" to
+                        """
+                        import compukter.concurrent.Tasks
+                        import compukter.filesystem.FileSystem
+                        import compukter.filesystem.Path
+                        import compukter.network.Network
+                        import compukter.network.NetworkEvents
+                        import compukter.network.Sockets
+                        import compukter.process.Ipc
+                        import compukter.process.Process
+
+                        fun main() {
+                            val wire = Network.interfaceIndex("/dev/net/eth4")
+                            val radio = Network.interfaceIndex("/dev/net/wlan3")
+                            check(wire == 5 && radio == 8 && Network.installedMask == 289)
+                            check(Network.interfaceName(radio) == "wlan3")
+                            val events = NetworkEvents()
+                            check(events.watch(wire) != 0L && events.watch(radio) == 0L)
+                            Network.tuneRadio(radio, 12)
+                            check(events.awaitUntil(0).linkChanged(radio))
+                            check(Network.radioChannel(radio) == 12 && events.watch(radio) != 0L)
+                            val id = Network.mac(0).toInt()
+                            if (id == 1) {
+                                val ready = events.awaitUntil(Network.tick + 100)
+                                check(ready.readable(wire) && !ready.readable(radio))
+                                check(Network.read(wire, 0)[10].toInt() == 42)
+                            } else {
+                                Network.flood(wire, byteArrayOf(42))
+                            }
+                            FileSystem.createDirectories(Path("/etc"))
+                            FileSystem.writeText(Path("/etc/netd5.conf"), "static 10.1.0." + id + "/24")
+                            FileSystem.writeText(Path("/etc/netd8.conf"), "static 10.2.0." + id + "/24")
+                            val pid = Process.spawn(Path("/bin/netd"), arrayOf("serve"))
+                            while (Ipc.lookup("system.netd") != pid) {
+                                check(Process.status(pid) == -1)
+                                Tasks.sleepTicks(1)
+                            }
+                            val api = Sockets()
+                            val a = api.bind(wire, 9001)
+                            val b = api.bind(radio, 9001)
+                            check(api.info(wire).address == 0x0a010000 + id)
+                            check(api.info(radio).address == 0x0a020000 + id)
+                            a.close()
+                            check(api.stats(wire).sockets == 0 && api.stats(radio).sockets == 1)
+                            b.close()
+                            check(Process.terminate(pid))
+                            while (Process.status(pid) == -1) Tasks.sleepTicks(1)
+                            check(Process.status(pid) == 0)
                         }
                         """.trimIndent(),
                     "netd-events" to

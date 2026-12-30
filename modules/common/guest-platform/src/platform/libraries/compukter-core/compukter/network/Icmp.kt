@@ -117,7 +117,7 @@ internal class Echo(val target: Int, val token: Int, val ttl: Int, val owner: In
         if (done) return
         if (now >= start + 80) throw IOException("Ping timeout")
         if (sent) return
-        if (net.nic == 2) {
+        if (Network.isRadio(net.nic)) {
             // A radio broadcast competes with the replies for the same airtime.
             // Send one probe and resume on ARP reception, even before the deadline.
             if (resolving && !net.hasNeighbor(target)) {

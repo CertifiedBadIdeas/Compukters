@@ -19,10 +19,12 @@ class ComputerHardwareTest {
         val nettop = ComputerHardware.capture(Chassis.NETTOP, 768, Cooling.PASSIVE, emptyList(), listOf(8), listOf(Card.RADIO))
         assertEquals(256 * 1024, nettop.bootProfile.ram.bytes)
         assertEquals(768, nettop.bootProfile.cpu?.nominalFuel)
+        assertEquals(5, nettop.bootProfile.interfaceMask)
         assertEquals(mapOf(0 to 0), nettop.ethernet)
         val compact = ComputerHardware.capture(Chassis.COMPACT, 1536, Cooling.NONE, listOf(512), listOf(12), listOf(null, Card.LAN))
         assertEquals(mapOf(0 to 0, 2 to 2), compact.ethernet)
         assertEquals(1536, compact.bootProfile.cpu?.nominalFuel)
+        assertEquals(9, compact.bootProfile.interfaceMask)
     }
 
     @Test
@@ -38,8 +40,17 @@ class ComputerHardwareTest {
         assertEquals(2, hardware.memoryKiB.size)
         assertEquals(2560 * 1024, hardware.bootProfile.ram.bytes)
         assertEquals(Card.RADIO, hardware.cards[1])
+        assertEquals(113, hardware.bootProfile.interfaceMask)
         assertEquals(mapOf(0 to 0, 3 to 3, 4 to 3), hardware.ethernet)
         assertFailsWith<UnsupportedOperationException> { (hardware.cards as MutableList).clear() }
+    }
+
+    @Test
+    fun quadSkipsTheOriginalRadioIndex() {
+        val hardware = ComputerHardware.capture(
+            Chassis.DESKTOP, 20480, Cooling.AIR, listOf(512, null), listOf(8, null), listOf(Card.QUAD, null, null, null),
+        )
+        assertEquals(0b111011, hardware.bootProfile.interfaceMask)
     }
 
     @Test

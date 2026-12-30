@@ -168,9 +168,9 @@ internal class LinkProtocols {
                     // reply() promises a local commit. The handler can start
                     // its next receive while the cached reply is in flight.
                     val committed = NetProtocol.packet(op, id, handle, 0, 0, empty)
-                    if (net.nic != 2) Ipc.send(pid, committed)
+                    if (!Network.isRadio(net.nic)) Ipc.send(pid, committed)
                     delivery.sendReply(receipt)
-                    if (net.nic == 2) Ipc.send(pid, committed)
+                    if (Network.isRadio(net.nic)) Ipc.send(pid, committed)
                     return
                 }
                 if (op == NetProtocol.SEND) {
@@ -203,7 +203,6 @@ internal class LinkProtocols {
         for (index in 0 until batch.size) {
             val message = Message(batch[index])
             val b = message.payload()
-            NetProtocol.takeRoute(b)
             val pid = message.sender
             val id = Wire.get32(b, 3)
             if (b[2].toInt() == NetProtocol.RENAMED) {
@@ -304,7 +303,7 @@ internal class LinkProtocols {
             if (Process.status(clients[i].owner) != -1) release(i) else i++
         }
         val lan = directory!!
-        if (net.nic == 2) {
+        if (Network.isRadio(net.nic)) {
             // Arm local receives before reading frames. A call may already
             // have waited behind the previous turn's radio transmission.
             dispatch(net, batch)
@@ -326,7 +325,7 @@ internal class LinkProtocols {
             }
         } else lan.receive()
         lan.progress()
-        if (net.nic != 2) {
+        if (!Network.isRadio(net.nic)) {
             dispatch(net, batch)
         } else {
             // Outgoing probes and retries may suspend until radio emission.
