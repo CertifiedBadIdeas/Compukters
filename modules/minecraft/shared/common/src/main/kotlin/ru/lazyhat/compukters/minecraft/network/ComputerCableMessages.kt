@@ -272,7 +272,7 @@ object ComputerCableMessages {
             val book = EthernetStorage.get(level)
             for (jack in listOfNotNull(run.start.jack, run.end.jack)) {
                 if (!jack.switch) {
-                    if (EthernetPort.COMPUTER.any { book.at(jack.copy(socket = it.index)) != null }) {
+                    if (EthernetJack.COMPUTER_SOCKETS.any { book.at(jack.copy(socket = it)) != null }) {
                         interfaces[jack.block] = generation
                     } else {
                         interfaces.remove(jack.block)

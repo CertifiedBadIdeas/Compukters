@@ -215,13 +215,13 @@ class EthernetBook(
         onChange(line)
     }
 
+    fun detach(jack: EthernetJack) {
+        val run = at(jack) ?: return
+        put(if (run.start.jack == jack) releasePlug(run.reversed(), jack).reversed() else releasePlug(run, jack))
+    }
+
     fun detach(pos: BlockPos) {
-        for (switch in listOf(false, true)) {
-            for (i in 0 until if (switch) 4 else 2) {
-                val j = EthernetJack(pos.asLong(), i, switch)
-                val run = at(j) ?: continue
-                put(if (run.start.jack == j) releasePlug(run.reversed(), j).reversed() else releasePlug(run, j))
-            }
-        }
+        for (i in EthernetJack.COMPUTER_SOCKETS) detach(EthernetJack(pos.asLong(), i, false))
+        for (i in EthernetJack.SWITCH_SOCKETS) detach(EthernetJack(pos.asLong(), i, true))
     }
 }

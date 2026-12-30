@@ -88,14 +88,19 @@ data class CablePoint(
     }
 }
 
-/** Socket indices 0..1 on a computer and 0..3 on the switch panel. */
+/** Physical positions, including unpopulated expansion bays. A device validates its own installed sockets. */
 data class EthernetJack(
     val block: Long,
     val socket: Int,
     val switch: Boolean,
 ) {
     init {
-        require(socket in 0..(if (switch) 3 else 1))
+        require(socket in if (switch) SWITCH_SOCKETS else COMPUTER_SOCKETS)
+    }
+
+    companion object {
+        val COMPUTER_SOCKETS = 0..4
+        val SWITCH_SOCKETS = 0..3
     }
 }
 

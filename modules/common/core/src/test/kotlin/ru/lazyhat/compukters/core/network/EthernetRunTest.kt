@@ -56,6 +56,10 @@ class EthernetRunTest {
         val end = CableEnd(b, Termination.PLUG, socket.copy(socket = 1))
         val loop = EthernetRun(10, start, end, listOf(CableSpan(listOf(a, b))))
         assertEquals(loop, EthernetCodec.decode(EthernetCodec.encode(loop)))
+        val expanded = loop.copy(end = end.copy(jack = socket.copy(socket = 4)))
+        assertEquals(expanded, EthernetCodec.decode(EthernetCodec.encode(expanded)))
+        assertFailsWith<IllegalArgumentException> { socket.copy(socket = 5) }
+        assertFailsWith<IllegalArgumentException> { socket.copy(socket = 4, switch = true) }
         assertFailsWith<IllegalArgumentException> { loop.copy(end = end.copy(jack = socket)) }
     }
 

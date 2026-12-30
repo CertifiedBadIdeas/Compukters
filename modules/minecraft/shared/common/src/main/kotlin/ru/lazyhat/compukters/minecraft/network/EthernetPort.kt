@@ -21,7 +21,16 @@ package ru.lazyhat.compukters.minecraft.network
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.level.block.state.properties.IntegerProperty
+import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
+
+/** Optional block entity contract for a computer with a variable rear panel. Works while powered off. */
+interface ComputerEthernetPanel {
+    fun ethernetIndex(hit: BlockHitResult): Int?
+
+    /** World position of the installed socket on this block, or null for a vacant bay. */
+    fun ethernetCentre(index: Int): Vec3?
+}
 
 /** RJ45 panel coordinates relative to the centre of its outward face. */
 class EthernetPort private constructor(

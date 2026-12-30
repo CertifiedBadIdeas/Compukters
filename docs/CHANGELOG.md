@@ -13,6 +13,10 @@ headings so this page has one stable URL that can be shared outside the reposito
 
 ## 0.8.0 — In development
 
+- Computer blocks with a variable Ethernet panel can expose up to five physical sockets
+  to the cable and reel tools. Empty bays keep their positions. Removing a card releases
+  its plugs while other cables stay connected.
+
 - New installations include the network service configuration and start `netd` automatically.
   Rebooting or running `/compukters system-update` preserves edited or deleted service
   definitions and keeps disabled services disabled.

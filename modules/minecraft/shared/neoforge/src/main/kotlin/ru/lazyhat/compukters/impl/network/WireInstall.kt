@@ -27,7 +27,10 @@ import ru.lazyhat.compukters.core.network.CableStock
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.core.network.Termination
+import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
 import ru.lazyhat.compukters.minecraft.network.ComputerCableMessages
+import ru.lazyhat.compukters.minecraft.network.ComputerEthernetPanel
+import ru.lazyhat.compukters.minecraft.network.EthernetPort
 import ru.lazyhat.compukters.minecraft.network.EthernetBook
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
@@ -689,7 +692,9 @@ internal object WireInstall {
         val pos = BlockPos.of(jack.block)
         if (!level.hasChunkAt(pos)) return false
         val block = level.getBlockState(pos).block
-        return if (jack.switch) block is NetworkSwitchBlock else block is ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+        if (jack.switch) return block is NetworkSwitchBlock
+        if (block is ComputerBlock) return jack.socket in EthernetPort.COMPUTER.indices
+        return (level.getBlockEntity(pos) as? ComputerEthernetPanel)?.ethernetCentre(jack.socket) != null
     }
 
     private fun mayPlace(

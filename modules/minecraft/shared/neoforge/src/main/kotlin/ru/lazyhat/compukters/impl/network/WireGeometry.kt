@@ -18,6 +18,7 @@ import ru.lazyhat.compukters.core.network.CableSpan
 import ru.lazyhat.compukters.core.network.EthernetJack
 import ru.lazyhat.compukters.core.network.EthernetRun
 import ru.lazyhat.compukters.minecraft.computer.ComputerBlock
+import ru.lazyhat.compukters.minecraft.network.ComputerEthernetPanel
 import ru.lazyhat.compukters.minecraft.network.EthernetPort
 import ru.lazyhat.compukters.minecraft.network.NetworkSwitchBlock
 import ru.lazyhat.compukters.minecraft.network.cableLead
@@ -61,6 +62,14 @@ internal object WireGeometry {
             val ports = if (hub) EthernetPort.SWITCH else EthernetPort.COMPUTER
             val port = ports.minBy { it.centre(pos, face).distanceToSqr(hit.location) }
             return WireTarget(port.centre(pos, face).point(), EthernetJack(pos.asLong(), port.index, hub))
+        }
+        if (state.hasBlockEntity()) {
+            val panel = level.getBlockEntity(pos) as? ComputerEthernetPanel
+            if (panel != null) {
+                val index = panel.ethernetIndex(hit)?.takeIf { it in EthernetJack.COMPUTER_SOCKETS } ?: return null
+                val centre = panel.ethernetCentre(index) ?: return null
+                return WireTarget(centre.point(), EthernetJack(pos.asLong(), index, false))
+            }
         }
         if (face != Direction.UP) return null
         val p = hit.location
