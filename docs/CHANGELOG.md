@@ -18,9 +18,13 @@ headings so this page has one stable URL that can be shared outside the reposito
   `ifconfig` to check links and `net radio wlan1 on 7` to tune a specific card.
 
 - Nettop, Compact and Desktop cases, parts and their assembly screens are available
-  directly in Compukters. The prototypes support power and temperature tests,
-  panel LEDs and up to five Ethernet sockets. Removing a card releases its plugs
-  while other cables stay connected. Guest VM startup on these cases is still pending.
+  directly in Compukters. Cases boot a Guest VM with installed RAM, CPU throttling,
+  radio cards and up to five Ethernet sockets. Right-click a running case for its
+  terminal or Shift + right-click for assembly. Removing a card releases its plugs
+  while other cables stay connected.
+- Use Install in the assembly screen to put the OS on the first occupied drive.
+  Storage I–IV hold 8, 12, 16 and 20 MiB. Desktop mounts a second drive at
+  `/mnt/data`. Power off to move a drive and its files between cases.
 
 - New installations include the network service configuration and start `netd` automatically.
   Rebooting or running `/compukters system-update` preserves edited or deleted service

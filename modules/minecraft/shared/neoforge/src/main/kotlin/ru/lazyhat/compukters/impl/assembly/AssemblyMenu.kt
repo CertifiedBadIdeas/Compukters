@@ -40,6 +40,7 @@ class AssemblyMenu(
     companion object {
         const val POWER = 0
         const val TEST = 1
+        const val INSTALL = 2
     }
 
     private val status =
@@ -79,6 +80,7 @@ class AssemblyMenu(
     val testing get() = status.get() and 2 != 0
     val indicators get() = PanelSignals.fromBits(status.get() shr 2)
     val missing get() = model.missing(chassis)
+    val rootSlot get() = layout.drives.indices.firstOrNull { !stack(Socket(Kind.STORAGE, it)).isEmpty }
     val storageMiB get() = layout.drives.indices.sumOf { part(Socket(Kind.STORAGE, it))?.storageMiB ?: 0 }
 
     override fun clickMenuButton(
@@ -90,6 +92,7 @@ class AssemblyMenu(
         return when (id) {
             POWER -> entity.togglePower(player)
             TEST -> entity.testLights()
+            INSTALL -> entity.togglePower(player, install = true)
             else -> false
         }
     }

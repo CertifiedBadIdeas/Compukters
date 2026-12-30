@@ -21,6 +21,7 @@ package ru.lazyhat.compukters.impl.assembly
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.util.RandomSource
 import net.minecraft.util.StringRepresentable
 import net.minecraft.world.InteractionResult
@@ -31,11 +32,15 @@ import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.EntityBlock
+import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.level.block.entity.BlockEntityTicker
+import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
 import net.minecraft.world.level.block.state.properties.EnumProperty
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
+import ru.lazyhat.compukters.impl.terminal.TerminalNetwork
 
 enum class Faceplate(
     val columns: Int = 1,
@@ -103,6 +108,15 @@ open class AssemblyBlock(
         state: BlockState,
     ) = AssemblyEntity(pos, state)
 
+    override fun <T : BlockEntity> getTicker(
+        level: Level,
+        state: BlockState,
+        type: BlockEntityType<T>,
+    ): BlockEntityTicker<T>? {
+        if (level.isClientSide || type !== Assembly.entityType) return null
+        return BlockEntityTicker { _, _, _, entity -> (entity as AssemblyEntity).tickMachine() }
+    }
+
     override fun useWithoutItem(
         state: BlockState,
         level: Level,
@@ -112,8 +126,10 @@ open class AssemblyBlock(
     ): InteractionResult {
         if (!level.isClientSide) {
             (level.getBlockEntity(pos) as? AssemblyEntity)?.let { entity ->
-                if (hitsPower(state.getValue(FACING), pos, hit)) {
+                if (!player.isShiftKeyDown && hitsPower(state.getValue(FACING), pos, hit)) {
                     entity.togglePower(player)
+                } else if (entity.powered && !player.isShiftKeyDown && player is ServerPlayer) {
+                    TerminalNetwork.open(player, entity)
                 } else {
                     player.openMenu(entity)
                 }

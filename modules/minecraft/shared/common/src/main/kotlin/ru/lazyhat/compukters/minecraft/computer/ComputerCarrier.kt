@@ -167,6 +167,7 @@ internal object RuntimeComputerCarrierFactory : ComputerCarrierFactory {
                 compilerRouter = context.compilerRouter,
                 initialRedstoneOutput = initialRedstoneOutput,
                 addonHost = effectiveAddonHost,
+                installed = context.installed,
             ) ?: run {
                 effectiveAddonHost.close()
                 return null

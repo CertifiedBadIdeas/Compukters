@@ -236,4 +236,5 @@ internal fun openServerVmRuntime(
         perComputerEntitlement = perComputerEntitlement,
         capacityGovernor = governor,
         onResultsReady = ready,
+        profiledFleet = true,
     )

@@ -22,10 +22,21 @@ import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntity
+import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
+import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
 import ru.lazyhat.compukters.impl.assembly.AssemblyEntity
+import ru.lazyhat.compukters.impl.assembly.AssemblyMenu
 import ru.lazyhat.compukters.impl.assembly.Chassis
+import ru.lazyhat.compukters.impl.assembly.Kind
 import ru.lazyhat.compukters.impl.assembly.Part
 import ru.lazyhat.compukters.impl.assembly.Socket
+import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
+import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
+import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
+import java.util.concurrent.CompletableFuture
 
 internal object AssemblyGameTestScenario {
     fun run(helper: GameTestHelper) {
@@ -71,6 +82,157 @@ internal object AssemblyGameTestScenario {
             entity.chassis.removeItem(model.sockets.indexOf(Socket.STORAGE), 1)
             check(!entity.powered && entity.hardware == null)
         }
-        helper.succeed()
+        boot(helper)
+    }
+
+    private fun boot(helper: GameTestHelper) {
+        val level = helper.level
+        val player = helper.makeMockServerPlayerInLevel()
+
+        fun machine(model: Chassis) = level.getBlockEntity(helper.absolutePos(BlockPos(model.ordinal + 1, 1, 1))) as AssemblyEntity
+        val nettop = machine(Chassis.NETTOP)
+        val desktop = machine(Chassis.DESKTOP)
+        val compact = machine(Chassis.COMPACT)
+
+        fun AssemblyEntity.put(
+            socket: Socket,
+            stack: ItemStack,
+        ) = chassis.setItem(model.sockets.indexOf(socket), stack)
+
+        fun AssemblyEntity.take() = chassis.removeItem(model.sockets.indexOf(Socket.STORAGE), 1)
+        nettop.put(Socket.STORAGE, ItemStack(Part.STORAGE_I.item))
+        desktop.put(Socket.RAM, ItemStack(Part.RAM_512.item))
+        desktop.put(Socket.COOLER, ItemStack(Part.COOLER.item))
+        compact.put(Socket.COOLER, ItemStack(Part.COOLER.item))
+        compact.put(Socket.LEFT, ItemStack(Part.RADIO.item))
+        val data = Socket(Kind.STORAGE, 1)
+        desktop.put(data, ItemStack(Part.STORAGE_IV.item))
+        var current = nettop
+        val sequence = helper.startSequence()
+        var snapshot: CompletableFuture<TerminalState?>? = null
+        var operation: CompletableFuture<Boolean>? = null
+
+        fun awaitText(expected: String? = null) {
+            sequence.thenWaitUntil {
+                check(current.powered) { "Unexpected power loss on ${current.model} awaiting $expected: ${current.runtimeState}" }
+                ComputerGameTestFixtures.paceWorkerWait(helper)
+                if (snapshot == null) snapshot = current.terminalFullStateAsync()
+                helper.assertTrue(snapshot!!.isDone, "pending terminal snapshot")
+                val state = ComputerGameTestFixtures.awaitObservation(helper, snapshot!!) { snapshot = null }
+                snapshot = null
+                val text = state?.let { buildString { for (cell in it.cells) appendCodePoint(cell.codePoint) } }
+                val ready =
+                    if (expected == null) {
+                        state?.hasShellPrompt() == true
+                    } else {
+                        current.runtimeState == ProgramComputerState.WaitingForInput && text?.contains(expected) == true
+                    }
+                helper.assertTrue(ready, "awaiting $expected on ${current.model}: ${current.runtimeState} $text")
+            }
+        }
+
+        fun checkStorage() {
+            var pending: CompletableFuture<ProgramResourceSnapshot?>? = null
+            sequence.thenWaitUntil {
+                if (pending == null) pending = current.resourceSnapshotAsync()
+                val resources = ComputerGameTestFixtures.awaitObservation(helper, pending!!) { pending = null }
+                check(resources is ProgramResourceSnapshot.Available)
+                check(resources.filesystemLogicalCapacityBytes == 8L * 1024 * 1024) { "Unexpected root quota: $resources" }
+            }
+        }
+
+        fun input(action: () -> CompletableFuture<Boolean>) {
+            sequence.thenExecute { operation = action() }
+            sequence.thenWaitUntil {
+                helper.assertTrue(operation!!.isDone, "terminal input pending")
+                check(operation!!.join())
+            }
+        }
+
+        fun command(
+            text: String,
+            expected: String,
+        ) {
+            input { current.submitTerminalTextAsync(text) }
+            input { current.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS) }
+            awaitText(expected)
+        }
+
+        fun edit(path: String) = command("edit $path", "Compukters edit")
+
+        fun save() {
+            input { current.submitTerminalKeyAsync(TerminalKey.S, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL)) }
+            input { current.submitTerminalKeyAsync(TerminalKey.X, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL)) }
+            awaitText()
+        }
+
+        fun move(to: AssemblyEntity) {
+            sequence.thenExecute { check(current.togglePower(player) && !current.powered) }
+            sequence.thenWaitUntil {
+                ComputerGameTestFixtures.paceWorkerWait(helper)
+                helper.assertTrue(NeoForgeWorldFileSystemStores.contextSource.available(level, current.computerId()), "drive closing")
+            }
+            sequence.thenExecute {
+                to.put(Socket.STORAGE, current.take())
+                check(to.togglePower(player))
+                current = to
+            }
+            awaitText()
+        }
+
+        sequence.thenExecute { check(nettop.togglePower(player)) }
+        sequence.thenWaitUntil {
+            ComputerGameTestFixtures.paceWorkerWait(helper)
+            helper.assertTrue(!nettop.powered, "a blank drive must not boot or auto-install")
+            val terminal = nettop.prepareTerminalAsync()
+            check(nettop.terminalMachineId == null && terminal.isDone && terminal.join() == null)
+        }
+        sequence.thenExecute {
+            player.setPos(nettop.blockPos.center)
+            val menu = nettop.createMenu(1, player.inventory, player)
+            check(menu.clickMenuButton(player, AssemblyMenu.INSTALL))
+            check(!menu.clickMenuButton(player, AssemblyMenu.INSTALL))
+        }
+        awaitText()
+        checkStorage()
+        edit("portable.txt")
+        input { current.submitTerminalTextAsync("portable-root") }
+        awaitText("portable-root")
+        save()
+        move(desktop)
+        checkStorage()
+        command("ifconfig", "eth4 DOWN")
+        awaitText()
+        edit("portable.txt")
+        awaitText("portable-root")
+        save()
+        edit("/mnt/data/second.txt")
+        input { current.submitTerminalTextAsync("unsaved-second") }
+        awaitText("unsaved-second")
+        sequence.thenExecute {
+            val pos = current.blockPos
+            val tag = current.saveWithFullMetadata(level.registryAccess())
+            val id = current.computerId()
+            level.removeBlockEntity(pos)
+            current = BlockEntity.loadStatic(pos, level.getBlockState(pos), tag, level.registryAccess()) as AssemblyEntity
+            level.setBlockEntity(current)
+            check(current.computerId() == id && current.powered)
+        }
+        awaitText("unsaved-second")
+        save()
+        edit("/mnt/data/second.txt")
+        awaitText("unsaved-second")
+        save()
+        move(compact)
+        checkStorage()
+        command("ifconfig", "wlan0 DOWN")
+        awaitText()
+        edit("portable.txt")
+        awaitText("portable-root")
+        sequence
+            .thenExecute {
+                current.put(Socket.STORAGE, ItemStack(Part.STORAGE_I.item))
+                check(!current.powered && current.terminalMachineId == null)
+            }.thenSucceed()
     }
 }

@@ -75,13 +75,16 @@ class AssemblyEntity(
         pos: BlockPos,
         state: BlockState,
     ) {
+        super.preRemoveSideEffects(pos, state)
         val world = level as? ServerLevel ?: return
         EthernetStorage.get(world).detach(blockPos)
+        retire()
         Containers.dropContents(world, blockPos, chassis)
     }
 
     override fun saveAdditional(output: ValueOutput) {
         super.saveAdditional(output)
+        savedConfiguration?.let { output.putString("Configuration", it) }
         output.putBoolean("Powered", powered)
         output.putInt("CpuCelsius", celsius)
         output.putBoolean("Overheated", overheated)
@@ -99,6 +102,11 @@ class AssemblyEntity(
         }
         chassis.items.clear()
         ContainerHelper.loadAllItems(input.childOrEmpty("Components"), chassis.items)
-        restore(temperature, tripped, running)
+        restore(temperature, tripped, running, input.getStringOr("Configuration", ""))
     }
 }
+
+internal fun volumeText(
+    tag: net.minecraft.nbt.CompoundTag,
+    key: String,
+) = tag.getStringOr(key, "")

@@ -24,6 +24,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
+import ru.lazyhat.compukters.core.device.runtime.actor.ComputerBootProfile
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramDeploymentCandidate
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
 import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
@@ -46,6 +47,27 @@ abstract class ComputerHousingBlockEntity internal constructor(
     internal var enteringDock = false
     internal var computer = ComputerRuntime(this, carrierFactory, identity, filesystemContextSource)
         private set
+
+    protected open val powerEnabled: Boolean get() = true
+    internal val canBoot get() = powerEnabled
+
+    protected open fun installedProfile(): ComputerBootProfile? = null
+
+    internal fun bootProfile() = installedProfile()
+
+    protected fun switchPower(on: Boolean) {
+        if (!on) {
+            computer.closeCarrier(hibernate = false)
+            computer.committedRedstoneOutput = 0
+        }
+        computer.resumeExpected = false
+        computer.powerOffReason = if (on) null else "shutdown"
+        computer.loaded()
+    }
+
+    protected fun tickComputer() = serverTick()
+
+    protected fun retireComputer() = destroyFileSystem()
 
     private val carrier get() = computer.carrier
     val terminalMachineId get() = computer.terminalMachineId

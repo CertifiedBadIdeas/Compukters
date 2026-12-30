@@ -19,6 +19,7 @@
 package ru.lazyhat.compukters.minecraft.computer
 
 import net.minecraft.server.level.ServerLevel
+import ru.lazyhat.compukters.core.device.runtime.actor.ComputerBootProfile
 import ru.lazyhat.compukters.core.device.runtime.actor.ProgramRuntimeService
 import ru.lazyhat.compukters.core.device.runtime.compiler.CompilerCompletionRouter
 import ru.lazyhat.compukters.lang.runtime.fs.ComputerId
@@ -34,6 +35,7 @@ class ComputerFileSystemContext(
     internal val compilerRouter: CompilerCompletionRouter? = null,
     internal val actorService: ProgramRuntimeService,
 ) {
+    internal var installed: ComputerBootProfile? = null
     private val systemImage = systemImage
 
     internal fun systemImage(): VmSystemImage = systemImage

@@ -304,6 +304,8 @@ class AssemblyScreen(
         label(Component.translatable("assembly.$MOD.$key").string, area.x + area.w / 2, area.y + 5, color)
     }
 
+    private var confirmSlot: Int? = null
+
     override fun clickControl(
         x: Double,
         y: Double,
@@ -312,12 +314,19 @@ class AssemblyScreen(
         if (button == 0 && menu.carried.isEmpty) {
             val sx = x.toInt() - leftPos
             val sy = y.toInt() - topPos
+            val install = test.contains(sx, sy) && !menu.powered && menu.missing == null
+            if (install && confirmSlot == null) {
+                confirmSlot = menu.rootSlot
+                return true
+            }
             val id =
                 when {
+                    install && confirmSlot == menu.rootSlot -> AssemblyMenu.INSTALL
                     power.contains(sx, sy) && (menu.powered || menu.missing == null) -> AssemblyMenu.POWER
                     test.contains(sx, sy) && menu.powered && !menu.testing -> AssemblyMenu.TEST
                     else -> null
                 }
+            confirmSlot = null
             if (id != null) {
                 minecraft?.gameMode?.handleInventoryButtonClick(menu.containerId, id)
                 return true
@@ -336,7 +345,16 @@ class AssemblyScreen(
         g.sprite(0, 0, 0, 0, imageWidth, imageHeight)
         g.caseView(partial)
         g.control(power, if (menu.powered) "turn_off" else "turn_on", menu.powered || menu.missing == null, x, y)
-        g.control(test, "test_led", menu.powered && !menu.testing, x, y)
+        if (menu.powered || menu.missing != null || menu.rootSlot != confirmSlot || !test.contains(x - leftPos, y - topPos)) {
+            confirmSlot = null
+        }
+        val action =
+            when {
+                menu.powered -> "test_led"
+                confirmSlot != null -> "confirm"
+                else -> "install"
+            }
+        g.control(test, action, if (menu.powered) !menu.testing else menu.missing == null, x, y)
         g.panel()
         g.label(playerInventoryTitle.string, 229, 109)
         g.endBoard()
@@ -414,7 +432,7 @@ class AssemblyScreen(
                 }
 
                 test.contains(sx, sy) -> {
-                    "test_hint"
+                    if (menu.powered) "test_hint" else menu.missing ?: "install_hint"
                 }
 
                 layout.onboardLan.contains(sx, sy) -> {
@@ -461,6 +479,12 @@ class AssemblyScreen(
                     }
                 }
             }
-        g.hint(Component.translatable("assembly.$MOD.$hint"), x, y)
+        val message =
+            if (hint == "install_hint") {
+                Component.translatable("assembly.$MOD.install_hint", requireNotNull(menu.rootSlot) + 1)
+            } else {
+                Component.translatable("assembly.$MOD.$hint")
+            }
+        g.hint(message, x, y)
     }
 }

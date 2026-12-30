@@ -69,7 +69,10 @@ abstract class AssemblyBlockBase(
     ) {
         if (level is ServerLevel && state.block !== next.block) {
             EthernetStorage.get(level).detach(pos)
-            (level.getBlockEntity(pos) as? AssemblyEntity)?.let { Containers.dropContents(level, pos, it.chassis) }
+            (level.getBlockEntity(pos) as? AssemblyEntity)?.let {
+                it.retire()
+                Containers.dropContents(level, pos, it.chassis)
+            }
         }
         super.onRemove(state, level, pos, next, moving)
     }
@@ -84,6 +87,7 @@ class AssemblyEntity(
         registries: HolderLookup.Provider,
     ) {
         super.saveAdditional(tag, registries)
+        savedConfiguration?.let { tag.putString("Configuration", it) }
         tag.putBoolean("Powered", powered)
         tag.putInt("CpuCelsius", celsius)
         tag.putBoolean("Overheated", overheated)
@@ -104,6 +108,11 @@ class AssemblyEntity(
         }
         chassis.items.clear()
         ContainerHelper.loadAllItems(tag.getCompound("Components"), chassis.items, registries)
-        restore(temperature, tripped, running)
+        restore(temperature, tripped, running, tag.getString("Configuration"))
     }
 }
+
+internal fun volumeText(
+    tag: net.minecraft.nbt.CompoundTag,
+    key: String,
+) = tag.getString(key)

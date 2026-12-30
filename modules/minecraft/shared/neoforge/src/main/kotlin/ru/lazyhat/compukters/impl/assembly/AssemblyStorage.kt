@@ -29,11 +29,18 @@ import net.minecraft.world.SimpleContainer
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.block.Block
-import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import ru.lazyhat.compukters.core.device.computer.ComputerHardware
+import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
+import ru.lazyhat.compukters.core.device.computer.ProgramComputerStopReason
+import ru.lazyhat.compukters.core.device.runtime.actor.ComputerBootProfile
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
+import ru.lazyhat.compukters.core.device.runtime.actor.CpuProfile
+import ru.lazyhat.compukters.core.device.runtime.program.BootStorage
 import ru.lazyhat.compukters.core.network.EthernetJack
+import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
+import ru.lazyhat.compukters.minecraft.computer.ComputerBlockEntity
 import ru.lazyhat.compukters.minecraft.network.ComputerEthernetPanel
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 
@@ -55,7 +62,7 @@ object CpuHeat {
 abstract class AssemblyStorage(
     pos: BlockPos,
     state: BlockState,
-) : BlockEntity(Assembly.entityType, pos, state),
+) : ComputerBlockEntity(Assembly.entityType, pos, state, NeoForgeWorldFileSystemStores.contextSource),
     MenuProvider,
     EthernetPanel,
     ComputerEthernetPanel {
@@ -133,14 +140,59 @@ abstract class AssemblyStorage(
     val testing get() = powered && (level?.gameTime ?: 0L) < testUntil
     val indicators get() = if (testing) PanelSignals.TEST else signals
 
-    fun togglePower(player: Player): Boolean {
+    private var storage: BootStorage? = null
+    protected var savedConfiguration: String? = null
+        private set
+    private var operatorId: java.util.UUID? = null
+    override val powerEnabled get() = powered && storage != null
+
+    override fun installedProfile(): ComputerBootProfile {
+        val installed = checkNotNull(hardware)
+        val profile = installed.bootProfile
+
+        fun level() = CpuLevel.entries.first { it.percent == CpuHeat.percent(celsius) }
+        val cpu = if (exposed) CpuProfile(installed.nominalFuel, level()) { level() } else profile.cpu
+        return ComputerBootProfile(profile.ram, cpu, profile.interfaceMask, checkNotNull(storage))
+    }
+
+    internal fun tickMachine() {
+        if (!powerEnabled) return
+        tickComputer()
+        val state = runtimeState as? ProgramComputerState.PoweredOff ?: return
+        if (state.reason == ProgramComputerStopReason.NeverStarted) return
+        if (state.reason is ProgramComputerStopReason.Failure) {
+            operatorId?.let { level?.getPlayerByUUID(it) }?.let {
+                assemblyMessage(it, Component.translatable("assembly.$MOD.boot_failed"))
+            }
+        }
+        setPower(false)
+    }
+
+    internal fun retire() {
+        if (powered) setPower(false)
+        retireComputer()
+    }
+
+    fun togglePower(
+        player: Player,
+        install: Boolean = false,
+    ): Boolean {
         val world = level ?: return false
         if (world.isClientSide || isRemoved) return false
+        if (install && powered) return false
         if (!powered) {
             model.missing(chassis)?.let {
                 assemblyMessage(player, Component.translatable("assembly.$MOD.$it"))
                 return false
             }
+            val media = drives(initialize = true)
+            if (media == null) {
+                assemblyMessage(player, Component.translatable("assembly.$MOD.invalid_disk"))
+                return false
+            }
+            storage = BootStorage(media, resume = false, install = install)
+            savedConfiguration = configuration(media)
+            operatorId = player.uuid
         }
         setPower(!powered)
         return true
@@ -152,6 +204,12 @@ abstract class AssemblyStorage(
     ) {
         hardware = if (on) requireNotNull(model.capture(chassis)) else null
         powered = on
+        switchPower(on)
+        if (!on) {
+            storage = null
+            savedConfiguration = null
+            operatorId = null
+        }
         overheated = tripped
         testUntil = 0L
         signals = PanelSignals()
@@ -209,7 +267,7 @@ abstract class AssemblyStorage(
         }
 
     private fun componentsChanged() {
-        if (powered && level?.isClientSide == false && model.capture(chassis) != hardware) {
+        if (powered && level?.isClientSide == false && (model.capture(chassis) != hardware || drives() != storage?.drives)) {
             setPower(false)
         }
         updatePanel()
@@ -271,11 +329,17 @@ abstract class AssemblyStorage(
         temperature: Int,
         tripped: Boolean,
         running: Boolean,
+        expected: String,
     ) {
         celsius = temperature.coerceIn(CpuHeat.AMBIENT, CpuHeat.SHUTDOWN)
         overheated = tripped
         hardware = if (running && !tripped && celsius < CpuHeat.SHUTDOWN) model.capture(chassis) else null
+        val media = if (hardware != null) drives()?.takeIf { configuration(it) == expected } else null
+        if (media == null) hardware = null
+        storage = media?.let { BootStorage(it, resume = true, install = false) }
+        savedConfiguration = expected.takeIf { media != null }
         powered = hardware != null
+        if (!powered) switchPower(false)
         signals = PanelSignals()
         testUntil = 0L
     }

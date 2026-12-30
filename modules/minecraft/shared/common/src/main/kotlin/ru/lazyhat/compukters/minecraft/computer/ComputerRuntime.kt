@@ -87,7 +87,7 @@ internal class ComputerRuntime(
         private set
 
     fun prepareTerminalAsync(): CompletableFuture<TerminalState?> {
-        if (powerOffReason != null) return CompletableFuture.completedFuture(null)
+        if (!body.canBoot || powerOffReason != null) return CompletableFuture.completedFuture(null)
         val current = carrier ?: attachCarrier() ?: return CompletableFuture.completedFuture(null)
         if (current.state == neverStarted() && !current.restoring) runtimeState = current.restore(resumeExpected)
         return current.terminalFullStateAsync()
@@ -123,7 +123,7 @@ internal class ComputerRuntime(
     }
 
     internal fun serverTick() {
-        if (retired || powerOffReason != null) return
+        if (!body.canBoot || retired || powerOffReason != null) return
         val tick = (level as? ServerLevel)?.server?.tickCount
         if (tick != null && lastTick == tick) return
         lastTick = tick
@@ -164,6 +164,7 @@ internal class ComputerRuntime(
 
     /** Discards execution state while retaining the computer identity and /home files. */
     fun reboot(installSystem: Boolean = false): ProgramComputerState {
+        if (!body.canBoot) return runtimeState
         powerOffReason = null
         resumeExpected = false
         setChanged()
@@ -236,6 +237,7 @@ internal class ComputerRuntime(
             (level as? ServerLevel)?.let { serverLevel ->
                 filesystemContextSource?.create(serverLevel, identity.id(), SystemDistributionImage.packaged())
             }
+        filesystem?.installed = body.bootProfile()
         val worldBinding = (level as? ServerLevel)?.let { ComputerWorldBinding(it, blockPos, blockState) }
         val created =
             carrierFactory.create(
@@ -270,7 +272,7 @@ internal class ComputerRuntime(
     }
 
     private fun attachCarrier(): ComputerCarrier? {
-        if (retired || !carrierClosed.isDone || carrierClosed.isCompletedExceptionally ||
+        if (!body.canBoot || retired || !carrierClosed.isDone || carrierClosed.isCompletedExceptionally ||
             (level as? ServerLevel)?.let {
                 ru.lazyhat.compukters.minecraft.peripheral.PeripheralBlockTransfers
                     .blocksComputer(it, blockPos)
