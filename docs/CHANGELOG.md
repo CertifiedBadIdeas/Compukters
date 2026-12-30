@@ -47,7 +47,8 @@ headings so this page has one stable URL that can be shared outside the reposito
   move it across the room and address it by name.
 - The blue Compukter is now the Creative Computer. It keeps its block ID for
   commands and test setups, has no survival drop, and appears after the tools
-  in the creative tab. Nettop is the tab icon.
+  in the creative tab. It has 4 MiB of RAM and a fixed Extreme CPU without
+  heating or thermal throttling. Nettop is the tab icon.
 - Modular cases draw NeoForge Energy based on CPU work. Hover over the power
   button to see stored energy and the idle and peak rates. Place a solid fuel
   generator next to a case and right-click to open its fuel and container slots.

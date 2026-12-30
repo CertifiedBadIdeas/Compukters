@@ -167,6 +167,16 @@ internal class RemoteDoorGameTest(
     override fun typeDescription(): MutableComponent = Component.literal("Compukters remote door over radio")
 }
 
+internal class CreativeHardwareGameTest(
+    testData: TestData<Holder<TestEnvironmentDefinition<*>>>,
+) : GameTestInstance(testData) {
+    override fun run(helper: GameTestHelper) = CreativeHardwareGameTestScenario.run(helper)
+
+    override fun codec(): MapCodec<out GameTestInstance> = MapCodec.unit(this)
+
+    override fun typeDescription(): MutableComponent = Component.literal("Compukters creative computer hardware")
+}
+
 internal class DisplayCounterGameTest(
     testData: TestData<Holder<TestEnvironmentDefinition<*>>>,
 ) : GameTestInstance(testData) {

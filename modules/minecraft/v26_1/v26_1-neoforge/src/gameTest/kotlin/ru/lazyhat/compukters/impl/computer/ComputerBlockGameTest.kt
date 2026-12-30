@@ -76,6 +76,10 @@ object ComputerBlockGameTest {
             RemoteDoorGameTest(testData("remote_door")),
         )
         event.registerTest(
+            Identifier.fromNamespaceAndPath(MOD_ID, "creative_hardware"),
+            CreativeHardwareGameTest(testData("creative_hardware")),
+        )
+        event.registerTest(
             Identifier.fromNamespaceAndPath(MOD_ID, "display_counter"),
             DisplayCounterGameTest(testData("display_counter")),
         )
