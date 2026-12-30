@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "IaI",
+    "CYC",
+    "ZXZ"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "a": {
+      "item": "compukters:redstone_transmitter"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "Y": {
+      "item": "compukters:redstone_processor"
+    },
+    "Z": {
+      "item": "compukters:redstone_memory_chip"
+    },
+    "X": {
+      "item": "compukters:redstone_logic_board"
+    }
+  },
+  "result": {
+    "id": "compukters:nettop",
+    "count": 1
+  }
+}

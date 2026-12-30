@@ -36,6 +36,7 @@ import ru.lazyhat.compukters.core.MOD_ID
 import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.Chassis
 import ru.lazyhat.compukters.impl.assembly.Part
+import ru.lazyhat.compukters.impl.assembly.RedstoneComponent
 import ru.lazyhat.compukters.impl.computer.NeoForgeComputerBlockEntity
 import ru.lazyhat.compukters.impl.display.NeoForgeDisplayBlockEntity
 import ru.lazyhat.compukters.impl.network.WireParts
@@ -167,6 +168,7 @@ object CompuktersRegistry {
                         output.accept(COMPUTER_ITEM.get())
                         Chassis.entries.forEach { output.accept(it.block.asItem()) }
                         output.accept(Assembly.generator.asItem())
+                        RedstoneComponent.entries.forEach { output.accept(it.item) }
                         Part.entries.forEach { output.accept(it.item) }
                         output.accept(DRONE_ITEM.get())
                         output.accept(DRONE_DOCK_ITEM.get())

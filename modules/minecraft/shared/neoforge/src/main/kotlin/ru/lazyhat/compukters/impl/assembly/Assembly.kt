@@ -30,6 +30,16 @@ import ru.lazyhat.compukters.impl.compat.Identifier
 
 internal fun assemblyId(path: String) = Identifier.fromNamespaceAndPath(MOD, path)
 
+enum class RedstoneComponent {
+    LOGIC_BOARD,
+    PROCESSOR,
+    MEMORY_CHIP,
+    TRANSMITTER,
+    ;
+
+    lateinit var item: Item
+}
+
 object Assembly {
     lateinit var entityType: BlockEntityType<AssemblyEntity>
 
@@ -54,6 +64,11 @@ object Assembly {
                     assemblyId(model.name.lowercase()),
                     BlockItem(model.block, assemblyItemProperties(model.name.lowercase(), true)),
                 )
+            }
+            for (component in RedstoneComponent.entries) {
+                val name = "redstone_" + component.name.lowercase()
+                component.item = Item(assemblyItemProperties(name, false).stacksTo(64))
+                registry.register(assemblyId(name), component.item)
             }
             for (part in Part.entries) {
                 part.item = Item(assemblyItemProperties("desktop_" + part.registryKey, false))

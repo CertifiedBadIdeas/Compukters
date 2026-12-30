@@ -26,6 +26,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   radio cards and up to five Ethernet sockets. Right-click a running case for its
   terminal or Shift + right-click for assembly. Removing a card releases its plugs
   while other cables stay connected.
+- Pick up redstone dust to unlock the generator and four redstone components.
+  Craft memory chips to unlock Nettop and Storage I. Three batches make the
+  six chips needed for the case and its 8 MiB drive.
 - Modular cases draw NeoForge Energy based on CPU work. Hover over the power
   button to see stored energy and the idle and peak rates. Place a solid fuel
   generator next to a case and right-click with furnace fuel. One coal supplies

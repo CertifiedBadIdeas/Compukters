@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " t ",
+    "rCr",
+    " R "
+  ],
+  "key": {
+    "t": "minecraft:redstone_torch",
+    "r": "minecraft:repeater",
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "compukters:redstone_processor",
+    "count": 1
+  }
+}

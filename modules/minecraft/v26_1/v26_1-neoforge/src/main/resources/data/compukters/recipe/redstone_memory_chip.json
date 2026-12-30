@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "tRt",
+    "sss"
+  ],
+  "key": {
+    "t": "minecraft:redstone_torch",
+    "R": "minecraft:redstone",
+    "s": "minecraft:smooth_stone_slab"
+  },
+  "result": {
+    "id": "compukters:redstone_memory_chip",
+    "count": 2
+  }
+}

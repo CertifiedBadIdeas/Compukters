@@ -30,6 +30,7 @@ class AssemblyScreen(
 ) : AssemblyContainer(menu, inventory, title) {
     private companion object {
         val texture = Identifier.fromNamespaceAndPath(MOD, "textures/gui/industrial.png")
+        val nettop = Identifier.fromNamespaceAndPath(MOD, "textures/gui/nettop.png")
         val fan = Identifier.fromNamespaceAndPath(MOD, "textures/gui/rotor.png")
         val power = Area(13, 182, 59, 17)
         val secondary = Area(75, 182, 54, 17)
@@ -158,8 +159,13 @@ class AssemblyScreen(
         rect(modem.x, modem.y + 2, modem.w, modem.h - 4, 0xff101924.toInt())
         rect(modem.x + 2, modem.y + 4, 2, 2, 0xff9582ce.toInt())
         rect(modem.x + 6, modem.y + 8, 9, 1, 0xff778fa4.toInt())
+        if (menu.model == Chassis.NETTOP) {
+            val board = layout.board
+            image(nettop, board.x, board.y, 0f, 0f, board.w, board.h, board.w, board.h)
+        }
         if (layout.denseBoard) detail(layout.board, 136, 74)
         layout.processors.forEachIndexed { index, cpu ->
+            if (cpu.fixedCooler) return@forEachIndexed // The Nettop board includes its processor and memory.
             val area = cpu.area
             when {
                 menu.part(Socket(Kind.COOLER, index)) == Part.COOLER_AIR -> {
@@ -194,7 +200,6 @@ class AssemblyScreen(
                 }
             }
         }
-        layout.fixedMemory?.let { sprite(it.x, it.y, 131, 205, it.w, it.h) }
         layout.memory.forEachIndexed { index, area ->
             val ram = menu.part(Socket(Kind.RAM, index))
             if (layout.denseBoard) {
@@ -491,7 +496,7 @@ class AssemblyScreen(
                 }
 
                 layout.processors.any { it.fixedCooler && it.area.contains(sx, sy) } -> {
-                    "water"
+                    "redstone_cpu"
                 }
 
                 layout.fixedMemory?.contains(sx, sy) == true -> {

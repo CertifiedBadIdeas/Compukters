@@ -20,6 +20,8 @@ package ru.lazyhat.compukters.impl.computer
 
 import net.minecraft.core.BlockPos
 import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.world.item.crafting.CraftingInput
+import net.minecraft.world.item.crafting.CraftingRecipe
 
 internal fun GameTestHelper.compuktersComputerBlockEntity(position: BlockPos): NeoForgeComputerBlockEntity =
     getBlockEntity(position, NeoForgeComputerBlockEntity::class.java)
@@ -27,3 +29,9 @@ internal fun GameTestHelper.compuktersComputerBlockEntity(position: BlockPos): N
 internal val armTestItem get() =
     net.minecraft.world.item
         .ItemStack(net.minecraft.world.item.Items.STONE)
+
+@Suppress("UNUSED_PARAMETER")
+internal fun CraftingRecipe.craftForTest(
+    input: CraftingInput,
+    helper: GameTestHelper,
+) = assemble(input)

@@ -303,7 +303,7 @@ internal object AssemblyGameTestScenario {
             player.setPos(nettop.blockPos.center)
             val menu = nettop.createMenu(1, player.inventory, player)
             check(menu.notice == BootNotice.START_FAILED)
-            nettop.put(Socket.STORAGE, ItemStack(Part.STORAGE_I.item))
+            nettop.put(Socket.STORAGE, craftNettopKit(helper))
             check(menu.notice == BootNotice.NEW_DISK)
             check(menu.clickMenuButton(player, AssemblyMenu.PREPARE_INSTALL))
             check(menu.clickMenuButton(player, AssemblyMenu.CANCEL_INSTALL))

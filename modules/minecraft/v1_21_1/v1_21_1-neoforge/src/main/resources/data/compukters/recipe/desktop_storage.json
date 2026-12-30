@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "ZIZ",
+    " C ",
+    "ZIZ"
+  ],
+  "key": {
+    "Z": {
+      "item": "compukters:redstone_memory_chip"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    }
+  },
+  "result": {
+    "id": "compukters:desktop_storage",
+    "count": 1
+  }
+}
