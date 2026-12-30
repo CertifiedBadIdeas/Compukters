@@ -942,7 +942,13 @@ class IdeAnalysisCoordinator(
         val rebuild: Rebuild?
         synchronized(lock) {
             if (closed || targetProfile == profile) return
-            activeAttachedSources = profile?.let { attachedSources.withAddonBundles(it.addonBundles) } ?: attachedSources
+            activeAttachedSources =
+                try {
+                    profile?.let { attachedSources.withAddonBundles(it.addonBundles) } ?: attachedSources
+                } catch (_: IllegalArgumentException) {
+                    // Navigation is optional. Keep packaged sources and let snapshot admission report invalid targets.
+                    attachedSources
+                }
             targetProfile = profile
             targetRevision = Math.incrementExact(targetRevision)
             requests.sourceInvalidated()

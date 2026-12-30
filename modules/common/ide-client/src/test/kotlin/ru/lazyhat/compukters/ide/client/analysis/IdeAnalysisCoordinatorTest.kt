@@ -27,6 +27,7 @@ import ru.lazyhat.compukters.compiler.worker.protocol.TrustedBundleIdentity
 import ru.lazyhat.compukters.compiler.worker.protocol.TrustedBundlePayload
 import ru.lazyhat.compukters.compiler.worker.protocol.VirtualSourcePath
 import ru.lazyhat.compukters.compiler.worker.protocol.WorkerLimits
+import ru.lazyhat.compukters.ide.analysis.AnalysisModuleIdentity
 import ru.lazyhat.compukters.ide.analysis.AnalysisProfileIdentity
 import ru.lazyhat.compukters.ide.analysis.AnalysisResult
 import ru.lazyhat.compukters.ide.analysis.AnalysisSnapshotIdentity
@@ -937,10 +938,10 @@ class IdeAnalysisCoordinatorTest {
         assertEquals(IdeDeclarationOutcome.SourceUnavailable(bundle), pending.join())
     }
 
-    @Test
-    fun `addon declaration navigates when packaged sources exhaust their separate file budget`() {
-        val sourcePath = VirtualSourcePath.kotlin("fixture/telemetry/Telemetry.kt")
-        val sourceText = "package fixture.telemetry\nobject Telemetry"
+    private fun telemetryTarget(
+        sourcePath: VirtualSourcePath,
+        sourceText: String,
+    ): Pair<TargetCompileProfile, AnalysisModuleIdentity> {
         val moduleId = PlatformModuleId("fixture", "api")
         val bundle =
             AddonGuestApiBundleCodec.assemble(
@@ -962,7 +963,7 @@ class IdeAnalysisCoordinatorTest {
             )
         val payloadBytes = AddonGuestApiBundleCodec.encode(bundle)
         val identity =
-            ru.lazyhat.compukters.ide.analysis.AnalysisModuleIdentity(
+            AnalysisModuleIdentity(
                 bundle.moduleDescriptor.id.toString(),
                 Hash256.of(bundle.identity.contentHash.toByteArray()),
             )
@@ -978,9 +979,32 @@ class IdeAnalysisCoordinatorTest {
                 WorkerLimits(),
                 listOf(payload),
             )
-        val packagedIdentity =
-            ru.lazyhat.compukters.ide.analysis
-                .AnalysisModuleIdentity("stdlib:core", Hash256.of(ByteArray(32) { 7 }))
+        return target to identity
+    }
+
+    @Test
+    fun `oversized target preserves packaged navigation and permits a later target`() {
+        val path = VirtualSourcePath.kotlin("fixture/telemetry/Telemetry.kt")
+        val packaged = AnalysisModuleIdentity("stdlib:core", hash(7))
+        val catalog = IdeAttachedSourceCatalog.of(mapOf(packaged to mapOf(path to "x")), 2, 1, 32, 32)
+        val fixture = fixture("val answer = 42", attachedSources = catalog)
+        fixture.open()
+        val (oversized, rejected) = telemetryTarget(path, "x".repeat(33))
+        fixture.coordinator.updateTargetProfile(oversized)
+        assertNull(fixture.coordinator.attachedSource(rejected, path))
+        assertEquals("x", fixture.coordinator.attachedSource(packaged, path))
+        val (next, identity) = telemetryTarget(path, "object Telemetry")
+        fixture.coordinator.updateTargetProfile(next)
+        assertEquals("object Telemetry", fixture.coordinator.attachedSource(identity, path))
+        fixture.coordinator.close()
+    }
+
+    @Test
+    fun `addon declaration navigates when packaged sources exhaust their separate file budget`() {
+        val sourcePath = VirtualSourcePath.kotlin("fixture/telemetry/Telemetry.kt")
+        val sourceText = "package fixture.telemetry\nobject Telemetry"
+        val (target, identity) = telemetryTarget(sourcePath, sourceText)
+        val packagedIdentity = AnalysisModuleIdentity("stdlib:core", hash(7))
         val packagedSources = (0 until 64).associate { VirtualSourcePath.kotlin("packaged/Source$it.kt") to "x" }
         val fixture =
             fixture(

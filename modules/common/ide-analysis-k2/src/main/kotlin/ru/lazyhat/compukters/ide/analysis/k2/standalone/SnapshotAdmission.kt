@@ -178,7 +178,7 @@ internal class SnapshotAdmission(
                 }
             val platformSourceFiles =
                 attachedSourceRoot?.let { loadPlatformSourceFiles(environment, it) }.orEmpty() +
-                    loadAddonSourceFiles(environment, addonBundles, request)
+                    loadAddonSourceFiles(environment, addonBundles)
             return IncrementalK2Workspace(
                 request.identity,
                 root,
@@ -203,15 +203,14 @@ internal class SnapshotAdmission(
     private fun loadAddonSourceFiles(
         environment: K2ProjectEnvironment,
         bundles: List<AddonGuestApiBundle>,
-        request: OpenSnapshotRequest,
     ): Map<VirtualSourcePath, KtFile> {
         val factory = KtPsiFactory(environment.session.project, markGenerated = false)
         val sources = bundles.flatMap { bundle -> bundle.moduleDescriptor.sources }
-        require(sources.size <= request.limits.sourceFiles) { "addon platform source count exceeds analysis limit" }
-        require(sources.all { source -> source.content.size <= request.limits.sourceFileBytes }) {
+        require(sources.size <= ProtocolLimits.PLATFORM_SOURCE_FILES) { "addon platform source count exceeds analysis limit" }
+        require(sources.all { source -> source.content.size <= ProtocolLimits.PLATFORM_SOURCE_FILE_BYTES }) {
             "addon platform source file exceeds analysis limit"
         }
-        require(sources.sumOf { source -> source.content.size.toLong() } <= request.limits.sourceBytes.toLong()) {
+        require(sources.sumOf { source -> source.content.size.toLong() } <= ProtocolLimits.PLATFORM_SOURCE_BYTES.toLong()) {
             "addon platform source bytes exceed analysis limit"
         }
         return sources

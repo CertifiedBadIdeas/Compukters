@@ -18,6 +18,7 @@
 
 package ru.lazyhat.compukters.impl.ide
 
+import ru.lazyhat.compukters.addon.api.AddonGuestApiBundleCodec
 import ru.lazyhat.compukters.compiler.worker.protocol.BinaryValue
 import ru.lazyhat.compukters.compiler.worker.protocol.Hash256
 import ru.lazyhat.compukters.compiler.worker.protocol.TrustedBundleIdentity
@@ -44,7 +45,11 @@ import ru.lazyhat.compukters.impl.ide.target.IdeTargetRequestChannel
 import ru.lazyhat.compukters.impl.ide.target.IdeTargetTerminalClient
 import ru.lazyhat.compukters.impl.ide.target.NetworkIdeTargetPort
 import ru.lazyhat.compukters.platform.bundle.PlatformBundleCodec
+import ru.lazyhat.compukters.platform.bundle.PlatformModule
 import ru.lazyhat.compukters.platform.bundle.PlatformModuleId
+import ru.lazyhat.compukters.platform.bundle.PlatformSource
+import ru.lazyhat.compukters.worker.value.ImmutableBytes
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.zip.ZipEntry
@@ -59,6 +64,50 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 internal class IdeClientServicesTest {
+    @Test
+    fun `target addon navigation can exceed the project source count`() {
+        val archive = createTempDirectory("compukters-addon-sources-").resolve("sources.jar")
+        val limits = AnalysisLimits()
+        try {
+            ZipOutputStream(Files.newOutputStream(archive)).close()
+            val catalog = ProductionIdeApplicationFactory.loadAttachedSources(emptyMap(), archive, limits)
+            val payloads =
+                listOf("first", "second").map { name ->
+                    val sources =
+                        (0..limits.sourceFiles / 2).map { index ->
+                            PlatformSource("$name/Type$index.kt", ImmutableBytes.of("class Type$index".encodeToByteArray()))
+                        }
+                    val addon =
+                        AddonGuestApiBundleCodec.assemble(
+                            addon = name,
+                            platformAbi = PlatformBundleCodec.SUPPORTED_PLATFORM_ABI,
+                            module =
+                                PlatformModule(
+                                    PlatformModuleId(name, "api"),
+                                    "1.0.0",
+                                    emptyList(),
+                                    ImmutableBytes.of(byteArrayOf(1)),
+                                    null,
+                                    sources,
+                                    emptyList(),
+                                    emptyList(),
+                                ),
+                            capabilitySchemas = emptyList(),
+                            bindings = emptyList(),
+                        )
+                    TrustedBundlePayload(
+                        TrustedBundleIdentity.of(addon.identity.id, Hash256.of(addon.identity.contentHash.toByteArray())),
+                        BinaryValue.of(AddonGuestApiBundleCodec.encode(addon)),
+                    )
+                }
+            val combined = catalog.withAddonBundles(payloads)
+            val identity = AnalysisModuleIdentity("second:api", payloads.last().identity.hash)
+            assertEquals("class Type0", combined.text(identity, VirtualSourcePath.kotlin("second/Type0.kt")))
+        } finally {
+            archive.parent.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun `analysis receives every addon advertised by the attached target`() {
         val selected = bundle("selected:module", 1)

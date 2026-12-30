@@ -590,9 +590,6 @@ internal object ProductionIdeApplicationFactory {
             ProtocolLimits.PLATFORM_SOURCE_FILES,
             ProtocolLimits.PLATFORM_SOURCE_FILE_BYTES,
             ProtocolLimits.PLATFORM_SOURCE_BYTES,
-            maximumAddonFiles = limits.sourceFiles,
-            maximumAddonFileBytes = limits.sourceFileBytes,
-            maximumAddonTotalBytes = limits.sourceBytes,
         )
     }
 

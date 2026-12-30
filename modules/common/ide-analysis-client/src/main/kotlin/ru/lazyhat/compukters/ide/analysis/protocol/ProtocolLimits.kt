@@ -21,7 +21,7 @@ package ru.lazyhat.compukters.ide.analysis.protocol
 object ProtocolLimits {
     const val MAX_FRAME_PAYLOAD_BYTES = 20 * 1024 * 1024
 
-    // Canonical platform sources are trusted dependencies, independent of the project budget.
+    // Packaged sources and the target addon catalog each get this budget, independent of project sources.
     const val PLATFORM_SOURCE_FILES = 256
     const val PLATFORM_SOURCE_FILE_BYTES = 1024 * 1024
     const val PLATFORM_SOURCE_BYTES = 8 * 1024 * 1024

@@ -1075,6 +1075,16 @@ class DiagnosticQueryTest {
     }
 
     @Test
+    fun `addon sources do not consume the project source budget`() {
+        val source = "fun main() {}"
+        val limits = AnalysisLimits(sourceFiles = 1, sourceFileBytes = source.length, sourceBytes = source.length)
+        K2QueryFixture.sourceWithGuestApi(false, "main.kt" to source, limits = limits).use { fixture ->
+            val result = fixture.execute(fixture.presentation()) as AnalysisResult.Presentation
+            assertTrue(result.value.accept(fixture.identity) is SnapshotPresentationAcceptance.Active)
+        }
+    }
+
+    @Test
     fun `selected addon API resolves typed Float sensors and controller writes`() {
         val source =
             """
