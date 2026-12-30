@@ -163,9 +163,8 @@ object CompuktersRegistry {
                 CreativeModeTab
                     .builder()
                     .title(Component.translatable("itemGroup.compukters"))
-                    .icon { ItemStack(COMPUTER_ITEM.get()) }
+                    .icon { ItemStack(Chassis.NETTOP.block.asItem()) }
                     .displayItems { _, output ->
-                        output.accept(COMPUTER_ITEM.get())
                         Chassis.entries.forEach { output.accept(it.block.asItem()) }
                         output.accept(Assembly.generator.asItem())
                         CraftingComponent.entries.forEach { output.accept(it.item) }
@@ -180,6 +179,7 @@ object CompuktersRegistry {
                         listOf(SPOOL, STRIPPER, CRIMPER, CONNECTOR, TAPE, TESTER).forEach { output.accept(it.get()) }
                         output.accept(NETWORK_SWITCH_ITEM.get())
                         output.accept(PERIPHERAL_CONFIGURATOR_ITEM.get())
+                        output.accept(COMPUTER_ITEM.get())
                         ComputerAddonCreativeItems.items().forEach { output.accept(it) }
                     }.build()
             },

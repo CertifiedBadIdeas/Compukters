@@ -42,6 +42,12 @@ headings so this page has one stable URL that can be shared outside the reposito
   Stack a Redstone Transmitter, an IC and a PCB vertically to make a radio adapter.
   The `examples/remote-door` lesson uses two Nettops to open the door over radio
   and close it locally.
+- Pick up a PCB to unlock the Display and Peripheral Configurator recipes.
+  In `examples/counter`, count button presses on a neighboring screen, then
+  move it across the room and address it by name.
+- The blue Compukter is now the Creative Computer. It keeps its block ID for
+  commands and test setups, has no survival drop, and appears after the tools
+  in the creative tab. Nettop is the tab icon.
 - Modular cases draw NeoForge Energy based on CPU work. Hover over the power
   button to see stored energy and the idle and peak rates. Place a solid fuel
   generator next to a case and right-click to open its fuel and container slots.

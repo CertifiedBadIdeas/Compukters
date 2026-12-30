@@ -20,7 +20,7 @@
   "container.compukters.drone": "Cargo",
   "container.compukters.modules": "Modules",
   "item.compukters.manipulator": "Drone Manipulator",
-  "block.compukters.compukter": "Compukter",
+  "block.compukters.compukter": "Creative Computer",
   "block.compukters.display": "Display",
   "key.category.compukters.ethernet": "Compukters Ethernet",
   "item.compukters.ethernet_reel": "Ethernet reel",

@@ -1,4 +1,7 @@
 {
+  "block.compukters.compukter": "Творческий компьютер",
+  "block.compukters.display": "Дисплей",
+  "item.compukters.peripheral_configurator": "Конфигуратор периферии",
   "block.compukters.generator": "Твердотопливный генератор",
   "generator.compukters.title": "Генератор",
   "generator.compukters.running": "Идёт выработка",

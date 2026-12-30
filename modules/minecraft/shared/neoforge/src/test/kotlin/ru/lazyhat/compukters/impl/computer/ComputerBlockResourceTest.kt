@@ -67,7 +67,7 @@ class ComputerBlockResourceTest {
     }
 
     @Test
-    fun `blue workbench textures are restored byte for byte`() {
+    fun `shared textures for the drone and switch retain their original pixels`() {
         EXPECTED_TEXTURE_HASHES.forEach { (name, expectedHash) ->
             val bytes = resourceBytes("/assets/compukters/textures/block/compukter/$name.png")
             val image = assertNotNull(ImageIO.read(ByteArrayInputStream(bytes)))
@@ -79,12 +79,14 @@ class ComputerBlockResourceTest {
     }
 
     @Test
-    fun `model assigns distinct front back and side textures`() {
+    fun `creative computer retains its ports and has no survival drop`() {
         val model = resourceJson("/assets/compukters/models/block/compukter.json")
         val textures = model.getAsJsonObject("textures")
-        assertEquals("compukters:block/compukter/front", textures["front"].asString)
-        assertEquals("compukters:block/compukter/back", textures["back"].asString)
-        assertEquals("compukters:block/compukter/side", textures["side"].asString)
+        assertEquals(0, resourceJson("/data/compukters/loot_table/blocks/compukter.json").getAsJsonArray("pools").size())
+        for (face in listOf("front", "back", "side")) {
+            assertEquals("compukters:block/creative_$face", textures[face].asString)
+            checkSprite("block/creative_$face")
+        }
 
         val faces = model.getAsJsonArray("elements")[0].asJsonObject.getAsJsonObject("faces")
         assertEquals("#front", faces.textureFor("north"))
@@ -167,10 +169,30 @@ class ComputerBlockResourceTest {
     }
 
     @Test
+    fun `display covers the full face and has its own enclosure`() {
+        val model = resourceJson("/assets/compukters/models/block/display.json")
+        assertEquals("minecraft:block/cube", model["parent"].asString)
+        val textures = model.getAsJsonObject("textures")
+        val faces = mapOf("north" to "front", "south" to "back", "west" to "side", "east" to "side", "up" to "lid", "down" to "lid")
+        for ((face, sprite) in faces) {
+            assertEquals("compukters:block/display_$sprite", textures[face].asString)
+            checkSprite("block/display_$sprite")
+        }
+    }
+
+    private fun checkSprite(name: String) {
+        val bytes = resourceBytes("/assets/compukters/textures/$name.png")
+        val image = assertNotNull(ImageIO.read(ByteArrayInputStream(bytes)), name)
+        assertEquals(32, image.width, name)
+        assertEquals(32, image.height, name)
+    }
+
+    @Test
     fun `peripheral configurator has an item model and instructions`() {
+        checkSprite("item/peripheral_configurator")
         val model = resourceJson("/assets/compukters/models/item/peripheral_configurator.json")
         assertEquals("minecraft:item/generated", model["parent"].asString)
-        assertEquals("compukters:block/compukter/front", model.getAsJsonObject("textures")["layer0"].asString)
+        assertEquals("compukters:item/peripheral_configurator", model.getAsJsonObject("textures")["layer0"].asString)
 
         val translations = resourceJson("/assets/compukters/lang/en_us.json")
         assertEquals("Peripheral Configurator", translations["item.compukters.peripheral_configurator"].asString)

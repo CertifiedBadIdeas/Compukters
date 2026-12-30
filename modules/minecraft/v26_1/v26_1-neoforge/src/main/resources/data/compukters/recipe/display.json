@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "VVV",
+    "IPI",
+    " R "
+  ],
+  "key": {
+    "V": "minecraft:glass",
+    "I": "minecraft:iron_ingot",
+    "P": "compukters:pcb",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "compukters:display",
+    "count": 1
+  }
+}

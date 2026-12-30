@@ -34,7 +34,7 @@ kotlin.target.compilations.named(gameTest.name) {
 }
 
 tasks.named<ProcessResources>(gameTest.processResourcesTaskName) {
-    for (example in listOf("door", "remote-door/gate", "remote-door/button")) {
+    for (example in listOf("door", "remote-door/gate", "remote-door/button", "counter")) {
         from(rootProject.file("examples/$example/src/main.kt")) {
             into("fixtures")
             rename { example.substringAfterLast('/') + ".kt" }

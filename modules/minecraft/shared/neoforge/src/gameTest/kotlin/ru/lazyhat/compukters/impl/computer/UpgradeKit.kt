@@ -29,6 +29,7 @@ import ru.lazyhat.compukters.impl.assembly.Assembly
 import ru.lazyhat.compukters.impl.assembly.Chassis
 import ru.lazyhat.compukters.impl.assembly.CraftingComponent
 import ru.lazyhat.compukters.impl.assembly.Part
+import ru.lazyhat.compukters.impl.registry.CompuktersRegistry
 
 internal class UpgradeKit(
     val storage: ItemStack,
@@ -76,6 +77,9 @@ internal fun craftUpgradeKit(helper: GameTestHelper): UpgradeKit {
     val transmitter = craft(CraftingComponent.TRANSMITTER.item, null, Items.LIGHTNING_ROD, null, copper, copper, copper, null, dust, null)
     val pcb = craft(CraftingComponent.PCB.item, copper, dust, copper, null, Items.GLASS, null, count = 2)
     discover(pcb)
+    val glass = Items.GLASS
+    craft(CompuktersRegistry.DISPLAY_ITEM.get(), glass, glass, glass, iron, pcb.item, iron, null, dust, null)
+    craft(CompuktersRegistry.PERIPHERAL_CONFIGURATOR_ITEM.get(), copper, pcb.item, iron, width = 1)
     val gold = Items.GOLD_INGOT
     val ic = craft(CraftingComponent.IC.item, gold, Items.LAPIS_LAZULI, gold, dust, pcb.item, dust, count = 2)
     discover(transmitter)

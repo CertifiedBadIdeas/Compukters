@@ -104,3 +104,5 @@ door with nothing valuable behind it.
 
 Wait for the door to close before stopping `gate` with Ctrl+C. Stopping a program
 leaves the last output in place. Turning off the case clears it.
+
+[Lesson 3. Count button presses on a display](../counter/README.md)

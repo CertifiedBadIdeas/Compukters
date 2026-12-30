@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "C",
+    "P",
+    "I"
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "P": "compukters:pcb",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "compukters:peripheral_configurator",
+    "count": 1
+  }
+}
