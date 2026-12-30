@@ -21,7 +21,7 @@ headings so this page has one stable URL that can be shared outside the reposito
   the VM collects unused objects from other processes before refusing a launch
   or allocation. Out-of-memory diagnostics show the shared RAM balance and the
   process heap separately. Saved execution now requires Runtime ABI 31 and checkpoint
-  format 13. Earlier execution checkpoints cannot resume.
+  format 14. Earlier execution checkpoints cannot resume.
 - During world shutdown and chunk unload, computers that are ready together can
   share a disk flush. Each computer still resumes independently. Keep the entire
   world filesystem store together when backing up a world.
