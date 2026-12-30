@@ -34,6 +34,10 @@ kotlin.target.compilations.named(gameTest.name) {
 }
 
 tasks.named<ProcessResources>(gameTest.processResourcesTaskName) {
+    from(rootProject.file("examples/door/src/main.kt")) {
+        into("fixtures")
+        rename { "door.kt" }
+    }
     dependsOn(":compiler-k2:generateRedstoneConformanceArtifact")
     dependsOn(":compiler-k2:generateDroneDockConformanceArtifact")
     from(project(":compiler-k2").layout.buildDirectory.file("generated/conformance/drone-dock.cpkt")) { into("fixtures") }

@@ -302,6 +302,16 @@ internal class ComputerRuntime(
     private fun filesystemAvailable(): Boolean =
         (level as? ServerLevel)?.let { filesystemContextSource?.available(it, identity.id()) } != false
 
+    fun clearRedstoneOutput() {
+        if (committedRedstoneOutput == 0) return
+        // NBT can be read before the housing is attached to a world.
+        if (level is ServerLevel && !body.isRemoved) {
+            commitRedstoneOutput(0)
+        } else {
+            committedRedstoneOutput = 0
+        }
+    }
+
     private fun commitRedstoneOutput(packed: Int): RedstoneCommitResult {
         val serverLevel = requireNotNull(level as? ServerLevel) { "redstone output requires a server level" }
         check(serverLevel.server.isSameThread) { "redstone output must be committed on the server thread" }

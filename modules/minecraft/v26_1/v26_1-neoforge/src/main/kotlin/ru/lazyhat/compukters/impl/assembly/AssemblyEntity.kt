@@ -29,12 +29,12 @@ import net.minecraft.world.Containers
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
-import net.minecraft.world.level.block.HorizontalDirectionalBlock
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.material.PushReaction
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
+import ru.lazyhat.compukters.minecraft.computer.ComputerSignalBlock
 import ru.lazyhat.compukters.minecraft.network.EthernetStorage
 
 // 1.21 delegates slot highlighting to the screen. 26.1 draws a fixed 16x16 overlay.
@@ -54,7 +54,7 @@ internal fun assemblyMessage(
 
 abstract class AssemblyBlockBase(
     chassis: Chassis,
-) : HorizontalDirectionalBlock(
+) : ComputerSignalBlock(
         BlockBehaviour.Properties
             .of()
             .strength(1.5f)

@@ -58,7 +58,7 @@ abstract class ComputerHousingBlockEntity internal constructor(
     protected fun switchPower(on: Boolean) {
         if (!on) {
             computer.closeCarrier(hibernate = false)
-            computer.committedRedstoneOutput = 0
+            computer.clearRedstoneOutput()
         }
         computer.resumeExpected = false
         computer.powerOffReason = if (on) null else "shutdown"

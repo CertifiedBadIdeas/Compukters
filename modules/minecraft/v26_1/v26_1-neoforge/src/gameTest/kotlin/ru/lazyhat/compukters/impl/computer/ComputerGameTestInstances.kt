@@ -147,6 +147,16 @@ internal class ComputerCableGameTest(
     override fun typeDescription(): MutableComponent = Component.literal("Compukters point-to-point cable placement")
 }
 
+internal class ChassisDoorGameTest(
+    testData: TestData<Holder<TestEnvironmentDefinition<*>>>,
+) : GameTestInstance(testData) {
+    override fun run(helper: GameTestHelper) = ChassisDoorGameTestScenario.run(helper)
+
+    override fun codec(): MapCodec<out GameTestInstance> = MapCodec.unit(this)
+
+    override fun typeDescription(): MutableComponent = Component.literal("Compukters first redstone door")
+}
+
 internal class AssemblyGameTest(
     testData: TestData<Holder<TestEnvironmentDefinition<*>>>,
 ) : GameTestInstance(testData) {

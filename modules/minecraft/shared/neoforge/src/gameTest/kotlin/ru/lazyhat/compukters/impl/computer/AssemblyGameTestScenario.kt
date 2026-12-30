@@ -24,7 +24,6 @@ import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.entity.BlockEntity
-import ru.lazyhat.compukters.core.device.computer.ProgramComputerState
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuLevel
 import ru.lazyhat.compukters.core.device.runtime.actor.CpuUsage
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
@@ -41,11 +40,6 @@ import ru.lazyhat.compukters.impl.assembly.Socket
 import ru.lazyhat.compukters.impl.assembly.deliver
 import ru.lazyhat.compukters.impl.fs.NeoForgeWorldFileSystemStores
 import ru.lazyhat.compukters.impl.terminal.TerminalResourceGaugeWindow
-import ru.lazyhat.compukters.impl.terminal.hasShellPrompt
-import ru.lazyhat.compukters.lang.runtime.vm.TerminalKey
-import ru.lazyhat.compukters.lang.runtime.vm.TerminalKeyAction
-import ru.lazyhat.compukters.lang.runtime.vm.TerminalModifier
-import ru.lazyhat.compukters.lang.runtime.vm.TerminalState
 import java.util.concurrent.CompletableFuture
 
 internal object AssemblyGameTestScenario {
@@ -214,30 +208,8 @@ internal object AssemblyGameTestScenario {
         val data = Socket(Kind.STORAGE, 1)
         desktop.put(data, ItemStack(Part.STORAGE_IV.item))
         var current = nettop
-        val sequence = helper.startSequence()
-        var snapshot: CompletableFuture<TerminalState?>? = null
-        var operation: CompletableFuture<Boolean>? = null
-
-        fun awaitText(expected: String? = null) {
-            sequence.thenWaitUntil {
-                check(current.powered) {
-                    "Power loss on ${current.model} awaiting $expected: ${current.runtimeState}, FE=${current.energy.stored}, tick=${level.gameTime}"
-                }
-                ComputerGameTestFixtures.paceWorkerWait(helper)
-                if (snapshot == null) snapshot = current.terminalFullStateAsync()
-                helper.assertTrue(snapshot!!.isDone, "pending terminal snapshot")
-                val state = ComputerGameTestFixtures.awaitObservation(helper, snapshot!!) { snapshot = null }
-                snapshot = null
-                val text = state?.let { buildString { for (cell in it.cells) appendCodePoint(cell.codePoint) } }
-                val ready =
-                    if (expected == null) {
-                        state?.hasShellPrompt() == true
-                    } else {
-                        current.runtimeState == ProgramComputerState.WaitingForInput && text?.contains(expected) == true
-                    }
-                helper.assertTrue(ready, "awaiting $expected on ${current.model}: ${current.runtimeState} $text")
-            }
-        }
+        val terminal = AssemblyTerminal(helper) { current }
+        val sequence = terminal.sequence
 
         fun checkResources(observe: (ProgramResourceSnapshot.Available) -> Unit = {}) {
             var pending: CompletableFuture<ProgramResourceSnapshot?>? = null
@@ -253,31 +225,6 @@ internal object AssemblyGameTestScenario {
             }
         }
 
-        fun input(action: () -> CompletableFuture<Boolean>) {
-            sequence.thenExecute { operation = action() }
-            sequence.thenWaitUntil {
-                helper.assertTrue(operation!!.isDone, "terminal input pending")
-                check(operation!!.join())
-            }
-        }
-
-        fun command(
-            text: String,
-            expected: String,
-        ) {
-            input { current.submitTerminalTextAsync(text) }
-            input { current.submitTerminalKeyAsync(TerminalKey.ENTER, TerminalKeyAction.PRESS) }
-            awaitText(expected)
-        }
-
-        fun edit(path: String) = command("edit $path", "Compukters edit")
-
-        fun save() {
-            input { current.submitTerminalKeyAsync(TerminalKey.S, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL)) }
-            input { current.submitTerminalKeyAsync(TerminalKey.X, TerminalKeyAction.PRESS, setOf(TerminalModifier.CONTROL)) }
-            awaitText()
-        }
-
         fun move(to: AssemblyEntity) {
             sequence.thenExecute { check(current.togglePower(player) && !current.powered) }
             sequence.thenWaitUntil {
@@ -289,15 +236,15 @@ internal object AssemblyGameTestScenario {
                 check(to.togglePower(player))
                 current = to
             }
-            awaitText()
+            terminal.awaitText()
         }
 
         sequence.thenExecute { check(nettop.togglePower(player)) }
         sequence.thenWaitUntil {
             ComputerGameTestFixtures.paceWorkerWait(helper)
             helper.assertTrue(!nettop.powered, "a blank drive must not boot or auto-install")
-            val terminal = nettop.prepareTerminalAsync()
-            check(nettop.terminalMachineId == null && terminal.isDone && terminal.join() == null)
+            val pending = nettop.prepareTerminalAsync()
+            check(nettop.terminalMachineId == null && pending.isDone && pending.join() == null)
         }
         sequence.thenExecute {
             player.setPos(nettop.blockPos.center)
@@ -313,18 +260,18 @@ internal object AssemblyGameTestScenario {
             check(menu.notice == BootNotice.INSTALLING && !menu.confirming)
             check(!menu.clickMenuButton(player, AssemblyMenu.INSTALL))
         }
-        awaitText()
+        terminal.awaitText()
         sequence.thenExecute { check(nettop.bootNotice == BootNotice.RUNNING) }
         val gauges = TerminalResourceGaugeWindow()
         checkResources { gauges.accept(it) }
-        edit("portable.txt")
+        terminal.edit("portable.txt")
         checkResources {
             val load = gauges.accept(it).vmBudgetBasisPoints
             check(load != null && load > 0) { "Missing Nettop CPU load after launching edit: $it" }
         }
-        input { current.submitTerminalTextAsync("portable-root") }
-        awaitText("portable-root")
-        save()
+        terminal.input { current.submitTerminalTextAsync("portable-root") }
+        terminal.awaitText("portable-root")
+        terminal.save()
         sequence.thenExecute {
             check(nettop.celsius == CpuHeat.AMBIENT)
             check(nettop.energy.stored > 0 && nettopSource.remaining > 0)
@@ -334,14 +281,14 @@ internal object AssemblyGameTestScenario {
         sequence.thenWaitUntil {
             helper.assertTrue(desktop.celsius > CpuHeat.AMBIENT, "waiting for VM heat sample")
         }
-        command("ifconfig", "eth4 DOWN")
-        awaitText()
-        edit("portable.txt")
-        awaitText("portable-root")
-        save()
-        edit("/mnt/data/second.txt")
-        input { current.submitTerminalTextAsync("unsaved-second") }
-        awaitText("unsaved-second")
+        terminal.command("ifconfig", "eth4 DOWN")
+        terminal.awaitText()
+        terminal.edit("portable.txt")
+        terminal.awaitText("portable-root")
+        terminal.save()
+        terminal.edit("/mnt/data/second.txt")
+        terminal.input { current.submitTerminalTextAsync("unsaved-second") }
+        terminal.awaitText("unsaved-second")
         sequence.thenExecute {
             val pos = current.blockPos
             val tag = current.saveWithFullMetadata(level.registryAccess())
@@ -352,17 +299,17 @@ internal object AssemblyGameTestScenario {
             check(current.computerId() == id && current.powered)
             check(current.energy.stored > 0)
         }
-        awaitText("unsaved-second")
-        save()
-        edit("/mnt/data/second.txt")
-        awaitText("unsaved-second")
-        save()
+        terminal.awaitText("unsaved-second")
+        terminal.save()
+        terminal.edit("/mnt/data/second.txt")
+        terminal.awaitText("unsaved-second")
+        terminal.save()
         move(compact)
         checkResources()
-        command("ifconfig", "wlan0 DOWN")
-        awaitText()
-        edit("portable.txt")
-        awaitText("portable-root")
+        terminal.command("ifconfig", "wlan0 DOWN")
+        terminal.awaitText()
+        terminal.edit("portable.txt")
+        terminal.awaitText("portable-root")
         sequence
             .thenExecute {
                 current.energy.consume(current.energy.stored)

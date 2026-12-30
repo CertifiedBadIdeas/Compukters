@@ -29,6 +29,9 @@ headings so this page has one stable URL that can be shared outside the reposito
 - Pick up redstone dust to unlock the generator and four redstone components.
   Craft memory chips to unlock Nettop and Storage I. Three batches make the
   six chips needed for the case and its 8 MiB drive.
+- Use the six sides of a Nettop, Compact or Desktop as independent redstone
+  inputs and outputs. Turning off the case or losing power clears its outputs.
+  The `examples/door` project connects a button to an iron door.
 - Modular cases draw NeoForge Energy based on CPU work. Hover over the power
   button to see stored energy and the idle and peak rates. Place a solid fuel
   generator next to a case and right-click with furnace fuel. One coal supplies

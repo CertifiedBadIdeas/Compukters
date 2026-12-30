@@ -41,6 +41,7 @@ import net.minecraft.world.level.block.state.properties.EnumProperty
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
 import ru.lazyhat.compukters.impl.terminal.TerminalNetwork
+import ru.lazyhat.compukters.minecraft.computer.ComputerBlock.Companion.FACING
 
 enum class Faceplate(
     val columns: Int = 1,

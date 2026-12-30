@@ -26,6 +26,9 @@ and runtime behavior live in [About Compukters](https://certifiedbadideas.github
 The [changelog](https://certifiedbadideas.github.io/Compukters-Website/docs/nightly/CHANGELOG/) distinguishes published releases from
 current development features.
 
+For a first project on the development branch, [connect a button to an iron door](examples/door/README.md)
+with a Nettop and a short Kotlin program. [Инструкция на русском](examples/door/README.ru.md).
+
 ## Repository
 
 Minecraft-independent Kotlin modules live in `modules/common`; Minecraft code and version adapters live in
