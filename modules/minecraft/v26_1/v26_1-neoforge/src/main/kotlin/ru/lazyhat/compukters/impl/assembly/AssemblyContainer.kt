@@ -25,6 +25,7 @@ import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.network.chat.Component
 import net.minecraft.util.FormattedCharSequence
 import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.Slot
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.bus.api.SubscribeEvent
@@ -42,17 +43,19 @@ object AssemblyClient {
 
     @JvmStatic @SubscribeEvent
     fun screens(event: RegisterMenuScreensEvent) {
+        event.register(Assembly.generatorMenu, ::GeneratorScreen)
         for (model in Chassis.entries) event.register(model.menu, ::AssemblyScreen)
     }
 }
 
 typealias GuiGraphics = net.minecraft.client.gui.GuiGraphicsExtractor
 
-abstract class AssemblyContainer(
-    menu: AssemblyMenu,
+abstract class AssemblyContainer<M : AbstractContainerMenu>(
+    menu: M,
     inventory: Inventory,
     title: Component,
-) : AbstractContainerScreen<AssemblyMenu>(menu, inventory, title, 316, 206) {
+    panelWidth: Int,
+) : AbstractContainerScreen<M>(menu, inventory, title, panelWidth, 206) {
     protected abstract fun clickControl(
         x: Double,
         y: Double,

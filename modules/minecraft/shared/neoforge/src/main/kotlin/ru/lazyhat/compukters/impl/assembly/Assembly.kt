@@ -48,6 +48,7 @@ object Assembly {
     lateinit var entityType: BlockEntityType<AssemblyEntity>
 
     lateinit var generator: GeneratorBlock
+    lateinit var generatorMenu: MenuType<GeneratorMenu>
     lateinit var generatorType: BlockEntityType<GeneratorEntity>
 
     fun powerCapabilities(event: RegisterCapabilitiesEvent) = registerPower(event)
@@ -86,6 +87,8 @@ object Assembly {
             registry.register(assemblyId("assembly"), entityType)
         }
         event.register(Registries.MENU) { registry ->
+            generatorMenu = MenuType({ id, inventory -> GeneratorMenu(id, inventory) }, FeatureFlags.DEFAULT_FLAGS)
+            registry.register(assemblyId("generator"), generatorMenu)
             for (model in Chassis.entries) {
                 model.menu = MenuType({ n, inv -> AssemblyMenu(n, inv, model) }, FeatureFlags.DEFAULT_FLAGS)
                 registry.register(assemblyId(model.name.lowercase()), model.menu)

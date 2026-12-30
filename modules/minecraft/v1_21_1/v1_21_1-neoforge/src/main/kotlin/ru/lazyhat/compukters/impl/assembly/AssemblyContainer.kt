@@ -21,6 +21,7 @@ package ru.lazyhat.compukters.impl.assembly
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.Slot
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.bus.api.SubscribeEvent
@@ -38,17 +39,19 @@ object AssemblyClient {
 
     @JvmStatic @SubscribeEvent
     fun screens(event: RegisterMenuScreensEvent) {
+        event.register(Assembly.generatorMenu, ::GeneratorScreen)
         for (model in Chassis.entries) event.register(model.menu, ::AssemblyScreen)
     }
 }
 
 typealias GuiGraphics = net.minecraft.client.gui.GuiGraphics
 
-abstract class AssemblyContainer(
-    menu: AssemblyMenu,
+abstract class AssemblyContainer<M : AbstractContainerMenu>(
+    menu: M,
     inventory: Inventory,
     title: Component,
-) : AbstractContainerScreen<AssemblyMenu>(menu, inventory, title) {
+    panelWidth: Int,
+) : AbstractContainerScreen<M>(menu, inventory, title) {
     protected abstract fun clickControl(
         x: Double,
         y: Double,
@@ -91,7 +94,7 @@ abstract class AssemblyContainer(
     ) = blit(texture, x, y, u, v, w, h, width, height)
 
     init {
-        imageWidth = 316
+        imageWidth = panelWidth
         imageHeight = 206
     }
 

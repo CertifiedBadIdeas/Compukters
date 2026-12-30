@@ -23,7 +23,9 @@ import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.MenuProvider
 import net.minecraft.world.SimpleContainer
+import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.context.BlockPlaceContext
@@ -76,7 +78,7 @@ class GeneratorBlock :
         player: Player,
         hit: BlockHitResult,
     ): InteractionResult {
-        if (level is ServerLevel) (level.getBlockEntity(pos) as? GeneratorEntity)?.interact(player)
+        if (level is ServerLevel) (level.getBlockEntity(pos) as? GeneratorEntity)?.let { player.openMenu(it) }
         return InteractionResult.SUCCESS
     }
 }
@@ -84,8 +86,17 @@ class GeneratorBlock :
 abstract class GeneratorStorage(
     pos: BlockPos,
     state: BlockState,
-) : BlockEntity(Assembly.generatorType, pos, state) {
-    internal val energy = PowerBuffer(2000, output = true)
+) : BlockEntity(Assembly.generatorType, pos, state),
+    MenuProvider {
+    internal companion object {
+        const val CAPACITY = 2000
+    }
+
+    internal val energy = PowerBuffer(CAPACITY, output = true)
+    internal var generated = 0
+        private set
+    internal var blocked = false
+        private set
     internal val port = PowerPort(this, energy)
     internal var remaining = 0L
     internal val fuel: SimpleContainer =
@@ -101,30 +112,13 @@ abstract class GeneratorStorage(
             ) = slot == 0 && !isRemoved && burnTime(stack, level) > 0
         }
 
-    internal fun interact(player: Player) {
-        val stack = player.mainHandItem
-        when {
-            player.isShiftKeyDown && stack.isEmpty -> {
-                val slot = if (fuel.getItem(1).isEmpty) 0 else 1
-                player.inventory.placeItemBackInInventory(fuel.removeItem(slot, Int.MAX_VALUE))
-            }
+    override fun getDisplayName(): Component = Assembly.generator.name
 
-            fuel.canPlaceItem(0, stack) -> {
-                val stored = fuel.getItem(0)
-                if (stored.isEmpty || ItemStack.isSameItemSameComponents(stored, stack)) {
-                    val count = minOf(stack.count, stack.maxStackSize - stored.count)
-                    if (count > 0) {
-                        fuel.setItem(0, stack.copyWithCount(stored.count + count))
-                        stack.consume(count, player)
-                    }
-                }
-            }
-        }
-        assemblyMessage(
-            player,
-            Component.translatable("block.$MOD.generator.status", energy.stored, energy.capacity, remaining, fuel.getItem(0).count),
-        )
-    }
+    override fun createMenu(
+        id: Int,
+        inventory: Inventory,
+        player: Player,
+    ) = GeneratorMenu(id, inventory, this)
 
     private fun ignite(): Boolean {
         val stack = fuel.getItem(0)
@@ -134,8 +128,12 @@ abstract class GeneratorStorage(
         val remainder = fuelRemainder(stack.copyWithCount(1))
         if (!remainder.isEmpty) {
             val result = fuel.getItem(1)
-            if (!result.isEmpty && !ItemStack.isSameItemSameComponents(result, remainder)) return false
-            if (result.count + remainder.count > remainder.maxStackSize) return false
+            if ((!result.isEmpty && !ItemStack.isSameItemSameComponents(result, remainder)) ||
+                result.count + remainder.count > remainder.maxStackSize
+            ) {
+                blocked = true
+                return false
+            }
             fuel.setItem(1, remainder.copyWithCount(result.count + remainder.count))
         }
         fuel.removeItem(0, 1)
@@ -144,8 +142,11 @@ abstract class GeneratorStorage(
     }
 
     internal fun produce(rate: Int): Boolean {
+        generated = 0
+        blocked = false
         if (energy.stored == energy.capacity || (remaining == 0L && !ignite())) return false
-        remaining -= energy.add(minOf(rate.toLong(), remaining).toInt())
+        generated = energy.add(minOf(rate.toLong(), remaining).toInt())
+        remaining -= generated
         level?.blockEntityChanged(blockPos)
         return true
     }

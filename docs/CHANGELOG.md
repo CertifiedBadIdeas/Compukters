@@ -39,7 +39,9 @@ headings so this page has one stable URL that can be shared outside the reposito
   and close it locally.
 - Modular cases draw NeoForge Energy based on CPU work. Hover over the power
   button to see stored energy and the idle and peak rates. Place a solid fuel
-  generator next to a case and right-click with furnace fuel. One coal supplies
+  generator next to a case and right-click to open its fuel and container slots.
+  The panel shows stored FE, current and maximum generation, and energy left in
+  the burning fuel. Shift-click to move fuel or collect empty buckets. One coal supplies
   6,400 FE at the default shared output of 4 FE/t. Hoppers can load fuel.
   A loss of power shuts the computer down until restarted manually.
 - Compact and Desktop CPU temperature follows actual work and cooling. At 90 °C

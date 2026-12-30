@@ -27,45 +27,14 @@ class AssemblyScreen(
     menu: AssemblyMenu,
     inventory: Inventory,
     title: Component,
-) : AssemblyContainer(menu, inventory, title) {
+) : IndustrialScreen<AssemblyMenu>(menu, inventory, title, 316) {
     private companion object {
-        val texture = Identifier.fromNamespaceAndPath(MOD, "textures/gui/industrial.png")
         val nettop = Identifier.fromNamespaceAndPath(MOD, "textures/gui/nettop.png")
         val fan = Identifier.fromNamespaceAndPath(MOD, "textures/gui/rotor.png")
         val power = Area(13, 182, 59, 17)
         val secondary = Area(75, 182, 54, 17)
         val components = Identifier.fromNamespaceAndPath(MOD, "textures/gui/components.png")
         val details = Identifier.fromNamespaceAndPath(MOD, "textures/gui/desktop.png")
-        const val ACCENT = 0xffd277
-        const val CAPTION = 0xd9e5ed
-    }
-
-    private fun GuiGraphics.rect(
-        x: Int,
-        y: Int,
-        w: Int,
-        h: Int,
-        color: Int,
-    ) = fill(x, y, x + w, y + h, color)
-
-    private fun GuiGraphics.label(
-        s: String,
-        x: Int,
-        y: Int,
-        color: Int = CAPTION,
-    ) {
-        drawString(font, s, x - font.width(s) / 2, y, color or 0xff000000.toInt(), false)
-    }
-
-    private fun GuiGraphics.sprite(
-        x: Int,
-        y: Int,
-        u: Int,
-        v: Int,
-        w: Int,
-        h: Int,
-    ) {
-        image(texture, x, y, u.toFloat(), v.toFloat(), w, h, 512, 256)
     }
 
     private fun GuiGraphics.detail(

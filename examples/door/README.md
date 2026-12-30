@@ -21,7 +21,8 @@ Press the button. The door should stay closed. If it opens, look for another pow
 
 ## Run the program
 
-1. Right-click the generator with coal. Shift + right-click the computer, put Storage I
+1. Right-click the generator and place coal in the top slot. When the buffer starts
+   filling, close the window. Shift + right-click the computer, put Storage I
    below the CPU and memory, then choose **Install OS** and confirm.
 2. Close the assembly screen and right-click the case away from its power button.
    At the `>` prompt, type `edit door.kt` and enter [the program](src/main.kt).
