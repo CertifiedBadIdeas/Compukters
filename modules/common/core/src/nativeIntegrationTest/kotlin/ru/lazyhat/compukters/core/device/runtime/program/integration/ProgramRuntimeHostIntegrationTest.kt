@@ -32,11 +32,13 @@ import ru.lazyhat.compukters.compiler.worker.controller.WorkerPayloadLoader
 import ru.lazyhat.compukters.compiler.worker.protocol.Hash256
 import ru.lazyhat.compukters.compiler.worker.protocol.TrustedBundleIdentity
 import ru.lazyhat.compukters.compiler.worker.protocol.WorkerLimits
+import ru.lazyhat.compukters.core.device.computer.ComputerHardware
 import ru.lazyhat.compukters.core.device.runtime.compiler.CompilerCompletionRouter
 import ru.lazyhat.compukters.core.device.runtime.compiler.ServerComputerCompiler
 import ru.lazyhat.compukters.core.device.runtime.program.NativeProgramVmSessionFactory
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramAddonRequestPort
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramFailure
+import ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeHost
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramRuntimeState
 import ru.lazyhat.compukters.core.device.runtime.program.ProgramStartResult
@@ -855,7 +857,7 @@ class ProgramRuntimeHostIntegrationTest {
                             advanceUntil(computer) { it == ProgramRuntimeState.WaitingForInput }
                             assertEquals(">\n", terminalText(requireNotNull(computer.terminalFullState())))
                             val resources =
-                                assertIs<ru.lazyhat.compukters.core.device.runtime.program.ProgramResourceSnapshot.Available>(
+                                assertIs<ProgramResourceSnapshot.Available>(
                                     computer.resourceSnapshot(),
                                 )
                             assertEquals(512L * 1024L, resources.heapCapacityBytes, "init and shell have isolated heaps")
@@ -1025,6 +1027,51 @@ class ProgramRuntimeHostIntegrationTest {
                 }
         } finally {
             root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `shell appends within the Nettop budget without clearing the input row`() {
+        VmRuntime.loadNativeLibrary(Path.of(requiredProperty("compukters.ffi.library")))
+        val artifact = Path.of(requiredProperty("compukters.standaloneShell.artifact")).readBytes()
+        // Commit after every VM advance so a transient clear cannot hide inside a host tick.
+        val budget = ProgramTickBudget(guestBudgetPerAdvance = ComputerHardware.NETTOP_FUEL, maximumAdvancesPerTick = 1)
+        ProgramRuntimeHost(budget).use { host ->
+            assertEquals(ProgramStartResult.Started, host.start(artifact))
+            advanceUntil(host) { it == ProgramRuntimeState.WaitingForInput }
+
+            fun fuel(): Long {
+                val snapshot = assertIs<ProgramResourceSnapshot.Available>(host.resourceSnapshot())
+                return snapshot.fixedGuestUnits + snapshot.dynamicGuestUnits
+            }
+
+            var prefix = "> "
+            repeat(48) {
+                val before = fuel()
+                assertTrue(host.sendTerminalText("a"))
+                advanceUntil(host) { state ->
+                    val screen = terminalText(requireNotNull(host.terminalFullState()))
+                    assertTrue(screen.startsWith(prefix.trimEnd()), screen)
+                    state == ProgramRuntimeState.WaitingForInput
+                }
+                prefix += "a"
+                assertEquals(prefix + "\n", terminalText(requireNotNull(host.terminalFullState())))
+                assertTrue(fuel() - before <= ComputerHardware.NETTOP_FUEL)
+            }
+
+            press(host, TerminalKey.LEFT)
+            press(host, TerminalKey.BACKSPACE)
+            submit(host, "😀")
+            press(host, TerminalKey.DELETE)
+            val edited = requireNotNull(host.terminalFullState())
+            assertEquals("> " + "a".repeat(46) + "😀\n", terminalText(edited))
+            assertEquals(49, edited.cursor.x)
+
+            submit(host, "xyz")
+            press(host, TerminalKey.HOME)
+            pressEnter(host)
+            val history = terminalText(requireNotNull(host.terminalFullState()))
+            assertTrue(history.startsWith(prefix.dropLast(2) + "😀xy\nz\n"), history)
         }
     }
 

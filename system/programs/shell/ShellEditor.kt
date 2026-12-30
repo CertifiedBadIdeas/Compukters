@@ -23,7 +23,6 @@ import compukter.terminal.TerminalColor
 import compukter.terminal.TerminalEvent
 import compukter.terminal.TerminalKey
 import compukter.terminal.TerminalKeyAction
-import kotlin.math.Rect2i
 import kotlin.math.Vector2i
 
 /** Bounded session history; draft edits never change stored commands. */
@@ -48,33 +47,26 @@ class ShellEditor(
     fun readCommand(): String? {
         Terminal.setColors(TerminalColor.WHITE, TerminalColor.BLACK)
         if (Terminal.cursor.x != 0) println()
-        print(prompt)
-        var row = Terminal.cursor.y
-        var choices = ""
         val width = Terminal.size.x
-        var line = ""
-        var cursor = 0
-        var offset = 0
+        val line = ShellLine(prompt, width)
+        line.showPrompt()
+        Terminal.setCursorVisible(true)
+        var choices = ""
         var selected = count
         var draft = ""
         var draftCursor = 0
         while (true) {
-            offset = shellRenderLine(line, cursor, offset, row, width, prompt)
-            when (val event = Terminal.readEvent(if (line.isEmpty()) 256 else 0)) {
+            when (val event = Terminal.readEvent(if (line.text.isEmpty()) 256 else 0)) {
                 is TerminalEvent.Text -> {
                     choices = ""
-                    val inserted = shellInputText(event.text, 256 - line.length)
-                    line = line.substring(0, cursor) + inserted + line.substring(cursor, line.length)
-                    cursor += inserted.length
+                    line.insert(event.text)
                 }
 
                 is TerminalEvent.SubmittedLine -> {
-                    line = event.text
-                    Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
-                    Terminal.setCursor(Vector2i(0, row))
-                    print(prompt + line + "\n")
-                    remember(line)
-                    return line
+                    // Submitted lines are only accepted at an empty prompt.
+                    println(event.text)
+                    remember(event.text)
+                    return event.text
                 }
 
                 is TerminalEvent.Key -> {
@@ -84,89 +76,57 @@ class ShellEditor(
                         if (choices.isNotEmpty()) {
                             println()
                             println(choices)
-                            row = Terminal.cursor.y
+                            line.showPrompt()
                             choices = ""
                         } else {
-                            val result = complete(line, cursor, width)
+                            val result = complete(line.text, line.cursor, width)
                             if (result != null) {
-                                line = result.line
-                                cursor = result.cursor
+                                line.replace(result.line, result.cursor)
                                 choices = result.choices
-                                offset = 0
                             }
                         }
                         continue
                     }
                     choices = ""
                     if (event.modifiers.control && key == TerminalKey.C) {
-                        Terminal.setCursor(Vector2i(0, row))
-                        Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
-                        print(prompt + "^C\n")
+                        line.replace("^C", 2)
+                        println()
                         return null
                     } else if (event.modifiers.control && key == TerminalKey.U) {
-                        line = ""
-                        cursor = 0
+                        line.replace("", 0)
                     } else {
                         when (key) {
                             TerminalKey.ENTER -> {
                                 if (event.action == TerminalKeyAction.PRESS) {
-                                    Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
-                                    Terminal.setCursor(Vector2i(0, row))
-                                    print(prompt + line + "\n")
-                                    remember(line)
-                                    return line
+                                    line.finish()
+                                    remember(line.text)
+                                    return line.text
                                 }
                             }
 
-                            TerminalKey.LEFT -> {
-                                cursor = shellPrevious(line, cursor)
-                            }
-
-                            TerminalKey.RIGHT -> {
-                                cursor = shellNext(line, cursor)
-                            }
-
-                            TerminalKey.HOME -> {
-                                cursor = 0
-                            }
-
-                            TerminalKey.END -> {
-                                cursor = line.length
-                            }
-
-                            TerminalKey.BACKSPACE -> {
-                                if (cursor > 0) {
-                                    val previous = shellPrevious(line, cursor)
-                                    line = line.substring(0, previous) + line.substring(cursor, line.length)
-                                    cursor = previous
-                                }
-                            }
-
-                            TerminalKey.DELETE -> {
-                                if (cursor < line.length) {
-                                    line = line.substring(0, cursor) + line.substring(shellNext(line, cursor), line.length)
-                                }
-                            }
-
+                            TerminalKey.LEFT -> line.left()
+                            TerminalKey.RIGHT -> line.right()
+                            TerminalKey.HOME -> line.home()
+                            TerminalKey.END -> line.end()
+                            TerminalKey.BACKSPACE -> line.backspace()
+                            TerminalKey.DELETE -> line.delete()
                             TerminalKey.UP -> {
                                 if (selected > 0) {
                                     if (selected == count) {
-                                        draft = line
-                                        draftCursor = cursor
+                                        draft = line.text
+                                        draftCursor = line.cursor
                                     }
                                     selected--
-                                    line = history[selected]
-                                    cursor = line.length
-                                    offset = 0
+                                    val saved = history[selected]
+                                    line.replace(saved, saved.length)
                                 }
                             }
 
                             TerminalKey.DOWN -> {
                                 if (selected < count) {
                                     selected++
-                                    line = if (selected == count) draft else history[selected]
-                                    cursor = if (selected == count) draftCursor else line.length
-                                    offset = 0
+                                    val saved = if (selected == count) draft else history[selected]
+                                    line.replace(saved, if (selected == count) draftCursor else saved.length)
                                 }
                             }
 
@@ -176,6 +136,134 @@ class ShellEditor(
                 }
             }
         }
+    }
+}
+
+// String indices count UTF-16 units. The terminal uses one cell per Unicode scalar.
+private class ShellLine(private val prompt: String, width: Int) {
+    var text = ""
+    var cursor = 0
+    private val capacity = width - prompt.length
+    private var row = 0
+    private var offset = 0
+    private var column = 0
+    private var visible = 0
+
+    fun showPrompt() {
+        print(prompt)
+        row = Terminal.cursor.y
+        visible = 0
+        if (text.isNotEmpty()) paint(offset, 0)
+    }
+
+    fun finish() {
+        // A scrolled command must enter terminal history in full.
+        if (offset != 0 || visible == capacity) {
+            Terminal.setCursor(Vector2i(prompt.length, row))
+            print(text)
+        }
+        println()
+    }
+
+    fun replace(value: String, position: Int) {
+        text = value
+        cursor = position
+        offset = 0
+        column = shellColumns(value, 0, position)
+        paint(0, 0)
+    }
+
+    fun insert(raw: String) {
+        val added = shellInputText(raw, 256 - text.length)
+        if (added.isEmpty()) return
+        val cells = if (added.length == 1) 1 else shellColumns(added, 0, added.length)
+        val start = cursor
+        val first = column
+        val append = start == text.length
+        text = if (append) text + added else text.substring(0, start) + added + text.substring(start, text.length)
+        cursor += added.length
+        column += cells
+        if (append && column < capacity) {
+            Terminal.write(added)
+            visible = column
+        } else {
+            paint(start, first)
+        }
+    }
+
+    fun left() {
+        if (cursor == 0) return
+        cursor = shellPrevious(text, cursor)
+        column--
+        move()
+    }
+
+    fun right() {
+        if (cursor == text.length) return
+        cursor = shellNext(text, cursor)
+        column++
+        move()
+    }
+
+    fun home() {
+        cursor = 0
+        column = 0
+        move()
+    }
+
+    fun end() {
+        column += shellColumns(text, cursor, text.length)
+        cursor = text.length
+        move()
+    }
+
+    private fun move() {
+        if (cursor < offset || column >= capacity) paint(offset, 0)
+        else Terminal.setCursor(Vector2i(prompt.length + column, row))
+    }
+
+    fun backspace() {
+        if (cursor == 0) return
+        val previous = shellPrevious(text, cursor)
+        text = text.substring(0, previous) + text.substring(cursor, text.length)
+        cursor = previous
+        column--
+        paint(cursor, column)
+    }
+
+    fun delete() {
+        if (cursor == text.length) return
+        text = text.substring(0, cursor) + text.substring(shellNext(text, cursor), text.length)
+        paint(cursor, column)
+    }
+
+    // Only the suffix after the edit can change, unless the viewport itself moves.
+    private fun paint(start: Int, first: Int) {
+        var from = start
+        var x = first
+        if (cursor < offset || column >= capacity) {
+            if (cursor < offset) {
+                offset = cursor
+                column = 0
+            }
+            while (column >= capacity) {
+                offset = shellNext(text, offset)
+                column--
+            }
+            from = offset
+            x = 0
+        }
+        var end = cursor
+        var cells = column
+        while (end < text.length && cells < capacity) {
+            end = shellNext(text, end)
+            cells++
+        }
+        var patch = text.substring(from, end)
+        if (cells < visible) patch += CharArray(visible - cells) { ' ' }.concatToString(0, visible - cells)
+        if (patch.isNotEmpty()) Terminal.writeAt(Vector2i(prompt.length + x, row), patch)
+        visible = cells
+        Terminal.setCursor(Vector2i(prompt.length + column, row))
     }
 }
 
@@ -200,7 +288,9 @@ private fun shellInputText(
     text: String,
     capacity: Int,
 ): String {
-    val buffer = CharArray(capacity)
+    if (capacity <= 0) return ""
+    if (text.length == 1 && text[0] >= ' ' && text[0].code != 127) return text
+    val buffer = CharArray(if (text.length < capacity) text.length else capacity)
     var length = 0
     var index = 0
     while (index < text.length) {
@@ -231,32 +321,4 @@ private fun shellColumns(
         columns++
     }
     return columns
-}
-
-private fun shellRenderLine(
-    text: String,
-    cursor: Int,
-    previousOffset: Int,
-    row: Int,
-    width: Int,
-    prompt: String,
-): Int {
-    var offset = previousOffset
-    if (offset > cursor) offset = cursor
-    var cursorColumns = shellColumns(text, offset, cursor)
-    while (cursorColumns >= width - prompt.length) {
-        offset = shellNext(text, offset)
-        cursorColumns--
-    }
-    var end = offset
-    var columns = 0
-    while (end < text.length && columns < width - prompt.length) {
-        end = shellNext(text, end)
-        columns++
-    }
-    Terminal.fill(Rect2i(Vector2i(0, row), Vector2i(width, 1)))
-    Terminal.writeAt(Vector2i(0, row), prompt + text.substring(offset, end))
-    Terminal.setCursor(Vector2i(prompt.length + cursorColumns, row))
-    Terminal.setCursorVisible(true)
-    return offset
 }

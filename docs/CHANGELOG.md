@@ -25,6 +25,8 @@ headings so this page has one stable URL that can be shared outside the reposito
 - The terminal shows CPU usage against the budget available at the current clock
   speed. An idle shell shows 0% after the first sampling interval. RAM shows how
   much of the installed memory is occupied by all process heaps together.
+- Local and remote shells update the edited part of a command in place. Typing on
+  a Nettop keeps the prompt visible as commands grow.
 - Use Install in the assembly screen to put the OS on the first occupied drive.
   Storage I–IV hold 8, 12, 16 and 20 MiB. Desktop mounts a second drive at
   `/mnt/data`. Power off to move a drive and its files between cases.
